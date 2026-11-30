@@ -255,6 +255,29 @@ class MirrorApiTest {
     }
 
     @Test
+    fun `a plugin cannot change the lists the agent reads`() {
+        val api = api(
+            proxySelf(),
+            aRichState().toBuilder()
+                .addProxies(ProxyState.newBuilder().setName("gateway-a").setGroup("gateway"))
+                .build(),
+        )
+
+        assertFailsWith<UnsupportedOperationException> {
+            (api.servers() as MutableList).sortWith(compareBy { it.name() != "lobby-b" })
+        }
+        assertFailsWith<UnsupportedOperationException> { (api.servers() as MutableList).removeIf { true } }
+        assertFailsWith<UnsupportedOperationException> { (api.groups() as MutableList).removeIf { true } }
+        assertFailsWith<UnsupportedOperationException> { (api.proxies() as MutableList).removeIf { true } }
+        assertFailsWith<UnsupportedOperationException> { (api.players() as MutableList).removeIf { true } }
+
+        assertEquals(listOf("lobby-a", "lobby-b"), api.servers().map { it.name() })
+        assertEquals(listOf("lobby"), api.groups().map { it.name() })
+        assertEquals(listOf("gateway-a"), api.proxies().map { it.name() })
+        assertEquals(listOf("alice"), api.players().map { it.name() })
+    }
+
+    @Test
     fun `playableSlots refuses on a proxy`() {
         val api = MirrorApi(NetworkMirror(), proxySelf(), connector(), CloudEvents())
 

@@ -50,25 +50,25 @@ public interface SpawneryApi {
     /** What this process is. Use {@code instanceof} to learn which side. */
     Self self();
 
-    /** Every group in this network, in no particular order. */
+    /** Every group in this network, in no particular order. The list is unmodifiable. */
     List<Group> groups();
 
     /** One group by name, empty if this network has none. */
     Optional<Group> group(String name);
 
-    /** Every server in this network, in no particular order. */
+    /** Every server in this network, in no particular order. The list is unmodifiable. */
     List<ServerInfo> servers();
 
     /** One server by name, empty if this network has none. */
     Optional<ServerInfo> server(String name);
 
-    /** Every proxy in this network, in no particular order. */
+    /** Every proxy in this network, in no particular order. The list is unmodifiable. */
     List<ProxyInfo> proxies();
 
     /** One proxy by name, empty if this network has none. */
     Optional<ProxyInfo> proxy(String name);
 
-    /** Every player on this network, whichever backend they are on. */
+    /** Every player on this network, whichever backend they are on. The list is unmodifiable. */
     List<CloudPlayer> players();
 
     /** One player by UUID, empty if they are not on this network. */
