@@ -1335,4 +1335,67 @@ class SessionLoopTest {
             }
         }
     }
+
+    @Test
+    fun `reconnects that fail unanswered do not pile up behind the current stream`(@TempDir dir: Path) {
+        FakeOperator("outage-chain").use { operator ->
+            val role = FakeRole()
+            loopAgainst(operator, role, dir, jitter = { 50L }).use { loop ->
+                loop.start()
+                val first = operator.awaitStream(0)
+                first.awaitMessage { it.messageCase == ServerMessage.MessageCase.HELLO }
+                first.toAgent.onNext(
+                    OperatorToServer.newBuilder()
+                        .setReportInterval(ReportInterval.newBuilder().setSeconds(1))
+                        .build(),
+                )
+                first.awaitMessage { it.messageCase == ServerMessage.MessageCase.PLAYER_COUNT }
+                first.toAgent.onError(Status.UNAVAILABLE.asRuntimeException())
+
+                val failed = 6
+                for (attempt in 1..failed) {
+                    val stream = operator.awaitStream(attempt)
+                    stream.awaitMessage { it.messageCase == ServerMessage.MessageCase.HELLO }
+                    stream.toAgent.onError(Status.UNAVAILABLE.asRuntimeException())
+                }
+                operator.awaitStream(failed + 1).awaitMessage {
+                    it.messageCase == ServerMessage.MessageCase.HELLO
+                }
+                // The scheduler has one thread, so this waits for the connect
+                // that sent the Hello to install its session.
+                scheduler.submit {}.get(5, TimeUnit.SECONDS)
+
+                assertTrue(
+                    loop.predecessorsOfCurrent() <= 1,
+                    "after $failed unanswered reconnects the current stream still holds " +
+                        "${loop.predecessorsOfCurrent()} replaced sessions, each with its channel",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `retires a long chain of replaced sessions without recursing`() {
+        val shutdowns = java.util.concurrent.atomic.AtomicInteger(0)
+        val channel = object : ManagedChannel() {
+            override fun <ReqT, RespT> newCall(
+                methodDescriptor: MethodDescriptor<ReqT, RespT>,
+                callOptions: CallOptions,
+            ): ClientCall<ReqT, RespT> = throw UnsupportedOperationException()
+
+            override fun shutdown(): ManagedChannel = also { shutdowns.incrementAndGet() }
+            override fun shutdownNow(): ManagedChannel = this
+            override fun isShutdown(): Boolean = true
+            override fun isTerminated(): Boolean = true
+            override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+            override fun authority(): String = "stub"
+        }
+        val length = 100_000
+        var head: Session<ServerMessage>? = null
+        repeat(length) { head = Session(channel, head) }
+
+        head!!.close()
+
+        assertEquals(length, shutdowns.get(), "not every session in the chain was retired")
+    }
 }
