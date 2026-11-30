@@ -15,6 +15,7 @@ package podspec
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	corev1 "k8s.io/api/core/v1"
@@ -60,7 +61,7 @@ func SchedulingRefusal(
 				t.Key, network.Name), false
 		}
 	}
-	for key := range scheduling.NodeSelector {
+	for _, key := range slices.Sorted(maps.Keys(scheduling.NodeSelector)) {
 		if !slices.Contains(policy.AllowedNodeSelectorKeys, key) {
 			return fmt.Sprintf("nodeSelector key %q is not in network %q's spec.scheduling.allowedNodeSelectorKeys",
 				key, network.Name), false

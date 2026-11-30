@@ -115,6 +115,31 @@ func TestSchedulingRefusalCoversEveryWayOffTheNamespace(t *testing.T) {
 	}
 }
 
+// The refusal lands in a status condition, so it must not change between
+// passes over the same spec: map order would rewrite the status every time.
+func TestSchedulingRefusalNamesTheSameNodeSelectorKeyEveryTime(t *testing.T) {
+	network := networkAllowing(&spawneryv1alpha1.SchedulingPolicy{
+		AllowedNodeSelectorKeys: []string{"topology.kubernetes.io/zone"},
+	})
+	scheduling := &spawneryv1alpha1.Scheduling{NodeSelector: map[string]string{
+		"topology.kubernetes.io/zone":           "a",
+		"node-role.kubernetes.io/worker":        "",
+		"node-role.kubernetes.io/control-plane": "",
+		"kubernetes.io/hostname":                "cp-1",
+		"example.com/tier":                      "gold",
+		"disktype":                              "ssd",
+	}}
+
+	const want = `nodeSelector key "disktype" is not in network "production"'s spec.scheduling.allowedNodeSelectorKeys`
+	for i := range 50 {
+		message, ok := SchedulingRefusal(network, scheduling, "minecraft")
+		if ok || message != want {
+			t.Fatalf("pass %d: SchedulingRefusal = (%q, %v), want (%q, false): the first disallowed key in order",
+				i, message, ok, want)
+		}
+	}
+}
+
 func TestEffectiveSchedulingIsTheGroupsOrElseTheNetworks(t *testing.T) {
 	net := &spawneryv1alpha1.Network{Spec: spawneryv1alpha1.NetworkSpec{Defaults: &spawneryv1alpha1.Defaults{
 		Scheduling: &spawneryv1alpha1.Scheduling{NodeSelector: map[string]string{"from": "network"}},
