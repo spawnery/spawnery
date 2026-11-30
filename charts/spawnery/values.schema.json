@@ -200,6 +200,7 @@
           "description": "A Go duration, so it carries a unit: 5m, 90s. How often a running member asks for a snapshot: the most play a node loss costs.",
           "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+$"
         },
+        "maxFiles": { "type": "integer", "minimum": 1, "description": "The most files a world's kept paths may hold; a snapshot of more fails and the world keeps its last uploaded generation. Raise resources.limits.memory with it." },
         "nodeSelector": { "type": "object" },
         "tolerations": { "type": "array", "description": "Every taint by default: a game pod scheduled onto a tainted node needs the driver there, or its world volume never mounts." },
         "priorityClassName": { "type": "string", "description": "Keeps the node agent from being evicted ahead of the game pods whose worlds it holds. Empty means none." },

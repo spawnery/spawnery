@@ -92,7 +92,8 @@ func UploadSnapshot(ctx context.Context, st Store, prefix, snapDir string, prev 
 }
 
 func CommitSnapshot(ctx context.Context, st Store, prefix, snapDir string, prev *Manifest, prevETag string, keepPrev bool, newWorldID func() string) (Manifest, string, error) {
-	snap, err := ReadSnap(snapDir)
+	// The caller took or read the snapshot under its own limit.
+	snap, err := ReadSnap(snapDir, 0)
 	if err != nil {
 		return Manifest{}, "", err
 	}

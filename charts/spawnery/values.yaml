@@ -113,6 +113,11 @@ worldSync:
   # How often a running member asks for a snapshot: the most play a node
   # loss costs.
   snapshotInterval: 5m
+  # The most files a world's kept paths may hold; a snapshot of more fails
+  # and the world keeps its last uploaded generation. A world at the limit
+  # costs the node agent up to about 150 MiB at a snapshot and its upload:
+  # raise resources.limits.memory with it.
+  maxFiles: 100000
   nodeSelector: {}
   # Every taint: a game pod scheduled onto a tainted node needs the driver
   # there, or its world volume never mounts.

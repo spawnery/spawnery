@@ -33,6 +33,10 @@ import (
 
 const dirFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
 
+// readdirBatch bounds the names a walk holds per directory: a pod decides
+// how many a directory has.
+const readdirBatch = 1024
+
 // openDir gives a directory it creates to gid; a negative gid leaves it root's.
 func openDir(root string, parts []string, create bool, gid int) (int, error) {
 	fd, err := unix.Open(root, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
@@ -216,10 +220,21 @@ var walkHook func(rel string)
 func walkKeptIn(root string, fd int, parts []string, keep prune.Keep, visit func(dir int, name, rel string, st *unix.Stat_t) error, enter func(fd int, rel string) error) error {
 	d := os.NewFile(uintptr(fd), root)
 	defer func() { _ = d.Close() }()
-	names, err := d.Readdirnames(-1)
-	if err != nil {
-		return err
+	for {
+		names, err := d.Readdirnames(readdirBatch)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := walkNames(root, fd, parts, names, keep, visit, enter); err != nil {
+			return err
+		}
 	}
+}
+
+func walkNames(root string, fd int, parts, names []string, keep prune.Keep, visit func(dir int, name, rel string, st *unix.Stat_t) error, enter func(fd int, rel string) error) error {
 	for _, name := range names {
 		if len(parts) == 0 && name == prune.ControlDir {
 			continue

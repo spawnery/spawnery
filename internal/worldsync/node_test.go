@@ -133,12 +133,13 @@ func copyTree(t *testing.T, src, dst string) {
 }
 
 type harness struct {
-	t     *testing.T
-	st    *MemStore
-	store Store
-	now   time.Time
-	nodes map[string]*Node
-	mnt   map[string]*fakeMounter
+	t        *testing.T
+	st       *MemStore
+	store    Store
+	now      time.Time
+	nodes    map[string]*Node
+	mnt      map[string]*fakeMounter
+	maxFiles int
 }
 
 func newHarness(t *testing.T) *harness {
@@ -167,7 +168,7 @@ func (h *harness) node(id string) *Node {
 	n, err := NewNode(Config{
 		Root: filepath.Join(h.t.TempDir(), id), NodeID: id, Store: st, Mounter: m,
 		StaleAfter: StaleAfter, RenewEvery: 30 * time.Second, PollEvery: time.Millisecond,
-		EvictAfter: 24 * time.Hour, Parallel: 4, MinFree: 0,
+		EvictAfter: 24 * time.Hour, Parallel: 4, MinFree: 0, MaxFiles: h.maxFiles,
 		Clock: func() time.Time { return h.now }, Log: logr.Discard(),
 	})
 	if err != nil {

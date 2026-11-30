@@ -78,15 +78,20 @@ func runImport(args []string, getenv func(string) string, stderr io.Writer) int 
 	world := fs.String("world", "", "<namespace>/<group>/<key>")
 	dir := fs.String("dir", "", "the directory holding /data's content")
 	keep := fs.String("keep", "", "spec.storage.keep, one entry per line")
+	maxFiles := fs.Int("max-files", worldsync.DefaultMaxFiles, "the most files a world may hold; the node agents' --max-files")
 	if err := fs.Parse(args); err != nil || *world == "" || *dir == "" || *keep == "" {
 		_, _ = fmt.Fprintln(stderr, "spawnery-worldsync import: --world, --dir and --keep are required")
+		return 2
+	}
+	if *maxFiles <= 0 {
+		_, _ = fmt.Fprintln(stderr, "spawnery-worldsync import: --max-files must be positive")
 		return 2
 	}
 	st, base, ok := store(getenv, stderr)
 	if !ok {
 		return 1
 	}
-	m, err := worldsync.Import(context.Background(), st, base, *world, strings.Split(*keep, "\n"), *dir)
+	m, err := worldsync.Import(context.Background(), st, base, *world, strings.Split(*keep, "\n"), *dir, *maxFiles)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "spawnery-worldsync import: %v\n", err)
 		return 1
@@ -102,9 +107,14 @@ func runNode(args []string, getenv func(string) string, stderr io.Writer) int {
 	nodeID := fs.String("node-id", getenv("NODE_NAME"), "this node's name")
 	root := fs.String("root", "/var/lib/spawnery/worldsync", "the node directory for worlds")
 	metrics := fs.String("metrics-bind-address", ":8090", "metrics endpoint")
+	maxFiles := fs.Int("max-files", worldsync.DefaultMaxFiles, "the most files a world's kept paths may hold; a snapshot of more fails")
 	opts := zap.Options{}
 	opts.BindFlags(fs)
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *maxFiles <= 0 {
+		_, _ = fmt.Fprintln(stderr, "spawnery-worldsync node: --max-files must be positive")
 		return 2
 	}
 	log := zap.New(zap.UseFlagOptions(&opts))
@@ -116,7 +126,7 @@ func runNode(args []string, getenv func(string) string, stderr io.Writer) int {
 	node, err := worldsync.NewNode(worldsync.Config{
 		Root: *root, NodeID: *nodeID, Base: base, Store: st, Mounter: worldsync.BindMounter{},
 		StaleAfter: worldsync.StaleAfter, RenewEvery: 30 * time.Second, PollEvery: 500 * time.Millisecond,
-		EvictAfter: 24 * time.Hour, Parallel: 32, MinFree: 0.15, Clock: time.Now, Log: log,
+		EvictAfter: 24 * time.Hour, Parallel: 32, MinFree: 0.15, MaxFiles: *maxFiles, Clock: time.Now, Log: log,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "spawnery-worldsync: %v\n", err)
