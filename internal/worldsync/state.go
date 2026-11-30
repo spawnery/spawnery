@@ -51,7 +51,6 @@ type worldState struct {
 	lost       bool
 	lostDir    string
 	download   *download
-	uploading  chan struct{}
 	working    bool
 	retryAt    time.Time
 	retryDelay time.Duration

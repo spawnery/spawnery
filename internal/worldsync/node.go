@@ -86,6 +86,11 @@ type download struct {
 	done   chan struct{}
 }
 
+type upload struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
 type uploadJob struct {
 	seq         int64
 	dir         string
@@ -120,6 +125,10 @@ type Node struct {
 	downloads atomic.Int64
 
 	callTimeout, uploadTimeout time.Duration
+
+	// uploads is keyed by world, not kept on the worldState: orphan replaces
+	// the state while the upload it cancelled may still be writing.
+	uploads map[string]*upload
 
 	// counted is each world's figures from the last pass that could lock it:
 	// a hung store call holds the lock just when snapshots pile up.
@@ -165,7 +174,7 @@ func NewNode(cfg Config) (*Node, error) {
 			return nil, err
 		}
 	}
-	return &Node{cfg: cfg, worlds: map[string]*worldState{}, targets: map[string]string{}, locks: map[string]chan struct{}{},
+	return &Node{cfg: cfg, worlds: map[string]*worldState{}, targets: map[string]string{}, locks: map[string]chan struct{}{}, uploads: map[string]*upload{},
 		// An upload must end before the lease it confirmed can go stale, or
 		// its manifest could land after another node took the world over.
 		callTimeout: 30 * time.Second, uploadTimeout: cfg.StaleAfter}, nil
@@ -219,6 +228,12 @@ func (n *Node) lookup(world string) *worldState {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.worlds[world]
+}
+
+func (n *Node) uploadOf(world string) *upload {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.uploads[world]
 }
 
 func (n *Node) state(world string) *worldState {
@@ -392,13 +407,13 @@ func (n *Node) lockIdle(ctx context.Context, world string) (*worldState, func(),
 			return nil, nil, fmt.Errorf("%w: the world is busy: %v", ErrUnavailable, err)
 		}
 		s := n.state(world)
-		if s.uploading == nil {
+		running := n.uploadOf(world)
+		if running == nil {
 			return s, unlock, nil
 		}
-		running := s.uploading
 		unlock()
 		select {
-		case <-running:
+		case <-running.done:
 		case <-ctx.Done():
 			return nil, nil, fmt.Errorf("%w: an upload of the world is still running: %v", ErrUnavailable, ctx.Err())
 		}
@@ -974,11 +989,13 @@ func (n *Node) work(ctx context.Context, s *worldState) {
 			unlock()
 			return
 		}
-		running := make(chan struct{})
-		s.uploading = running
+		uctx, cancel := context.WithDeadline(ctx, job.deadline)
+		running := &upload{cancel: cancel, done: make(chan struct{})}
+		n.mu.Lock()
+		n.uploads[s.World] = running
+		n.mu.Unlock()
 		unlock()
 
-		uctx, cancel := context.WithDeadline(ctx, job.deadline)
 		started := time.Now()
 		m, etag, err := CommitSnapshot(uctx, n.cfg.Store, n.prefix(s.World), job.dir, job.prev, job.prevETag, job.keepPrev(), NewWorldID)
 		if err == nil {
@@ -988,8 +1005,12 @@ func (n *Node) work(ctx context.Context, s *worldState) {
 		cancel()
 
 		unlock = n.lock(s.World)
-		s.uploading = nil
-		close(running)
+		n.mu.Lock()
+		if n.uploads[s.World] == running {
+			delete(n.uploads, s.World)
+		}
+		n.mu.Unlock()
+		close(running.done)
 		more := n.finishUpload(ctx, s, job, m, etag, err)
 		if !more {
 			s.working = false
@@ -1340,6 +1361,11 @@ func (n *Node) renewAll(ctx context.Context) {
 // unpublish finds it, but is never saved again.
 func (n *Node) orphan(s *worldState, why string) {
 	n.stopDownload(s)
+	// Not waited for: the worker takes the world's lock, which is held here,
+	// before it lets go of the upload.
+	if u := n.uploadOf(s.World); u != nil {
+		u.cancel()
+	}
 	dst, err := n.moveAside(s.World)
 	if err != nil {
 		n.cfg.Log.Error(err, "could not move an orphaned world aside", "world", s.World)

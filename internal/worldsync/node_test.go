@@ -519,6 +519,111 @@ func TestAnUploadAfterALostLeaseIsNotWrittenAndTheWorldIsForgotten(t *testing.T)
 	}
 }
 
+// deafPut holds the puts match picks until open is closed, whatever the
+// context says, as a request already on the wire does. The call fails
+// afterwards when its context ended meanwhile.
+type deafPut struct {
+	*MemStore
+	armed atomic.Bool
+	match func(key string) bool
+	open  chan struct{}
+	held  chan string
+}
+
+func (d *deafPut) Put(ctx context.Context, key string, body io.ReadSeeker, cond PutCondition) (ObjectInfo, error) {
+	if d.armed.Load() && d.match(key) {
+		select {
+		case d.held <- key:
+		default:
+		}
+		<-d.open
+		if err := ctx.Err(); err != nil {
+			return ObjectInfo{}, err
+		}
+	}
+	return d.MemStore.Put(ctx, key, body, cond)
+}
+
+// uploadThenLoseTheLease starts an upload of the running world on node a,
+// lets it reach the store, has node b take the lease over and a's renewal
+// find that out. held is the channel the store reports the held put on.
+func (h *harness) uploadThenLoseTheLease(held <-chan string, arm func()) (target string) {
+	h.t.Helper()
+	a := h.node("a")
+	target, err := h.publish("a", w, "p1")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	writeFile(h.t, filepath.Join(target, "worlds/world/level.dat"), 5, h.now)
+	h.request(target, "1")
+	a.pollRequests()
+	arm()
+	a.kickUploads(context.Background())
+	<-held
+	h.now = h.now.Add(StaleAfter + time.Minute)
+	if _, err := h.publish("b", w, "p2"); err != nil {
+		h.t.Fatalf("takeover by b: %v", err)
+	}
+	a.renewAll(context.Background())
+	if got := h.orphans("a"); got != 1 {
+		h.t.Fatalf("orphans = %d, want 1", got)
+	}
+	return target
+}
+
+func TestAnOrphanedWorldsUploadIsCancelled(t *testing.T) {
+	h := newHarness(t)
+	g := h.gate(func(op, key string) bool { return op == "put" && strings.Contains(key, PacksDir) }, false)
+	a := h.node("a")
+	h.uploadThenLoseTheLease(g.held, func() { g.armed.Store(true) })
+
+	stopped := make(chan struct{})
+	go func() { a.workers.Wait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		close(g.open)
+		<-stopped
+		t.Fatal("the upload of an orphaned world kept running")
+	}
+	if exists, _ := WorldExists(context.Background(), h.st, "", w); exists {
+		t.Fatal("a wrote the manifest of a world it no longer held")
+	}
+}
+
+func TestAPublishAfterAnOrphanWaitsForTheOldUpload(t *testing.T) {
+	h := newHarness(t)
+	d := &deafPut{MemStore: h.st, match: func(key string) bool { return strings.Contains(key, PacksDir) }, open: make(chan struct{}), held: make(chan string, 16)}
+	h.store = d
+	a := h.node("a")
+	target := h.uploadThenLoseTheLease(d.held, func() { d.armed.Store(true) })
+	h.unpublish("a", target)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	published := make(chan error, 1)
+	go func() {
+		published <- a.Publish(ctx, PublishRequest{World: w, Keep: []string{"worlds/world"}, Target: filepath.Join(t.TempDir(), "mount"), Pod: "p3"})
+	}()
+	returned := false
+	select {
+	case <-published:
+		returned = true
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(d.open)
+	if !returned {
+		<-published
+	}
+	a.workers.Wait()
+	if returned {
+		t.Fatal("a publish went ahead while the orphaned world's upload still ran")
+	}
+	if exists, _ := WorldExists(context.Background(), h.st, "", w); exists {
+		t.Fatal("a wrote the manifest of a world it no longer held")
+	}
+}
+
 func TestAFailedFinalSnapshotKeepsTheLeaseUntilARetrySucceeds(t *testing.T) {
 	h := newHarness(t)
 	a := h.node("a")
@@ -916,7 +1021,7 @@ func TestAHungStoreCallTimesOut(t *testing.T) {
 			}
 			unlock := a.lock(w)
 			s := a.lookup(w)
-			stuck, pending, retry := s.uploading != nil, len(s.Pending), s.retryAt
+			stuck, pending, retry := a.uploadOf(w) != nil, len(s.Pending), s.retryAt
 			unlock()
 			if stuck || pending != 1 || retry.IsZero() {
 				t.Fatalf("uploading = %v, pending = %d, retryAt = %v; want an idle world backing off", stuck, pending, retry)

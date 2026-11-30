@@ -236,7 +236,9 @@ orphans the local copy (§4.2).
   lost too. A 412 on renewal is read back first: a lease that still names this
   node is a write that committed and whose SDK retry failed the condition,
   and its ETag is adopted. Otherwise the node moves its local copy to
-  `orphans/` on the node and never uploads it. The copy is kept for manual
+  `orphans/` on the node and never uploads it. An upload of it already in
+  flight is cancelled, and a publish of the world on this node still waits
+  for that upload to end (§4.3 step 1). The copy is kept for manual
   recovery and counted in a metric. A pod still running on it keeps running
   on the moved copy; its snapshot requests are answered `failed`.
 
