@@ -934,7 +934,7 @@ func reportProgressing(group *spawneryv1alpha1.ServerGroup, views []ServerView, 
 	// its whole failed retention, and the changeover stops looking finished.
 	// Reached when a readiness loss beats the retirement in phase.Decide. Named,
 	// because the remedy is deleting that server.
-	var stuck, unschedulable []string
+	var stuck, unschedulable, kept []string
 	whenEmpty := group.Spec.Type == spawneryv1alpha1.ServerGroupPersistent && group.UpdateWhenEmpty()
 	replicas := group.DesiredReplicas()
 	var occupied []ServerView
@@ -944,6 +944,10 @@ func reportProgressing(group *spawneryv1alpha1.ServerGroup, views []ServerView, 
 		}
 		if v.Unschedulable {
 			unschedulable = append(unschedulable, v.Name)
+		}
+		if !group.IsOnDemand() && v.Hold && !v.leaving() && !phase.Terminal(v.Phase) &&
+			(staleSpec(v, podHash) || v.ResizePending || (v.Ordinal != nil && *v.Ordinal >= replicas)) {
+			kept = append(kept, v.Name)
 		}
 		// An on-demand member of an earlier spec is not a replacement in flight:
 		// nothing rolls it, so counting it would hold the condition True forever.
@@ -1016,10 +1020,17 @@ func reportProgressing(group *spawneryv1alpha1.ServerGroup, views []ServerView, 
 		condition.Status = metav1.ConditionFalse
 		condition.Reason = spawneryv1alpha1.ReasonAtDesiredState
 		condition.Message = "every server is of the group's current spec and ready"
+		if len(kept) > 0 {
+			condition.Message = "every server not held is of the group's current spec and ready"
+		}
 		// The loop never asked whether on-demand members carry the current spec.
 		if group.IsOnDemand() {
 			condition.Message = "no member is starting; each carries the spec it started with"
 		}
+	}
+	if len(kept) > 0 {
+		sort.Strings(kept)
+		condition.Message += fmt.Sprintf("; spec.hold keeps %s from being replaced or removed", strings.Join(kept, ", "))
 	}
 	if condition.Status == metav1.ConditionTrue && len(unschedulable) > 0 {
 		condition.Message += fmt.Sprintf("; the scheduler cannot place the pod of %s (see its Ready condition)",
