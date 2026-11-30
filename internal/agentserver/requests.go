@@ -141,24 +141,62 @@ func (l *requestLimiter) allow(pod string, role agent.Role) bool {
 	return true
 }
 
-// answerCloudRequest routes one request to the verb that answers it, for both
+// answerCloudRequest answers one request on the caller's goroutine, for both
 // server and proxy sessions.
-//
-// An unknown request is refused rather than ignored: an agent waiting on an id
-// it will never hear about holds its caller until the deadline.
 func (s *Server) answerCloudRequest(
 	ctx context.Context,
 	logger logr.Logger,
 	id grpcauth.Identity,
 	req *agentpb.CloudRequest,
 ) *agentpb.CloudResponse {
-	// Here rather than per verb, so a new verb cannot forget it. Unknown
-	// requests spend a token too.
+	if refused := s.admitCloudRequest(id, req); refused != nil {
+		return refused
+	}
+	return s.routeCloudRequest(ctx, logger, id, req)
+}
+
+// answerOffTheLoop answers an admitted request on a goroutine of its own,
+// through box, and returns nil. A refused one it returns for the session loop
+// to send, so a flood past the budget starts no goroutines.
+func (s *Server) answerOffTheLoop(
+	ctx context.Context,
+	logger logr.Logger,
+	id grpcauth.Identity,
+	req *agentpb.CloudRequest,
+	box *mailbox,
+) *agentpb.CloudResponse {
+	if refused := s.admitCloudRequest(id, req); refused != nil {
+		return refused
+	}
+	go func() {
+		// Not ctx: a renewal ends this stream, and the stream after it
+		// sends the answer. Each of these verbs bounds its own wait.
+		box.put(s.routeCloudRequest(context.WithoutCancel(ctx), logger, id, req))
+	}()
+	return nil
+}
+
+// admitCloudRequest spends one of the pod's tokens. It sits in front of
+// routeCloudRequest rather than in each verb, so a new verb cannot forget it;
+// unknown requests spend a token too.
+func (s *Server) admitCloudRequest(id grpcauth.Identity, req *agentpb.CloudRequest) *agentpb.CloudResponse {
 	if !s.requestRate.allow(id.PodUID, id.Role) {
 		return refuse(req.GetId(), agentpb.RequestError_RATE_LIMITED,
 			"this pod has asked more often than the operator will answer")
 	}
+	return nil
+}
 
+// routeCloudRequest hands an admitted request to the verb that answers it.
+//
+// An unknown request is refused rather than ignored: an agent waiting on an id
+// it will never hear about holds its caller until the deadline.
+func (s *Server) routeCloudRequest(
+	ctx context.Context,
+	logger logr.Logger,
+	id grpcauth.Identity,
+	req *agentpb.CloudRequest,
+) *agentpb.CloudResponse {
 	switch {
 	case req.GetConnect() != nil:
 		return s.answerConnect(ctx, logger, id, req.GetId(), req.GetConnect())
