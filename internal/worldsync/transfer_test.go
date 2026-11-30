@@ -17,6 +17,7 @@ limitations under the License.
 package worldsync
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -216,6 +217,42 @@ func TestDownloadFailsWhenAPackLacksAnEntry(t *testing.T) {
 	m.Files = append(m.Files, FileEntry{Path: "worlds/world/extra.dat", Size: 2, Object: m.Files[0].Object})
 	if err := Download(context.Background(), st, prefix, t.TempDir(), m, 2, -1); err == nil {
 		t.Fatal("a small entry missing from its pack went unnoticed")
+	}
+}
+
+func TestDownloadFailsWhenAPacksGzipTrailerIsWrong(t *testing.T) {
+	for name, corrupt := range map[string]func([]byte) []byte{
+		"bad CRC": func(b []byte) []byte {
+			b[len(b)-8] ^= 0xff
+			return b
+		},
+		"bad size": func(b []byte) []byte {
+			b[len(b)-4] ^= 0xff
+			return b
+		},
+		"trailing garbage": func(b []byte) []byte { return append(b, "not a gzip member"...) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := NewMemStore(time.Now)
+			ctx := context.Background()
+			data := t.TempDir()
+			writeFile(t, filepath.Join(data, "worlds/world/level.dat"), 3, time.Unix(1, 0))
+			m, _, err := UploadSnapshot(ctx, st, prefix, snapshotOf(t, data, nil, 1), nil, "", NewWorldID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key := prefix + m.Files[0].Object
+			b, _, err := readObject(ctx, st, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := st.Put(ctx, key, bytes.NewReader(corrupt(b)), PutCondition{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := Download(ctx, st, prefix, t.TempDir(), m, 2, -1); err == nil {
+				t.Fatal("a pack whose gzip trailer does not match went unnoticed")
+			}
+		})
 	}
 }
 

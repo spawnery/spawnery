@@ -288,7 +288,12 @@ func extractPack(ctx context.Context, st Store, key, dataDir string, want map[st
 			if placed != len(want) {
 				return fmt.Errorf("worldsync: %s holds %d of the %d files the manifest names", key, placed, len(want))
 			}
-			return nil
+			// tar stops at its end-of-archive blocks, before gzip has read
+			// the trailer whose CRC and size it checks.
+			if _, err := io.Copy(io.Discard, gz); err != nil {
+				return fmt.Errorf("worldsync: %s: %w", key, err)
+			}
+			return gz.Close()
 		}
 		if err != nil {
 			return err

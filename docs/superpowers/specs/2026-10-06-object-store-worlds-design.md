@@ -199,7 +199,8 @@ Under `<prefix>/<namespace>/<group>/<key>/`:
   generation in one gzipped tar, under a fresh random name per upload
   attempt. A writer that loses the manifest race thus never overwrites the
   winner's pack. A pack is always fetched whole, and a download fails when a
-  pack lacks an entry the manifest names.
+  pack lacks an entry the manifest names or its gzip trailer (CRC and size)
+  does not match what it holds.
 - `lease.json`: `{node, pod, renewedAt}`.
 
 A manifest is written last, with `If-Match` on the previous manifest's ETag
