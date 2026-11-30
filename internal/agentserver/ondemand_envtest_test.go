@@ -23,6 +23,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -105,6 +106,35 @@ func stopOverTheWire(
 }
 
 func makeOnDemandGroup(
+	t *testing.T, f *serverFixture, name string, maxInstances int32, opts ...func(*spawneryv1alpha1.ServerGroup),
+) {
+	t.Helper()
+	makeUnjudgedOnDemandGroup(t, f, name, maxInstances, opts...)
+	judge(t, f, name, metav1.Condition{
+		Type:   spawneryv1alpha1.ConditionAccepted,
+		Status: metav1.ConditionTrue,
+		Reason: spawneryv1alpha1.ReasonAccepted,
+	})
+}
+
+// judge publishes a verdict on the group's current generation as the ServerGroup
+// controller would; envtest runs none.
+func judge(t *testing.T, f *serverFixture, name string, conds ...metav1.Condition) {
+	t.Helper()
+	var g spawneryv1alpha1.ServerGroup
+	if err := f.c.Get(f.ctx, client.ObjectKey{Namespace: f.ns, Name: name}, &g); err != nil {
+		t.Fatalf("get group %s: %v", name, err)
+	}
+	g.Status.ObservedGeneration = g.Generation
+	for _, c := range conds {
+		meta.SetStatusCondition(&g.Status.Conditions, c)
+	}
+	if err := f.c.Status().Update(f.ctx, &g); err != nil {
+		t.Fatalf("judge group %s: %v", name, err)
+	}
+}
+
+func makeUnjudgedOnDemandGroup(
 	t *testing.T, f *serverFixture, name string, maxInstances int32, opts ...func(*spawneryv1alpha1.ServerGroup),
 ) {
 	t.Helper()
@@ -858,19 +888,126 @@ func TestStartWithMemberResourcesAndNoNetworkIsUnavailable(t *testing.T) {
 	}
 }
 
-func TestStartWithoutMemberResourcesStartsWithoutTheNetwork(t *testing.T) {
+func noServers(t *testing.T, f *serverFixture) {
+	t.Helper()
+	var servers spawneryv1alpha1.ServerList
+	if err := f.c.List(f.ctx, &servers, client.InNamespace(f.ns)); err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(servers.Items) != 0 {
+		t.Fatalf("%d servers exist after a refused start, want 0", len(servers.Items))
+	}
+}
+
+func TestStartOnAGroupThatIsNotAcceptedIsRefused(t *testing.T) {
 	f := newServerFixture(t)
-	makeOnDemandGroup(t, f, "private-servers", 2, func(g *spawneryv1alpha1.ServerGroup) {
-		g.Spec.NetworkRef.Name = "no-such-network"
+	makeOnDemandGroup(t, f, "private-servers", 2)
+	judge(t, f, "private-servers", metav1.Condition{
+		Type:    spawneryv1alpha1.ConditionAccepted,
+		Status:  metav1.ConditionFalse,
+		Reason:  spawneryv1alpha1.ReasonSchedulingNotAllowed,
+		Message: `toleration key "node-role.kubernetes.io/control-plane" is not allowed`,
 	})
 	pod := f.proxyPod("gateway-aaaa")
 
 	resp := startOverTheWire(t, f, pod, "private-servers", "c0ffee")
-	if resp.GetError() != nil {
-		t.Fatalf("refused: %s", resp.GetError().GetMessage())
+	wantReason(t, resp, agentpb.RequestError_REFUSED)
+	if msg := resp.GetError().GetMessage(); !strings.Contains(msg, spawneryv1alpha1.ReasonSchedulingNotAllowed) ||
+		!strings.Contains(msg, "node-role.kubernetes.io/control-plane") {
+		t.Errorf("message = %q, want the group's own reason and message", msg)
 	}
-	if srv := member(t, f, "private-servers-c0ffee"); srv.Spec.Resources != nil {
-		t.Errorf("spec.resources = %v, want unset", srv.Spec.Resources)
+	noServers(t, f)
+}
+
+func TestStartOnAGroupNotJudgedYetIsUnavailable(t *testing.T) {
+	f := newServerFixture(t)
+	makeUnjudgedOnDemandGroup(t, f, "private-servers", 2)
+	pod := f.proxyPod("gateway-aaaa")
+
+	wantReason(t, startOverTheWire(t, f, pod, "private-servers", "c0ffee"), agentpb.RequestError_UNAVAILABLE)
+	noServers(t, f)
+}
+
+// The verdict on the previous spec says nothing about the edit: it may be the
+// one that adds a toleration the Network forbids.
+func TestStartAfterAnEditNotJudgedYetIsUnavailable(t *testing.T) {
+	f := newServerFixture(t)
+	makeOnDemandGroup(t, f, "private-servers", 2)
+	var g spawneryv1alpha1.ServerGroup
+	if err := f.c.Get(f.ctx, client.ObjectKey{Namespace: f.ns, Name: "private-servers"}, &g); err != nil {
+		t.Fatalf("get group: %v", err)
+	}
+	patch := client.MergeFrom(g.DeepCopy())
+	g.Spec.Scheduling = &spawneryv1alpha1.Scheduling{Tolerations: []corev1.Toleration{{
+		Key: "node-role.kubernetes.io/control-plane", Operator: corev1.TolerationOpExists,
+	}}}
+	if err := f.c.Patch(f.ctx, &g, patch); err != nil {
+		t.Fatalf("edit the group: %v", err)
+	}
+	pod := f.proxyPod("gateway-aaaa")
+
+	wantReason(t, startOverTheWire(t, f, pod, "private-servers", "c0ffee"), agentpb.RequestError_UNAVAILABLE)
+	noServers(t, f)
+}
+
+func TestStartOnAGroupWhoseNetworkIsMissingIsUnavailable(t *testing.T) {
+	f := newServerFixture(t)
+	makeOnDemandGroup(t, f, "private-servers", 2, func(g *spawneryv1alpha1.ServerGroup) {
+		g.Spec.NetworkRef.Name = "no-such-network"
+	})
+	judge(t, f, "private-servers", metav1.Condition{
+		Type:    spawneryv1alpha1.ConditionAccepted,
+		Status:  metav1.ConditionFalse,
+		Reason:  spawneryv1alpha1.ReasonNetworkNotFound,
+		Message: `network "no-such-network" does not exist in this namespace`,
+	})
+	pod := f.proxyPod("gateway-aaaa")
+
+	wantReason(t, startOverTheWire(t, f, pod, "private-servers", "c0ffee"), agentpb.RequestError_UNAVAILABLE)
+	noServers(t, f)
+}
+
+// The ConfigMap every member mounts by name would be someone else's.
+func TestStartOnAGroupWhoseConfigMapIsNotItsOwnIsRefused(t *testing.T) {
+	f := newServerFixture(t)
+	makeOnDemandGroup(t, f, "private-servers", 2)
+	judge(t, f, "private-servers", metav1.Condition{
+		Type:    spawneryv1alpha1.ConditionDegraded,
+		Status:  metav1.ConditionTrue,
+		Reason:  spawneryv1alpha1.ReasonConfigMapNotOurs,
+		Message: "ConfigMap private-servers-config exists and is not owned by this group",
+	})
+	pod := f.proxyPod("gateway-aaaa")
+
+	resp := startOverTheWire(t, f, pod, "private-servers", "c0ffee")
+	wantReason(t, resp, agentpb.RequestError_REFUSED)
+	if msg := resp.GetError().GetMessage(); !strings.Contains(msg, spawneryv1alpha1.ReasonConfigMapNotOurs) {
+		t.Errorf("message = %q, want the reason %s", msg, spawneryv1alpha1.ReasonConfigMapNotOurs)
+	}
+	noServers(t, f)
+}
+
+// Only a create waits for the verdict: a second press on a running member is
+// still told it runs.
+func TestStartOfARunningMemberOfARefusedGroupIsStillAnswered(t *testing.T) {
+	f := newServerFixture(t)
+	makeOnDemandGroup(t, f, "private-servers", 2)
+	pod := f.proxyPod("gateway-aaaa")
+	if resp := startOverTheWire(t, f, pod, "private-servers", "c0ffee"); resp.GetError() != nil {
+		t.Fatalf("the first start was refused: %s", resp.GetError().GetMessage())
+	}
+	judge(t, f, "private-servers", metav1.Condition{
+		Type:   spawneryv1alpha1.ConditionAccepted,
+		Status: metav1.ConditionFalse,
+		Reason: spawneryv1alpha1.ReasonSchedulingNotAllowed,
+	})
+
+	resp := startOverTheWire(t, f, pod, "private-servers", "c0ffee")
+	if resp.GetError() != nil {
+		t.Fatalf("the second start was refused: %s", resp.GetError().GetMessage())
+	}
+	if !resp.GetStartServer().GetAlreadyRunning() {
+		t.Fatal("already_running is false on the second start")
 	}
 }
 

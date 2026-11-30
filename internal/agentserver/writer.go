@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/admission"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/boost"
 	"github.com/spawnery/spawnery/internal/instance"
@@ -419,7 +420,9 @@ func (w KubeWriter) StopBoosts(ctx context.Context, namespace, group string) (in
 //
 // req is resolved after a running member is answered, so a second press
 // never fails on it, and before the ceiling, so a value the group never
-// allows is refused as such even when the group is full.
+// allows is refused as such even when the group is full. The group's
+// admission, too, is checked after a running member is answered: it gates a
+// create, not an answer.
 func (w KubeWriter) StartServer(
 	ctx context.Context, namespace, group, key string, req *agentpb.StartResources,
 ) (StartedServer, error) {
@@ -502,6 +505,9 @@ func (w KubeWriter) StartServer(
 	}
 	if g.Spec.MaxInstances == nil {
 		return StartedServer{}, ErrNoCeiling
+	}
+	if err := admission.Check(&g); err != nil {
+		return StartedServer{}, err
 	}
 	if int32(live) >= *g.Spec.MaxInstances {
 		if going > 0 {
