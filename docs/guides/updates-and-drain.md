@@ -151,6 +151,10 @@ Two takedowns do not wait. Lowering `replicas` takes the highest surplus
 ordinal down whether or not it has players, because lowering it is an
 explicit instruction. A node that is leaving takes its servers with it.
 
+A [held](#taking-a-retirement-back) ordinal is skipped by every takedown
+above except the node's: the stale ones and the surplus ones around it are
+still taken down, highest first.
+
 While every stale ordinal is occupied, the group is waiting for players and
 holds up no later stage. `Progressing` says so:
 
@@ -510,6 +514,21 @@ removed automatically: a rolling update leaves it on its old generation, and
 neither scale-down nor a lowered `maxReplicas` deletes it. It stays until it
 ends by itself, and it does not keep the group's changeover open. A node drain
 still moves it, and a `retire` still retires it.
+
+On a persistent group the same holds for each takedown of an ordinal: a held
+ordinal is not replaced when the spec changes, not taken down when `replicas`
+drops below it, and not restarted to finish a claim resize. `Progressing`
+names it for as long as it keeps the group from where it would be:
+
+```text
+AtDesiredState: every server not held is of the group's current spec and ready; spec.hold keeps survival-0 from being replaced or removed
+```
+
+To let it go, `retire` it again: once it is empty, the group recreates the
+ordinal from the current spec, or leaves it gone if it is above `replicas`.
+Deleting its `Server` does the same at once and moves its players off. The
+hold belongs to that `Server` and does not carry over to the one that
+replaces it.
 
 ## What actually makes a group roll
 
