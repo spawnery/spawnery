@@ -91,7 +91,7 @@ What comes back, by reason:
 | `stopServer` | `NOT_FOUND` | no such server, including a stop that was carried out a moment ago. |
 | `deleteServer` | `REFUSED` | the group is not `OnDemand`, the key is not a label, a claim of that name was not made by this operator for that group, or the world predates the key label (only an admin can delete it). |
 | `deleteServer` | `NOT_FOUND` | no such group, or the key has neither a server nor a world, including a delete that finished a moment ago. |
-| `startServer` | `UNAVAILABLE` | also: the key's world is still being deleted, the group's Network does not exist or is not accepted yet, or the operator has not yet judged the group's current spec (just after it was created or edited). |
+| `startServer` | `UNAVAILABLE` | also: the key's world is still being deleted, the group's Network does not exist or is not accepted yet, the operator has not yet judged the group's current spec (just after it was created or edited), or the operator has not confirmed lately that it leads, as happens for a moment after a failover. |
 | `startServer` | `REFUSED` | also: the group is not accepted, for a reason other than its Network (a claim the operator may not mount, scheduling the Network does not allow), or a ConfigMap at the group's rendered name is not the group's. The message carries the group's own reason. |
 | `restorePoints`, `listRestorePoints`, `restoreWorld` | `NOT_FOUND` | no such group, or the key has no world; for `restoreWorld` also a generation the world does not keep, unless the request repeats a restore that already went through. |
 | `restorePoints`, `listRestorePoints`, `restoreWorld` | `REFUSED` | the group is not `OnDemand`, keeps its worlds on claims, the key is one no name can be built from, or the operator runs without world sync. |
@@ -165,6 +165,13 @@ one waiting to be swept do not count against it, and a member that is draining
 does, because it still exists. `0` is legal and closes the group: new starts
 are refused and every world stays where it is, which is the state an incident
 wants and a deletion would not give.
+
+The ceiling holds when starts arrive together. The operator counts a group's
+members and creates the new one under a lock per group, and it reads the count
+from the API server, since its cache can miss a member created a moment ago. A
+burst of starts from several proxies stops at `maxInstances`, and a start right
+after another counts the member that one created. Starts in different groups
+do not wait for each other.
 
 A `Failed` member keeps its Server object, but not its pod, unless players are
 still on it: the pod holds the world, through its claim or its lease in the

@@ -501,6 +501,22 @@ func main() {
 		}
 	}
 
+	// Without leader election there is no Lease to read, and the guard would
+	// stop the manager.
+	var guard *leaseguard.Guard
+	if leaderElect {
+		hostname, err := os.Hostname()
+		if err != nil {
+			setupLog.Error(err, "the lease guard needs the hostname")
+			os.Exit(1)
+		}
+		guard = leaseGuard(directClient, operatorNamespace, hostname)
+		if err := mgr.Add(guard); err != nil {
+			setupLog.Error(err, "unable to add the lease guard")
+			os.Exit(1)
+		}
+	}
+
 	agentServer := agentserver.New(agentserver.Options{
 		Addr:     agentBindAddress,
 		Provider: provider,
@@ -515,7 +531,10 @@ func main() {
 		Proxies: proxies,
 		Servers: servers,
 		State:   state,
-		Writer:  agentserver.KubeWriter{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Clock: time.Now, Worlds: worlds, History: history},
+		Writer: agentserver.KubeWriter{
+			Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Clock: time.Now,
+			Worlds: worlds, History: history, Lease: guard,
+		},
 		Status: netstatus.Source{
 			Reader:  mgr.GetClient(),
 			Agents:  registry,
@@ -544,22 +563,6 @@ func main() {
 		}
 		if err := mgr.Add(agentPublisher(directClient, operatorNamespace, pod, agentServer.Serving(), leaderElect)); err != nil {
 			setupLog.Error(err, "unable to add the agent endpoint publisher")
-			os.Exit(1)
-		}
-	}
-
-	// Without leader election there is no Lease to read, and the guard would
-	// stop the manager.
-	var guard *leaseguard.Guard
-	if leaderElect {
-		hostname, err := os.Hostname()
-		if err != nil {
-			setupLog.Error(err, "the lease guard needs the hostname")
-			os.Exit(1)
-		}
-		guard = leaseGuard(directClient, operatorNamespace, hostname)
-		if err := mgr.Add(guard); err != nil {
-			setupLog.Error(err, "unable to add the lease guard")
 			os.Exit(1)
 		}
 	}
