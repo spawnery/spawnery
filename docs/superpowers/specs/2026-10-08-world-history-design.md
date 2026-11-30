@@ -21,7 +21,7 @@ network's plugin.
 
 Files of 64 KiB and more are stored once per content under
 `objects/<sha256>`. A snapshot uploads only the files whose content changed.
-Smaller files travel in one pack per generation, and an unchanged small file
+Smaller files travel in the generation's packs, and an unchanged small file
 keeps pointing at the pack it came in. A generation that is kept therefore
 costs what its upload cost and nothing more. What changes is only that its
 objects are no longer deleted when the next generation commits.
@@ -164,7 +164,7 @@ Per group, written by the operator:
 
 `UploadSnapshot` keeps its order and gains two steps:
 
-1. Objects and the pack, as today.
+1. Objects and the packs, as today.
 2. New: if the group's policy, as last read (Section 4.3), keeps more
    than the current generation,
    put the previous manifest's bytes at its history key, `If-None-Match`. A

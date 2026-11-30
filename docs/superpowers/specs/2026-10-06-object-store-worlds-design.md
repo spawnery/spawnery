@@ -187,7 +187,8 @@ Under `<prefix>/<namespace>/<group>/<key>/`:
 
 - `manifest.json`: the world as of one generation:
   `{worldId, generation, files: [{path, size, mode, mtime, object}]}`, where
-  `object` names either an object by content or the generation's pack.
+  `object` names either an object by content or one of the generation's
+  packs.
   `worldId` is random and set at the first upload. A world deleted and
   started again under the same key gets a new one, so no node mistakes an
   old cache for it.
@@ -195,15 +196,19 @@ Under `<prefix>/<namespace>/<group>/<key>/`:
   Region files are already compressed and are stored as they are. The store
   bills at least 64 kB per object, so smaller ones would cost more than they
   hold. An object that already exists (`HEAD`) is not uploaded again.
-- `packs/<generation>-<16 hex>.tar.gz`: every smaller file of that
-  generation in one gzipped tar, under a fresh random name per upload
-  attempt. A writer that loses the manifest race thus never overwrites the
-  winner's pack. A pack is always fetched whole, and a download fails when a
-  pack lacks an entry the manifest names.
+- `packs/<generation>-<16 hex>.tar.gz`: the smaller files of that
+  generation, as gzipped tars of at most 8 MiB of tar each. Every pack gets
+  a fresh random name per upload attempt, so a writer that loses the
+  manifest race never overwrites the winner's packs. The node agent builds
+  a pack in memory and holds at most four at once, built or uploading,
+  across all its worlds. A game decides how much its small files add up
+  to; the cap keeps the agent's memory and the size of a single `PUT`
+  independent of that. A pack is always fetched whole, and a download
+  fails when a pack lacks an entry the manifest names.
 - `lease.json`: `{node, pod, renewedAt}`.
 
 A manifest is written last, with `If-Match` on the previous manifest's ETag
-(or `If-None-Match: *` for the first). Objects and the pack the previous
+(or `If-None-Match: *` for the first). Objects and packs the previous
 manifest named and the new one does not are deleted after the new manifest is
 in place. Objects and packs of an attempt that failed before its manifest
 stay until the world is deleted.

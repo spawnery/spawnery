@@ -267,7 +267,7 @@ deletes count in `spawnery_world_aged_objects_total`. The pass starts an
 hour after the operator, and only the leader runs it.
 
 A kept generation costs what its upload cost: the region files that changed
-and one pack of the small files. On a pregenerated world of about 2.75 GB,
+and the small files, in packs of up to 8 MiB. On a pregenerated world of about 2.75 GB,
 two players changed 8 region files (41.7 MB) within an hour; a member nobody
 played changed one file of 0.7 MB.
 
