@@ -1098,3 +1098,66 @@ func TestStartWithoutValuesLeavesAGroupWithoutMemberResourcesUnstamped(t *testin
 		t.Error("resources_understood is set on an answer to a start that carried no values")
 	}
 }
+
+func failedMember(t *testing.T, f *serverFixture, pod *corev1.Pod, group, key string) *spawneryv1alpha1.Server {
+	t.Helper()
+	if resp := startOverTheWire(t, f, pod, group, key); resp.GetError() != nil {
+		t.Fatalf("the first start of %s was refused: %s", key, resp.GetError().GetMessage())
+	}
+	srv := member(t, f, group+"-"+key)
+	setPhase(t, f, srv, phase.Failed)
+	return srv
+}
+
+// Its status is the only account of why the run failed.
+func stillFailed(t *testing.T, f *serverFixture, failed *spawneryv1alpha1.Server) {
+	t.Helper()
+	var srv spawneryv1alpha1.Server
+	if err := f.c.Get(f.ctx, client.ObjectKey{Namespace: f.ns, Name: failed.Name}, &srv); err != nil {
+		t.Fatalf("the failed member is gone after a refused start: %v", err)
+	}
+	if srv.UID != failed.UID || !srv.DeletionTimestamp.IsZero() || srv.Status.Phase != string(phase.Failed) {
+		t.Fatalf("the failed member was replaced or deleted by a refused start: uid %s -> %s, deleting %v, phase %q",
+			failed.UID, srv.UID, !srv.DeletionTimestamp.IsZero(), srv.Status.Phase)
+	}
+}
+
+func TestAStartOnAGroupNotAcceptedLeavesTheFailedMemberInPlace(t *testing.T) {
+	f := newServerFixture(t)
+	makeOnDemandGroup(t, f, "private-servers", 2)
+	pod := f.proxyPod("gateway-aaaa")
+	failed := failedMember(t, f, pod, "private-servers", "c0ffee")
+	judge(t, f, "private-servers", metav1.Condition{
+		Type:   spawneryv1alpha1.ConditionAccepted,
+		Status: metav1.ConditionFalse,
+		Reason: spawneryv1alpha1.ReasonSchedulingNotAllowed,
+	})
+
+	wantReason(t, startOverTheWire(t, f, pod, "private-servers", "c0ffee"), agentpb.RequestError_REFUSED)
+	stillFailed(t, f, failed)
+}
+
+func TestAStartOnAFullGroupLeavesTheFailedMemberInPlace(t *testing.T) {
+	f := newServerFixture(t)
+	makeOnDemandGroup(t, f, "private-servers", 1)
+	pod := f.proxyPod("gateway-aaaa")
+	failed := failedMember(t, f, pod, "private-servers", "two")
+	if resp := startOverTheWire(t, f, pod, "private-servers", "one"); resp.GetError() != nil {
+		t.Fatalf("the start of one was refused: %s", resp.GetError().GetMessage())
+	}
+
+	wantReason(t, startOverTheWire(t, f, pod, "private-servers", "two"), agentpb.RequestError_REFUSED)
+	stillFailed(t, f, failed)
+}
+
+func TestAStartAboveMaxLeavesTheFailedMemberInPlace(t *testing.T) {
+	f := newServerFixture(t)
+	makeProductionNetwork(t, f)
+	makeOnDemandGroup(t, f, "private-servers", 2, withMaxMemory("16Gi"))
+	pod := f.proxyPod("gateway-aaaa")
+	failed := failedMember(t, f, pod, "private-servers", "c0ffee")
+
+	wantReason(t, startWithResourcesOverTheWire(t, f, pod, "private-servers", "c0ffee",
+		&agentpb.StartResources{MemoryLimit: "32Gi"}), agentpb.RequestError_REFUSED)
+	stillFailed(t, f, failed)
+}
