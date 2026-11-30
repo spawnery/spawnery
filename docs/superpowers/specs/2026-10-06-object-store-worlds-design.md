@@ -364,6 +364,11 @@ mounts of running pods are kernel mounts in the kubelet's directory and
 survive the node agent's restart; the DaemonSet mounts the kubelet's pod
 directory and its own root with `Bidirectional` propagation for that reason.
 
+On `SIGTERM` the node agent finishes the CSI calls it is answering, cancels
+the uploads in flight, and waits up to 20 s, inside the DaemonSet's 30 s
+grace, for every loop and upload worker to record where it stopped before
+it exits.
+
 ### 4.7 What the node agent trusts
 
 The data directory is writable by the pod, and the node agent runs as root.
