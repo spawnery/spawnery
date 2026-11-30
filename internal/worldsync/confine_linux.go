@@ -361,10 +361,21 @@ func worldOutside(root string, keep, replace prune.Keep) (string, error) {
 func worldOutsideIn(root string, fd int, parts []string, keep, replace prune.Keep) (string, error) {
 	d := os.NewFile(uintptr(fd), root)
 	defer func() { _ = d.Close() }()
-	names, err := d.Readdirnames(-1)
-	if err != nil {
-		return "", err
+	for {
+		names, err := d.Readdirnames(readdirBatch)
+		if errors.Is(err, io.EOF) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if found, err := worldOutsideAmong(root, fd, parts, names, keep, replace); found != "" || err != nil {
+			return found, err
+		}
 	}
+}
+
+func worldOutsideAmong(root string, fd int, parts, names []string, keep, replace prune.Keep) (string, error) {
 	for _, name := range names {
 		if len(parts) == 0 && name == prune.ControlDir {
 			continue
@@ -422,10 +433,21 @@ func holdsWorldAt(root string, dir int, child []string, isDir bool) (bool, error
 	}
 	d := os.NewFile(uintptr(fd), filepath.Join(root, filepath.Join(child...)))
 	defer func() { _ = d.Close() }()
-	names, err := d.Readdirnames(-1)
-	if err != nil {
-		return false, err
+	for {
+		names, err := d.Readdirnames(readdirBatch)
+		if errors.Is(err, io.EOF) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if world, err := holdsWorldAmong(root, fd, child, names); world || err != nil {
+			return world, err
+		}
 	}
+}
+
+func holdsWorldAmong(root string, fd int, child, names []string) (bool, error) {
 	for _, n := range names {
 		var st unix.Stat_t
 		if err := unix.Fstatat(fd, n, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {

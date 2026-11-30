@@ -19,6 +19,7 @@ package worldsync
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -133,6 +134,14 @@ func decodeListing[E listed](r io.Reader, maxFiles int, v any, add func(E)) erro
 		if _, err := dec.Token(); err != nil {
 			return err
 		}
+	}
+	// More is false at the end of the input as well as at the closing brace.
+	if tok, err := dec.Token(); errors.Is(err, io.EOF) {
+		return io.ErrUnexpectedEOF
+	} else if err != nil {
+		return err
+	} else if tok != json.Delim('}') {
+		return fmt.Errorf("want the end of the object, got %v", tok)
 	}
 	b, err := json.Marshal(rest)
 	if err != nil {

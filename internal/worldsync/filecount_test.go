@@ -29,6 +29,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spawnery/spawnery/internal/prune"
 )
 
 func fillPlayers(t *testing.T, data string, from, to int) {
@@ -73,6 +75,54 @@ func TestAScanReadsALargeDirectoryInBatches(t *testing.T) {
 	}
 	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 256<<10 {
 		t.Fatalf("a scan that stops after 10 files allocated %d bytes in a directory of 10000", alloc)
+	}
+}
+
+// The check stops at the first world entry, so what it allocates is what it
+// read before it: a directory without one is read whole either way.
+func fillRegions(t *testing.T, dir string, n int) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range n {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("r.%d.0.mca", i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func worldOutsideAllocates(t *testing.T, data string) uint64 {
+	t.Helper()
+	replace, err := prune.ParseReplace(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep := keepOf(t, "worlds/world")
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	rel, err := worldOutside(data, keep, replace)
+	runtime.ReadMemStats(&after)
+	if err != nil || rel == "" {
+		t.Fatalf("worldOutside = %q, %v, want a world outside keep", rel, err)
+	}
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+func TestTheKeepCheckReadsALargeUnkeptDirectoryInBatches(t *testing.T) {
+	data := t.TempDir()
+	fillRegions(t, data, 10_000)
+	if alloc := worldOutsideAllocates(t, data); alloc > 256<<10 {
+		t.Fatalf("a check that stops at the first world allocated %d bytes in a directory of 10000", alloc)
+	}
+}
+
+func TestTheKeepCheckReadsALargeDirectoryBelowAnUnkeptOneInBatches(t *testing.T) {
+	data := t.TempDir()
+	fillRegions(t, filepath.Join(data, "junk"), 10_000)
+	if alloc := worldOutsideAllocates(t, data); alloc > 256<<10 {
+		t.Fatalf("a check that stops at the first world allocated %d bytes in a directory of 10000", alloc)
 	}
 }
 
@@ -172,6 +222,29 @@ func TestAManifestOverTheLimitIsRefusedBeforeItIsReadWhole(t *testing.T) {
 	got, _, err := readManifestUpTo(ctx, st, "w/", 2000)
 	if err != nil || got.WorldID != "w1" || got.Generation != 4 || got.Taken != 7 || len(got.Files) != 2000 || got.Files[1999] != m.Files[1999] {
 		t.Fatalf("manifest at the limit = %q generation %d taken %d with %d files, %v", got.WorldID, got.Generation, got.Taken, len(got.Files), err)
+	}
+}
+
+func TestACutOffListingIsRefused(t *testing.T) {
+	const whole = `{"worldId":"w1","files":[{"path":"a","object":"o"},{"path":"b","object":"o"}]}`
+	var m Manifest
+	if err := decodeListing(strings.NewReader(whole), 0, &m, func(e FileEntry) { m.Files = append(m.Files, e) }); err != nil ||
+		m.WorldID != "w1" || len(m.Files) != 2 {
+		t.Fatalf("the whole listing = %q with %d files, %v", m.WorldID, len(m.Files), err)
+	}
+	for _, cut := range []string{
+		`{"worldId":"w1"`,
+		`{"worldId":"w1","files":[]`,
+		`{"files":[],"worldId":"w1"`,
+		`{"worldId":"w1","files":[`,
+		`{"worldId":"w1","files":[{"path":"a","object":"o"}`,
+		`{"worldId":"w1","files":[{"path":"a","object":"o"},`,
+		`{"worldId":"w1","files":[{"path":"a","object":"o"},{"path":"b"`,
+	} {
+		var m Manifest
+		if err := decodeListing(strings.NewReader(cut), 0, &m, func(FileEntry) {}); err == nil {
+			t.Errorf("%s decoded without error", cut)
+		}
 	}
 }
 
