@@ -405,11 +405,12 @@ func main() {
 	}
 
 	provider := certs.NewProvider(&certs.Store{
-		Client:    directClient,
-		Namespace: operatorNamespace,
-		Name:      certs.SecretName,
-		DNSNames:  certs.ServingDNSNames(podspec.AgentServiceName, operatorNamespace),
-		Clock:     time.Now,
+		Client:         directClient,
+		Namespace:      operatorNamespace,
+		Name:           certs.SecretName,
+		DNSNames:       certs.ServingDNSNames(podspec.AgentServiceName, operatorNamespace),
+		Clock:          time.Now,
+		WatchNamespace: watchNamespace,
 		// No cloudevent.Recorder: the operator's own namespace has no agents.
 		Recorder: mgr.GetEventRecorder("certs"),
 		// A CA rotation waits out the stream deadline before switching the

@@ -55,6 +55,10 @@ type Store struct {
 	DNSNames  []string
 	Clock     func() time.Time
 
+	// WatchNamespace is the operator's --namespace: the only namespace the
+	// rotation gate waits on. Empty means every namespace.
+	WatchNamespace string
+
 	// AgentSessionDeadline is the operator's --agent-session-deadline, half of
 	// the overlap window: after it every agent has reconnected and re-read the
 	// bundle. Zero makes a rotation refuse to time its window.
