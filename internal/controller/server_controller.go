@@ -35,6 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/admission"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/leaseguard"
 	"github.com/spawnery/spawnery/internal/netstate"
@@ -81,6 +82,10 @@ const ReasonWorldSyncOff = "WorldSyncOff"
 // ReasonServerKeyMissing marks a member of an ObjectStore group with an empty
 // world name: neither spec.key nor spec.ordinal.
 const ReasonServerKeyMissing = "ServerKeyMissing"
+
+// ReasonGroupNotAccepted marks a member of an OnDemand group whose current
+// spec the ServerGroup controller has refused or not judged yet.
+const ReasonGroupNotAccepted = "GroupNotAccepted"
 
 // These mirror the kubebuilder defaults on ServerGroupSpec, for a Server whose
 // group is gone. TestTheFallbackGroupCarriesEveryCrdDefault keeps them in step.
@@ -272,6 +277,17 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		setAccepted(srv, false, ReasonPodNameTerminating,
 			fmt.Sprintf("pod %q is still terminating; this server's own pod is created "+
 				"once that name is free", pod.Name))
+	}
+
+	// Only OnDemand: the other types' Servers come from the group's sizing pass,
+	// which creates them only when it accepts the spec and publishes that verdict
+	// after them, so this check would hold their pods back a resync.
+	if createPod && group.IsOnDemand() {
+		if err := admission.Check(group); err != nil {
+			setAccepted(srv, false, ReasonGroupNotAccepted,
+				fmt.Sprintf("server group %q: %v; no pod is created until the group is accepted", group.Name, err))
+			createPod = false
+		}
 	}
 
 	// The kubelet mounts the CA and the ServiceAccount at container start; a pod
