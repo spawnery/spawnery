@@ -53,6 +53,37 @@ func TestPeerLimiterAllowsABurstThenRefills(t *testing.T) {
 	}
 }
 
+// A stored bucket always holds less than PeerBurst, because it is written
+// after spending a token. Whether it has refilled since is a question of the
+// clock, and only a bucket still short at the moment of the sweep survives.
+func TestPeerLimiterSweepsBucketsThatHaveRefilledSinceTheirLastMiss(t *testing.T) {
+	now := time.Date(2026, 8, 17, 12, 0, 0, 0, time.UTC)
+	l := NewPeerLimiter(func() time.Time { return now })
+
+	for i := range maxBuckets - 1 {
+		if !l.allow(fmt.Sprintf("10.%d.%d.1", i/256, i%256)) {
+			t.Fatalf("idle peer %d was refused its first miss", i)
+		}
+	}
+	for range PeerBurst {
+		l.allow("10.255.0.1")
+	}
+
+	now = now.Add(PeerRefill)
+	if !l.allow("10.255.255.1") {
+		t.Fatal("a new peer was refused its first miss")
+	}
+
+	if got := len(l.buckets); got != 2 {
+		t.Errorf("%d buckets after the sweep, want 2: the %d idle peers refilled over %s "+
+			"and are indistinguishable from absent ones; the drained peer and the new one remain",
+			got, maxBuckets-1, PeerRefill)
+	}
+	if _, kept := l.buckets["10.255.0.1"]; !kept {
+		t.Error("the drained peer's bucket was swept; it holds one token of five and must keep its debt")
+	}
+}
+
 // Per-peer keying is what lets a fleet reconnect after an operator restart
 // without throttling itself. peerAddr's keying is covered by
 // TestTheRateLimitKeysOnThePodRatherThanTheConnection.

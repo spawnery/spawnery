@@ -38,6 +38,10 @@ type bucket struct {
 	last   time.Time
 }
 
+func (b bucket) refilled(now time.Time) float64 {
+	return min(PeerBurst, b.tokens+now.Sub(b.last).Seconds()/PeerRefill.Seconds())
+}
+
 // PeerLimiter is a token bucket per peer address, consulted only when the
 // review cache misses. A reconnect loop replays one token and hits the cache;
 // fresh tokens cannot be manufactured, as TokenReview is audience-bound.
@@ -64,11 +68,7 @@ func (l *PeerLimiter) allow(peer string) bool {
 	if !seen {
 		b = bucket{tokens: PeerBurst, last: now}
 	} else {
-		refilled := now.Sub(b.last).Seconds() / PeerRefill.Seconds()
-		b.tokens += refilled
-		if b.tokens > PeerBurst {
-			b.tokens = PeerBurst
-		}
+		b.tokens = b.refilled(now)
 		b.last = now
 	}
 
@@ -79,7 +79,7 @@ func (l *PeerLimiter) allow(peer string) bool {
 	b.tokens--
 
 	if len(l.buckets) >= maxBuckets {
-		l.evictFullLocked()
+		l.evictFullLocked(now)
 	}
 	l.buckets[peer] = b
 	return true
@@ -88,9 +88,11 @@ func (l *PeerLimiter) allow(peer string) bool {
 // evictFullLocked is deliberately no hard cap: with maxBuckets peers active the
 // map grows past it, because capping would refuse a legitimate agent to make
 // room for an attacker.
-func (l *PeerLimiter) evictFullLocked() {
+func (l *PeerLimiter) evictFullLocked(now time.Time) {
 	for key, b := range l.buckets {
-		if b.tokens >= PeerBurst {
+		// Refilled by now: a stored bucket was written after spending a token
+		// and never reaches PeerBurst as stored.
+		if b.refilled(now) >= PeerBurst {
 			delete(l.buckets, key)
 		}
 	}
