@@ -33,6 +33,13 @@ for it, and `spec.storage` and `spec.maxInstances` are required. A server exists
 only because a plugin asked for it, and it is one player's own. `Ephemeral`
 groups answer *how many*; this one answers *which*.
 
+The group's `Accepted` condition gates every start as it gates an `Ephemeral`
+group's sizing. While it is `False`, or has not yet been published for the
+group's current generation, no member is created, and a member created by
+other means gets no pod: its own `Accepted` condition says
+`GroupNotAccepted` and quotes the group's reason. A member already running
+keeps running.
+
 A `spec.joinPermission` on an on-demand group is checked by the proxies only: a member's server does not see its own group.
 
 ## Asking for one
@@ -84,7 +91,8 @@ What comes back, by reason:
 | `stopServer` | `NOT_FOUND` | no such server, including a stop that was carried out a moment ago. |
 | `deleteServer` | `REFUSED` | the group is not `OnDemand`, the key is not a label, a claim of that name was not made by this operator for that group, or the world predates the key label (only an admin can delete it). |
 | `deleteServer` | `NOT_FOUND` | no such group, or the key has neither a server nor a world, including a delete that finished a moment ago. |
-| `startServer` | `UNAVAILABLE` | also: the key's world is still being deleted, or the group has `spec.memberResources` and its Network does not exist yet. |
+| `startServer` | `UNAVAILABLE` | also: the key's world is still being deleted, the group's Network does not exist or is not accepted yet, or the operator has not yet judged the group's current spec (just after it was created or edited). |
+| `startServer` | `REFUSED` | also: the group is not accepted, for a reason other than its Network (a claim the operator may not mount, scheduling the Network does not allow), or a ConfigMap at the group's rendered name is not the group's. The message carries the group's own reason. |
 | `restorePoints`, `listRestorePoints`, `restoreWorld` | `NOT_FOUND` | no such group, or the key has no world; for `restoreWorld` also a generation the world does not keep, unless the request repeats a restore that already went through. |
 | `restorePoints`, `listRestorePoints`, `restoreWorld` | `REFUSED` | the group is not `OnDemand`, keeps its worlds on claims, the key is one no name can be built from, or the operator runs without world sync. |
 | `restorePoints`, `listRestorePoints`, `restoreWorld` | `UNAVAILABLE` | the operator could not read the bucket just now. Ask again. |
