@@ -215,17 +215,19 @@ jobs:
       - name: Commit the pins and number the release
         id: commit
         if: steps.pins.outputs.moved == 'true'
+        env:
+          SUMMARY: ${{ steps.pins.outputs.summary }}
         run: |
           set -euo pipefail
           git switch -c "$BRANCH"
           git add nix/paper.nix nix/purpur.nix nix/canvas.nix
-          git commit -q -m "fix(images): ${{ steps.pins.outputs.summary }}"
+          git commit -q -m "fix(images): $SUMMARY"
 
           nix develop -c hack/image-version-bump.sh
           nix develop -c make image-tag-lint
           version="$(nix eval --raw .#agents.version)"
           if ! git diff --quiet; then
-            git commit -q -a -m "chore: ${version}, game images on ${{ steps.pins.outputs.summary }}"
+            git commit -q -a -m "chore: ${version}, game images on $SUMMARY"
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
 

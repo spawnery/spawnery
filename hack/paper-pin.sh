@@ -22,6 +22,13 @@ API="https://fill.papermc.io/v3/projects/paper"
 
 fail() { echo "paper-pin: $*" >&2; exit 1; }
 
+# What the API and the jar say ends up in sed replacements, the nix file and
+# pin-bump.yml's commit messages, so nothing is used before it has its shape.
+want() { [[ "$2" =~ $3 ]] || fail "refusing $1 ${2@Q}: it does not match $3"; }
+build_re='^[0-9]+$'
+version_re='^[0-9]+(\.[0-9]+)+(-[a-z0-9]+)*$'
+sha256_re='^[0-9a-f]{64}$'
+
 # jar rather than unzip: the dev shell has a JDK and no unzip.
 for tool in curl jq nix jar python3; do
 	command -v "$tool" >/dev/null || fail "$tool is not on PATH; run this inside nix develop"
@@ -35,6 +42,7 @@ current_build="$(sed -n 's/^  paperBuild = "\(.*\)";$/\1/p' "$NIX_FILE")"
 	fail "could not read paperVersion/paperBuild out of $NIX_FILE"
 
 version="${1:-$current_version}"
+want "Minecraft version" "$version" "$version_re"
 build="${2:-}"
 if [ -z "$build" ]; then
 	# STABLE when there is one; a version PaperMC never promoted has only BETA.
@@ -44,12 +52,15 @@ if [ -z "$build" ]; then
 	[ -n "$build" ] && [ "$build" != "null" ] ||
 		fail "no STABLE or BETA build found for Paper $version"
 fi
+want "build number" "$build" "$build_re"
 
 meta="$(curl -fsS "$API/versions/$version/builds/$build")" ||
 	fail "no such build: Paper $version build $build"
 jar_url="$(jq -r '.downloads["server:default"].url' <<<"$meta")"
 jar_sha="$(jq -r '.downloads["server:default"].checksums.sha256' <<<"$meta")"
 [ -n "$jar_url" ] && [ "$jar_url" != "null" ] || fail "the API gave no server:default download"
+want "download URL" "$jar_url" "^https://fill-data\.papermc\.io/v1/objects/[0-9a-f]{64}/paper-${version//./\\.}-$build\.jar$"
+want "jar checksum" "$jar_sha" "$sha256_re"
 
 # The hash the API stated, converted, not one recomputed from received bytes.
 sri() { nix --extra-experimental-features 'nix-command flakes' hash convert --hash-algo sha256 --to sri "$1"; }
@@ -71,6 +82,8 @@ mojang_sha="$(awk '{print $1}' <<<"$context")"
 mojang_url="$(awk '{print $2}' <<<"$context")"
 [ -n "$mojang_sha" ] && [ -n "$mojang_url" ] ||
 	fail "could not parse download-context: $context"
+want "Mojang jar checksum" "$mojang_sha" "$sha256_re"
+want "Mojang jar URL" "$mojang_url" '^https://piston-data\.mojang\.com/v1/objects/[0-9a-f]{40}/server\.jar$'
 mojang_hash="$(sri "$mojang_sha")"
 
 cat <<REPORT

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Stands in for curl in the pin script tests: answers a URL with the file
+# $FAKE_WEB/<url with every unsafe character as _>, and fails like curl -f
+# for any other.
+set -euo pipefail
+
+: "${FAKE_WEB:?FAKE_WEB names the directory of canned answers}"
+
+out="" url=""
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	-o) out="$2"; shift 2 ;;
+	-*) shift ;;
+	*) url="$1"; shift ;;
+	esac
+done
+
+file="$FAKE_WEB/$(printf '%s' "$url" | sed 's|[^A-Za-z0-9._-]|_|g')"
+if [ ! -f "$file" ]; then
+	echo "curl: (22) The requested URL returned error: 404 ($url)" >&2
+	exit 22
+fi
+if [ -n "$out" ]; then
+	cp "$file" "$out"
+else
+	cat "$file"
+fi

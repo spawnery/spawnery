@@ -23,6 +23,10 @@ API="https://api.purpurmc.org/v2/purpur"
 
 fail() { echo "purpur-pin: $*" >&2; exit 1; }
 
+# What the API says ends up in sed replacements, the nix file and
+# pin-bump.yml's commit messages, so nothing is used before it has its shape.
+want() { [[ "$2" =~ $3 ]] || fail "refusing $1 ${2@Q}: it does not match $3"; }
+
 for tool in curl jq nix md5sum sha256sum; do
 	command -v "$tool" >/dev/null || fail "$tool is not on PATH; run this inside nix develop"
 done
@@ -35,18 +39,21 @@ current_build="$(sed -n 's/^  purpurBuild = "\(.*\)";$/\1/p' "$NIX_FILE")"
 	fail "could not read purpurVersion/purpurBuild out of $NIX_FILE"
 
 version="${1:-$current_version}"
+want "Minecraft version" "$version" '^[0-9]+(\.[0-9]+)+(-[a-z0-9]+)*$'
 build="${2:-}"
 if [ -z "$build" ]; then
 	build="$(curl -fsS "$API/$version" | jq -r '.builds.latest')"
 	[ -n "$build" ] && [ "$build" != "null" ] ||
 		fail "no builds listed for Purpur $version"
 fi
+want "build number" "$build" '^[0-9]+$'
 
 meta="$(curl -fsS "$API/$version/$build")" || fail "no such build: Purpur $version build $build"
 result="$(jq -r '.result' <<<"$meta")"
 [ "$result" = "SUCCESS" ] || fail "Purpur $version build $build is $result, not SUCCESS"
 want_md5="$(jq -r '.md5' <<<"$meta")"
 [ -n "$want_md5" ] && [ "$want_md5" != "null" ] || fail "the API stated no md5 for that build"
+want "md5" "$want_md5" '^[0-9a-f]{32}$'
 
 jar_url="$API/$version/$build/download"
 

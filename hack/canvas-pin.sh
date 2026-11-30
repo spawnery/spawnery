@@ -27,6 +27,11 @@ API="${API:-https://canvasmc.io/api/v2/builds?project=canvas}"
 
 fail() { echo "canvas-pin: $*" >&2; exit 1; }
 
+# What the API says ends up in sed replacements, the nix file and
+# pin-bump.yml's commit messages, so nothing is used before it has its shape.
+want() { [[ "$2" =~ $3 ]] || fail "refusing $1 ${2@Q}: it does not match $3"; }
+build_re='^[0-9]+$'
+
 for tool in curl jq nix jar sha256sum; do
 	command -v "$tool" >/dev/null || fail "$tool is not on PATH; run this inside nix develop"
 done
@@ -38,7 +43,9 @@ current_build="$(sed -n 's/^  canvasBuild = "\(.*\)";$/\1/p' "$NIX_FILE")"
 	fail "could not read canvasVersion/canvasBuild out of $NIX_FILE"
 
 version="${1:-$current_version}"
+want "Minecraft version" "$version" '^[0-9]+(\.[0-9]+)+(-[a-z0-9]+)*$'
 build="${2:-}"
+[ -z "$build" ] || want "build number" "$build" "$build_re"
 
 listing="$(curl -fsSL "$API")" || fail "could not fetch $API"
 jq -e '.builds | type == "array"' <<<"$listing" >/dev/null ||
@@ -52,6 +59,7 @@ if [ -z "$build" ]; then
 		| sort_by(.buildNumber) | last // empty' <<<"$listing")"
 	[ -n "$meta" ] || fail "no successful stable build of Canvas $version in the API's listing"
 	build="$(jq -r '.buildNumber' <<<"$meta")"
+	want "build number" "$build" "$build_re"
 else
 	meta="$(jq -c --argjson b "$build" '.builds[] | select(.buildNumber == $b)' <<<"$listing")"
 	[ -n "$meta" ] || fail "no such build in the API's listing: Canvas build $build"
