@@ -75,6 +75,9 @@ func RestoreWorld(ctx context.Context, st Store, prefix string, generation int64
 	if _, err := st.Head(ctx, prefix+ManifestName); err != nil {
 		return Restored{}, err
 	}
+	if generation <= 0 {
+		return Restored{}, ErrNoGeneration
+	}
 	id := make([]byte, 8)
 	if _, err := rand.Read(id); err != nil {
 		return Restored{}, err
