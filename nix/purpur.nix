@@ -11,11 +11,11 @@
 # what freezes the input.
 rec {
   purpurVersion = "26.3";
-  purpurBuild = "2657";
+  purpurBuild = "2661";
 
   purpurJar = fetchurl {
     url = "https://api.purpurmc.org/v2/purpur/${purpurVersion}/${purpurBuild}/download";
-    hash = "sha256-hDi7v2qGXLUJfrE/VOAWwH2cEtKsp3jQGjvjoeY2uGI=";
+    hash = "sha256-JJe3dFgBB/8Lm8FP7YbocoIWL5lx/ao91oNjBLA9vMU=";
     # A stalled transfer from this host does not fail by itself. 10 KiB/s is the
     # rate at which the 55 MB jar still fits in a 90 minute CI job; fetchurl's
     # --retry resumes after curl gives up.
