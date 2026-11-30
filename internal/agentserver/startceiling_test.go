@@ -32,6 +32,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/grpcauth"
+	"github.com/spawnery/spawnery/internal/phase"
 )
 
 func ceilingGroup(ceiling int32) *spawneryv1alpha1.ServerGroup {
@@ -228,5 +229,30 @@ func TestAProcessUnsureItLeadsCreatesNoMember(t *testing.T) {
 	again, err := w.StartServer(ctx, "minecraft", "private-servers", "one", nil)
 	if err != nil || !again.AlreadyRunning {
 		t.Errorf("running member: %+v, err = %v, want it answered", again, err)
+	}
+}
+
+func TestAProcessUnsureItLeadsLeavesTheFailedMemberInPlace(t *testing.T) {
+	failed := &spawneryv1alpha1.Server{
+		ObjectMeta: metav1.ObjectMeta{Name: "private-servers-one", Namespace: "minecraft"},
+		Spec:       spawneryv1alpha1.ServerSpec{GroupRef: spawneryv1alpha1.ObjectRef{Name: "private-servers"}, Key: "one"},
+		Status:     spawneryv1alpha1.ServerStatus{Phase: string(phase.Failed)},
+	}
+	api := fakeClient(t, ceilingGroup(5), failed)
+	var before spawneryv1alpha1.Server
+	if err := api.Get(context.Background(), client.ObjectKeyFromObject(failed), &before); err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	w := KubeWriter{Client: api, Reader: api, Clock: time.Now, Lease: staleLease{}}
+
+	if _, err := w.StartServer(context.Background(), "minecraft", "private-servers", "one", nil); !errors.Is(err, ErrLeaseUnconfirmed) {
+		t.Fatalf("err = %v, want ErrLeaseUnconfirmed", err)
+	}
+	var after spawneryv1alpha1.Server
+	if err := api.Get(context.Background(), client.ObjectKeyFromObject(failed), &after); err != nil {
+		t.Fatalf("the failed member is gone: %v", err)
+	}
+	if after.UID != before.UID || after.Status.Phase != string(phase.Failed) {
+		t.Fatalf("the failed member was replaced: uid %s -> %s, phase %q", before.UID, after.UID, after.Status.Phase)
 	}
 }
