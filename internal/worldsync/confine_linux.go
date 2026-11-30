@@ -122,14 +122,14 @@ func openRegular(root, rel string) (*os.File, error) {
 	return os.NewFile(uintptr(fd), path), nil
 }
 
-func lstatAt(root, rel string) error {
+func lstatAt(root, rel string) (unix.Stat_t, error) {
+	var st unix.Stat_t
 	dir, name, err := parentOf(root, rel, false, -1)
 	if err != nil {
-		return err
+		return st, err
 	}
 	defer func() { _ = unix.Close(dir) }()
-	var st unix.Stat_t
-	return unix.Fstatat(dir, name, &st, unix.AT_SYMLINK_NOFOLLOW)
+	return st, unix.Fstatat(dir, name, &st, unix.AT_SYMLINK_NOFOLLOW)
 }
 
 // place writes r to root/rel through a temporary file beside it and renames

@@ -319,6 +319,36 @@ func TestACacheMissingAFileIsDownloadedAgain(t *testing.T) {
 	}
 }
 
+func TestACacheWhoseFileIsReachedOnlyThroughASymlinkedDirectoryIsDownloadedAgain(t *testing.T) {
+	h := newHarness(t)
+	target, _ := h.publish("a", w, "p1")
+	writeFile(t, filepath.Join(target, "worlds/world/level.dat"), 5, h.now)
+	writeFile(t, filepath.Join(target, "worlds/world/region/r.0.0.mca"), 7, h.now)
+	h.unpublish("a", target)
+	h.node("a").Settle(context.Background())
+
+	region := filepath.Join(h.node("a").dataDir(w), "worlds/world/region")
+	elsewhere := filepath.Join(t.TempDir(), "region")
+	if err := os.Rename(region, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(elsewhere, region); err != nil {
+		t.Fatal(err)
+	}
+	downloads := downloadsCounted(h.node("a"))
+	target2, err := h.publish("a", w, "p2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.waitFile(target2, ReadyFile)
+	if got := downloadsCounted(h.node("a")); got != downloads+1 {
+		t.Fatalf("downloads = %d, want %d: a file behind a symlinked directory counted as on disk", got, downloads+1)
+	}
+	if st, err := os.Lstat(region); err != nil || !st.IsDir() {
+		t.Fatalf("region = %v, %v; want the downloaded directory in place of the symlink", st, err)
+	}
+}
+
 func TestASnapshotRequestIsAnsweredAndUploaded(t *testing.T) {
 	h := newHarness(t)
 	target, _ := h.publish("a", w, "p1")

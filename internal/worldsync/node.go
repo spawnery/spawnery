@@ -312,7 +312,7 @@ func (n *Node) resumeControl(s *worldState) {
 		return
 	}
 	for _, f := range []string{ReadyFile, FailedFile} {
-		if err := lstatAt(n.dataDir(s.World), f); err == nil {
+		if _, err := lstatAt(n.dataDir(s.World), f); err == nil {
 			return
 		}
 	}
@@ -589,8 +589,8 @@ func (n *Node) copyIntact(s *worldState) bool {
 		return err == nil
 	}
 	for _, f := range s.Files {
-		st, err := os.Lstat(filepath.Join(data, filepath.FromSlash(f.Path)))
-		if err != nil || !st.Mode().IsRegular() || st.Size() != f.Size {
+		st, err := lstatAt(data, f.Path)
+		if err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Size != f.Size {
 			return false
 		}
 	}
