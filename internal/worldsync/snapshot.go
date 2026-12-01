@@ -32,9 +32,17 @@ import (
 	"github.com/spawnery/spawnery/internal/prune"
 )
 
-var ErrUnsettled = errors.New("worldsync: a file kept changing while it was copied")
+var (
+	ErrUnsettled    = errors.New("worldsync: a file kept changing while it was copied")
+	ErrTooManyFiles = errors.New("worldsync: too many files for one world")
+)
 
 const snapFile = "snapshot.json"
+
+const (
+	DefaultMaxFiles  = 100_000
+	pathBytesPerFile = 128
+)
 
 type LocalFile struct {
 	Path  string
@@ -60,10 +68,36 @@ type Snap struct {
 // copyHook runs after each copy, before the recheck; tests use it to change a file.
 var copyHook func(path string)
 
-func Scan(dir string, keep prune.Keep) ([]LocalFile, error) {
+// tally counts a world's files against max, and their paths against
+// pathBytesPerFile each; a max of 0 counts nothing.
+type tally struct {
+	max, files int
+	paths      int64
+}
+
+func (t *tally) add(path string) error {
+	if t.max <= 0 {
+		return nil
+	}
+	t.files++
+	t.paths += int64(len(path))
+	if t.files > t.max {
+		return fmt.Errorf("%w: more than %d", ErrTooManyFiles, t.max)
+	}
+	if limit := int64(t.max) * pathBytesPerFile; t.paths > limit {
+		return fmt.Errorf("%w: their paths take more than %d bytes", ErrTooManyFiles, limit)
+	}
+	return nil
+}
+
+func Scan(dir string, keep prune.Keep, maxFiles int) ([]LocalFile, error) {
 	var out []LocalFile
+	count := tally{max: maxFiles}
 	err := walkKept(dir, keep, func(_ int, _, rel string, st *unix.Stat_t) error {
 		if st.Mode&unix.S_IFMT == unix.S_IFREG && keep.Holds(rel) {
+			if err := count.add(rel); err != nil {
+				return err
+			}
 			out = append(out, LocalFile{Path: rel, Size: st.Size, Mode: uint32(st.Mode & 0o777), MTime: st.Mtim.Nano()})
 		}
 		return nil
@@ -130,8 +164,8 @@ func copyFile(in io.Reader, dst string) error {
 // TakeSnapshot copies what an upload needs out of dataDir into snapDir: every
 // file below PackBelow, and every larger file whose size or mtime differs
 // from base. Unchanged large files are carried over by reference.
-func TakeSnapshot(dataDir, snapDir string, keep prune.Keep, base []FileEntry, seq int64, taken time.Time) (Snap, error) {
-	files, err := Scan(dataDir, keep)
+func TakeSnapshot(dataDir, snapDir string, keep prune.Keep, base []FileEntry, seq int64, taken time.Time, maxFiles int) (Snap, error) {
+	files, err := Scan(dataDir, keep, maxFiles)
 	if err != nil {
 		return Snap{}, err
 	}
@@ -161,9 +195,18 @@ func TakeSnapshot(dataDir, snapDir string, keep prune.Keep, base []FileEntry, se
 	return s, nil
 }
 
-func ReadSnap(snapDir string) (Snap, error) {
+func ReadSnap(snapDir string, maxFiles int) (Snap, error) {
+	path := filepath.Join(snapDir, snapFile)
+	f, err := os.Open(path)
+	if err != nil {
+		return Snap{}, err
+	}
+	defer func() { _ = f.Close() }()
 	var s Snap
-	return s, readJSON(filepath.Join(snapDir, snapFile), &s)
+	if err := decodeListing(f, maxFiles, &s, func(e SnapFile) { s.Files = append(s.Files, e) }); err != nil {
+		return Snap{}, fmt.Errorf("decode %s: %w", path, err)
+	}
+	return s, nil
 }
 
 // writeJSON replaces path atomically.

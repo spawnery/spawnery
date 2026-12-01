@@ -59,7 +59,7 @@ func TestScanFindsOnlyKeptRegularFiles(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "logs/latest.log"), 5, now)
 	writeFile(t, filepath.Join(dir, prune.ControlDir, "ready"), 0, now)
 
-	files, err := Scan(dir, keepOf(t, "worlds/world"))
+	files, err := Scan(dir, keepOf(t, "worlds/world"), DefaultMaxFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestSnapshotCopiesChangedLargeFilesAndEverySmallOne(t *testing.T) {
 		{Path: "worlds/world/region/gone.mca", Size: PackBelow, MTime: then.UnixNano(), Object: "objects/bbb"},
 	}
 
-	s, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), base, 7, time.Unix(1_700_000_000, 0))
+	s, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), base, 7, time.Unix(1_700_000_000, 0), DefaultMaxFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestSnapshotCopiesChangedLargeFilesAndEverySmallOne(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(snap, "worlds/world/region/new.mca")); err != nil {
 		t.Errorf("the copy is not in the snapshot directory: %v", err)
 	}
-	again, err := ReadSnap(snap)
+	again, err := ReadSnap(snap, DefaultMaxFiles)
 	if err != nil || again.Seq != 7 || len(again.Files) != len(s.Files) {
 		t.Fatalf("ReadSnap = %+v, %v", again, err)
 	}
@@ -127,7 +127,7 @@ func TestSnapshotRefusesAFileThatNeverSettles(t *testing.T) {
 	}
 	t.Cleanup(func() { copyHook = nil })
 
-	if _, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0)); !errors.Is(err, ErrUnsettled) {
+	if _, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0), DefaultMaxFiles); !errors.Is(err, ErrUnsettled) {
 		t.Fatalf("err = %v, want ErrUnsettled", err)
 	}
 }
@@ -144,7 +144,7 @@ func TestAFileDeletedBeforeItsCopyIsLeftOut(t *testing.T) {
 	}
 	t.Cleanup(func() { copyHook = nil })
 
-	s, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0))
+	s, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0), DefaultMaxFiles)
 	if err != nil {
 		t.Fatalf("a deleted file failed the snapshot: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestAFileSwappedForAFIFOStillFailsTheSnapshot(t *testing.T) {
 	}
 	t.Cleanup(func() { copyHook = nil })
 
-	if _, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0)); err == nil {
+	if _, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0), DefaultMaxFiles); err == nil {
 		t.Fatal("a FIFO in place of a file passed the snapshot")
 	}
 }

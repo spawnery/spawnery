@@ -170,20 +170,12 @@ func entryObjects(ctx context.Context, st Store, entries []HistoryEntry, cache O
 	g.SetLimit(uploadParallel)
 	for _, e := range missing {
 		g.Go(func() error {
-			m, err := readHistoryEntry(gctx, st, e.Key)
+			objs, err := historyObjects(gctx, st, e.Key)
 			if errors.Is(err, ErrNotFound) {
 				return nil
 			}
 			if err != nil {
 				return err
-			}
-			seen := map[string]bool{}
-			var objs []string
-			for _, f := range m.Files {
-				if !seen[f.Object] {
-					seen[f.Object] = true
-					objs = append(objs, f.Object)
-				}
 			}
 			mu.Lock()
 			out[e.Key], cache[e.Key] = objs, objs

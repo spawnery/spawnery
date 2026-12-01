@@ -183,7 +183,7 @@ func TestASnapshotDoesNotFollowAParentDirectorySwappedForASymlink(t *testing.T) 
 		symlink(t, away, filepath.Join(data, "worlds/world/region"))
 	})
 
-	if _, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0)); err == nil {
+	if _, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0), DefaultMaxFiles); err == nil {
 		t.Error("the snapshot went through a directory symlinked out of the world")
 	}
 	if treeHolds(t, snap, secret) {
@@ -233,7 +233,7 @@ func TestASnapshotDoesNotOpenAFIFOSwappedIn(t *testing.T) {
 
 	var err error
 	withTimeout(t, "a snapshot over a FIFO", func() {
-		_, err = TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0))
+		_, err = TakeSnapshot(data, snap, keepOf(t, "worlds/world"), nil, 1, time.Unix(1_700_000_000, 0), DefaultMaxFiles)
 	}, func() { unblockFIFO(fifo) })
 	if err == nil {
 		t.Error("the snapshot read a FIFO")
@@ -290,7 +290,7 @@ func TestADownloadReplacesASymlinkWhereAFileGoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertOnly(t, away, map[string][]byte{"victim": untouched})
-	files, err := Scan(out, keepOf(t, "worlds/world"))
+	files, err := Scan(out, keepOf(t, "worlds/world"), DefaultMaxFiles)
 	if err != nil || len(files) != 2 {
 		t.Fatalf("restored = %+v, %v; want both files as regular files", files, err)
 	}

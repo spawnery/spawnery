@@ -206,6 +206,41 @@ and the stopped run's copy goes to `orphans/` once the bucket answers again.
 
 A stop always uploads, whether or not the agent ever asked for a snapshot.
 
+### Worlds with very many files
+
+One node agent serves every world on its node and holds each world's file
+list in memory, so a world may hold at most `worldSync.maxFiles` regular
+files in its `keep` paths, 100,000 by default, with paths of 128 bytes each
+on average at most. A world of a few thousand region files and three small
+files per player who ever joined (`playerdata`, `stats`, `advancements`)
+reaches it at about 33,000 players. The node agent stops counting at the
+first file over the limit, so a plugin that writes millions of files costs
+it no more than a world at the limit.
+
+A snapshot of a world over the limit fails. The server log shows
+`spawnery world sync: snapshot <n>: Failed(reason=worldsync: too many files
+for one world: more than 100000)` at every snapshot interval, and the node
+agent logs `snapshot failed` with the world. The bucket keeps the last
+generation that uploaded; play since then is only on the node. The final
+snapshot at a stop fails the same way and is retried in the background,
+counted in `spawnery_worldsync_retries_total`. Until it succeeds the node
+keeps the lease: the member can start again on that node, and a start on
+another node waits in `ContainerCreating`. To end it, remove files below
+`worldSync.hostPath/worlds/<namespace>/<group>/<key>/data` on that node,
+or raise the limit. A manifest over the limit, as an import with a higher
+`--max-files` can write, fails the publish with the same error, and the
+member waits in `ContainerCreating`. Other worlds on the node are not held
+up by any of this.
+
+A world at the limit costs the node agent up to about 150 MiB at a snapshot
+and its upload, on
+top of a baseline of tens of MiB and up to 33 MiB of packs; raise
+`worldSync.resources.limits.memory` together with `maxFiles`. Every file
+under 64 KiB is also copied and synced at every snapshot, inside the
+agent's 60-second wait, so a world of many small files needs a node disk
+that syncs fast: 100,000 of them fit the wait only at under 0.6 ms per
+file.
+
 ## Deleting a world
 
 `deleteServer(group, key)` writes a deletion marker into the bucket and then
@@ -379,7 +414,8 @@ The world name of an on-demand member is `<namespace>/<group>/<key>`, the claim
 `<group>-<key>-data`. For a persistent group the third segment is the ordinal,
 in decimal: `<namespace>/<group>/<ordinal>`, the claim `<group>-<ordinal>-data`.
 The import copies the world into `/tmp` before uploading it, so the `emptyDir`
-needs room for one world.
+needs room for one world. It refuses a world over `--max-files`, 100,000 by
+default; set it to the chart's `worldSync.maxFiles` if that differs.
 
 Import every world before the group switches to `ObjectStore`, with its member
 stopped. A member that starts under `ObjectStore` before its import begins an
@@ -406,6 +442,8 @@ traffic, CPU and memory from the kubelet's cAdvisor series.
 
 - `storage.size` is not enforced on the node directory. A world can use as
   much of the node's disk as it writes.
+- A world holds at most `worldSync.maxFiles` files in its `keep` paths
+  ([Worlds with very many files](#worlds-with-very-many-files)).
 - Restore (`restorePoints`, `restoreWorld`) is for `OnDemand` groups only.
 - The cache is per node. A start on another node downloads the world even if a
   third node holds a current copy. A cache nobody uses is evicted after 24

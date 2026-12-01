@@ -67,6 +67,7 @@ type Config struct {
 	EvictAfter         time.Duration
 	Parallel           int
 	MinFree            float64
+	MaxFiles           int
 	Clock              func() time.Time
 	Log                logr.Logger
 }
@@ -151,6 +152,9 @@ func NewNode(cfg Config) (*Node, error) {
 	}
 	if cfg.Parallel <= 0 {
 		cfg.Parallel = 32
+	}
+	if cfg.MaxFiles <= 0 {
+		cfg.MaxFiles = DefaultMaxFiles
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = time.Now
@@ -527,7 +531,7 @@ func (n *Node) deletionPending(ctx context.Context, world string) (bool, error) 
 func (n *Node) readManifest(ctx context.Context, world string) (Manifest, string, error) {
 	ctx, cancel := n.call(ctx)
 	defer cancel()
-	return ReadManifest(ctx, n.cfg.Store, n.prefix(world))
+	return readManifestUpTo(ctx, n.cfg.Store, n.prefix(world), n.cfg.MaxFiles)
 }
 
 // takeLease returns ErrLeaseLost when another node holds the lease.
@@ -771,7 +775,7 @@ func (n *Node) snapshotBy(s *worldState, deadline time.Time) error {
 	if len(s.Pending) > 0 {
 		// Compare against the newest queued snapshot, not the uploaded one,
 		// so a file changed twice is copied for each change.
-		last, err := ReadSnap(n.snapDir(s.World, s.Pending[len(s.Pending)-1]))
+		last, err := ReadSnap(n.snapDir(s.World, s.Pending[len(s.Pending)-1]), n.cfg.MaxFiles)
 		if err != nil {
 			return err
 		}
@@ -784,7 +788,7 @@ func (n *Node) snapshotBy(s *worldState, deadline time.Time) error {
 	seq := s.NextSeq
 	dir := n.snapDir(s.World, seq)
 	_ = os.RemoveAll(dir)
-	if _, err := TakeSnapshot(n.dataDir(s.World), dir, keep, base, seq, n.cfg.Clock()); err != nil {
+	if _, err := TakeSnapshot(n.dataDir(s.World), dir, keep, base, seq, n.cfg.Clock(), n.cfg.MaxFiles); err != nil {
 		_ = os.RemoveAll(dir)
 		return err
 	}
@@ -1072,7 +1076,7 @@ func (n *Node) confirmLease(ctx context.Context, s *worldState) error {
 func (n *Node) prepareUpload(s *worldState) (*uploadJob, error) {
 	seq := s.Pending[0]
 	dir := n.snapDir(s.World, seq)
-	snap, err := ReadSnap(dir)
+	snap, err := ReadSnap(dir, n.cfg.MaxFiles)
 	if err != nil {
 		return nil, err
 	}
@@ -1135,7 +1139,7 @@ func (n *Node) adoptCommitted(ctx context.Context, s *worldState, job *uploadJob
 	if err != nil {
 		return Manifest{}, "", err
 	}
-	snap, err := ReadSnap(job.dir)
+	snap, err := ReadSnap(job.dir, n.cfg.MaxFiles)
 	if err != nil {
 		return Manifest{}, "", err
 	}

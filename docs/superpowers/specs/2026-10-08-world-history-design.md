@@ -210,7 +210,11 @@ package that the operator's restore calls too.
 Step 4 needs the object sets of the kept manifests. The node holds them per
 world in memory and fills the set once per publish by reading the kept
 entries; the operator reads them on each restore. Each entry is the size of
-a manifest (16 kB for a world of 1000 files).
+a manifest (16 kB for a world of 1000 files). A prune reads up to 16 entries
+at once and keeps only the distinct objects of each, never its file list:
+for a world of 100,000 files with 16 entries and a cold set, the heap
+peaked at 476 MiB with whole entries and at 43 MiB this way (devpod,
+`GOGC=10`).
 
 Every 12th prune of a world (hourly at one snapshot per five minutes), and
 at the release of its lease, prune also

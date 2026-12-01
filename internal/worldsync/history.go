@@ -76,6 +76,29 @@ func ListHistory(ctx context.Context, st Store, prefix string) ([]HistoryEntry, 
 	return out, nil
 }
 
+// historyObjects returns the distinct objects an entry names, without
+// holding its files: a prune reads up to uploadParallel entries at once.
+func historyObjects(ctx context.Context, st Store, key string) ([]string, error) {
+	rc, _, err := st.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rc.Close() }()
+	seen := map[string]bool{}
+	var objs []string
+	var m Manifest
+	err = decodeListing(rc, 0, &m, func(e FileEntry) {
+		if !seen[e.Object] {
+			seen[e.Object] = true
+			objs = append(objs, e.Object)
+		}
+	})
+	if err != nil {
+		return nil, fmt.Errorf("decode %s: %w", key, err)
+	}
+	return objs, nil
+}
+
 func readHistoryEntry(ctx context.Context, st Store, key string) (Manifest, error) {
 	b, _, err := readObject(ctx, st, key)
 	if err != nil {
