@@ -77,7 +77,8 @@ From `start` onwards the loop is on a 30-second cadence, which is how soon
 
 From there the operator drives itself, checking every 30 seconds
 (`RotationCheckInterval`), and waits for two things in order. First, every
-namespace where an agent could be running must show the new CA in its own
+[watched](../reference/operator-flags.md#-namespace) namespace where an agent
+could be running must show the new CA in its own
 `spawnery-ca` ConfigMap: those holding a `Network` plus those holding a
 managed pod not in a terminal phase (`namespacesMissingCA`). That needs no pod
 restart, because `NetworkReconciler` calls `Bootstrapper.Ensure` on every

@@ -545,8 +545,13 @@ func (s *Store) namespacesMissingCA(ctx context.Context, caCertPEM []byte) ([]st
 		return nil, fmt.Errorf("target certificate: %w", err)
 	}
 
+	var scope []client.ListOption
+	if s.WatchNamespace != "" {
+		scope = append(scope, client.InNamespace(s.WatchNamespace))
+	}
+
 	list := &spawneryv1alpha1.NetworkList{}
-	if err := s.Client.List(ctx, list); err != nil {
+	if err := s.Client.List(ctx, list, scope...); err != nil {
 		return nil, fmt.Errorf("list networks: %w", err)
 	}
 
@@ -557,9 +562,9 @@ func (s *Store) namespacesMissingCA(ctx context.Context, caCertPEM []byte) ([]st
 
 	// Uses the pods:list right the orphan sweep already holds.
 	pods := &corev1.PodList{}
-	if err := s.Client.List(ctx, pods, client.MatchingLabels{
+	if err := s.Client.List(ctx, pods, append(scope, client.MatchingLabels{
 		podspec.LabelManagedBy: podspec.ManagedByValue,
-	}); err != nil {
+	})...); err != nil {
 		return nil, fmt.Errorf("list managed pods: %w", err)
 	}
 	for i := range pods.Items {

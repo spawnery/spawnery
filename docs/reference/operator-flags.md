@@ -62,7 +62,8 @@ Default: empty, meaning every namespace
 Restricts the manager's cache, and therefore every controller, to one
 namespace. A multi-tenant installation running one operator per tenant sets
 this; the default is a cluster-wide operator watching every `Network` there
-is.
+is. A [CA rotation](../guides/rotating-the-ca.md) then waits only on that
+namespace and lists `Network`s and pods in it alone.
 
 ### `--operator-namespace`
 

@@ -424,6 +424,113 @@ func TestTheGateAlsoCoversANamespaceWithRunningPodsAndNoNetwork(t *testing.T) {
 	}
 }
 
+// An operator restricted to one namespace waits only on that namespace. Another
+// tenant's spawnery-ca holds that tenant's CA and never this operator's, so
+// counting it would hold the rotation in distributing forever.
+func TestARestrictedOperatorsRotationIgnoresOtherTenantsNamespaces(t *testing.T) {
+	s, rec, ctx, _, now := newRecordingStore(t)
+	c := s.Client
+
+	current, err := s.Ensure(ctx)
+	if err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	nextCert, nextKey, err := IssueCA(now)
+	if err != nil {
+		t.Fatalf("IssueCA (next): %v", err)
+	}
+	otherCA, _, err := IssueCA(now)
+	if err != nil {
+		t.Fatalf("IssueCA (other tenant): %v", err)
+	}
+	configMap := func(ns string, caPEM []byte) {
+		t.Helper()
+		cm := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      podspec.CAConfigMapName,
+				Namespace: ns,
+				Labels:    map[string]string{podspec.LabelManagedBy: podspec.ManagedByValue},
+			},
+			Data: map[string]string{podspec.CAConfigMapKey: string(caPEM)},
+		}
+		if err := c.Create(ctx, cm); err != nil {
+			t.Fatalf("create ConfigMap in %s: %v", ns, err)
+		}
+	}
+
+	own := testenv.Namespace(t, ctx, c)
+	createNetwork(t, ctx, c, own, "net")
+	configMap(own, slices.Concat(current.CACertPEM, nextCert))
+
+	otherTenant := testenv.Namespace(t, ctx, c)
+	createNetwork(t, ctx, c, otherTenant, "net")
+	createManagedPod(t, ctx, c, otherTenant, "lobby-q4w9", corev1.PodRunning)
+	configMap(otherTenant, otherCA)
+
+	s.WatchNamespace = own
+	if _, _, err := s.drivePhase(ctx, current.WithNextCA(nextCert, nextKey), PhaseDistributing, "", ""); err != nil {
+		t.Fatalf("drivePhase: %v", err)
+	}
+
+	if got := secretAnnotation(t, ctx, s, s.Namespace, AnnotationRotationBlockedOn); got != "" {
+		t.Errorf("%s = %q, want it unset: the operator watches only %q, and %q belongs to another tenant",
+			AnnotationRotationBlockedOn, got, own, otherTenant)
+	}
+	if got := secretAnnotation(t, ctx, s, s.Namespace, AnnotationRotationSince); got == "" {
+		t.Errorf("%s is unset, want the gate passed: the only watched namespace holds the incoming CA",
+			AnnotationRotationSince)
+	}
+	select {
+	case got := <-rec.Events:
+		t.Errorf("unexpected event %q", got)
+	default:
+	}
+}
+
+// Without a cluster-wide list right, as namespace-scoped RBAC for a restricted
+// operator would grant, an unscoped list is Forbidden and the gate can never
+// pass. A fake client, because envtest runs as an administrator.
+func TestARestrictedOperatorsGateListsOnlyItsNamespace(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
+	if err := spawneryv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
+	net := &spawneryv1alpha1.Network{
+		ObjectMeta: metav1.ObjectMeta{Name: "net", Namespace: "tenant-a"},
+		Spec: spawneryv1alpha1.NetworkSpec{
+			ForwardingSecretRef: spawneryv1alpha1.ObjectRef{Name: "velocity-forwarding-secret"},
+		},
+	}
+	base := fake.NewClientBuilder().WithScheme(scheme).WithObjects(net).Build()
+	scoped := interceptor.NewClient(base, interceptor.Funcs{
+		List: func(ctx context.Context, inner client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			var o client.ListOptions
+			o.ApplyOptions(opts)
+			if o.Namespace != "tenant-a" {
+				return apierrors.NewForbidden(corev1.Resource("list"), "", fmt.Errorf("list outside tenant-a"))
+			}
+			return inner.List(ctx, list, opts...)
+		},
+	})
+
+	target, _, err := IssueCA(time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("IssueCA: %v", err)
+	}
+
+	s := &Store{Client: scoped, WatchNamespace: "tenant-a"}
+	got, err := s.namespacesMissingCA(context.Background(), target)
+	if err != nil {
+		t.Fatalf("namespacesMissingCA: %v", err)
+	}
+	if want := []string{"tenant-a"}; !slices.Equal(got, want) {
+		t.Errorf("namespacesMissingCA = %v, want %v", got, want)
+	}
+}
+
 // newRecordingStore is the fixture the event tests share: a Store on its own
 // namespace with a frozen clock and a recorder the test drains. Buffered, so an
 // unexpected second event shows up instead of blocking production code.
