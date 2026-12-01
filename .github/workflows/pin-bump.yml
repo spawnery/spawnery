@@ -25,19 +25,19 @@ jobs:
     steps:
       - name: App token
         id: token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.PIN_BOT_APP_ID }}
           private-key: ${{ secrets.PIN_BOT_PRIVATE_KEY }}
 
       # Tags: hack/image-version-bump.sh numbers the release from them.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           token: ${{ steps.token.outputs.token }}
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -215,17 +215,19 @@ jobs:
       - name: Commit the pins and number the release
         id: commit
         if: steps.pins.outputs.moved == 'true'
+        env:
+          SUMMARY: ${{ steps.pins.outputs.summary }}
         run: |
           set -euo pipefail
           git switch -c "$BRANCH"
           git add nix/paper.nix nix/purpur.nix nix/canvas.nix
-          git commit -q -m "fix(images): ${{ steps.pins.outputs.summary }}"
+          git commit -q -m "fix(images): $SUMMARY"
 
           nix develop -c hack/image-version-bump.sh
           nix develop -c make image-tag-lint
           version="$(nix eval --raw .#agents.version)"
           if ! git diff --quiet; then
-            git commit -q -a -m "chore: ${version}, game images on ${{ steps.pins.outputs.summary }}"
+            git commit -q -a -m "chore: ${version}, game images on $SUMMARY"
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
 

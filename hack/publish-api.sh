@@ -36,6 +36,19 @@ readonly PUBLISHING_TYPE="${PUBLISHING_TYPE:-AUTOMATIC}"
 DRY_RUN="${DRY_RUN:-0}"
 readonly DRY_RUN
 
+gnupg_home=""
+response=""
+cleanup() {
+  if [[ -n "$gnupg_home" ]]; then
+    GNUPGHOME="$gnupg_home" gpgconf --kill gpg-agent 2>/dev/null || true
+    rm -rf "$gnupg_home"
+  fi
+  if [[ -n "$response" ]]; then
+    rm -f "$response"
+  fi
+}
+trap cleanup EXIT
+
 version="$(grep -oE 'imageVersion = "[^"]+"' "$REPO_ROOT/flake.nix" | head -1 | cut -d'"' -f2)"
 if [[ -z "$version" ]]; then
   echo "publish-api: no imageVersion in flake.nix; nothing says which version this would be" >&2
@@ -89,10 +102,9 @@ if [[ -n "${SIGNING_KEY:-}" ]]; then
     echo "publish-api: SIGNING_KEY had no blank line after its armour marker; put one back"
   fi
 
-  GNUPGHOME="$(mktemp -d)"
-  export GNUPGHOME
+  gnupg_home="$(mktemp -d)"
+  export GNUPGHOME="$gnupg_home"
   chmod 700 "$GNUPGHOME"
-  trap 'rm -rf "$GNUPGHOME"' EXIT
 
   if ! printf '%s\n' "$key" | gpg --batch --quiet --import; then
     echo "publish-api: gpg would not import SIGNING_KEY." >&2
@@ -113,10 +125,10 @@ $([[ "$(tr -d '[:space:]' <<<"$key")" == *"-----ENDPGPPRIVATEKEYBLOCK-----" ]] &
   fi
 
   signed=0
+  # Secrets go in on stdin: any process on the runner can read another's argv.
   while IFS= read -r -d '' file; do
-    gpg --batch --quiet --pinentry-mode loopback \
-      --passphrase "$SIGNING_PASSWORD" \
-      --armor --detach-sign --output "$file.asc" "$file"
+    gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 0 \
+      --armor --detach-sign --output "$file.asc" "$file" <<<"$SIGNING_PASSWORD"
     signed=$((signed + 1))
   done < <(find "$staging" -type f \
     ! -name '*.asc' ! -name '*.md5' ! -name '*.sha1' \
@@ -149,13 +161,13 @@ fi
 
 token="$(printf '%s:%s' "$CENTRAL_USERNAME" "$CENTRAL_PASSWORD" | base64 -w0)"
 response="$(mktemp)"
-trap 'rm -f "$response"' EXIT
 
-code="$(curl -sS -o "$response" -w '%{http_code}' \
-  -X POST \
-  -H "Authorization: Bearer $token" \
-  -F "bundle=@$bundle" \
-  "$PORTAL/api/v1/publisher/upload?name=spawnery-api-$version&publishingType=$PUBLISHING_TYPE")"
+# Through curl's config on stdin rather than -H, to keep the token out of argv.
+code="$(printf 'header = "Authorization: Bearer %s"\n' "$token" |
+  curl -sS -K - -o "$response" -w '%{http_code}' \
+    -X POST \
+    -F "bundle=@$bundle" \
+    "$PORTAL/api/v1/publisher/upload?name=spawnery-api-$version&publishingType=$PUBLISHING_TYPE")"
 
 body="$(cat "$response")"
 case "$code" in

@@ -30,6 +30,10 @@ listing() {
 }
 good_api="$(listing good)"
 other_api="$(listing other)"
+# A string sorts after every number, so this is the newest stable build.
+jq '.builds += [.builds[] | select(.buildNumber == 991) | .buildNumber = "999\"; x = \"$(touch pwned)"]' \
+	"$tmp/good.json" >"$tmp/hostile.json"
+hostile_api="file://$tmp/hostile.json"
 
 nix_copy() {
 	sed -e 's/^  canvasBuild = ".*";$/  canvasBuild = "990";/' \
@@ -82,6 +86,10 @@ expect "a jar wanting another Mojang jar" 1 "different Mojang jar" -- \
 	API="$other_api" NIX_FILE="$(nix_copy other)" "$pin" 26.3
 expect "a download URL nix/canvas.nix does not fetch" 1 "not the one $nix_file fetches" -- \
 	API="$other_api" NIX_FILE="$nix_file" "$pin" 26.3
+expect "a build number that is not a number" 1 "refusing build number" -- \
+	API="$hostile_api" NIX_FILE="$nix_file" "$pin" 26.3
+expect "a build number argument that is not a number" 1 "refusing build number" -- \
+	API="$good_api" NIX_FILE="$nix_file" "$pin" 26.3 '991|e'
 expect "the pin is written" 0 "wrote $nix_file" -- \
 	API="$good_api" NIX_FILE="$nix_file" "$pin" 26.3
 expect "and then the check agrees" 0 "already names Canvas 26.3 build 991" -- \

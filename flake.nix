@@ -191,7 +191,7 @@
             checkFlags = [ "-skip=^(TestTheProductionManagerReconcilesEveryNamespace|TestAServersLifecycleReachesTheProxiesWithoutWaitingForTheResync|TestAStandbyTakesOverTheAgentEndpoint|TestWithoutLeaderElectionTheAgentEndpointIsPublished|TestAReplicaIsReadyOnceItsCachesHaveSynced)$" ];
             # Static, because the image carries no libc of its own for it.
             env.CGO_ENABLED = 0;
-            ldflags = [ "-s" "-w" ];
+            ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
           };
 
           spawnery-worldsync = pkgs.buildGoModule {
@@ -202,7 +202,7 @@
             vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
             subPackages = [ "cmd/spawnery-worldsync" ];
             env.CGO_ENABLED = 0;
-            ldflags = [ "-s" "-w" ];
+            ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
           };
 
           mermaid-js = pkgs.callPackage ./nix/mermaid.nix { };
