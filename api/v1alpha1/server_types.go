@@ -78,10 +78,11 @@ type ServerSpec struct {
 	Retire bool `json:"retire,omitempty"`
 
 	// Hold keeps this server against every automatic removal: a rolling
-	// update does not retire it, and neither the demand rule nor a lowered
-	// maxReplicas deletes it. It stays until it ends by itself. Set by the
-	// agent endpoint's unretire request; a node drain still moves it, and a
-	// retire request still retires it.
+	// update neither retires nor replaces it, neither the demand rule nor a
+	// lowered maxReplicas or replicas deletes it, and a persistent group does
+	// not restart it for a claim resize. It stays until it ends by itself.
+	// Set by the agent endpoint's unretire request; a node drain still moves
+	// it, and a retire request still retires it.
 	// +optional
 	Hold bool `json:"hold,omitempty"`
 

@@ -4287,6 +4287,72 @@ func TestProgressingDoesNotCountAHeldServer(t *testing.T) {
 	}
 }
 
+func TestProgressingNamesWhatAHoldKeeps(t *testing.T) {
+	ordinal := func(name string, o int32, hash string) ServerView {
+		return ServerView{Name: name, Ordinal: &o, PodHash: hash, Phase: phase.Ready}
+	}
+	persistent := func(replicas int32) *spawneryv1alpha1.ServerGroup {
+		return &spawneryv1alpha1.ServerGroup{
+			ObjectMeta: metav1.ObjectMeta{Name: "lobby", Generation: 2},
+			Spec:       spawneryv1alpha1.ServerGroupSpec{Type: spawneryv1alpha1.ServerGroupPersistent, Replicas: &replicas},
+		}
+	}
+	heldStale := heldOrdinal(ordinal("lobby-0", 0, "old"))
+	heldSurplus := heldOrdinal(ordinal("lobby-1", 1, "current"))
+	heldResize := heldOrdinal(ordinal("lobby-0", 0, "current"))
+	heldResize.ResizePending = true
+	retiredAgain := heldOrdinal(ordinal("lobby-0", 0, "old"))
+	retiredAgain.Phase = phase.Retiring
+
+	for _, tc := range []struct {
+		name       string
+		group      *spawneryv1alpha1.ServerGroup
+		views      []ServerView
+		wantReason string
+		want       string
+	}{
+		{"ephemeral, held at an earlier spec",
+			&spawneryv1alpha1.ServerGroup{ObjectMeta: metav1.ObjectMeta{Name: "lobby", Generation: 2}},
+			[]ServerView{{Name: "lobby-new", PodHash: "current", Phase: phase.Ready}, {Name: "lobby-old", PodHash: "old", Phase: phase.Ready, Hold: true}},
+			spawneryv1alpha1.ReasonAtDesiredState,
+			"every server not held is of the group's current spec and ready; spec.hold keeps lobby-old from being replaced or removed"},
+		{"persistent, held at an earlier spec", persistent(2),
+			[]ServerView{heldStale, ordinal("lobby-1", 1, "current")},
+			spawneryv1alpha1.ReasonAtDesiredState,
+			"every server not held is of the group's current spec and ready; spec.hold keeps lobby-0 from being replaced or removed"},
+		{"persistent, held above replicas", persistent(1),
+			[]ServerView{ordinal("lobby-0", 0, "current"), heldSurplus},
+			spawneryv1alpha1.ReasonAtDesiredState,
+			"every server not held is of the group's current spec and ready; spec.hold keeps lobby-1 from being replaced or removed"},
+		{"persistent, held with a claim resize pending", persistent(1),
+			[]ServerView{heldResize},
+			spawneryv1alpha1.ReasonAtDesiredState,
+			"every server not held is of the group's current spec and ready; spec.hold keeps lobby-0 from being replaced or removed"},
+		{"persistent, held while another is replaced", persistent(2),
+			[]ServerView{heldStale, ordinal("lobby-1", 1, "old")},
+			spawneryv1alpha1.ReasonReplacingServers,
+			"1 server(s) of an earlier spec are still being replaced; spec.hold keeps lobby-0 from being replaced or removed"},
+		{"a held current server is not named", persistent(1),
+			[]ServerView{heldOrdinal(ordinal("lobby-0", 0, "current"))},
+			spawneryv1alpha1.ReasonAtDesiredState,
+			"every server is of the group's current spec and ready"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reportProgressing(tc.group, tc.views, "current", ChangeoverWait{}, FloorReport{})
+			cond := meta.FindStatusCondition(tc.group.Status.Conditions, spawneryv1alpha1.ConditionProgressing)
+			if cond == nil || cond.Reason != tc.wantReason || cond.Message != tc.want {
+				t.Errorf("Progressing = %+v, want %s %q", cond, tc.wantReason, tc.want)
+			}
+		})
+	}
+
+	group := persistent(1)
+	reportProgressing(group, []ServerView{retiredAgain}, "current", ChangeoverWait{}, FloorReport{})
+	if cond := meta.FindStatusCondition(group.Status.Conditions, spawneryv1alpha1.ConditionProgressing); cond == nil || strings.Contains(cond.Message, "spec.hold") {
+		t.Errorf("Progressing = %+v, want no hold named: a held server retired again is on its way out", cond)
+	}
+}
+
 func TestCollectViewsResolvesThePlayableFigure(t *testing.T) {
 	f := newFixture(t)
 	f.group.Spec.PlayableSlots = ptr.To[int32](20)

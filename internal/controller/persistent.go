@@ -67,7 +67,8 @@ type PersistentInputs struct {
 }
 
 // DecidePersistentSize nominates at most one delete: surplus outranks stale,
-// which outranks a claim waiting on a filesystem resize.
+// which outranks a claim waiting on a filesystem resize. A server with
+// spec.hold is nominated for none of the three.
 //
 // An ordinal stays taken while its server drains: a replacement now would put
 // two pods on one ReadWriteOnce volume, which hangs rather than fails. A view
@@ -112,7 +113,7 @@ func DecidePersistentSize(in PersistentInputs) SizeDecision {
 		if carrying[ordinal] != nil {
 			continue
 		}
-		if ordinal >= in.Replicas {
+		if ordinal >= in.Replicas && !viewByName(in.Views, held[ordinal]).Hold {
 			surplus = append(surplus, ordinal)
 		}
 	}
@@ -140,7 +141,7 @@ func DecidePersistentSize(in PersistentInputs) SizeDecision {
 			continue
 		}
 		v := viewByName(in.Views, name)
-		if !staleSpec(v, in.PodHash) || (in.WhenEmpty && !v.knownEmpty()) {
+		if v.Hold || !staleSpec(v, in.PodHash) || (in.WhenEmpty && !v.knownEmpty()) {
 			continue
 		}
 		stale = append(stale, ordinal)
@@ -158,7 +159,7 @@ func DecidePersistentSize(in PersistentInputs) SizeDecision {
 		if ordinal >= in.Replicas || carrying[ordinal] != nil {
 			continue
 		}
-		if v := viewByName(in.Views, name); v.ResizePending && (!in.WhenEmpty || v.knownEmpty()) {
+		if v := viewByName(in.Views, name); v.ResizePending && !v.Hold && (!in.WhenEmpty || v.knownEmpty()) {
 			resizing = append(resizing, ordinal)
 		}
 	}

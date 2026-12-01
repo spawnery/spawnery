@@ -21,6 +21,7 @@ import (
 	"slices"
 	"testing"
 
+	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/phase"
 )
 
@@ -634,5 +635,95 @@ func TestWhenEmptyPersistentKeepsBothGates(t *testing.T) {
 	draining.Phase = phase.Draining
 	if got := decideWhenEmpty(2, true, draining, whenEmptyView(1, "h1", 0)); len(got.Delete) != 0 {
 		t.Fatalf("Gate A: Delete = %v, want none", got.Delete)
+	}
+}
+
+func heldOrdinal(v ServerView) ServerView {
+	v.Hold = true
+	return v
+}
+
+func TestAHeldStaleOrdinalIsNotReplaced(t *testing.T) {
+	views := []ServerView{
+		heldOrdinal(ordinalViewWithHash("lobby-0", 0, phase.Ready, "old")),
+		ordinalViewWithHash("lobby-1", 1, phase.Ready, "new"),
+	}
+	own := ownPersistentChangeover(views, "new", nil, 2, false, spawneryv1alpha1.ChangeoverNone)
+	if own != spawneryv1alpha1.ChangeoverNone {
+		t.Fatalf("ownPersistentChangeover = %q, want None", own)
+	}
+	for _, whenEmpty := range []bool{false, true} {
+		got := DecidePersistentSize(PersistentInputs{
+			Group: "lobby", Replicas: 2, PodHash: "new", Views: views, WhenEmpty: whenEmpty,
+		})
+		if len(got.Delete) != 0 {
+			t.Errorf("WhenEmpty %v: Delete = %v (%s), want none: lobby-0 is held", whenEmpty, got.Delete, got.DeleteReason)
+		}
+	}
+}
+
+func TestTheOtherStaleOrdinalsRollPastAHeldOne(t *testing.T) {
+	views := []ServerView{
+		ordinalViewWithHash("lobby-0", 0, phase.Ready, "old"),
+		ordinalViewWithHash("lobby-1", 1, phase.Ready, "old"),
+		heldOrdinal(ordinalViewWithHash("lobby-2", 2, phase.Ready, "old")),
+	}
+	own := ownPersistentChangeover(views, "new", nil, 3, false, spawneryv1alpha1.ChangeoverNone)
+	if own != spawneryv1alpha1.ChangeoverWaiting {
+		t.Fatalf("ownPersistentChangeover = %q, want Waiting", own)
+	}
+	got := DecidePersistentSize(PersistentInputs{Group: "lobby", Replicas: 3, PodHash: "new", Views: views})
+	if !slices.Equal(got.Delete, []string{"lobby-1"}) || got.DeleteReason != "StaleSpec" {
+		t.Fatalf("Delete = %v (%s), want [lobby-1] StaleSpec: the highest stale ordinal not held", got.Delete, got.DeleteReason)
+	}
+
+	views[1] = ordinalViewWithHash("lobby-1", 1, phase.Ready, "new")
+	got = DecidePersistentSize(PersistentInputs{Group: "lobby", Replicas: 3, PodHash: "new", Views: views})
+	if !slices.Equal(got.Delete, []string{"lobby-0"}) {
+		t.Fatalf("Delete = %v, want [lobby-0]", got.Delete)
+	}
+}
+
+func TestALoweredReplicasDoesNotRemoveAHeldOrdinal(t *testing.T) {
+	views := []ServerView{
+		ordinalView("lobby-0", 0, phase.Ready),
+		ordinalView("lobby-1", 1, phase.Ready),
+		heldOrdinal(ordinalView("lobby-2", 2, phase.Ready)),
+	}
+	got := DecidePersistentSize(PersistentInputs{Group: "lobby", Replicas: 1, Views: views})
+	if !slices.Equal(got.Delete, []string{"lobby-1"}) || got.DeleteReason != "SurplusOrdinal" {
+		t.Fatalf("Delete = %v (%s), want [lobby-1] SurplusOrdinal: lobby-2 is held", got.Delete, got.DeleteReason)
+	}
+
+	got = DecidePersistentSize(PersistentInputs{Group: "lobby", Replicas: 2, Views: views})
+	if len(got.Delete) != 0 {
+		t.Fatalf("Delete = %v (%s), want none: the only surplus ordinal is held", got.Delete, got.DeleteReason)
+	}
+}
+
+func TestAHeldOrdinalIsNotRestartedForAClaimResize(t *testing.T) {
+	v := heldOrdinal(ordinalViewWithHash("lobby-0", 0, phase.Ready, "new"))
+	v.ResizePending = true
+	got := DecidePersistentSize(PersistentInputs{Group: "lobby", Replicas: 1, PodHash: "new", Views: []ServerView{v}})
+	if len(got.Delete) != 0 {
+		t.Fatalf("Delete = %v (%s), want none: lobby-0 is held", got.Delete, got.DeleteReason)
+	}
+
+	other := ordinalViewWithHash("lobby-1", 1, phase.Ready, "new")
+	other.ResizePending = true
+	got = DecidePersistentSize(PersistentInputs{Group: "lobby", Replicas: 2, PodHash: "new", Views: []ServerView{v, other}})
+	if !slices.Equal(got.Delete, []string{"lobby-1"}) || got.DeleteReason != "ResizePending" {
+		t.Fatalf("Delete = %v (%s), want [lobby-1] ResizePending", got.Delete, got.DeleteReason)
+	}
+}
+
+func TestARetiredHeldOrdinalStillHoldsTheNextTakedown(t *testing.T) {
+	retiring := heldOrdinal(ordinalViewWithHash("lobby-0", 0, phase.Retiring, "old"))
+	got := DecidePersistentSize(PersistentInputs{
+		Group: "lobby", Replicas: 2, PodHash: "new",
+		Views: []ServerView{retiring, ordinalViewWithHash("lobby-1", 1, phase.Ready, "old")},
+	})
+	if len(got.Delete) != 0 {
+		t.Fatalf("Delete = %v, want none while lobby-0 is on its way out", got.Delete)
 	}
 }

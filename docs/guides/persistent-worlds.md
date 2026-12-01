@@ -257,7 +257,10 @@ ones that fill up. The operator's part is small:
   a quota, shows only in the autoresizer's own events and logs.
 - In a persistent group, a driver that expands offline sets
   `FileSystemResizePending`; the operator then drains and restarts that server
-  at a time the autoresizer picks. Drivers that expand online are unaffected.
+  at a time the autoresizer picks, unless the server is held
+  ([`spec.hold`](updates-and-drain.md#taking-a-retirement-back)): the filesystem
+  of a held one grows at its next start. Drivers that expand online are
+  unaffected.
 
 ```yaml
   storage:
@@ -420,7 +423,9 @@ players and takes an empty server instead. `DecidePersistentSize`
 (`internal/controller/persistent.go`) has no such guard in its surplus loop: it
 sorts the ordinals at or above the new `replicas` and names them, highest
 first. Lowering `replicas` from 3 to 2 therefore asks for `survival-2` with
-players still on it.
+players still on it. The one ordinal it skips is a held one
+([`spec.hold`](updates-and-drain.md#taking-a-retirement-back)), which stays
+above `replicas` until it is retired or deleted.
 
 From there only the ordinary drain protects them: the Server controller moves them through the proxies and waits
 `spec.drain.timeoutSeconds` (60 by the CRD default), and anyone still connected
