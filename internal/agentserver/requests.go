@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/admission"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/grpcauth"
@@ -697,9 +698,19 @@ func (s *Server) answerStartServer(
 ) *agentpb.CloudResponse {
 	member, err := s.opts.Writer.StartServer(ctx, id.Namespace, req.GetGroup(), req.GetKey(), req.GetResources())
 	var refusal *ResourceRefusal
+	var notAccepted *admission.Refusal
 	switch {
 	case errors.Is(err, ErrNoMemberResources), errors.As(err, &refusal):
 		return refuse(reqID, agentpb.RequestError_REFUSED, err.Error())
+	case errors.Is(err, admission.ErrNotJudged):
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			err.Error()+"; the same request works once it has")
+	case errors.As(err, &notAccepted) && notAccepted.NetworkUnusable():
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			err.Error()+"; the same request works once the network is usable")
+	case errors.As(err, &notAccepted):
+		return refuse(reqID, agentpb.RequestError_REFUSED,
+			err.Error()+"; nothing starts in it until an admin fixes that")
 	case errors.Is(err, ErrNoSuchGroup):
 		return refuse(reqID, agentpb.RequestError_NOT_FOUND,
 			"no group by that name is on this network")

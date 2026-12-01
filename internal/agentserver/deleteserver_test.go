@@ -147,6 +147,9 @@ func startOn(t *testing.T, worlds WorldDeleter) (KubeWriter, *agentpb.CloudRespo
 	g := objectStoreGroup()
 	ceiling := int32(5)
 	g.Spec.MaxInstances = &ceiling
+	g.Status.Conditions = []metav1.Condition{{
+		Type: spawneryv1alpha1.ConditionAccepted, Status: metav1.ConditionTrue, Reason: spawneryv1alpha1.ReasonAccepted,
+	}}
 	c := fakeClient(t, g)
 	w := KubeWriter{Client: c, Reader: c, Clock: time.Now, Worlds: worlds}
 	_, err := w.StartServer(context.Background(), "minecraft", "private-servers", "c0ffee", nil)

@@ -267,14 +267,18 @@ public interface SpawneryApi {
      *   <li>{@code REFUSED} for a key that cannot be part of a name, for a name
      *       longer than 63 characters once the group and the key are composed,
      *       for a group that is not on-demand, for a name that another group's
-     *       server already has, and for a group that is genuinely at its
-     *       {@code spec.maxInstances}.</li>
+     *       server already has, for a group that is genuinely at its
+     *       {@code spec.maxInstances}, and for a group the operator does not
+     *       accept (a claim it may not mount, scheduling its network does not
+     *       allow); the message then carries the group's own reason.</li>
      *   <li>{@code NOT_FOUND} for a group this network does not have.</li>
      *   <li>{@code UNAVAILABLE} for a member of that key that is still
      *       stopping, and for a group that is at its {@code maxInstances}
      *       only because one of its members is stopping. Neither is a refusal:
      *       the same request succeeds once that member is gone, so ask
-     *       again.</li>
+     *       again. The same for a group the operator has not yet judged
+     *       since it was created or edited, and for one whose network is
+     *       missing or not accepted.</li>
      * </ul>
      *
      * <p>One failure is not the operator's answer and carries no reason: the

@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/admission"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/boost"
 	"github.com/spawnery/spawnery/internal/instance"
@@ -419,7 +420,10 @@ func (w KubeWriter) StopBoosts(ctx context.Context, namespace, group string) (in
 //
 // req is resolved after a running member is answered, so a second press
 // never fails on it, and before the ceiling, so a value the group never
-// allows is refused as such even when the group is full.
+// allows is refused as such even when the group is full. The group's
+// admission, too, is checked after a running member is answered: it gates a
+// create, not an answer. A terminal member of the key is deleted only once
+// every check has passed, so a refused start leaves its status to be read.
 func (w KubeWriter) StartServer(
 	ctx context.Context, namespace, group, key string, req *agentpb.StartResources,
 ) (StartedServer, error) {
@@ -468,6 +472,7 @@ func (w KubeWriter) StartServer(
 		return StartedServer{}, err
 	}
 	live, going := 0, 0
+	var over *spawneryv1alpha1.Server
 	for i := range members.Items {
 		m := &members.Items[i]
 		if m.Spec.GroupRef.Name != group || !netstate.IsPrivateServer(m) {
@@ -480,9 +485,7 @@ func (w KubeWriter) StartServer(
 			}
 			// A terminal run of this key is replaced; its world is on the claim.
 			if phase.Terminal(phase.Phase(m.Status.Phase)) {
-				if err := w.Client.Delete(ctx, m); err != nil && !apierrors.IsNotFound(err) {
-					return StartedServer{}, err
-				}
+				over = m
 				continue
 			}
 			return runningMember(m), nil
@@ -502,6 +505,9 @@ func (w KubeWriter) StartServer(
 	}
 	if g.Spec.MaxInstances == nil {
 		return StartedServer{}, ErrNoCeiling
+	}
+	if err := admission.Check(&g); err != nil {
+		return StartedServer{}, err
 	}
 	if int32(live) >= *g.Spec.MaxInstances {
 		if going > 0 {
@@ -529,6 +535,11 @@ func (w KubeWriter) StartServer(
 	if stamp {
 		srv.Spec.Resources = &resolved.Resources
 		srv.Spec.Heap = resolved.Heap
+	}
+	if over != nil {
+		if err := w.Client.Delete(ctx, over); err != nil && !apierrors.IsNotFound(err) {
+			return StartedServer{}, err
+		}
 	}
 	if err := w.Client.Create(ctx, srv); err != nil {
 		if apierrors.IsAlreadyExists(err) {

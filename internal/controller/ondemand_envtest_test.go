@@ -30,7 +30,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
+	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	ctrlreconcile "sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/phase"
@@ -233,7 +235,120 @@ func (f *fixture) createOnDemandGroup(t *testing.T, name string, maxInstances in
 	if err := f.c.Create(f.ctx, g); err != nil {
 		t.Fatalf("create group: %v", err)
 	}
+	f.judgeGroup(t, g)
 	return g
+}
+
+// judgeGroup runs one group pass and re-reads g, since a member's pod waits for
+// the verdict on the group's current generation.
+func (f *fixture) judgeGroup(t *testing.T, g *spawneryv1alpha1.ServerGroup) {
+	t.Helper()
+	f.reconcileNamedGroup(t, groupReconciler(f), g.Name)
+	if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(g), g); err != nil {
+		t.Fatalf("re-read group %s: %v", g.Name, err)
+	}
+}
+
+func (f *fixture) reconcileServerResult(t *testing.T, name string) ctrl.Result {
+	t.Helper()
+	res, err := f.reconc.Reconcile(f.ctx, ctrlreconcile.Request{
+		NamespacedName: types.NamespacedName{Name: name, Namespace: f.ns},
+	})
+	if err != nil {
+		t.Fatalf("reconcile %s: %v", name, err)
+	}
+	return res
+}
+
+func (f *fixture) podsOf(t *testing.T, server string) int {
+	t.Helper()
+	n := 0
+	for _, p := range f.pods() {
+		if metav1.IsControlledBy(&p, f.server(server)) {
+			n++
+		}
+	}
+	return n
+}
+
+// The Server controller is the second gate: a member created by hand, or
+// started just before the group turned refused, gets no pod either.
+func TestAMemberOfARefusedOnDemandGroupGetsNoPodUntilTheGroupIsAccepted(t *testing.T) {
+	f := newFixture(t)
+	r := groupReconciler(f)
+	group := f.createOnDemandGroup(t, "private-servers", 50)
+	if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(group), group); err != nil {
+		t.Fatalf("re-read the group: %v", err)
+	}
+	group.Spec.Scheduling = &spawneryv1alpha1.Scheduling{Tolerations: []corev1.Toleration{{
+		Key: "node-role.kubernetes.io/control-plane", Operator: corev1.TolerationOpExists,
+	}}}
+	if err := f.c.Update(f.ctx, group); err != nil {
+		t.Fatalf("add the toleration: %v", err)
+	}
+	f.reconcileNamedGroup(t, r, group.Name)
+	member := f.createOnDemandMember(t, group, "c0ffee")
+
+	res := f.reconcileServerResult(t, member.Name)
+
+	if n := f.podsOf(t, member.Name); n != 0 {
+		t.Fatalf("%d pod(s) created for a member of a group refused its scheduling", n)
+	}
+	srv := f.server(member.Name)
+	if srv.Status.PodName != "" {
+		t.Errorf("status.podName = %q, want empty", srv.Status.PodName)
+	}
+	cond := meta.FindStatusCondition(srv.Status.Conditions, spawneryv1alpha1.ConditionAccepted)
+	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != ReasonGroupNotAccepted {
+		t.Fatalf("Accepted = %+v, want False/%s", cond, ReasonGroupNotAccepted)
+	}
+	if !strings.Contains(cond.Message, spawneryv1alpha1.ReasonSchedulingNotAllowed) {
+		t.Errorf("message = %q, want the group's reason", cond.Message)
+	}
+	if res.RequeueAfter != ResyncInterval {
+		t.Errorf("RequeueAfter = %v, want the ordinary %v", res.RequeueAfter, ResyncInterval)
+	}
+	if f.claim(podspec.DataClaimName(member.Name)) != nil {
+		t.Error("a world claim was made for a member that gets no pod")
+	}
+
+	f.allowScheduling(t, &spawneryv1alpha1.SchedulingPolicy{
+		AllowedTolerationKeys: []string{"node-role.kubernetes.io/control-plane"},
+		HostPortRange:         &spawneryv1alpha1.PortRange{Min: 1, Max: 65535},
+	})
+	f.reconcileNamedGroup(t, r, group.Name)
+	f.reconcile(member.Name)
+
+	if n := f.podsOf(t, member.Name); n != 1 {
+		t.Fatalf("%d pod(s) once the group is accepted, want 1", n)
+	}
+	if !hasCondition(f.server(member.Name).Status.Conditions, spawneryv1alpha1.ConditionAccepted,
+		metav1.ConditionTrue, spawneryv1alpha1.ReasonAccepted) {
+		t.Errorf("Accepted = %+v, want True once the pod is created", f.server(member.Name).Status.Conditions)
+	}
+}
+
+func TestAMemberOfAnOnDemandGroupWaitsForTheVerdictOnAnEdit(t *testing.T) {
+	f := newFixture(t)
+	r := groupReconciler(f)
+	group := f.createOnDemandGroup(t, "private-servers", 50)
+	f.bumpOnDemandImage(t, group)
+	member := f.createOnDemandMember(t, group, "c0ffee")
+
+	f.reconcile(member.Name)
+	if n := f.podsOf(t, member.Name); n != 0 {
+		t.Fatalf("%d pod(s) created from a spec the group controller has not judged", n)
+	}
+	if !hasCondition(f.server(member.Name).Status.Conditions, spawneryv1alpha1.ConditionAccepted,
+		metav1.ConditionFalse, ReasonGroupNotAccepted) {
+		t.Fatalf("Accepted = %+v, want False/%s", f.server(member.Name).Status.Conditions, ReasonGroupNotAccepted)
+	}
+
+	f.reconcileNamedGroup(t, r, group.Name)
+	f.reconcile(member.Name)
+	if n := f.podsOf(t, member.Name); n != 1 {
+		t.Fatalf("%d pod(s) once the edit is judged, want 1", n)
+	}
 }
 
 func (f *fixture) createOnDemandMember(t *testing.T, g *spawneryv1alpha1.ServerGroup, key string) *spawneryv1alpha1.Server {
@@ -393,6 +508,7 @@ func TestALoweredSizeReachesOnlyNewClaims(t *testing.T) {
 	if err := f.c.Update(f.ctx, group); err != nil {
 		t.Fatalf("lower the size: %v", err)
 	}
+	f.judgeGroup(t, group)
 	f.reconcile(a.Name)
 
 	after := f.claim(podspec.DataClaimName(a.Name))
@@ -483,6 +599,7 @@ func (f *fixture) createObjectStoreGroup(t *testing.T, name string) *spawneryv1a
 	if err := f.c.Update(f.ctx, g); err != nil {
 		t.Fatalf("switch the group to ObjectStore: %v", err)
 	}
+	f.judgeGroup(t, g)
 	return g
 }
 
