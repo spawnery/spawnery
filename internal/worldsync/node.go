@@ -534,13 +534,14 @@ func (n *Node) readManifest(ctx context.Context, world string) (Manifest, string
 func (n *Node) takeLease(ctx context.Context, s *worldState) (string, error) {
 	c, cancel := n.call(ctx)
 	defer cancel()
-	etag, err := TakeLease(c, n.cfg.Store, n.prefix(s.World), n.lease(s), n.cfg.StaleAfter)
+	me := n.lease(s)
+	etag, err := TakeLease(c, n.cfg.Store, n.prefix(s.World), me, n.cfg.StaleAfter)
 	var held *HeldError
 	if errors.As(err, &held) {
 		if held.Node != n.cfg.NodeID {
 			return "", fmt.Errorf("%w: %v", ErrLeaseLost, err)
 		}
-		return n.ownLease(ctx, s.World)
+		return n.ownLease(ctx, s.World, me)
 	}
 	return etag, err
 }
@@ -548,9 +549,10 @@ func (n *Node) takeLease(ctx context.Context, s *worldState) (string, error) {
 func (n *Node) renewLease(ctx context.Context, s *worldState) error {
 	c, cancel := n.call(ctx)
 	defer cancel()
-	etag, err := RenewLease(c, n.cfg.Store, n.prefix(s.World), n.lease(s), s.LeaseETag)
+	me := n.lease(s)
+	etag, err := RenewLease(c, n.cfg.Store, n.prefix(s.World), me, s.LeaseETag)
 	if errors.Is(err, ErrLeaseLost) {
-		etag, err = n.ownLease(ctx, s.World)
+		etag, err = n.ownLease(ctx, s.World, me)
 	}
 	if err != nil {
 		return err
@@ -560,23 +562,34 @@ func (n *Node) renewLease(ctx context.Context, s *worldState) error {
 	return nil
 }
 
-// ownLease reads the lease back after a 412. Only this node writes its own
-// name, so a lease that still names it is a write that committed and whose
-// retry failed the condition (see putManifest).
-func (n *Node) ownLease(ctx context.Context, world string) (string, error) {
+// ownLease reads the lease back after the put of me answered 412. A lease
+// equal to me is that put, committed before its retry (see putManifest); any
+// other lease naming this node may be old by the store's clock, so it counts
+// as held only once rewritten under If-Match.
+func (n *Node) ownLease(ctx context.Context, world string, me Lease) (string, error) {
 	ctx, cancel := n.call(ctx)
 	defer cancel()
-	l, info, err := ReadLease(ctx, n.cfg.Store, n.prefix(world))
-	if errors.Is(err, ErrNotFound) {
-		return "", ErrLeaseLost
+	prefix := n.prefix(world)
+	for range takeAttempts {
+		l, info, err := ReadLease(ctx, n.cfg.Store, prefix)
+		if errors.Is(err, ErrNotFound) {
+			return "", ErrLeaseLost
+		}
+		if err != nil {
+			return "", err
+		}
+		if l.Node != n.cfg.NodeID {
+			return "", fmt.Errorf("%w: held by node %q", ErrLeaseLost, l.Node)
+		}
+		if l.Pod == me.Pod && l.RenewedAt.Equal(me.RenewedAt) {
+			return info.ETag, nil
+		}
+		etag, err := putLease(ctx, n.cfg.Store, prefix, me, PutCondition{IfMatch: info.ETag})
+		if !errors.Is(err, ErrPrecondition) && !errors.Is(err, ErrNotFound) {
+			return etag, err
+		}
 	}
-	if err != nil {
-		return "", err
-	}
-	if l.Node != n.cfg.NodeID {
-		return "", fmt.Errorf("%w: held by node %q", ErrLeaseLost, l.Node)
-	}
-	return info.ETag, nil
+	return "", errors.New("worldsync: the lease kept changing while renewing it")
 }
 
 // copyIntact reports whether the files the state lists are still on disk.

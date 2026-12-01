@@ -237,9 +237,14 @@ orphans the local copy (§4.2).
   delete after a check could remove a successor's lease.
 - **Lost:** a node that finds its lease taken over stops writing that world.
   `If-Match` on a key that no longer exists answers 404 on S3; that counts as
-  lost too. A 412 on renewal is read back first: a lease that still names this
-  node is a write that committed and whose SDK retry failed the condition,
-  and its ETag is adopted. Otherwise the node moves its local copy to
+  lost too. A 412 on renewal is read back first. A lease equal to the one
+  just sent is that write: it committed, its SDK retry failed the condition,
+  and its ETag is adopted. A lease that names this node but differs is an
+  earlier write of the node's whose ETag the state never recorded, after a
+  crash or a failed state write, and by the store's clock it may be close to
+  stale. The node rewrites it with `If-Match` on the ETag just read and
+  counts it as held only once that write succeeds; a 412 on the rewrite is
+  read back the same way. Otherwise the node moves its local copy to
   `orphans/` on the node and never uploads it. The copy is kept for manual
   recovery and counted in a metric. A pod still running on it keeps running
   on the moved copy; its snapshot requests are answered `failed`.
