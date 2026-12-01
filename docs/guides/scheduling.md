@@ -66,7 +66,8 @@ way to meet this feature.
 
 A group whose scheduling the network does not allow gets `Accepted: False` with
 reason `SchedulingNotAllowed`, a `Warning` event carrying the same text, and no
-servers at all:
+servers at all; an `OnDemand` group answers every `startServer` with
+`REFUSED`:
 
 ```bash
 kubectl get servergroup lobby -n minecraft \

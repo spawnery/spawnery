@@ -133,12 +133,13 @@ func copyTree(t *testing.T, src, dst string) {
 }
 
 type harness struct {
-	t     *testing.T
-	st    *MemStore
-	store Store
-	now   time.Time
-	nodes map[string]*Node
-	mnt   map[string]*fakeMounter
+	t        *testing.T
+	st       *MemStore
+	store    Store
+	now      time.Time
+	nodes    map[string]*Node
+	mnt      map[string]*fakeMounter
+	maxFiles int
 }
 
 func newHarness(t *testing.T) *harness {
@@ -167,7 +168,7 @@ func (h *harness) node(id string) *Node {
 	n, err := NewNode(Config{
 		Root: filepath.Join(h.t.TempDir(), id), NodeID: id, Store: st, Mounter: m,
 		StaleAfter: StaleAfter, RenewEvery: 30 * time.Second, PollEvery: time.Millisecond,
-		EvictAfter: 24 * time.Hour, Parallel: 4, MinFree: 0,
+		EvictAfter: 24 * time.Hour, Parallel: 4, MinFree: 0, MaxFiles: h.maxFiles,
 		Clock: func() time.Time { return h.now }, Log: logr.Discard(),
 	})
 	if err != nil {
@@ -886,6 +887,88 @@ func TestARetriedPutThatCommittedOrphansNothing(t *testing.T) {
 	}
 	if _, err := h.publish("b", w, "p2"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("b took a world a still holds: err = %v", err)
+	}
+}
+
+// oldOwnLease publishes w on id and leaves its lease naming id but nearly
+// stale, while the state holds the ETag of a lease before it: the renewal
+// that wrote the lease reached the store and not the state file.
+func (h *harness) oldOwnLease(id string) *worldState {
+	h.t.Helper()
+	if _, err := h.publish(id, w, "p1"); err != nil {
+		h.t.Fatal(err)
+	}
+	s := h.node(id).lookup(w)
+	saved := s.LeaseETag
+	h.now = h.now.Add(time.Second)
+	h.node(id).renewAll(context.Background())
+	if s.LeaseETag == saved {
+		h.t.Fatal("the renewal wrote no new lease")
+	}
+	s.LeaseETag = saved
+	h.now = h.now.Add(StaleAfter - 2*time.Second)
+	return s
+}
+
+func TestAnOldLeaseThatNamesThisNodeIsRenewedBeforeAnUpload(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	s := h.oldOwnLease("a")
+
+	if err := h.node("a").confirmLease(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	info, err := h.st.Head(ctx, WorldPrefix("", w)+LeaseName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.LastModified.Equal(h.now) {
+		t.Fatalf("the confirmed lease was last written %v ago, want now", h.now.Sub(info.LastModified))
+	}
+	if s.LeaseETag != info.ETag {
+		t.Fatalf("state ETag = %q, want the rewritten lease's %q", s.LeaseETag, info.ETag)
+	}
+	h.now = h.now.Add(2 * time.Second)
+	if _, err := h.publish("b", w, "p2"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("b took a world whose upload a had just confirmed: err = %v", err)
+	}
+}
+
+// takenOverOnRead lets another node write the lease right after the next
+// read of it.
+type takenOverOnRead struct {
+	*MemStore
+	armed atomic.Bool
+	by    Lease
+}
+
+func (s *takenOverOnRead) Get(ctx context.Context, key string) (io.ReadCloser, ObjectInfo, error) {
+	rc, info, err := s.MemStore.Get(ctx, key)
+	if err == nil && strings.HasSuffix(key, LeaseName) && s.armed.CompareAndSwap(true, false) {
+		if _, err := putLease(ctx, s.MemStore, strings.TrimSuffix(key, LeaseName), s.by, PutCondition{}); err != nil {
+			return nil, ObjectInfo{}, err
+		}
+	}
+	return rc, info, err
+}
+
+func TestAnOldLeaseTakenOverBeforeItsRenewalIsLost(t *testing.T) {
+	h := newHarness(t)
+	st := &takenOverOnRead{MemStore: h.st, by: Lease{Node: "b", Pod: "p2"}}
+	h.store = st
+	h.oldOwnLease("a")
+
+	st.armed.Store(true)
+	h.node("a").renewAll(context.Background())
+	if st.armed.Load() {
+		t.Fatal("the renewal never read the lease")
+	}
+	if got := h.orphans("a"); got != 1 {
+		t.Fatalf("orphans = %d, want 1", got)
+	}
+	l, _, err := ReadLease(context.Background(), h.st, WorldPrefix("", w))
+	if err != nil || l.Node != "b" {
+		t.Fatalf("lease = %+v, %v; want b's", l, err)
 	}
 }
 

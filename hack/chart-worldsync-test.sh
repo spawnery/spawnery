@@ -27,7 +27,7 @@ helm template t charts/spawnery --namespace ops \
 	--set worldSync.objectStore.credentialsSecret=creds >"$tmp/on.yaml"
 on="$(cat "$tmp/on.yaml")"
 for want in 'kind: CSIDriver' 'name: worldsync.spawnery.cloud' 'kind: DaemonSet' 'namespace: ws' \
-	'--world-sync=true' '--world-sync-snapshot-interval=5m' 'WORLDSYNC_BUCKET' \
+	'--world-sync=true' '--world-sync-snapshot-interval=5m' '--max-files=100000' 'WORLDSYNC_BUCKET' \
 	'mountPropagation: Bidirectional' 'privileged: true' \
 	'podInfoOnMount: true' 'attachRequired: false' '- Ephemeral' 'fsGroupPolicy: File' \
 	'priorityClassName: system-node-critical'; do

@@ -21,7 +21,7 @@ network's plugin.
 
 Files of 64 KiB and more are stored once per content under
 `objects/<sha256>`. A snapshot uploads only the files whose content changed.
-Smaller files travel in one pack per generation, and an unchanged small file
+Smaller files travel in the generation's packs, and an unchanged small file
 keeps pointing at the pack it came in. A generation that is kept therefore
 costs what its upload cost and nothing more. What changes is only that its
 objects are no longer deleted when the next generation commits.
@@ -164,7 +164,7 @@ Per group, written by the operator:
 
 `UploadSnapshot` keeps its order and gains two steps:
 
-1. Objects and the pack, as today.
+1. Objects and the packs, as today.
 2. New: if the group's policy, as last read (Section 4.3), keeps more
    than the current generation,
    put the previous manifest's bytes at its history key, `If-None-Match`. A
@@ -210,7 +210,11 @@ package that the operator's restore calls too.
 Step 4 needs the object sets of the kept manifests. The node holds them per
 world in memory and fills the set once per publish by reading the kept
 entries; the operator reads them on each restore. Each entry is the size of
-a manifest (16 kB for a world of 1000 files).
+a manifest (16 kB for a world of 1000 files). A prune reads up to 16 entries
+at once and keeps only the distinct objects of each, never its file list:
+for a world of 100,000 files with 16 entries and a cold set, the heap
+peaked at 476 MiB with whole entries and at 43 MiB this way (devpod,
+`GOGC=10`).
 
 Every 12th prune of a world (hourly at one snapshot per five minutes), and
 at the release of its lease, prune also

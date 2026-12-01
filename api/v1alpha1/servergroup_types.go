@@ -219,8 +219,10 @@ type RetentionSpec struct {
 	Yearly int32 `json:"yearly,omitempty"`
 	// MaxAgeDays drops an older generation, whatever the counts keep, once
 	// the generation that replaced it is older than that many days. The
-	// operator applies it hourly to worlds nobody plays. Unset, no limit.
+	// operator applies it hourly to worlds nobody plays. Unset, no limit;
+	// at most 36500, a hundred years.
 	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=36500
 	// +optional
 	MaxAgeDays int32 `json:"maxAgeDays,omitempty"`
 }

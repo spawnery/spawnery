@@ -19,7 +19,10 @@ package worldsync
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"strings"
 	"time"
 )
 
@@ -65,14 +68,84 @@ func readCurrent(ctx context.Context, st Store, prefix string) ([]byte, Manifest
 }
 
 func ReadManifest(ctx context.Context, st Store, prefix string) (Manifest, string, error) {
+	return readManifestUpTo(ctx, st, prefix, 0)
+}
+
+func readManifestUpTo(ctx context.Context, st Store, prefix string, maxFiles int) (Manifest, string, error) {
 	rc, info, err := st.Get(ctx, prefix+ManifestName)
 	if err != nil {
 		return Manifest{}, "", err
 	}
 	defer func() { _ = rc.Close() }()
 	var m Manifest
-	if err := json.NewDecoder(rc).Decode(&m); err != nil {
+	if err := decodeListing(rc, maxFiles, &m, func(e FileEntry) { m.Files = append(m.Files, e) }); err != nil {
 		return Manifest{}, "", fmt.Errorf("decode %s%s: %w", prefix, ManifestName, err)
 	}
 	return m, info.ETag, nil
+}
+
+type listed interface{ listedPath() string }
+
+func (e FileEntry) listedPath() string { return e.Path }
+
+// decodeListing decodes the JSON object in r into v, except for its files,
+// which it hands to add one at a time and counts against maxFiles.
+func decodeListing[E listed](r io.Reader, maxFiles int, v any, add func(E)) error {
+	dec := json.NewDecoder(r)
+	if tok, err := dec.Token(); err != nil {
+		return err
+	} else if tok != json.Delim('{') {
+		return fmt.Errorf("want an object, got %v", tok)
+	}
+	rest := map[string]json.RawMessage{}
+	count := tally{max: maxFiles}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, _ := tok.(string)
+		// encoding/json matches field names without regard to case.
+		if !strings.EqualFold(key, "files") {
+			var raw json.RawMessage
+			if err := dec.Decode(&raw); err != nil {
+				return err
+			}
+			rest[key] = raw
+			continue
+		}
+		if tok, err = dec.Token(); err != nil {
+			return err
+		} else if tok == nil {
+			continue
+		} else if tok != json.Delim('[') {
+			return fmt.Errorf("want a list of files, got %v", tok)
+		}
+		for dec.More() {
+			var e E
+			if err := dec.Decode(&e); err != nil {
+				return err
+			}
+			if err := count.add(e.listedPath()); err != nil {
+				return err
+			}
+			add(e)
+		}
+		if _, err := dec.Token(); err != nil {
+			return err
+		}
+	}
+	// More is false at the end of the input as well as at the closing brace.
+	if tok, err := dec.Token(); errors.Is(err, io.EOF) {
+		return io.ErrUnexpectedEOF
+	} else if err != nil {
+		return err
+	} else if tok != json.Delim('}') {
+		return fmt.Errorf("want the end of the object, got %v", tok)
+	}
+	b, err := json.Marshal(rest)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
 }

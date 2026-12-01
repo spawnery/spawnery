@@ -108,8 +108,10 @@ nobody on it is disconnected.
 
 **`/cloud unretire <name>`** takes a retirement back while the server is
 still retiring and not yet being stopped: it takes joins again, and it is
-held: nothing automatic removes it any more, not a rolling update and not a
-scale-down, and it stays until it ends by itself. A server that is already
+held: nothing automatic removes it any more, not a rolling update, not a
+scale-down and, on a persistent group, not a claim resize, and it stays until
+it ends by itself ([Taking a retirement
+back](updates-and-drain.md#taking-a-retirement-back) has the details). A server that is already
 draining, terminating or finished is refused. `/cloud info` says "held" for
 such a server.
 

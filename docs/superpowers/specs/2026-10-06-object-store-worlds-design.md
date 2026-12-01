@@ -187,7 +187,8 @@ Under `<prefix>/<namespace>/<group>/<key>/`:
 
 - `manifest.json`: the world as of one generation:
   `{worldId, generation, files: [{path, size, mode, mtime, object}]}`, where
-  `object` names either an object by content or the generation's pack.
+  `object` names either an object by content or one of the generation's
+  packs.
   `worldId` is random and set at the first upload. A world deleted and
   started again under the same key gets a new one, so no node mistakes an
   old cache for it.
@@ -195,16 +196,20 @@ Under `<prefix>/<namespace>/<group>/<key>/`:
   Region files are already compressed and are stored as they are. The store
   bills at least 64 kB per object, so smaller ones would cost more than they
   hold. An object that already exists (`HEAD`) is not uploaded again.
-- `packs/<generation>-<16 hex>.tar.gz`: every smaller file of that
-  generation in one gzipped tar, under a fresh random name per upload
-  attempt. A writer that loses the manifest race thus never overwrites the
-  winner's pack. A pack is always fetched whole, and a download fails when a
-  pack lacks an entry the manifest names or its gzip trailer (CRC and size)
-  does not match what it holds.
+- `packs/<generation>-<16 hex>.tar.gz`: the smaller files of that
+  generation, as gzipped tars of at most 8 MiB of tar each. Every pack gets
+  a fresh random name per upload attempt, so a writer that loses the
+  manifest race never overwrites the winner's packs. The node agent builds
+  a pack in memory and holds at most four at once, built or uploading,
+  across all its worlds. A game decides how much its small files add up
+  to; the cap keeps the agent's memory and the size of a single `PUT`
+  independent of that. A pack is always fetched whole, and a download
+  fails when a pack lacks an entry the manifest names or its gzip trailer
+  (CRC and size) does not match what it holds.
 - `lease.json`: `{node, pod, renewedAt}`.
 
 A manifest is written last, with `If-Match` on the previous manifest's ETag
-(or `If-None-Match: *` for the first). Objects and the pack the previous
+(or `If-None-Match: *` for the first). Objects and packs the previous
 manifest named and the new one does not are deleted after the new manifest is
 in place. Objects and packs of an attempt that failed before its manifest
 stay until the world is deleted.
@@ -233,9 +238,14 @@ orphans the local copy (§4.2).
   delete after a check could remove a successor's lease.
 - **Lost:** a node that finds its lease taken over stops writing that world.
   `If-Match` on a key that no longer exists answers 404 on S3; that counts as
-  lost too. A 412 on renewal is read back first: a lease that still names this
-  node is a write that committed and whose SDK retry failed the condition,
-  and its ETag is adopted. Otherwise the node moves its local copy to
+  lost too. A 412 on renewal is read back first. A lease equal to the one
+  just sent is that write: it committed, its SDK retry failed the condition,
+  and its ETag is adopted. A lease that names this node but differs is an
+  earlier write of the node's whose ETag the state never recorded, after a
+  crash or a failed state write, and by the store's clock it may be close to
+  stale. The node rewrites it with `If-Match` on the ETag just read and
+  counts it as held only once that write succeeds; a 412 on the rewrite is
+  read back the same way. Otherwise the node moves its local copy to
   `orphans/` on the node and never uploads it. An upload of it already in
   flight is cancelled, and a publish of the world on this node still waits
   for that upload to end (§4.3 step 1). The copy is kept for manual
@@ -308,7 +318,10 @@ The agent asks, the node agent copies, and the upload runs from the copy:
    keep nor replace holds and that is, or holds, a `level.dat*`, a `region`
    directory or an `.mca` file. It answers `failed <seq> spec.storage.keep
    does not keep <path>, which holds a world` then, since that world would
-   not travel to another node.
+   not travel to another node. A world whose keep paths hold more than
+   `--max-files` regular files (100,000 by default), or whose paths add up
+   to more than 128 bytes per allowed file, fails its snapshot with
+   `failed <seq> worldsync: too many files for one world: …` (§4.7).
 3. The node agent writes `snapshot.done` with the sequence number. The agent
    turns autosave back on. The world was frozen for the flush and the local
    copy, not for the upload.
@@ -385,6 +398,37 @@ rename, which replaces a symlink rather than writing through it. Relative
 paths over 4096 bytes are refused, which also bounds a walk a pod could make
 arbitrarily deep. Other systems than Linux get no such walk and refuse.
 
+A pod also decides how many files a world holds, and the node agent holds
+each world's file list in memory several times over: the scan, the
+snapshot listing, the manifest it uploads and its JSON, and the uploaded
+list in `state.json`. One node agent serves every world on its node, so a
+world of millions of empty files would take it past its memory limit, and
+after the restart the same pending snapshot would do it again: every world
+on the node would stop renewing and uploading. So a world may hold at most
+`--max-files` regular files in its keep paths, 100,000 by default, whose
+paths add up to at most 128 bytes per allowed file (12.8 MB). The scan
+counts while it walks and stops at the first file over either bound, and
+reads a directory 1024 names at a time, so neither a world over the limit
+nor one huge directory is ever listed whole. Every listing the node agent
+reads back, `snapshot.json` and `manifest.json`, is decoded one file at a
+time against the same bound, so a snapshot queued or a manifest written
+before the limit existed is refused rather than read.
+
+Measured on devpod, empty files with player-data names (45-byte paths),
+per file: the scan 155 B of heap, the snapshot with its listing 530 B, the
+upload with its manifest 630 B, the uploaded list kept per world 160 B
+(`GOGC=10`, so the figures are close to live memory). A snapshot request
+and the upload that follows it, at 100,000 files, peaked at 101 MiB of heap
+in the node agent for the first generation and at 145 MiB for the next one,
+which compares against the first (default `GOGC`). The 512Mi limit thus holds one world at the limit
+beside the packs (about 33 MiB) and the rest of the node's worlds.
+
+The limit is not set by memory alone. A file below 64 KiB is copied, with
+an `fsync`, at every snapshot, and the agent waits 60 seconds for the copy
+(§4.4): a world of 100,000 small files fits that wait only on a disk that
+syncs a file in less than 0.6 ms. On devpod's network volume a sync took
+about 2 ms, and 30,000 empty files took 66 s to copy.
+
 Server pods run as a non-root user. The `CSIDriver` sets `fsGroupPolicy:
 File` and the plugin advertises `VOLUME_MOUNT_GROUP`, so the kubelet hands it
 the pod's `fsGroup` and skips its own ownership pass, which would run once
@@ -428,6 +472,18 @@ other user on the node reaches a world or its setgid directories.
   and may write over it. `ObjectStore` needs game images with spawnery's
   agent 0.24.0 or later; the operator cannot check what an image carries,
   so the CRD field and the guide say so.
+- **A world holds more files than `--max-files`** (§4.7). Its snapshots
+  fail; the agent logs the answer and the node agent logs `snapshot
+  failed` with the world. The bucket keeps the last generation that
+  uploaded. The final snapshot at a stop fails the same way and is retried
+  in the background (`spawnery_worldsync_retries_total`), and the node
+  keeps the lease meanwhile: the world can start again on this node, a
+  start on another waits. Removing files from the world's directory under
+  the node directory ends this, as does a higher limit. A snapshot queued
+  over the limit, by a node agent before the limit existed or with a
+  higher one, is retried until the limit is raised again; a manifest over
+  it fails the publish, and the member waits in `ContainerCreating`. Other
+  worlds on the node carry on in every case.
 - **The world is deleted** (§5.1).
 
 ### 5.1 Deleting a world
@@ -475,6 +531,7 @@ worldSync:
     credentialsSecret: ""        # keys AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
   hostPath: /var/lib/spawnery/worldsync
   snapshotInterval: 5m
+  maxFiles: 100000               # the node agent's --max-files (§4.7)
   nodeSelector: {}
   tolerations:
     - operator: Exists
@@ -517,7 +574,9 @@ refuses when the world already has a manifest: the manifest is written with
 directory first, and the image has no `/tmp`, so the Job mounts an
 `emptyDir` there. Run as a Job that mounts a stopped member's claim
 read-only, it moves an existing world into the store. There is no export in
-this version.
+this version. It refuses a world over `--max-files` (default 100,000), which
+should match the node agents': a manifest over theirs could not be
+published.
 
 ## 8. Limits of this version
 

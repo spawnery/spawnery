@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/admission"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/boost"
 	"github.com/spawnery/spawnery/internal/instance"
@@ -108,6 +109,8 @@ var ErrInstancesDraining = errors.New("that group is at spec.maxInstances and a 
 // group: group "a" with key "b-xyz" composes the name group "a-b" gives its
 // member "xyz".
 var ErrNameTaken = errors.New("that name belongs to a server of another group")
+
+var ErrLeaseUnconfirmed = errors.New("this operator has not lately confirmed that it leads")
 
 // ClusterWriter is every change a plugin's request is allowed to make. It is
 // deliberately narrow rather than a client.Client, so what a request from
@@ -200,8 +203,8 @@ func (h Headroom) Room() int32 {
 
 type KubeWriter struct {
 	Client client.Client
-	// Reader reads claims past the manager's cache, which holds only claims
-	// carrying this operator's label: a claim somebody else made under a
+	// Reader reads past the manager's cache. That cache holds only claims
+	// carrying this operator's label, and a claim somebody else made under a
 	// member's name has to be seen to be refused. Nil means Client.
 	Reader client.Reader
 	// Nil means time.Now.
@@ -210,9 +213,16 @@ type KubeWriter struct {
 	Worlds WorldDeleter
 	// Nil when the operator runs without --world-sync.
 	History WorldHistory
+	// Lease holds back creating a member while this process has not lately
+	// confirmed it leads: a leader resumed from a freeze still holds streams
+	// while its successor serves others, and the group lock is per process.
+	// Nil never holds back.
+	Lease interface{ Fresh() bool }
 }
 
-func (w KubeWriter) claims() client.Reader {
+var startLocks groupLocks
+
+func (w KubeWriter) uncached() client.Reader {
 	if w.Reader == nil {
 		return w.Client
 	}
@@ -412,14 +422,18 @@ func (w KubeWriter) StopBoosts(ctx context.Context, namespace, group string) (in
 // StartServer creates the member, or reports the one that is already there.
 // Terminal members do not count against the ceiling.
 //
-// The create decides the race between two callers for one key, so nothing
-// takes a lock; on AlreadyExists, occupant reads the object in the way. The
-// ceiling is counted from the list, so two simultaneous creates can put a
-// group one over it.
+// A running member is answered from the cache. Everything else counts and
+// creates under the group's lock, from a list read past the cache: only the
+// leader serves agents, so a lock in this process covers every start in the
+// group, and the cache has not yet seen a member created a moment ago. On
+// AlreadyExists, occupant reads the object in the way.
 //
 // req is resolved after a running member is answered, so a second press
 // never fails on it, and before the ceiling, so a value the group never
-// allows is refused as such even when the group is full.
+// allows is refused as such even when the group is full. The group's
+// admission, too, is checked after a running member is answered: it gates a
+// create, not an answer. A terminal member of the key is deleted only once
+// every check has passed, so a refused start leaves its status to be read.
 func (w KubeWriter) StartServer(
 	ctx context.Context, namespace, group, key string, req *agentpb.StartResources,
 ) (StartedServer, error) {
@@ -454,7 +468,7 @@ func (w KubeWriter) StartServer(
 	} else {
 		// A pod created now would mount a claim on its way out.
 		var world corev1.PersistentVolumeClaim
-		err = w.claims().Get(ctx, client.ObjectKey{Namespace: namespace, Name: podspec.DataClaimName(name)}, &world)
+		err = w.uncached().Get(ctx, client.ObjectKey{Namespace: namespace, Name: podspec.DataClaimName(name)}, &world)
 		switch {
 		case err == nil && !world.DeletionTimestamp.IsZero():
 			return StartedServer{}, ErrWorldDeleting
@@ -463,11 +477,24 @@ func (w KubeWriter) StartServer(
 		}
 	}
 
+	var cached spawneryv1alpha1.Server
+	if err := w.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &cached); err == nil &&
+		isRunningMember(&cached, group, key) {
+		return runningMember(&cached), nil
+	}
+
+	release, err := startLocks.lock(ctx, namespace+"/"+group)
+	if err != nil {
+		return StartedServer{}, err
+	}
+	defer release()
+
 	var members spawneryv1alpha1.ServerList
-	if err := w.Client.List(ctx, &members, client.InNamespace(namespace)); err != nil {
+	if err := w.uncached().List(ctx, &members, client.InNamespace(namespace)); err != nil {
 		return StartedServer{}, err
 	}
 	live, going := 0, 0
+	var over *spawneryv1alpha1.Server
 	for i := range members.Items {
 		m := &members.Items[i]
 		if m.Spec.GroupRef.Name != group || !netstate.IsPrivateServer(m) {
@@ -480,9 +507,7 @@ func (w KubeWriter) StartServer(
 			}
 			// A terminal run of this key is replaced; its world is on the claim.
 			if phase.Terminal(phase.Phase(m.Status.Phase)) {
-				if err := w.Client.Delete(ctx, m); err != nil && !apierrors.IsNotFound(err) {
-					return StartedServer{}, err
-				}
+				over = m
 				continue
 			}
 			return runningMember(m), nil
@@ -503,11 +528,17 @@ func (w KubeWriter) StartServer(
 	if g.Spec.MaxInstances == nil {
 		return StartedServer{}, ErrNoCeiling
 	}
+	if err := admission.Check(&g); err != nil {
+		return StartedServer{}, err
+	}
 	if int32(live) >= *g.Spec.MaxInstances {
 		if going > 0 {
 			return StartedServer{}, ErrInstancesDraining
 		}
 		return StartedServer{}, ErrTooManyInstances
+	}
+	if w.Lease != nil && !w.Lease.Fresh() {
+		return StartedServer{}, ErrLeaseUnconfirmed
 	}
 
 	srv := &spawneryv1alpha1.Server{
@@ -529,6 +560,11 @@ func (w KubeWriter) StartServer(
 	if stamp {
 		srv.Spec.Resources = &resolved.Resources
 		srv.Spec.Heap = resolved.Heap
+	}
+	if over != nil {
+		if err := w.Client.Delete(ctx, over); err != nil && !apierrors.IsNotFound(err) {
+			return StartedServer{}, err
+		}
 	}
 	if err := w.Client.Create(ctx, srv); err != nil {
 		if apierrors.IsAlreadyExists(err) {
@@ -556,6 +592,11 @@ func (w KubeWriter) resolveStart(
 		netp = nil
 	}
 	return ResolveStartResources(g, EffectiveResources(netp, g), req)
+}
+
+func isRunningMember(m *spawneryv1alpha1.Server, group, key string) bool {
+	return m.Spec.GroupRef.Name == group && netstate.IsPrivateServer(m) && m.Spec.Key == key &&
+		m.DeletionTimestamp.IsZero() && !phase.Terminal(phase.Phase(m.Status.Phase))
 }
 
 func runningMember(m *spawneryv1alpha1.Server) StartedServer {
@@ -626,7 +667,7 @@ func (w KubeWriter) DeleteServer(ctx context.Context, namespace, group, key stri
 
 	var claim corev1.PersistentVolumeClaim
 	haveClaim := true
-	if err := w.claims().Get(ctx, client.ObjectKey{Namespace: namespace, Name: podspec.DataClaimName(name)}, &claim); err != nil {
+	if err := w.uncached().Get(ctx, client.ObjectKey{Namespace: namespace, Name: podspec.DataClaimName(name)}, &claim); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return DeletedServer{}, err
 		}

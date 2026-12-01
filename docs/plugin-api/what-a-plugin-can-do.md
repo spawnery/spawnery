@@ -137,9 +137,10 @@ instead of the usual ten. After a timeout you cannot tell whether the restore
 happened. Asking again is safe: while the member has not run since, a
 repeated restore answers with the generation the first one made.
 
-Each fails with a reason. `startServer` says `REFUSED`, `NOT_FOUND`, or
-`UNAVAILABLE` for a request that succeeds once a server that is stopping has
-gone. `stopServer` says `REFUSED` or `NOT_FOUND`, and `UNAVAILABLE` only when
+Each fails with a reason. `startServer` says `REFUSED`, also for a group the
+operator does not accept, `NOT_FOUND`, or `UNAVAILABLE` for a request that
+succeeds once a server that is stopping has gone or the operator has judged a
+group just created or edited. `stopServer` says `REFUSED` or `NOT_FOUND`, and `UNAVAILABLE` only when
 the operator could not act at all just now. `restorePoints` and
 `restoreWorld` say `NOT_FOUND`, `REFUSED`, or `UNAVAILABLE`, the last also
 when the operator could not read the bucket just now. The

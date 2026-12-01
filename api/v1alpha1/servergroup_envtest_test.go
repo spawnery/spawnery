@@ -893,6 +893,20 @@ func TestRetentionRefusesAMaxAgeOfZero(t *testing.T) {
 	}
 }
 
+func TestRetentionRefusesAMaxAgeBeyondAHundredYears(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+	g := objectStoreGroup(ns, "huge-max-age")
+	g.Spec.Storage.Retention = &spawneryv1alpha1.RetentionSpec{Last: 3, MaxAgeDays: 36500}
+	if err := c.Create(ctx, g); err != nil {
+		t.Fatalf("maxAgeDays 36500: %v", err)
+	}
+	patch := client.RawPatch(types.MergePatchType, []byte(`{"spec":{"storage":{"retention":{"maxAgeDays":999999}}}}`))
+	if err := c.Patch(ctx, g, patch); err == nil || !strings.Contains(err.Error(), "should be less than or equal to 36500") {
+		t.Fatalf("maxAgeDays 999999: err = %v, want a maximum of 36500", err)
+	}
+}
+
 func TestMemberResourcesIsOnDemandOnly(t *testing.T) {
 	c, ctx := testenv.Client(t)
 	ns := testenv.Namespace(t, ctx, c)

@@ -36,7 +36,7 @@ func snapTaken(seq int64) int64 { return 1_700_000_000_000 + seq }
 func snapshotOf(t *testing.T, data string, base []FileEntry, seq int64) string {
 	t.Helper()
 	snap := t.TempDir()
-	if _, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), base, seq, time.UnixMilli(snapTaken(seq))); err != nil {
+	if _, err := TakeSnapshot(data, snap, keepOf(t, "worlds/world"), base, seq, time.UnixMilli(snapTaken(seq)), DefaultMaxFiles); err != nil {
 		t.Fatal(err)
 	}
 	return snap
@@ -61,7 +61,7 @@ func TestARoundTripRestoresContentModeAndMTime(t *testing.T) {
 	if err := Download(context.Background(), st, prefix, out, m, 4, -1); err != nil {
 		t.Fatal(err)
 	}
-	files, err := Scan(out, keepOf(t, "worlds/world"))
+	files, err := Scan(out, keepOf(t, "worlds/world"), DefaultMaxFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestALosingWriterDoesNotOverwriteTheWinnersPack(t *testing.T) {
 	if err := Download(context.Background(), st, prefix, out, mw, 2, -1); err != nil {
 		t.Fatal(err)
 	}
-	files, err := Scan(out, keepOf(t, "worlds/world"))
+	files, err := Scan(out, keepOf(t, "worlds/world"), DefaultMaxFiles)
 	if err != nil {
 		t.Fatal(err)
 	}

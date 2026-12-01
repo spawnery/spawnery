@@ -40,6 +40,23 @@ var ErrConflict = errors.New("worldsync: the world's manifest changed under this
 
 const uploadParallel = 16
 
+// packCap bounds the tar bytes of one pack, which is built and uploaded from
+// memory. A game decides how much its small files add up to.
+var packCap int64 = 8 << 20
+
+const (
+	// packsInFlight bounds the packs built or uploading at once across all
+	// of a node's worlds: 4 × 8 MiB against the node plugin's 512Mi limit.
+	packsInFlight = 4
+	// packRoom is the most one file below PackBelow adds to a tar: header,
+	// a PAX record for a path up to PATH_MAX, padding, end of archive.
+	packRoom = PackBelow + 16<<10
+)
+
+// packBody is the most a gzip of n tar bytes takes: deflate stores
+// incompressible input with 5 bytes per 64 KiB block.
+func packBody(n int64) int64 { return n + n/1024 + 4<<10 }
+
 func NewWorldID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
@@ -75,7 +92,8 @@ func UploadSnapshot(ctx context.Context, st Store, prefix, snapDir string, prev 
 }
 
 func CommitSnapshot(ctx context.Context, st Store, prefix, snapDir string, prev *Manifest, prevETag string, keepPrev bool, newWorldID func() string) (Manifest, string, error) {
-	snap, err := ReadSnap(snapDir)
+	// The caller took or read the snapshot under its own limit.
+	snap, err := ReadSnap(snapDir, 0)
 	if err != nil {
 		return Manifest{}, "", err
 	}
@@ -99,68 +117,10 @@ func CommitSnapshot(ctx context.Context, st Store, prefix, snapDir string, prev 
 	} else {
 		m.WorldID = newWorldID()
 	}
-	pack := newPackKey(m.Generation)
-
-	var packBuf bytes.Buffer
-	gz := gzip.NewWriter(&packBuf)
-	tw := tar.NewWriter(gz)
-	packed := 0
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(uploadParallel)
 	m.Files = make([]FileEntry, len(snap.Files))
-	for i, f := range snap.Files {
-		e := f.FileEntry
-		switch {
-		case !f.Copied:
-		case e.Size < PackBelow:
-			b, err := os.ReadFile(filepath.Join(snapDir, e.Path))
-			if err != nil {
-				return Manifest{}, "", err
-			}
-			if err := tw.WriteHeader(&tar.Header{Name: e.Path, Mode: int64(e.Mode), Size: int64(len(b)), ModTime: time.Unix(0, e.MTime)}); err != nil {
-				return Manifest{}, "", err
-			}
-			if _, err := tw.Write(b); err != nil {
-				return Manifest{}, "", err
-			}
-			e.Object = pack
-			packed++
-		default:
-			sum, err := hashFile(filepath.Join(snapDir, e.Path))
-			if err != nil {
-				return Manifest{}, "", err
-			}
-			e.Object = ObjectsDir + sum
-			key, src := prefix+e.Object, filepath.Join(snapDir, e.Path)
-			g.Go(func() error {
-				if _, err := st.Head(gctx, key); err == nil {
-					return nil
-				} else if !errors.Is(err, ErrNotFound) {
-					return err
-				}
-				f, err := os.Open(src)
-				if err != nil {
-					return err
-				}
-				defer func() { _ = f.Close() }()
-				_, err = st.Put(gctx, key, f, PutCondition{})
-				return err
-			})
-		}
-		m.Files[i] = e
-	}
-	if err := tw.Close(); err != nil {
-		return Manifest{}, "", err
-	}
-	if err := gz.Close(); err != nil {
-		return Manifest{}, "", err
-	}
-	if packed > 0 {
-		g.Go(func() error {
-			_, err := st.Put(gctx, prefix+pack, bytes.NewReader(packBuf.Bytes()), PutCondition{})
-			return err
-		})
-	}
+	g.Go(func() error { return putFiles(gctx, g, st, prefix, snapDir, m.Generation, snap.Files, m.Files) })
 	if err := g.Wait(); err != nil {
 		return Manifest{}, "", err
 	}
@@ -187,6 +147,152 @@ func CommitSnapshot(ctx context.Context, st Store, prefix, snapDir string, prev 
 		return Manifest{}, "", err
 	}
 	return m, info.ETag, nil
+}
+
+// putFiles fills out with the object of each file and starts its upload in g.
+func putFiles(ctx context.Context, g *errgroup.Group, st Store, prefix, snapDir string, generation int64, files []SnapFile, out []FileEntry) error {
+	p := &packer{ctx: ctx, g: g, st: st, prefix: prefix, generation: generation}
+	defer p.abort()
+	for _, f := range files {
+		if f.Copied && f.Size < PackBelow {
+			p.left += f.Size + 1024
+		}
+	}
+	for i, f := range files {
+		e := f.FileEntry
+		switch {
+		case !f.Copied:
+		case e.Size < PackBelow:
+			b, err := os.ReadFile(filepath.Join(snapDir, e.Path))
+			if err != nil {
+				return err
+			}
+			if e.Object, err = p.add(e, b); err != nil {
+				return err
+			}
+		default:
+			sum, err := hashFile(filepath.Join(snapDir, e.Path))
+			if err != nil {
+				return err
+			}
+			e.Object = ObjectsDir + sum
+			key, src := prefix+e.Object, filepath.Join(snapDir, e.Path)
+			g.Go(func() error {
+				if _, err := st.Head(ctx, key); err == nil {
+					return nil
+				} else if !errors.Is(err, ErrNotFound) {
+					return err
+				}
+				f, err := os.Open(src)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = f.Close() }()
+				_, err = st.Put(ctx, key, f, PutCondition{})
+				return err
+			})
+		}
+		out[i] = e
+	}
+	return p.flush()
+}
+
+var packSlots = make(chan struct{}, packsInFlight)
+
+// packer cuts a snapshot's small files into packs of at most packCap tar
+// bytes. An open pack holds one of packSlots until its upload ends.
+type packer struct {
+	ctx        context.Context
+	g          *errgroup.Group
+	st         Store
+	prefix     string
+	generation int64
+	// left estimates the tar bytes still to come, so that the last pack's
+	// buffer is no larger than what it will hold.
+	left int64
+
+	key string
+	buf *bytes.Buffer
+	gz  *gzip.Writer
+	tw  *tar.Writer
+	tar counter
+}
+
+type counter struct {
+	w io.Writer
+	n int64
+}
+
+func (c *counter) Write(b []byte) (int, error) {
+	n, err := c.w.Write(b)
+	c.n += int64(n)
+	return n, err
+}
+
+func (p *packer) add(e FileEntry, b []byte) (string, error) {
+	if p.tw != nil && p.tar.n+packRoom > packCap {
+		if err := p.flush(); err != nil {
+			return "", err
+		}
+	}
+	if p.tw == nil {
+		if err := p.open(); err != nil {
+			return "", err
+		}
+	}
+	if err := p.tw.WriteHeader(&tar.Header{Name: e.Path, Mode: int64(e.Mode), Size: int64(len(b)), ModTime: time.Unix(0, e.MTime)}); err != nil {
+		return "", err
+	}
+	if _, err := p.tw.Write(b); err != nil {
+		return "", err
+	}
+	if err := p.tw.Flush(); err != nil {
+		return "", err
+	}
+	p.left -= e.Size + 1024
+	return p.key, nil
+}
+
+func (p *packer) open() error {
+	select {
+	case packSlots <- struct{}{}:
+	case <-p.ctx.Done():
+		return p.ctx.Err()
+	}
+	p.key = newPackKey(p.generation)
+	p.buf = bytes.NewBuffer(make([]byte, 0, packBody(min(max(p.left, 0)+1024, packCap))))
+	p.gz = gzip.NewWriter(p.buf)
+	p.tar = counter{w: p.gz}
+	p.tw = tar.NewWriter(&p.tar)
+	return nil
+}
+
+// flush hands the open pack, if any, and its slot to an upload.
+func (p *packer) flush() error {
+	if p.tw == nil {
+		return nil
+	}
+	if err := p.tw.Close(); err != nil {
+		return err
+	}
+	if err := p.gz.Close(); err != nil {
+		return err
+	}
+	key, body := p.prefix+p.key, p.buf.Bytes()
+	p.tw, p.gz, p.buf = nil, nil, nil
+	p.g.Go(func() error {
+		defer func() { <-packSlots }()
+		_, err := p.st.Put(p.ctx, key, bytes.NewReader(body), PutCondition{})
+		return err
+	})
+	return nil
+}
+
+func (p *packer) abort() {
+	if p.tw != nil {
+		p.tw, p.gz, p.buf = nil, nil, nil
+		<-packSlots
+	}
 }
 
 // putManifest: the SDK's retryer re-sends a conditional put after a 5xx or a

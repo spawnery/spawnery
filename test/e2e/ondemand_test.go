@@ -47,6 +47,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/admission"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/certs"
 	"github.com/spawnery/spawnery/internal/instance"
@@ -432,6 +433,17 @@ func startServer(t *testing.T, proxy *corev1.Pod, group, key string) *agentpb.St
 func startServerWith(t *testing.T, proxy *corev1.Pod, group, key string,
 	res *agentpb.StartResources) *agentpb.StartServerResult {
 	t.Helper()
+	// A start before the operator has judged the freshly applied group is UNAVAILABLE.
+	eventually(t, 2*time.Minute, "the verdict on group "+group, func() (bool, string) {
+		var g spawneryv1alpha1.ServerGroup
+		if err := k8s.Get(ctx, client.ObjectKey{Namespace: proxy.Namespace, Name: group}, &g); err != nil {
+			return false, err.Error()
+		}
+		if err := admission.Check(&g); err != nil {
+			return false, err.Error()
+		}
+		return true, ""
+	})
 	resp := askToStart(t, proxy, group, key, res)
 	result := resp.GetStartServer()
 	if result == nil {

@@ -148,7 +148,7 @@ func (s *CSIServer) NodeUnpublishVolume(ctx context.Context, req *csi.NodeUnpubl
 }
 
 // Import uploads dir's kept paths as generation 1 of a world that has none.
-func Import(ctx context.Context, st Store, base, world string, keep []string, dir string) (Manifest, error) {
+func Import(ctx context.Context, st Store, base, world string, keep []string, dir string, maxFiles int) (Manifest, error) {
 	if err := checkWorld(world); err != nil {
 		return Manifest{}, err
 	}
@@ -161,7 +161,7 @@ func Import(ctx context.Context, st Store, base, world string, keep []string, di
 		return Manifest{}, err
 	}
 	defer func() { _ = os.RemoveAll(snap) }()
-	if _, err := TakeSnapshot(dir, snap, k, nil, 1, time.Now()); err != nil {
+	if _, err := TakeSnapshot(dir, snap, k, nil, 1, time.Now(), maxFiles); err != nil {
 		return Manifest{}, err
 	}
 	m, _, err := UploadSnapshot(ctx, st, WorldPrefix(base, world), snap, nil, "", NewWorldID)

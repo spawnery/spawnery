@@ -112,10 +112,10 @@ func TestImportRefusesAnExistingWorld(t *testing.T) {
 	st := NewMemStore(time.Now)
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "worlds/world/level.dat"), 3, time.Unix(1, 0))
-	if _, err := Import(context.Background(), st, "", "ns/g/k", []string{"worlds/world"}, dir); err != nil {
+	if _, err := Import(context.Background(), st, "", "ns/g/k", []string{"worlds/world"}, dir, DefaultMaxFiles); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(context.Background(), st, "", "ns/g/k", []string{"worlds/world"}, dir); err == nil {
+	if _, err := Import(context.Background(), st, "", "ns/g/k", []string{"worlds/world"}, dir, DefaultMaxFiles); err == nil {
 		t.Fatal("a second import over an existing world succeeded")
 	}
 }
@@ -167,7 +167,7 @@ func TestImportRefusesAMalformedWorld(t *testing.T) {
 	st := NewMemStore(time.Now)
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "worlds/world/level.dat"), 3, time.Unix(1, 0))
-	if _, err := Import(context.Background(), st, "", "ns/../victim", []string{"worlds/world"}, dir); err == nil {
+	if _, err := Import(context.Background(), st, "", "ns/../victim", []string{"worlds/world"}, dir, DefaultMaxFiles); err == nil {
 		t.Fatal("an import into ns/../victim succeeded")
 	}
 	if keys := st.Keys(); len(keys) != 0 {

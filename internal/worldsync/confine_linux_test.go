@@ -64,7 +64,7 @@ func TestAScanRefusesATreeDeeperThanAPathCanBe(t *testing.T) {
 	chain(t, deep, depth)
 
 	start := time.Now()
-	if _, err := Scan(flat, keepOf(t, "a")); err != nil {
+	if _, err := Scan(flat, keepOf(t, "a"), DefaultMaxFiles); err != nil {
 		t.Fatal(err)
 	}
 	yardstick := time.Since(start)
@@ -74,7 +74,7 @@ func TestAScanRefusesATreeDeeperThanAPathCanBe(t *testing.T) {
 	t.Cleanup(func() { walkHook = nil })
 	var err error
 	start = time.Now()
-	withTimeout(t, "a scan of a deep chain", func() { _, err = Scan(deep, keepOf(t, "a")) }, func() {})
+	withTimeout(t, "a scan of a deep chain", func() { _, err = Scan(deep, keepOf(t, "a"), DefaultMaxFiles) }, func() {})
 	took := time.Since(start)
 
 	if err == nil {
