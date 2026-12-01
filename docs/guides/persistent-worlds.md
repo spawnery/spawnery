@@ -14,7 +14,7 @@ spec:
   networkRef:
     name: production
   type: Persistent
-  image: ghcr.io/spawnery/purpur:26.3-0.37.1
+  image: ghcr.io/spawnery/purpur:26.3-0.37.2
   maxPlayers: 20
   replicas: 2
   storage:
