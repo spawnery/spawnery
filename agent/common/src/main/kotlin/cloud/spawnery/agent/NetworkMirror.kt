@@ -8,6 +8,7 @@ import cloud.spawnery.agent.api.ServerPhase
 import cloud.spawnery.agent.pb.GroupState
 import cloud.spawnery.agent.pb.NetworkState
 import java.time.Instant
+import java.util.Collections
 import java.util.Optional
 import java.util.UUID
 
@@ -72,7 +73,7 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
                     it.pinnedReplicas,
                     if (it.pinned && it.pinnedUntilUnix > 0) Instant.ofEpochSecond(it.pinnedUntilUnix) else null,
                 )
-            },
+            }.unmodifiable(),
             servers = state.serversList.map {
                 ServerInfo(
                     it.name,
@@ -93,10 +94,10 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
                     toServerResources(it.resources),
                     it.unschedulable,
                 )
-            },
+            }.unmodifiable(),
             proxies = state.proxiesList.map {
                 ProxyInfo(it.name, it.group, it.ready, it.draining, it.players, it.node)
-            },
+            }.unmodifiable(),
             routings = state.groupsList.associate {
                 it.name to if (it.routingStrategy == GroupState.RoutingStrategy.ROUTING_FILL) Routing.FILL else Routing.SPREAD
             },
@@ -106,7 +107,7 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
             },
             appliedAtNanos = clock(),
             groupNames = state.groupsList.mapTo(HashSet()) { it.name },
-            players = players,
+            players = players.unmodifiable(),
             playersById = HashMap<UUID, CloudPlayer>(players.size * 2).apply {
                 for (p in players) putIfAbsent(p.id(), p)
             },
@@ -145,6 +146,9 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
     fun groupKind(name: String): Group.Kind =
         snapshot.groups.firstOrNull { it.name() == name }?.kind() ?: Group.Kind.UNKNOWN
 }
+
+/** The snapshot's lists reach third-party plugins through the API. */
+private fun <T> List<T>.unmodifiable(): List<T> = Collections.unmodifiableList(this)
 
 internal fun kindOf(kind: GroupState.Kind): Group.Kind =
     when (kind) {

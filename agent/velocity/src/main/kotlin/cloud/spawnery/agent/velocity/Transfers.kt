@@ -90,13 +90,16 @@ class Transfers(
 
     private fun send(player: Traveller, host: InetSocketAddress, target: String, reason: String): Boolean {
         val what = "'${player.username}' ($reason) toward '$target'"
+        // Before the transfer: the disconnect it causes can forget the player
+        // before transfer() returns.
+        leaving += player.uuid
         val sent = try {
             player.transfer(cookie.write(player.uuid, target), host)
         } catch (e: Exception) {
+            leaving -= player.uuid
             warn("spawnery: could not transfer $what; leaving them here", e)
             return false
         }
-        leaving += player.uuid
         player.address?.let { lastSentFrom[it] = clock() }
         if (!sent.isDone) info("spawnery: queued the transfer of $what")
         sent.whenComplete { _, failure ->

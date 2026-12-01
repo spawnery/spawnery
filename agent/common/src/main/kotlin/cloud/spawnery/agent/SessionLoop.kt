@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
  * transport can deliver the first callback, such as the opening
  * `SessionDeadline`, from inside `stub.serverSession()` before it returns.
  */
-private class Session<Req>(val channel: ManagedChannel, replaces: Session<Req>?) {
+internal class Session<Req>(val channel: ManagedChannel, replaces: Session<Req>?) {
     private val toOperator = AtomicReference<StreamObserver<Req>?>(null)
     private var reporting: ScheduledFuture<*>? = null
     private var retired = false
@@ -87,10 +87,42 @@ private class Session<Req>(val channel: ManagedChannel, replaces: Session<Req>?)
     }
 
     /**
-     * Retires the stream this one replaced, once. Called only when the operator
-     * first answers on this stream; see [SessionLoop].
+     * Retires the stream this one replaced, once, and whatever that one still
+     * replaced. Called when the operator first answers on this stream, see
+     * [SessionLoop], and from [close].
      */
-    fun takeOver(): Session<Req>? = replaces.getAndSet(null)?.also { it.close() }
+    fun takeOver(): Session<Req>? {
+        val first = replaces.getAndSet(null)
+        var next = first
+        while (next != null) {
+            next.retire(cancel = false)
+            next = next.replaces.getAndSet(null)
+        }
+        return first
+    }
+
+    /**
+     * What a new attempt should replace in this one's stead. An attempt that
+     * ended unanswered never took over, so it passes on what it replaced
+     * instead of becoming a link in the chain.
+     */
+    fun successorReplaces(): Session<Req>? {
+        var candidate: Session<Req>? = this
+        while (candidate != null && candidate.ended.get() && !candidate.wasAnswered()) {
+            candidate = candidate.replaces.get()
+        }
+        return candidate
+    }
+
+    fun predecessors(): Int {
+        var count = 0
+        var next = replaces.get()
+        while (next != null) {
+            count++
+            next = next.replaces.get()
+        }
+        return count
+    }
 
     /**
      * Gives up the handover without performing it. The replaced stream keeps
@@ -171,9 +203,19 @@ private class Session<Req>(val channel: ManagedChannel, replaces: Session<Req>?)
      * blocked before it reads, so it never sees the half-close, and a graceful
      * shutdown would wait on that call forever.
      */
-    @Synchronized
     fun close(cancel: Boolean = false) {
-        if (retired) return
+        if (!retire(cancel)) return
+        // stop() closes only the current session, so a handover still in
+        // flight must not leave the outgoing one running. Graceful even after a
+        // give-up, because the replaced stream was answered; that rests on the
+        // argument in [SessionLoop.answerOverdue].
+        closedWith = takeOver()
+    }
+
+    /** False if this attempt was already retired. */
+    @Synchronized
+    private fun retire(cancel: Boolean): Boolean {
+        if (retired) return false
         retired = true
         // Before anything below can provoke a terminal callback, so a
         // deliberate close is not taken for a broken stream owing a reconnect.
@@ -197,13 +239,10 @@ private class Session<Req>(val channel: ManagedChannel, replaces: Session<Req>?)
             runCatching { observer?.onCompleted() }
             channel.shutdown()
         }
-        // stop() closes only the current session, so a handover still in
-        // flight must not leave the outgoing one running. Graceful even after a
-        // give-up, because the replaced stream was answered; that rests on the
-        // argument in [SessionLoop.answerOverdue].
-        closedWith = takeOver()
+        return true
     }
 
+    @Volatile
     private var closedWith: Session<Req>? = null
 
     /**
@@ -360,13 +399,15 @@ class SessionLoop<Req, Resp>(
 
     override fun close() = stop()
 
+    internal fun predecessorsOfCurrent(): Int = current.get()?.predecessors() ?: 0
+
     private fun connect() {
         if (stopped.get()) return
         val channel = channels()
         // Captured before the stub call: the operator's first message can
         // arrive from inside serverSession(), and the handover has to know its
         // predecessor by then.
-        val outgoing = current.get()
+        val outgoing = current.get()?.successorReplaces()
         val session = Session(channel, outgoing)
         // Before the stream exists: the operator ends the displaced stream at
         // the entry of the replacement's handler, so its terminal callback can

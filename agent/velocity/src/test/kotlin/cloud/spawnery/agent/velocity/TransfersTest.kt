@@ -66,8 +66,11 @@ class TransfersTest {
         /** Set to hand back a transfer that is queued and not yet sent. */
         var queued: CompletableFuture<Unit>? = null
 
+        var duringTransfer: (() -> Unit)? = null
+
         override fun transfer(cookie: ByteArray, to: InetSocketAddress): CompletableFuture<Unit> {
             failWith?.let { throw it }
+            duringTransfer?.invoke()
             sent += cookie to to
             return queued ?: CompletableFuture.completedFuture(Unit)
         }
@@ -280,6 +283,16 @@ class TransfersTest {
         assertTrue(transfers.leavingByTransfer(alice.uuid))
 
         transfers.forget(alice.uuid)
+        assertFalse(transfers.leavingByTransfer(alice.uuid))
+    }
+
+    @Test
+    fun `a player forgotten before the transfer call returns is not left leaving`() {
+        val alice = FakeTraveller("alice", "lobby-1", host)
+        alice.duringTransfer = { transfers.forget(alice.uuid) }
+
+        assertTrue(transfers.onSwitch(alice, "arena-1"))
+
         assertFalse(transfers.leavingByTransfer(alice.uuid))
     }
 

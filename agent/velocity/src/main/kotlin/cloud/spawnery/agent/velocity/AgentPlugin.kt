@@ -129,6 +129,7 @@ class AgentPlugin @Inject constructor(
      * The last EventInterest this agent sent, or null on a stream it has not
      * reported on: the operator forgets interest across a renewal.
      */
+    @Volatile
     private var lastInterest: Boolean? = null
 
     /** Sent only when the answer changes. */

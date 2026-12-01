@@ -90,6 +90,7 @@ class AgentPlugin : JavaPlugin(), Listener {
      * Null on a new stream: the operator assumes "no" for a session it has
      * never seen, so a renewal must be told again even if nothing changed.
      */
+    @Volatile
     private var lastInterest: Boolean? = null
     private lateinit var scheduler: ScheduledExecutorService
     private var loop: SessionLoop<ServerMessage, OperatorToServer>? = null
