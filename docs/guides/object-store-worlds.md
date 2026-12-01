@@ -251,7 +251,8 @@ the generation that replaced it is more than that many days old, whatever
 the counts would keep; the current generation always stays. It measures from
 the replacement, not from the generation's own time: a state that a reset
 in game or a restore replaced stays a restore point for `maxAgeDays` after
-that. Unset, there is no limit; when set, it is at least 1.
+that. Unset, there is no limit; when set, it is at least 1 and at most
+36500, a hundred years.
 
 The counts only prune where a generation is written, so they never reach a
 world nobody starts again. A world that was large, was reset in game and

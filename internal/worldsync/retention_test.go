@@ -218,6 +218,17 @@ func TestRetentionExpired(t *testing.T) {
 			times:  []string{"2026-10-20T13:00:00Z", "2026-10-19T12:00:00Z", "2026-10-19T11:00:00Z"},
 		},
 		{
+			name:   "a limit longer than a time.Duration can hold expires nothing",
+			policy: Retention{MaxAgeDays: 999999},
+			times:  []string{"2026-10-19T12:00:00Z", "2026-09-10T12:00:00Z", "1970-01-01T00:00:00Z"},
+		},
+		{
+			name:   "the largest limit a time.Duration holds still applies",
+			policy: Retention{MaxAgeDays: 106751},
+			times:  []string{"2026-10-19T12:00:00Z", "1730-01-01T00:00:00Z", "1720-01-01T00:00:00Z"},
+			want:   []int64{1},
+		},
+		{
 			name:   "an entry replaced by a point without a time stays",
 			policy: Retention{MaxAgeDays: 1},
 			times:  []string{"0001-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-01T00:00:00Z"},

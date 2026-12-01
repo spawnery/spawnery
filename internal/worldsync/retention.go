@@ -18,6 +18,7 @@ package worldsync
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 )
@@ -73,12 +74,16 @@ func (r Retention) Select(points []Point) []bool {
 	return keep
 }
 
+// Beyond this a limit is longer than any age now.Sub can return, so nothing
+// is past it.
+const maxAgeDaysInADuration = int32(math.MaxInt64 / int64(24*time.Hour))
+
 // Expired marks each history point whose replacement, the next newer
 // point, was taken more than MaxAgeDays before now. Points are newest first
 // and points[0], the current generation, never expires.
 func (r Retention) Expired(points []Point, now time.Time) []bool {
 	expired := make([]bool, len(points))
-	if r.MaxAgeDays <= 0 || now.IsZero() {
+	if r.MaxAgeDays <= 0 || r.MaxAgeDays > maxAgeDaysInADuration || now.IsZero() {
 		return expired
 	}
 	maxAge := time.Duration(r.MaxAgeDays) * 24 * time.Hour
