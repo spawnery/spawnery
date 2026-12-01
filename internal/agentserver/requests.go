@@ -746,6 +746,9 @@ func (s *Server) answerStartServer(
 	case errors.Is(err, ErrWorldSyncOff):
 		return refuse(reqID, agentpb.RequestError_REFUSED,
 			"that group keeps its worlds in an object store, and this operator runs without --world-sync")
+	case errors.Is(err, ErrLeaseUnconfirmed):
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			err.Error()+"; the same request works once it has, or on its successor")
 	case err != nil:
 		logger.V(1).Info("could not start an on-demand server", "reason", err.Error())
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
