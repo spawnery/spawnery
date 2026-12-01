@@ -848,8 +848,8 @@ func (r *ServerGroupReconciler) condemn(
 }
 
 // storageResizeCondition reports whether any server's claim has a failed
-// resize, with the message of the lowest-ordinal one so the condition does not
-// flap between two. Kept out of Degraded: a storage class that refuses to grow
+// resize, with the message of the first by ordinal and then name so the
+// condition does not flap between two. Kept out of Degraded: a storage class that refuses to grow
 // is not a group whose servers will not start.
 func storageResizeCondition(views []ServerView) metav1.Condition {
 	cond := metav1.Condition{
@@ -877,15 +877,20 @@ func storageResizeCondition(views []ServerView) metav1.Condition {
 	return cond
 }
 
-// ordinalBefore sorts a nil ordinal (an adopted or hand-made object) last.
+// ordinalBefore sorts a nil ordinal (an OnDemand member, an adopted or
+// hand-made object) last, and the name breaks ties.
 func ordinalBefore(a, b *ServerView) bool {
 	switch {
+	case a.Ordinal == nil && b.Ordinal == nil:
+		return a.Name < b.Name
 	case a.Ordinal == nil:
 		return false
 	case b.Ordinal == nil:
 		return true
-	default:
+	case *a.Ordinal != *b.Ordinal:
 		return *a.Ordinal < *b.Ordinal
+	default:
+		return a.Name < b.Name
 	}
 }
 

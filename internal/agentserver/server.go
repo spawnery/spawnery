@@ -447,11 +447,11 @@ func (s *Server) handle(
 		s.executions.deliver(id.PodUID, m.ExecuteOutcome)
 	case *agentpb.ServerMessage_CloudRequest:
 		if answersOffTheLoop(m.CloudRequest) {
-			go func() {
-				// Not ctx: a renewal ends this stream, and the stream after it
-				// sends the answer. Each of these verbs bounds its own wait.
-				box.put(s.answerCloudRequest(context.WithoutCancel(ctx), logger, id, m.CloudRequest))
-			}()
+			if refused := s.answerOffTheLoop(ctx, logger, id, m.CloudRequest, box); refused != nil {
+				return &agentpb.OperatorToServer{
+					Message: &agentpb.OperatorToServer_CloudResponse{CloudResponse: refused},
+				}
+			}
 			return nil
 		}
 		return &agentpb.OperatorToServer{
@@ -623,11 +623,11 @@ func (s *Server) handleProxy(
 		if m.CloudRequest.GetExecute() != nil || answersOffTheLoop(m.CloudRequest) {
 			// Waits on servers or the object store; inline, it would hold this
 			// proxy's outbox as long.
-			go func() {
-				// Not ctx: a renewal ends this stream, and the stream after it
-				// sends the answer. Each of these verbs bounds its own wait.
-				box.put(s.answerCloudRequest(context.WithoutCancel(ctx), logger, id, m.CloudRequest))
-			}()
+			if refused := s.answerOffTheLoop(ctx, logger, id, m.CloudRequest, box); refused != nil {
+				return &agentpb.OperatorToProxy{
+					Message: &agentpb.OperatorToProxy_CloudResponse{CloudResponse: refused},
+				}
+			}
 			return nil
 		}
 		return &agentpb.OperatorToProxy{

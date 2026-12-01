@@ -445,6 +445,103 @@ func TestOnePodsBurstIsNotAnothersOnesBudget(t *testing.T) {
 	}
 }
 
+// Verbs that answer off the session loop get a goroutine each, but only once
+// the limiter has admitted them: a refused one is answered on the loop, with
+// the same answer an inline verb gets, and never reaches the mailbox.
+func TestAnOffLoopRequestPastTheBudgetIsRefusedOnTheLoop(t *testing.T) {
+	now := time.Unix(1000, 0)
+	s := &Server{requestRate: newRequestLimiter(func() time.Time { return now })}
+	backend := grpcauth.Identity{Namespace: "ns", PodName: "lobby-a", PodUID: "pod-a", Role: agent.RoleServer}
+	proxy := grpcauth.Identity{Namespace: "ns", PodName: "gateway-0", PodUID: "proxy-a", Role: agent.RoleProxy}
+	for range RequestBurst {
+		s.requestRate.allow(backend.PodUID, backend.Role)
+	}
+	for range ProxyRequestBurst {
+		s.requestRate.allow(proxy.PodUID, proxy.Role)
+	}
+	ctx := context.Background()
+	inline := s.answerCloudRequest(ctx, logr.Discard(), backend, &agentpb.CloudRequest{Id: 1}).GetError()
+	if inline.GetReason() != agentpb.RequestError_RATE_LIMITED {
+		t.Fatalf("inline answer past the budget = %v, want RATE_LIMITED", inline)
+	}
+
+	offLoop := func() []*agentpb.CloudRequest {
+		return []*agentpb.CloudRequest{
+			{Request: &agentpb.CloudRequest_ListRestorePoints{ListRestorePoints: &agentpb.ListRestorePointsRequest{Group: "g", Key: "k"}}},
+			{Request: &agentpb.CloudRequest_RestoreWorld{RestoreWorld: &agentpb.RestoreWorldRequest{Group: "g", Key: "k", Generation: 1}}},
+		}
+	}
+	check := func(who string, id uint64, got *agentpb.CloudResponse) {
+		t.Helper()
+		if got == nil {
+			t.Fatalf("%s request %d past the budget was not answered on the loop", who, id)
+		}
+		if got.GetId() != id || got.GetError().GetReason() != inline.GetReason() ||
+			got.GetError().GetMessage() != inline.GetMessage() {
+			t.Fatalf("%s request %d: answer = %v, want id %d and the inline refusal %v", who, id, got, id, inline)
+		}
+	}
+
+	box := newMailbox()
+	var id uint64
+	for range 2 * mailboxSize {
+		for _, req := range offLoop() {
+			id++
+			req.Id = id
+			answer := s.handle(ctx, logr.Discard(), backend,
+				&agentpb.ServerMessage{Message: &agentpb.ServerMessage_CloudRequest{CloudRequest: req}}, box)
+			check("server", id, answer.GetCloudResponse())
+		}
+		for _, req := range append(offLoop(), &agentpb.CloudRequest{
+			Request: &agentpb.CloudRequest_Execute{Execute: &agentpb.ExecuteRequest{Command: "list"}},
+		}) {
+			id++
+			req.Id = id
+			answer := s.handleProxy(ctx, logr.Discard(), proxy,
+				&agentpb.ProxyMessage{Message: &agentpb.ProxyMessage_CloudRequest{CloudRequest: req}}, box)
+			check("proxy", id, answer.GetCloudResponse())
+		}
+	}
+	if n := len(box.ch); n != 0 {
+		t.Errorf("%d answers in the mailbox, want none: every request was refused on the loop", n)
+	}
+}
+
+// An admitted off-loop request spends one token, not one when admitted and
+// another when answered.
+func TestAnAdmittedOffLoopRequestSpendsOneToken(t *testing.T) {
+	now := time.Unix(1000, 0)
+	s := &Server{requestRate: newRequestLimiter(func() time.Time { return now })}
+	proxy := grpcauth.Identity{Namespace: "ns", PodName: "gateway-0", PodUID: "proxy-a", Role: agent.RoleProxy}
+	box := newMailbox()
+	ask := func(id uint64) *agentpb.OperatorToProxy {
+		return s.handleProxy(context.Background(), logr.Discard(), proxy, &agentpb.ProxyMessage{
+			Message: &agentpb.ProxyMessage_CloudRequest{CloudRequest: &agentpb.CloudRequest{
+				Id: id, Request: &agentpb.CloudRequest_Execute{Execute: &agentpb.ExecuteRequest{}},
+			}},
+		}, box)
+	}
+
+	for i := range uint64(ProxyRequestBurst) {
+		if answer := ask(i + 1); answer != nil {
+			t.Fatalf("request %d of a burst of %d was answered on the loop: %v", i+1, ProxyRequestBurst, answer)
+		}
+	}
+	for range ProxyRequestBurst {
+		select {
+		case got := <-box.ch:
+			if got.GetError().GetReason() != agentpb.RequestError_REFUSED {
+				t.Errorf("off-loop answer = %v, want the verb's own refusal of an empty command", got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("an admitted request was never answered")
+		}
+	}
+	if got := ask(ProxyRequestBurst + 1).GetCloudResponse().GetError().GetReason(); got != agentpb.RequestError_RATE_LIMITED {
+		t.Errorf("request past the burst: reason = %v, want RATE_LIMITED", got)
+	}
+}
+
 func TestTheBucketRefills(t *testing.T) {
 	now := time.Unix(1000, 0)
 	l := newRequestLimiter(func() time.Time { return now })

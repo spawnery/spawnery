@@ -3158,6 +3158,19 @@ func TestTheStorageResizeMessageComesFromTheLowestOrdinal(t *testing.T) {
 	}
 }
 
+// OnDemand members carry no ordinal, and the cache lists them in no fixed
+// order, so the name decides between them.
+func TestTheStorageResizeMessageAmongMembersWithoutOrdinalsComesFromTheFirstName(t *testing.T) {
+	alpha := ServerView{Name: "private-servers-a1", ResizeError: "a1's message"}
+	beta := ServerView{Name: "private-servers-b2", ResizeError: "b2's message"}
+	for _, views := range [][]ServerView{{alpha, beta}, {beta, alpha}} {
+		if got := storageResizeCondition(views); got.Message != "a1's message" {
+			t.Errorf("listed as %s, %s: Message = %q, want a1's whatever the listing order",
+				views[0].Name, views[1].Name, got.Message)
+		}
+	}
+}
+
 // envtest has no resizer, but its API server refuses the grow against
 // allowVolumeExpansion: false as a real cluster would. Bound is faked because
 // nothing binds a claim, and an unbound claim is refused for a reason of its own.
