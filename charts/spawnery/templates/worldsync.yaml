@@ -44,8 +44,9 @@ spec:
       {{- with .Values.worldSync.priorityClassName }}
       priorityClassName: {{ . }}
       {{- end }}
-      # Uploads after a pod's stop continue across a restart from state.json;
-      # the grace only lets an upload in flight finish its object.
+      # Uploads after a pod's stop continue across a restart from state.json.
+      # SIGTERM cancels an upload in flight; the agent then takes up to 20s
+      # of the grace to record its state.
       terminationGracePeriodSeconds: 30
       containers:
         - name: registrar

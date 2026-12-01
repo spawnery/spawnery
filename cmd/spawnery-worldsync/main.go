@@ -138,7 +138,6 @@ func runNode(args []string, getenv func(string) string, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "spawnery-worldsync: resume: %v\n", err)
 		return 1
 	}
-	go node.Run(ctx)
 
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(worldsync.Collectors()...)
@@ -159,9 +158,32 @@ func runNode(args []string, getenv func(string) string, stderr io.Writer) int {
 	csi.RegisterIdentityServer(srv, cs)
 	csi.RegisterNodeServer(srv, cs)
 	go func() { <-ctx.Done(); srv.GracefulStop() }()
-	if err := srv.Serve(lis); err != nil {
+	return supervise(ctx, cancel, node.Run, func() error { return srv.Serve(lis) }, stopWithin, stderr)
+}
+
+// stopWithin leaves the DaemonSet's terminationGracePeriodSeconds of 30
+// some room for GracefulStop.
+const stopWithin = 20 * time.Second
+
+// supervise runs the node until serve returns, then waits up to within for
+// run to finish what it was writing.
+func supervise(ctx context.Context, cancel context.CancelFunc, run func(context.Context), serve func() error, within time.Duration, stderr io.Writer) int {
+	ran := make(chan struct{})
+	go func() {
+		defer close(ran)
+		run(ctx)
+	}()
+	code := 0
+	if err := serve(); err != nil {
 		_, _ = fmt.Fprintf(stderr, "spawnery-worldsync: serve: %v\n", err)
+		code = 1
+	}
+	cancel()
+	select {
+	case <-ran:
+		return code
+	case <-time.After(within):
+		_, _ = fmt.Fprintf(stderr, "spawnery-worldsync: the node did not stop within %v; its state.json carries what is left\n", within)
 		return 1
 	}
-	return 0
 }

@@ -204,7 +204,8 @@ Under `<prefix>/<namespace>/<group>/<key>/`:
   across all its worlds. A game decides how much its small files add up
   to; the cap keeps the agent's memory and the size of a single `PUT`
   independent of that. A pack is always fetched whole, and a download
-  fails when a pack lacks an entry the manifest names.
+  fails when a pack lacks an entry the manifest names or its gzip trailer
+  (CRC and size) does not match what it holds.
 - `lease.json`: `{node, pod, renewedAt}`.
 
 A manifest is written last, with `If-Match` on the previous manifest's ETag
@@ -245,7 +246,9 @@ orphans the local copy (§4.2).
   stale. The node rewrites it with `If-Match` on the ETag just read and
   counts it as held only once that write succeeds; a 412 on the rewrite is
   read back the same way. Otherwise the node moves its local copy to
-  `orphans/` on the node and never uploads it. The copy is kept for manual
+  `orphans/` on the node and never uploads it. An upload of it already in
+  flight is cancelled, and a publish of the world on this node still waits
+  for that upload to end (§4.3 step 1). The copy is kept for manual
   recovery and counted in a metric. A pod still running on it keeps running
   on the moved copy; its snapshot requests are answered `failed`.
 
@@ -375,6 +378,11 @@ download the restart cut off gets `failed`, and its server ends. The bind
 mounts of running pods are kernel mounts in the kubelet's directory and
 survive the node agent's restart; the DaemonSet mounts the kubelet's pod
 directory and its own root with `Bidirectional` propagation for that reason.
+
+On `SIGTERM` the node agent finishes the CSI calls it is answering, cancels
+the uploads in flight, and waits up to 20 s, inside the DaemonSet's 30 s
+grace, for every loop and upload worker to record where it stopped before
+it exits.
 
 ### 4.7 What the node agent trusts
 

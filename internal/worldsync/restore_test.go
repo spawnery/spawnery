@@ -77,6 +77,24 @@ func TestARestoreRefusesTheCurrentAnUnknownGenerationAndAMissingWorld(t *testing
 	}
 }
 
+func TestARestoreRefusesGenerationZeroAndBelowOnANeverRestoredWorld(t *testing.T) {
+	st := NewMemStore(time.Now)
+	ctx := context.Background()
+	fiveGenerations(t, st)
+	for _, gen := range []int64{0, -1} {
+		if got, err := RestoreWorld(ctx, st, prefix, gen, Retention{Last: 10}, time.Now()); !errors.Is(err, ErrNoGeneration) {
+			t.Fatalf("restore of generation %d: %+v, %v; want ErrNoGeneration", gen, got, err)
+		}
+	}
+	m, _, err := ReadManifest(ctx, st, prefix)
+	if err != nil || m.Generation != 5 {
+		t.Fatalf("manifest = %+v, %v; a refused restore changed it", m, err)
+	}
+	if stored(t, st, prefix+LeaseName) {
+		t.Fatal("a refused restore took the lease")
+	}
+}
+
 func TestARestoreWhoseCommitWasAnswered412IsARestore(t *testing.T) {
 	mem := NewMemStore(time.Now)
 	fiveGenerations(t, mem)

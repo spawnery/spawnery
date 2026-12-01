@@ -18,8 +18,58 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
+
+func TestTheNodeFinishesBeforeTheProcessExits(t *testing.T) {
+	for name, serveErr := range map[string]error{"graceful stop": nil, "serve failed": errors.New("listener closed")} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var finished atomic.Bool
+			run := func(ctx context.Context) {
+				<-ctx.Done()
+				time.Sleep(100 * time.Millisecond)
+				finished.Store(true)
+			}
+			serve := func() error {
+				if serveErr == nil {
+					cancel()
+				}
+				return serveErr
+			}
+			var stderr bytes.Buffer
+			code := supervise(ctx, cancel, run, serve, time.Minute, &stderr)
+			if !finished.Load() {
+				t.Fatal("supervise returned while the node was still writing")
+			}
+			if want := map[bool]int{true: 0, false: 1}[serveErr == nil]; code != want {
+				t.Fatalf("code = %d, want %d; stderr = %s", code, want, stderr.String())
+			}
+		})
+	}
+}
+
+func TestANodeThatDoesNotStopIsGivenUpOnWithinTheBound(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hung := make(chan struct{})
+	defer close(hung)
+	var stderr bytes.Buffer
+	started := time.Now()
+	code := supervise(ctx, cancel, func(context.Context) { <-hung }, func() error { cancel(); return nil }, 50*time.Millisecond, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "did not stop") {
+		t.Fatalf("code = %d, stderr = %q; want 1 and a word on the node that did not stop", code, stderr.String())
+	}
+	if waited := time.Since(started); waited > 5*time.Second {
+		t.Fatalf("waited %v for a bound of 50ms", waited)
+	}
+}
 
 func TestUnknownSubcommandIsAUsageError(t *testing.T) {
 	var stderr bytes.Buffer
