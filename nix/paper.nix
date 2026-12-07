@@ -10,11 +10,11 @@
 # paper-pin-check` compares without changing anything.
 rec {
   paperVersion = "26.3";
-  paperBuild = "271";
+  paperBuild = "273";
 
   paperJar = fetchurl {
-    url = "https://fill-data.papermc.io/v1/objects/16d3cbb26612f6d76468ba9e5c4245f80ae92e8f7264da82d3e1bbf36ef26680/paper-${paperVersion}-${paperBuild}.jar";
-    hash = "sha256-FtPLsmYS9tdkaLqeXEJF+ArpLo9yZNqC0+G7827yZoA=";
+    url = "https://fill-data.papermc.io/v1/objects/2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364/paper-${paperVersion}-${paperBuild}.jar";
+    hash = "sha256-Innk4HEgZ5yIR+7iRWWzdJS4GJt/2fM3Z6N1fy8EE2Q=";
   };
 
   # URL and hash come from META-INF/download-context inside paperJar, not from
