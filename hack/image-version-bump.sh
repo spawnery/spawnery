@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Moves imageVersion in flake.nix to the next release's number and the image
 # tags and spawnery-api coordinates in the files hack/image-tag-pins-agree.sh
-# checks along with it, plus the e2e manifests that hack/e2e-{ondemand,worldsync}.sh
+# checks along with it, plus the e2e manifests that hack/e2e-{ondemand,worldsync,matches}.sh
 # check themselves (the lint cannot: they pin a Velocity tag that must not
 # exist). pin-bump.yml runs it after a Paper, Purpur or Canvas pin moved.
 #
@@ -74,6 +74,7 @@ while IFS= read -r manifest; do
 		-e "s#(cloud\.spawnery:spawnery-api:)$old([^0-9.]|\$)#\1$next\2#g" \
 		"$file"
 done < <("$here/hack/image-tag-pins-agree.sh" --list
-	printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml")
+	printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml" \
+		"$here/test/e2e/manifests/matches.yaml")
 
 echo "imageVersion $image -> $next"

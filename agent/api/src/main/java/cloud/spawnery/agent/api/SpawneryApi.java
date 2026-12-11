@@ -29,14 +29,17 @@ import java.util.concurrent.CompletionStage;
  * <p><b>The methods that return a {@link CompletionStage} ask the operator, and
  * can fail; every other method is answered locally.</b> The operator keeps a
  * mirror current in each agent, so a read -- {@link #self()} through
- * {@link #player} -- never crosses a network, blocks, or fails: there is no
+ * {@link #match} -- never crosses a network, blocks, or fails: there is no
  * timeout and no exception to handle. What it returns is the last thing the
  * operator said, which during a reconnect may be a few seconds old and is
  * never wrong about a moment that happened. A proxy is told of a server's
- * lifecycle (created, placed, unschedulable, gone) usually within a second;
- * counts and announcements arrive with the operator's 30 second resync, and a
- * backend's mirror is refreshed by that resync alone. Each stage-returning method says
- * how it can fail; {@link #holdReadiness} is local and throws on a proxy.
+ * lifecycle (created, placed, unschedulable, gone) usually within a second,
+ * and so are both sides when a server reports a change to its matches; counts
+ * and announcements arrive with the operator's 30 second resync, and a
+ * backend's mirror is refreshed by that resync and by such a change of
+ * matches. Each stage-returning method says
+ * how it can fail; {@link #holdReadiness} and {@link #hostGame} are local and
+ * throw on a proxy.
  *
  * <p><b>Consume this interface; do not implement it.</b> New methods break
  * implementors but no caller. The agent supplies the implementation; a plugin
@@ -73,6 +76,15 @@ public interface SpawneryApi {
 
     /** One player by UUID, empty if they are not on this network. */
     Optional<CloudPlayer> player(UUID id);
+
+    /**
+     * Every match on this network that has not ended, sorted by name. The list
+     * is unmodifiable.
+     */
+    List<MatchInfo> matches();
+
+    /** One match by its id (not its name), empty if no live match has it. */
+    Optional<MatchInfo> match(String id);
 
     /**
      * Whether this player's connection to this proxy is a transfer from
@@ -436,6 +448,89 @@ public interface SpawneryApi {
      * restored.
      */
     CompletionStage<RestoredWorld> restoreWorld(String group, String key, long generation);
+
+    /**
+     * Asks for one new match of a game, on whichever server of the game's group
+     * the operator picks.
+     *
+     * <p><b>The stage completes with the match in
+     * {@link MatchInfo.State#STARTING}, not with one that can be joined.</b> It
+     * becomes joinable when its host plugin opens it, which {@link #match} shows
+     * once the next picture arrives. Right after the stage completes, that
+     * lookup may still be empty.
+     *
+     * <p>Nothing moves a player into a match. Send them to
+     * {@link MatchInfo#server()} with {@link #connect} and
+     * {@link Target#server}.
+     *
+     * <p>When the operator answers no, the stage fails with an
+     * {@link IllegalStateException} of the shape {@link #startServer}
+     * describes. The reasons:
+     * <ul>
+     *   <li>{@code NOT_FOUND} for a game no group of this network lists.</li>
+     *   <li>{@code REFUSED} at the game's {@code maxMatches}, and for more than
+     *       16 attributes, an empty attribute name, a name longer than 64 bytes,
+     *       a value longer than 256, or more than 1024 bytes of names and values
+     *       in all, counted in UTF-8.</li>
+     *   <li>{@code UNAVAILABLE} when no server can take a match now. Ask again
+     *       later.</li>
+     *   <li>{@code RATE_LIMITED} when this pod has asked the operator more
+     *       often than it answers, as for any request.</li>
+     * </ul>
+     * Without an answer within ten seconds the stage fails with a
+     * {@link java.util.concurrent.TimeoutException}. The request is not
+     * retried, and the match may have been started all the same: look in
+     * {@link #matches()} before asking again.
+     *
+     * @param game the game's name, as a group lists it.
+     * @param attributes what the host plugin should know about this match: a
+     *     map, a mode, an owner. Null reads as empty.
+     */
+    CompletionStage<MatchInfo> startMatch(String game, Map<String, String> attributes);
+
+    /**
+     * Ends one match, wherever it runs.
+     *
+     * <p>The stage completes with no value once the match's server no longer
+     * runs it. It fails with {@code NOT_FOUND} for a match the operator does
+     * not know, and with {@code UNAVAILABLE} when the match's server cannot be
+     * reached, does not answer in time, or answers without ending the match.
+     * The failure has the shape {@link #startServer} describes, the timeout
+     * and the renewed stream included. Asking again is safe; if the answer to
+     * an end that went through was lost, asking again fails with
+     * {@code NOT_FOUND}, because the match is gone.
+     *
+     * <p>A host plugin ends its own match with {@link Match#end()}, which needs
+     * no round trip.
+     *
+     * @param id the match's {@link MatchInfo#id()}, not its name.
+     */
+    CompletionStage<Void> endMatch(String id);
+
+    /**
+     * Registers this server as a host of a game: from now on the operator may
+     * place matches of it here, and {@code host} is told of each.
+     *
+     * <p>Local, with no stage to wait for; the operator learns of it from the
+     * server's next report. Closing the returned handle stops this server from
+     * accepting new matches of the game. Matches that already run go on, with
+     * the same host.
+     *
+     * <p>A game another group of the network owns (this group then carries the
+     * {@code GameConflict} condition) is accepted here and never gets a match.
+     *
+     * <p>Servers only.
+     *
+     * @param game a game this server's group lists in {@code spec.matches}.
+     * @param host told of each match of the game placed here.
+     * @return the registration.
+     * @throws UnsupportedOperationException on a proxy
+     * @throws IllegalArgumentException if this server's group does not list the
+     *     game
+     * @throws IllegalStateException if the game is already hosted on this
+     *     server
+     */
+    AutoCloseable hostGame(String game, MatchHost host);
 
     /**
      * Opens or closes this server's own door.

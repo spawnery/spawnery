@@ -42,6 +42,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/certs"
 	"github.com/spawnery/spawnery/internal/grpcauth"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 )
 
@@ -126,11 +127,18 @@ type Options struct {
 	Writer   ClusterWriter
 	// Status nil refuses StatusRequest as unavailable.
 	Status StatusSource
+	// Matches nil ignores MatchReport.
+	Matches *match.Registry
+	// MatchesChanged is told that a namespace's match picture moved, so agents
+	// need not wait for the resync; nil tells nobody. It must not block.
+	MatchesChanged func(namespace string)
 	// Recorder records ForceStopped and CommandExecuted on the Server. Nil
 	// records nothing.
 	Recorder events.EventRecorder
 	// ExecuteWait zero means ExecuteWait.
-	ExecuteWait    time.Duration
+	ExecuteWait time.Duration
+	// MatchOrderWait zero means MatchOrderWait.
+	MatchOrderWait time.Duration
 	ReportInterval time.Duration
 	// ReconcileLag is how long the Server reconciler can take to publish a
 	// report; zero counts none.
@@ -154,7 +162,8 @@ type Server struct {
 	// requestRate is a bucket separate from grpcauth's; see requestLimiter.
 	requestRate *requestLimiter
 	pending     *pendingMoves
-	executions  executions
+	executions  orders[*agentpb.ExecuteOutcome]
+	matchOrders orders[*agentpb.MatchOutcome]
 	addr        atomic.Pointer[string]
 	serving     chan struct{}
 }
@@ -445,6 +454,10 @@ func (s *Server) handle(
 		}
 	case *agentpb.ServerMessage_ExecuteOutcome:
 		s.executions.deliver(id.PodUID, m.ExecuteOutcome)
+	case *agentpb.ServerMessage_MatchOutcome:
+		s.matchOrders.deliver(id.PodUID, m.MatchOutcome)
+	case *agentpb.ServerMessage_MatchReport:
+		s.recordMatchReport(ctx, logger, id, m.MatchReport)
 	case *agentpb.ServerMessage_CloudRequest:
 		if answersOffTheLoop(m.CloudRequest) {
 			if refused := s.answerOffTheLoop(ctx, logger, id, m.CloudRequest, box); refused != nil {

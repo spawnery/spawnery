@@ -1073,3 +1073,236 @@ func TestRoutingDefaultsToSpread(t *testing.T) {
 		t.Fatalf("nil routing = %q, want Spread", g.RoutingStrategy())
 	}
 }
+
+func matchesSpec() *spawneryv1alpha1.MatchesSpec {
+	return &spawneryv1alpha1.MatchesSpec{
+		PerServer:   8,
+		MinFreeHeap: ptr.To(resource.MustParse("512Mi")),
+		Games: []spawneryv1alpha1.GameSpec{
+			{Name: "skyduel", MaxPlayers: 12},
+			{Name: "tower", MaxPlayers: 16, MaxMatches: ptr.To[int32](20)},
+		},
+	}
+}
+
+func matchesGroup(ns, name string) *spawneryv1alpha1.ServerGroup {
+	g := ephemeralGroup(ns, name)
+	g.Spec.MaxPlayers = 120
+	g.Spec.Scaling.SpareSlots = 20
+	g.Spec.Matches = matchesSpec()
+	return g
+}
+
+func TestMatchesAreAcceptedOnAnEphemeralGroup(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	g := matchesGroup(ns, "minigames")
+	if err := c.Create(ctx, g); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	var got spawneryv1alpha1.ServerGroup
+	if err := c.Get(ctx, client.ObjectKeyFromObject(g), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.HostsMatches() {
+		t.Fatal("HostsMatches() = false on an ephemeral group with spec.matches")
+	}
+	for _, game := range got.Spec.Matches.Games {
+		if ptr.Deref(game.MaxSeconds, -1) != 3600 {
+			t.Fatalf("%s: maxSeconds = %v, want the default 3600", game.Name, ptr.Deref(game.MaxSeconds, -1))
+		}
+	}
+
+	endless := matchesGroup(ns, "endless")
+	endless.Spec.Matches.Games[0].MaxSeconds = ptr.To[int32](0)
+	if err := c.Create(ctx, endless); err != nil {
+		t.Fatalf("create with maxSeconds 0: %v", err)
+	}
+	if got := endless.Spec.Matches.Games[0].LifetimeSeconds(); got != 0 {
+		t.Fatalf("lifetime with maxSeconds 0 = %d, want 0", got)
+	}
+}
+
+func TestMatchesAreRefusedOutsideEphemeral(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	for name, g := range map[string]*spawneryv1alpha1.ServerGroup{
+		"Persistent": persistentGroup(ns, "persistent-matches"),
+		"OnDemand":   onDemandGroup(ns, "ondemand-matches"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			g.Spec.Matches = matchesSpec()
+			g.Spec.Matches.Games = []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 2}}
+			err := c.Create(ctx, g)
+			if err == nil || !strings.Contains(err.Error(), "spec.matches is only allowed for type Ephemeral") {
+				t.Fatalf("create = %v, want the matches type rule", err)
+			}
+		})
+	}
+}
+
+func TestMatchesRefusePlayableSlots(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+	const rule = "spec.playableSlots and spec.enforcePlayableSlots are not allowed with spec.matches: a match's seats are its game's maxPlayers"
+
+	playable := matchesGroup(ns, "matches-playable")
+	playable.Spec.PlayableSlots = ptr.To[int32](100)
+	if err := c.Create(ctx, playable); err == nil || !strings.Contains(err.Error(), rule) {
+		t.Fatalf("playableSlots: create = %v, want the matches rule", err)
+	}
+
+	enforced := matchesGroup(ns, "matches-enforced")
+	enforced.Spec.EnforcePlayableSlots = true
+	if err := c.Create(ctx, enforced); err == nil || !strings.Contains(err.Error(), rule) {
+		t.Fatalf("enforcePlayableSlots: create = %v, want the matches rule", err)
+	}
+
+	// A typed client drops a false behind omitempty; a manifest spells it out.
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(matchesGroup(ns, "matches-unenforced"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unenforced := &unstructured.Unstructured{Object: m}
+	unenforced.SetGroupVersionKind(spawneryv1alpha1.GroupVersion.WithKind("ServerGroup"))
+	if err := unstructured.SetNestedField(unenforced.Object, false, "spec", "enforcePlayableSlots"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Create(ctx, unenforced); err != nil {
+		t.Fatalf("enforcePlayableSlots false was refused: %v", err)
+	}
+}
+
+func TestAGameNameMustBeAShortDNSLabel(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	for name, tc := range map[string]struct {
+		game string
+		ok   bool
+	}{
+		"forty":      {strings.Repeat("a", 40), true},
+		"forty-one":  {strings.Repeat("a", 41), false},
+		"underscore": {"Sky_Duel", false},
+		"hyphen-end": {"skyduel-", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := matchesGroup(ns, "game-"+name)
+			g.Spec.Matches.Games[0].Name = tc.game
+			err := c.Create(ctx, g)
+			if tc.ok && err != nil {
+				t.Fatalf("game %q was refused: %v", tc.game, err)
+			}
+			if !tc.ok && (err == nil || !strings.Contains(err.Error(), "spec.matches.games[0].name")) {
+				t.Fatalf("game %q: err = %v, want a refusal of the name", tc.game, err)
+			}
+		})
+	}
+}
+
+func TestTwoGamesOfOneNameAreRefused(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	g := matchesGroup(ns, "twice")
+	g.Spec.Matches.Games[1].Name = g.Spec.Matches.Games[0].Name
+	err := c.Create(ctx, g)
+	if err == nil || !strings.Contains(err.Error(), "Duplicate value") {
+		t.Fatalf("create = %v, want a duplicate refusal", err)
+	}
+}
+
+func TestAGameCannotSeatMoreThanItsServer(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+	const rule = "a game's maxPlayers must not exceed spec.maxPlayers"
+
+	full := matchesGroup(ns, "full")
+	full.Spec.Matches.Games[1].MaxPlayers = full.Spec.MaxPlayers
+	if err := c.Create(ctx, full); err != nil {
+		t.Fatalf("a game of exactly spec.maxPlayers was refused: %v", err)
+	}
+
+	over := matchesGroup(ns, "over")
+	over.Spec.Matches.Games[1].MaxPlayers = over.Spec.MaxPlayers + 1
+	if err := c.Create(ctx, over); err == nil || !strings.Contains(err.Error(), rule) {
+		t.Fatalf("create = %v, want the seat rule", err)
+	}
+
+	full.Spec.MaxPlayers--
+	if err := c.Update(ctx, full); err == nil || !strings.Contains(err.Error(), rule) {
+		t.Fatalf("lowering maxPlayers below a game's: err = %v, want the seat rule", err)
+	}
+}
+
+func TestMatchesBounds(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	games := func(n int) []spawneryv1alpha1.GameSpec {
+		out := make([]spawneryv1alpha1.GameSpec, n)
+		for i := range out {
+			out[i] = spawneryv1alpha1.GameSpec{Name: fmt.Sprintf("game-%d", i), MaxPlayers: 2}
+		}
+		return out
+	}
+
+	// refused names the field the refusal must be about; empty, the group is
+	// accepted.
+	for name, tc := range map[string]struct {
+		edit    func(*spawneryv1alpha1.MatchesSpec)
+		refused string
+	}{
+		"per-server-256": {func(m *spawneryv1alpha1.MatchesSpec) { m.PerServer = 256 }, ""},
+		"per-server-257": {func(m *spawneryv1alpha1.MatchesSpec) { m.PerServer = 257 }, "spec.matches.perServer"},
+		"per-server-0":   {func(m *spawneryv1alpha1.MatchesSpec) { m.PerServer = 0 }, "spec.matches.perServer"},
+		"games-32":       {func(m *spawneryv1alpha1.MatchesSpec) { m.Games = games(32) }, ""},
+		"games-33":       {func(m *spawneryv1alpha1.MatchesSpec) { m.Games = games(33) }, "spec.matches.games"},
+		"games-0": {
+			func(m *spawneryv1alpha1.MatchesSpec) { m.Games = []spawneryv1alpha1.GameSpec{} }, "spec.matches.games",
+		},
+		"seats-0": {
+			func(m *spawneryv1alpha1.MatchesSpec) { m.Games[0].MaxPlayers = 0 }, "spec.matches.games[0].maxPlayers",
+		},
+		"max-matches-0": {
+			func(m *spawneryv1alpha1.MatchesSpec) { m.Games[0].MaxMatches = ptr.To[int32](0) },
+			"spec.matches.games[0].maxMatches",
+		},
+		"max-seconds-negative": {
+			func(m *spawneryv1alpha1.MatchesSpec) { m.Games[0].MaxSeconds = ptr.To[int32](-1) },
+			"spec.matches.games[0].maxSeconds",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := matchesGroup(ns, "bounds-"+name)
+			tc.edit(g.Spec.Matches)
+			err := c.Create(ctx, g)
+			if tc.refused == "" && err != nil {
+				t.Fatalf("create = %v, want it accepted", err)
+			}
+			if tc.refused != "" && (err == nil || !strings.Contains(err.Error(), tc.refused+":")) {
+				t.Fatalf("create = %v, want a refusal of %s", err, tc.refused)
+			}
+		})
+	}
+}
+
+func TestOnlyAnEphemeralGroupWithMatchesHostsThem(t *testing.T) {
+	g := &spawneryv1alpha1.ServerGroup{Spec: spawneryv1alpha1.ServerGroupSpec{Type: spawneryv1alpha1.ServerGroupEphemeral}}
+	if g.HostsMatches() {
+		t.Fatal("an ephemeral group without spec.matches hosts matches")
+	}
+	g.Spec.Matches = matchesSpec()
+	if !g.HostsMatches() {
+		t.Fatal("an ephemeral group with spec.matches does not host matches")
+	}
+	g.Spec.Type = spawneryv1alpha1.ServerGroupPersistent
+	if g.HostsMatches() {
+		t.Fatal("a persistent group hosts matches")
+	}
+	if got := (&spawneryv1alpha1.GameSpec{}).LifetimeSeconds(); got != 3600 {
+		t.Fatalf("lifetime without maxSeconds = %d, want 3600", got)
+	}
+}

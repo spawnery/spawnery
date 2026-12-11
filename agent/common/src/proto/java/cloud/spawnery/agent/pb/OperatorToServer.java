@@ -60,6 +60,8 @@ private static final long serialVersionUID = 0L;
     CLOUD_RESPONSE(4),
     CLOUD_EVENT(5),
     EXECUTE_COMMAND(6),
+    START_MATCH(7),
+    END_MATCH(8),
     MESSAGE_NOT_SET(0);
     private final int value;
     private MessageCase(int value) {
@@ -83,6 +85,8 @@ private static final long serialVersionUID = 0L;
         case 4: return CLOUD_RESPONSE;
         case 5: return CLOUD_EVENT;
         case 6: return EXECUTE_COMMAND;
+        case 7: return START_MATCH;
+        case 8: return END_MATCH;
         case 0: return MESSAGE_NOT_SET;
         default: return null;
       }
@@ -284,6 +288,68 @@ private static final long serialVersionUID = 0L;
     return cloud.spawnery.agent.pb.ExecuteCommand.getDefaultInstance();
   }
 
+  public static final int START_MATCH_FIELD_NUMBER = 7;
+  /**
+   * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+   * @return Whether the startMatch field is set.
+   */
+  @java.lang.Override
+  public boolean hasStartMatch() {
+    return messageCase_ == 7;
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+   * @return The startMatch.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.StartMatch getStartMatch() {
+    if (messageCase_ == 7) {
+       return (cloud.spawnery.agent.pb.StartMatch) message_;
+    }
+    return cloud.spawnery.agent.pb.StartMatch.getDefaultInstance();
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.StartMatchOrBuilder getStartMatchOrBuilder() {
+    if (messageCase_ == 7) {
+       return (cloud.spawnery.agent.pb.StartMatch) message_;
+    }
+    return cloud.spawnery.agent.pb.StartMatch.getDefaultInstance();
+  }
+
+  public static final int END_MATCH_FIELD_NUMBER = 8;
+  /**
+   * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+   * @return Whether the endMatch field is set.
+   */
+  @java.lang.Override
+  public boolean hasEndMatch() {
+    return messageCase_ == 8;
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+   * @return The endMatch.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.EndMatch getEndMatch() {
+    if (messageCase_ == 8) {
+       return (cloud.spawnery.agent.pb.EndMatch) message_;
+    }
+    return cloud.spawnery.agent.pb.EndMatch.getDefaultInstance();
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.EndMatchOrBuilder getEndMatchOrBuilder() {
+    if (messageCase_ == 8) {
+       return (cloud.spawnery.agent.pb.EndMatch) message_;
+    }
+    return cloud.spawnery.agent.pb.EndMatch.getDefaultInstance();
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -316,6 +382,12 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 6) {
       output.writeMessage(6, (cloud.spawnery.agent.pb.ExecuteCommand) message_);
     }
+    if (messageCase_ == 7) {
+      output.writeMessage(7, (cloud.spawnery.agent.pb.StartMatch) message_);
+    }
+    if (messageCase_ == 8) {
+      output.writeMessage(8, (cloud.spawnery.agent.pb.EndMatch) message_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -343,6 +415,14 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 6) {
       size += com.google.protobuf.CodedOutputStream
         .computeMessageSize(6, (cloud.spawnery.agent.pb.ExecuteCommand) message_);
+    }
+    if (messageCase_ == 7) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(7, (cloud.spawnery.agent.pb.StartMatch) message_);
+    }
+    if (messageCase_ == 8) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(8, (cloud.spawnery.agent.pb.EndMatch) message_);
     }
     return size;
   }
@@ -394,6 +474,14 @@ private static final long serialVersionUID = 0L;
         if (!getExecuteCommand()
             .equals(other.getExecuteCommand())) return false;
         break;
+      case 7:
+        if (!getStartMatch()
+            .equals(other.getStartMatch())) return false;
+        break;
+      case 8:
+        if (!getEndMatch()
+            .equals(other.getEndMatch())) return false;
+        break;
       case 0:
       default:
     }
@@ -432,6 +520,14 @@ private static final long serialVersionUID = 0L;
       case 6:
         hash = (37 * hash) + EXECUTE_COMMAND_FIELD_NUMBER;
         hash = (53 * hash) + getExecuteCommand().hashCode();
+        break;
+      case 7:
+        hash = (37 * hash) + START_MATCH_FIELD_NUMBER;
+        hash = (53 * hash) + getStartMatch().hashCode();
+        break;
+      case 8:
+        hash = (37 * hash) + END_MATCH_FIELD_NUMBER;
+        hash = (53 * hash) + getEndMatch().hashCode();
         break;
       case 0:
       default:
@@ -585,6 +681,12 @@ private static final long serialVersionUID = 0L;
       if (executeCommandBuilder_ != null) {
         executeCommandBuilder_.clear();
       }
+      if (startMatchBuilder_ != null) {
+        startMatchBuilder_.clear();
+      }
+      if (endMatchBuilder_ != null) {
+        endMatchBuilder_.clear();
+      }
       messageCase_ = 0;
       message_ = null;
       return this;
@@ -650,6 +752,14 @@ private static final long serialVersionUID = 0L;
           executeCommandBuilder_ != null) {
         result.message_ = executeCommandBuilder_.build();
       }
+      if (messageCase_ == 7 &&
+          startMatchBuilder_ != null) {
+        result.message_ = startMatchBuilder_.build();
+      }
+      if (messageCase_ == 8 &&
+          endMatchBuilder_ != null) {
+        result.message_ = endMatchBuilder_.build();
+      }
     }
 
     @java.lang.Override
@@ -687,6 +797,14 @@ private static final long serialVersionUID = 0L;
         }
         case EXECUTE_COMMAND: {
           mergeExecuteCommand(other.getExecuteCommand());
+          break;
+        }
+        case START_MATCH: {
+          mergeStartMatch(other.getStartMatch());
+          break;
+        }
+        case END_MATCH: {
+          mergeEndMatch(other.getEndMatch());
           break;
         }
         case MESSAGE_NOT_SET: {
@@ -761,6 +879,20 @@ private static final long serialVersionUID = 0L;
               messageCase_ = 6;
               break;
             } // case 50
+            case 58: {
+              input.readMessage(
+                  internalGetStartMatchFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              messageCase_ = 7;
+              break;
+            } // case 58
+            case 66: {
+              input.readMessage(
+                  internalGetEndMatchFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              messageCase_ = 8;
+              break;
+            } // case 66
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1643,6 +1775,290 @@ private static final long serialVersionUID = 0L;
       messageCase_ = 6;
       onChanged();
       return executeCommandBuilder_;
+    }
+
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.StartMatch, cloud.spawnery.agent.pb.StartMatch.Builder, cloud.spawnery.agent.pb.StartMatchOrBuilder> startMatchBuilder_;
+    /**
+     * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+     * @return Whether the startMatch field is set.
+     */
+    @java.lang.Override
+    public boolean hasStartMatch() {
+      return messageCase_ == 7;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+     * @return The startMatch.
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.StartMatch getStartMatch() {
+      if (startMatchBuilder_ == null) {
+        if (messageCase_ == 7) {
+          return (cloud.spawnery.agent.pb.StartMatch) message_;
+        }
+        return cloud.spawnery.agent.pb.StartMatch.getDefaultInstance();
+      } else {
+        if (messageCase_ == 7) {
+          return startMatchBuilder_.getMessage();
+        }
+        return cloud.spawnery.agent.pb.StartMatch.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+     */
+    public Builder setStartMatch(cloud.spawnery.agent.pb.StartMatch value) {
+      if (startMatchBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        message_ = value;
+        onChanged();
+      } else {
+        startMatchBuilder_.setMessage(value);
+      }
+      messageCase_ = 7;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+     */
+    public Builder setStartMatch(
+        cloud.spawnery.agent.pb.StartMatch.Builder builderForValue) {
+      if (startMatchBuilder_ == null) {
+        message_ = builderForValue.build();
+        onChanged();
+      } else {
+        startMatchBuilder_.setMessage(builderForValue.build());
+      }
+      messageCase_ = 7;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+     */
+    public Builder mergeStartMatch(cloud.spawnery.agent.pb.StartMatch value) {
+      if (startMatchBuilder_ == null) {
+        if (messageCase_ == 7 &&
+            message_ != cloud.spawnery.agent.pb.StartMatch.getDefaultInstance()) {
+          message_ = cloud.spawnery.agent.pb.StartMatch.newBuilder((cloud.spawnery.agent.pb.StartMatch) message_)
+              .mergeFrom(value).buildPartial();
+        } else {
+          message_ = value;
+        }
+        onChanged();
+      } else {
+        if (messageCase_ == 7) {
+          startMatchBuilder_.mergeFrom(value);
+        } else {
+          startMatchBuilder_.setMessage(value);
+        }
+      }
+      messageCase_ = 7;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+     */
+    public Builder clearStartMatch() {
+      if (startMatchBuilder_ == null) {
+        if (messageCase_ == 7) {
+          messageCase_ = 0;
+          message_ = null;
+          onChanged();
+        }
+      } else {
+        if (messageCase_ == 7) {
+          messageCase_ = 0;
+          message_ = null;
+        }
+        startMatchBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+     */
+    public cloud.spawnery.agent.pb.StartMatch.Builder getStartMatchBuilder() {
+      return internalGetStartMatchFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.StartMatchOrBuilder getStartMatchOrBuilder() {
+      if ((messageCase_ == 7) && (startMatchBuilder_ != null)) {
+        return startMatchBuilder_.getMessageOrBuilder();
+      } else {
+        if (messageCase_ == 7) {
+          return (cloud.spawnery.agent.pb.StartMatch) message_;
+        }
+        return cloud.spawnery.agent.pb.StartMatch.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.StartMatch, cloud.spawnery.agent.pb.StartMatch.Builder, cloud.spawnery.agent.pb.StartMatchOrBuilder> 
+        internalGetStartMatchFieldBuilder() {
+      if (startMatchBuilder_ == null) {
+        if (!(messageCase_ == 7)) {
+          message_ = cloud.spawnery.agent.pb.StartMatch.getDefaultInstance();
+        }
+        startMatchBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.StartMatch, cloud.spawnery.agent.pb.StartMatch.Builder, cloud.spawnery.agent.pb.StartMatchOrBuilder>(
+                (cloud.spawnery.agent.pb.StartMatch) message_,
+                getParentForChildren(),
+                isClean());
+        message_ = null;
+      }
+      messageCase_ = 7;
+      onChanged();
+      return startMatchBuilder_;
+    }
+
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.EndMatch, cloud.spawnery.agent.pb.EndMatch.Builder, cloud.spawnery.agent.pb.EndMatchOrBuilder> endMatchBuilder_;
+    /**
+     * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+     * @return Whether the endMatch field is set.
+     */
+    @java.lang.Override
+    public boolean hasEndMatch() {
+      return messageCase_ == 8;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+     * @return The endMatch.
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.EndMatch getEndMatch() {
+      if (endMatchBuilder_ == null) {
+        if (messageCase_ == 8) {
+          return (cloud.spawnery.agent.pb.EndMatch) message_;
+        }
+        return cloud.spawnery.agent.pb.EndMatch.getDefaultInstance();
+      } else {
+        if (messageCase_ == 8) {
+          return endMatchBuilder_.getMessage();
+        }
+        return cloud.spawnery.agent.pb.EndMatch.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+     */
+    public Builder setEndMatch(cloud.spawnery.agent.pb.EndMatch value) {
+      if (endMatchBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        message_ = value;
+        onChanged();
+      } else {
+        endMatchBuilder_.setMessage(value);
+      }
+      messageCase_ = 8;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+     */
+    public Builder setEndMatch(
+        cloud.spawnery.agent.pb.EndMatch.Builder builderForValue) {
+      if (endMatchBuilder_ == null) {
+        message_ = builderForValue.build();
+        onChanged();
+      } else {
+        endMatchBuilder_.setMessage(builderForValue.build());
+      }
+      messageCase_ = 8;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+     */
+    public Builder mergeEndMatch(cloud.spawnery.agent.pb.EndMatch value) {
+      if (endMatchBuilder_ == null) {
+        if (messageCase_ == 8 &&
+            message_ != cloud.spawnery.agent.pb.EndMatch.getDefaultInstance()) {
+          message_ = cloud.spawnery.agent.pb.EndMatch.newBuilder((cloud.spawnery.agent.pb.EndMatch) message_)
+              .mergeFrom(value).buildPartial();
+        } else {
+          message_ = value;
+        }
+        onChanged();
+      } else {
+        if (messageCase_ == 8) {
+          endMatchBuilder_.mergeFrom(value);
+        } else {
+          endMatchBuilder_.setMessage(value);
+        }
+      }
+      messageCase_ = 8;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+     */
+    public Builder clearEndMatch() {
+      if (endMatchBuilder_ == null) {
+        if (messageCase_ == 8) {
+          messageCase_ = 0;
+          message_ = null;
+          onChanged();
+        }
+      } else {
+        if (messageCase_ == 8) {
+          messageCase_ = 0;
+          message_ = null;
+        }
+        endMatchBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+     */
+    public cloud.spawnery.agent.pb.EndMatch.Builder getEndMatchBuilder() {
+      return internalGetEndMatchFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.EndMatchOrBuilder getEndMatchOrBuilder() {
+      if ((messageCase_ == 8) && (endMatchBuilder_ != null)) {
+        return endMatchBuilder_.getMessageOrBuilder();
+      } else {
+        if (messageCase_ == 8) {
+          return (cloud.spawnery.agent.pb.EndMatch) message_;
+        }
+        return cloud.spawnery.agent.pb.EndMatch.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.EndMatch, cloud.spawnery.agent.pb.EndMatch.Builder, cloud.spawnery.agent.pb.EndMatchOrBuilder> 
+        internalGetEndMatchFieldBuilder() {
+      if (endMatchBuilder_ == null) {
+        if (!(messageCase_ == 8)) {
+          message_ = cloud.spawnery.agent.pb.EndMatch.getDefaultInstance();
+        }
+        endMatchBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.EndMatch, cloud.spawnery.agent.pb.EndMatch.Builder, cloud.spawnery.agent.pb.EndMatchOrBuilder>(
+                (cloud.spawnery.agent.pb.EndMatch) message_,
+                getParentForChildren(),
+                isClean());
+        message_ = null;
+      }
+      messageCase_ = 8;
+      onChanged();
+      return endMatchBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.OperatorToServer)

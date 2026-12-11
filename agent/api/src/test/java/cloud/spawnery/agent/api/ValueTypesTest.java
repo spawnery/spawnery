@@ -113,6 +113,32 @@ class ValueTypesTest {
     }
 
     @Test
+    void aMatchInfoCopiesItsPlayersAndAttributes() {
+        var player = UUID.randomUUID();
+        var players = new java.util.ArrayList<>(List.of(player));
+        var attributes = new java.util.HashMap<>(Map.of("map", "islands"));
+        var match = new MatchInfo("5b0c", "skyduel-1", "skyduel", 1, "duels-a3f9", MatchInfo.State.OPEN,
+                players, 4, attributes);
+
+        players.clear();
+        attributes.clear();
+
+        assertEquals(List.of(player), match.players());
+        assertEquals(Map.of("map", "islands"), match.attributes());
+        assertThrows(UnsupportedOperationException.class, () -> match.players().clear());
+        assertThrows(UnsupportedOperationException.class, () -> match.attributes().clear());
+    }
+
+    @Test
+    void aMatchInfoReadsNullCollectionsAsEmpty() {
+        var match = new MatchInfo("5b0c", "skyduel-1", "skyduel", 1, "duels-a3f9", MatchInfo.State.STARTING,
+                null, 4, null);
+
+        assertEquals(List.of(), match.players());
+        assertEquals(Map.of(), match.attributes());
+    }
+
+    @Test
     void startOptionsCarryOnlyWhatWasSet() {
         ServerResources resources = StartOptions.builder().memoryLimit("7Gi").build().resources();
         assertEquals(Optional.of("7Gi"), resources.memoryLimit());

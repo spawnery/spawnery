@@ -45,8 +45,8 @@ type Options struct {
 	State          netstate.Source
 	ResyncInterval time.Duration
 	// OutboxSize bounds a session's queue. Zero means the default. Smaller than
-	// proxyreg's 64: this queue carries one message per resync, not a rollout's
-	// burst of registrations.
+	// proxyreg's 64: this queue carries states and single orders, not a
+	// rollout's burst of registrations.
 	OutboxSize int
 }
 
@@ -79,7 +79,8 @@ func New(opts Options) *Registry {
 
 // Join enters a session and returns its outbox together with the function that
 // removes it. The first message on the channel is always the network state:
-// it is built under the mutex Resync takes, so no resync can overtake it.
+// it is built under the mutex Resync and SendState take, so neither can
+// overtake it.
 //
 // The Registry closes the channel if the session falls too far behind. A
 // caller that reads a closed channel must end its stream; see send.
@@ -212,8 +213,28 @@ func (r *Registry) Resync(ctx context.Context) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	r.sendStates(ctx, func(*session) bool { return true })
+}
+
+// SendState sends every session in a namespace a fresh NetworkState now rather
+// than at the next Resync. A session with more than half its queue waiting is
+// left to the Resync: pushes come far more often, and must not be what cuts it.
+func (r *Registry) SendState(ctx context.Context, namespace string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.sendStates(ctx, func(s *session) bool {
+		return s.namespace == namespace && len(s.outbox) <= r.opts.OutboxSize/2
+	})
+}
+
+// Callers hold r.mu.
+func (r *Registry) sendStates(ctx context.Context, wanted func(*session) bool) {
 	built := make(map[string]*agentpb.NetworkState)
 	for podUID, s := range r.sessions {
+		if !wanted(s) {
+			continue
+		}
 		state, ok := built[s.namespace]
 		if !ok {
 			var err error
@@ -221,7 +242,7 @@ func (r *Registry) Resync(ctx context.Context) {
 			if err != nil {
 				// One unreadable namespace must not stop the others; the session keeps
 				// its last state until the next tick.
-				log.FromContext(ctx).V(1).Info("skipped a server resync",
+				log.FromContext(ctx).V(1).Info("skipped a server state",
 					"pod", podUID, "namespace", s.namespace, "reason", err.Error())
 				continue
 			}

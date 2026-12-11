@@ -113,6 +113,8 @@ message CloudRequest {
     ExecuteRequest execute = 15;
     ListRestorePointsRequest list_restore_points = 16;
     RestoreWorldRequest restore_world = 17;
+    StartMatchRequest start_match = 18;
+    EndMatchRequest end_match = 19;
   }
 }
 
@@ -139,6 +141,8 @@ message CloudResponse {
     ExecuteResult execute = 16;
     ListRestorePointsResult list_restore_points = 17;
     RestoreWorldResult restore_world = 18;
+    StartMatchResult start_match = 19;
+    EndMatchResult end_match = 20;
   }
 }
 
@@ -530,6 +534,39 @@ message RestoreWorldResult {
   int64 restored_from = 2;
 }
 
+// StartMatchRequest asks for one new match of a game, on whichever server of
+// the game's group the operator picks.
+//
+// NOT_FOUND for a game no group lists; REFUSED at the game's maxMatches, for
+// attributes beyond the bounds of an AnnounceRequest, and for more than 1024
+// bytes of attribute names and values in all; UNAVAILABLE when no server can
+// take a match now, which a caller may repeat. An operator older than this
+// request does not know it, and the request fails.
+message StartMatchRequest {
+  string game = 1;
+  // What the caller wants the host plugin to know about this match: a map, a
+  // mode, an owner.
+  map<string, string> attributes = 2;
+}
+
+// StartMatchResult is the match as the operator placed it, still STARTING. It
+// can be joined once its state in the NetworkState says so.
+message StartMatchResult {
+  MatchState match = 1;
+}
+
+// EndMatchRequest ends one match, wherever it runs.
+//
+// NOT_FOUND for a match the operator does not know; UNAVAILABLE when its
+// server cannot be reached, does not answer in time, or refuses for a reason
+// other than not running it.
+message EndMatchRequest {
+  string match_id = 1;
+}
+
+// EndMatchResult says the match's server no longer runs it.
+message EndMatchResult {}
+
 // CloudEvent is something that happened, on its way to somebody's chat.
 //
 // A feed and not a ledger: nothing is resent to an agent that was
@@ -600,6 +637,78 @@ message ExecuteCommand {
   string command = 2;
 }
 
+// MatchReport is everything a server says about matches: the games its plugins
+// host and every match it runs.
+//
+// Every report carries the whole picture; a match absent from it has ended. A
+// server that never sends one hosts nothing and is given no match, which is
+// how an agent older than this message appears.
+message MatchReport {
+  repeated string games = 1;
+  repeated ReportedMatch matches = 2;
+}
+
+// ReportedMatch is one match as its server holds it.
+//
+// It has no name: the operator composes "<game>-<number>".
+message ReportedMatch {
+  // The UUID the operator minted for the order that made this match.
+  string id = 1;
+  string game = 2;
+  // As the StartMatch said, at least 1.
+  int32 number = 3;
+  MatchState.State state = 4;
+  // What the match was ordered with.
+  map<string, string> attributes = 5;
+  // The seats of this match, as the StartMatch said.
+  int32 max_players = 6;
+}
+
+// StartMatch asks this server to run one match and answer with a MatchOutcome
+// carrying the same id. An agent that predates it ignores it, and the operator
+// reads that as no answer.
+message StartMatch {
+  // The order's id, not the match's, which is match.id.
+  uint64 id = 1;
+  ReportedMatch match = 2;
+  // How long after the order the server ends the match; 0: no limit. A match
+  // still STARTING 60 seconds after the order is ended by the server, whatever
+  // this says.
+  int32 max_seconds = 3;
+  // The server refuses with LOW_HEAP while its free heap, maximum less used,
+  // is below this; 0: no guard.
+  int64 min_free_heap_bytes = 4;
+}
+
+// EndMatch asks this server to end one match and answer with a MatchOutcome
+// carrying the same id. An agent that predates it ignores it, and the operator
+// reads that as no answer.
+message EndMatch {
+  // 0: nobody waits for the answer.
+  uint64 id = 1;
+  string match_id = 2;
+}
+
+// MatchOutcome is the server's answer to a StartMatch or an EndMatch.
+message MatchOutcome {
+  // Why not. REFUSAL_UNSPECIFIED is also what accompanies ok.
+  enum Refusal {
+    REFUSAL_UNSPECIFIED = 0;
+    // No plugin hosts the game.
+    NO_HOST = 1;
+    LOW_HEAP = 2;
+    SHUTTING_DOWN = 3;
+    // The match to be ended is not running here.
+    UNKNOWN_MATCH = 4;
+  }
+
+  uint64 id = 1;
+  bool ok = 2;
+  Refusal refusal = 3;
+  // For a person.
+  string message = 4;
+}
+
 message ServerMessage {
   oneof message {
     Hello hello = 1;
@@ -608,6 +717,8 @@ message ServerMessage {
     CloudRequest cloud_request = 4;
     EventInterest event_interest = 5;
     ExecuteOutcome execute_outcome = 6;
+    MatchReport match_report = 7;
+    MatchOutcome match_outcome = 8;
   }
 }
 
@@ -619,6 +730,8 @@ message OperatorToServer {
     CloudResponse cloud_response = 4;
     CloudEvent cloud_event = 5;
     ExecuteCommand execute_command = 6;
+    StartMatch start_match = 7;
+    EndMatch end_match = 8;
   }
 }
 
@@ -689,6 +802,9 @@ message NetworkState {
   string feed_format = 4;
   // Every proxy of the namespace, sorted by name.
   repeated ProxyState proxies = 5;
+  // Every match that has not ended, as the servers last reported them, sorted
+  // by name, then id. Empty from an operator older than this field.
+  repeated MatchState matches = 6;
 }
 
 // GroupState is one group as the operator's status fields describe it.
@@ -741,6 +857,10 @@ message GroupState {
     ROUTING_FILL = 1;
   }
   RoutingStrategy routing_strategy = 16;
+  // The games of spec.matches that are this group's to host, in spec order.
+  // Empty for a group that hosts no matches, and from an operator older than
+  // this field.
+  repeated GameState games = 17;
 }
 
 // ServerState is one backend as the operator last observed it.
@@ -792,6 +912,44 @@ message ServerState {
   // True when the server's pod hash differs from its group's current one.
   // False when either is unknown, and from an operator older than this field.
   bool stale = 17;
+}
+
+// GameState is one game a group hosts matches of.
+message GameState {
+  string name = 1;
+  // The seats of one match.
+  int32 max_players = 2;
+  // The ceiling on live matches of this game; 0: no ceiling.
+  int32 max_matches = 3;
+}
+
+// MatchState is one match, a game round that shares its server with others.
+message MatchState {
+  // STATE_UNSPECIFIED, or a value this agent predates, is unknown. ENDED is a
+  // match's last state; an ended match is in no NetworkState.
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    // Ordered, and not yet open to players.
+    STARTING = 1;
+    OPEN = 2;
+    RUNNING = 3;
+    ENDED = 4;
+  }
+
+  // A UUID, never reused. What requests name.
+  string id = 1;
+  // "<game>-<number>", for people: reused once its match is gone.
+  string name = 2;
+  string game = 3;
+  int32 number = 4;
+  // The Server object's name.
+  string server = 5;
+  State state = 6;
+  // The players seated in the match, by UUID. Always empty for now: nothing
+  // seats a player yet.
+  repeated string players = 7;
+  int32 max_players = 8;
+  map<string, string> attributes = 9;
 }
 
 // ProxyState is one proxy pod as the operator last saw it.

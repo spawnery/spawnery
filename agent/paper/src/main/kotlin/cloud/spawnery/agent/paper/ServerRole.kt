@@ -8,12 +8,14 @@ import cloud.spawnery.agent.NetworkMirror
 import cloud.spawnery.agent.Directive
 import cloud.spawnery.agent.Feed
 import cloud.spawnery.agent.pb.AgentServiceGrpc
+import cloud.spawnery.agent.pb.EndMatch
 import cloud.spawnery.agent.pb.ExecuteCommand
 import cloud.spawnery.agent.pb.Hello
 import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.PlayerCount
 import cloud.spawnery.agent.pb.Ready
 import cloud.spawnery.agent.pb.ServerMessage
+import cloud.spawnery.agent.pb.StartMatch
 import io.grpc.CallCredentials
 import io.grpc.ManagedChannel
 import io.grpc.stub.StreamObserver
@@ -25,6 +27,9 @@ class ServerRole(
     private val feed: Feed,
     private val events: CloudEvents,
     private val execute: (ExecuteCommand) -> Unit = {},
+    private val startMatch: (StartMatch) -> Unit = {},
+    private val endMatch: (EndMatch) -> Unit = {},
+    private val reportMatches: () -> Unit = {},
 ) : AgentRole<ServerMessage, OperatorToServer> {
     override fun open(
         channel: ManagedChannel,
@@ -81,8 +86,18 @@ class ServerRole(
                 execute(message.executeCommand)
                 Directive.None
             }
+            OperatorToServer.MessageCase.START_MATCH -> {
+                startMatch(message.startMatch)
+                Directive.None
+            }
+            OperatorToServer.MessageCase.END_MATCH -> {
+                endMatch(message.endMatch)
+                Directive.None
+            }
             else -> Directive.None
         }
+
+    override fun afterReport() = reportMatches()
 
     /** Readiness itself rides on Hello. */
     fun ready(): ServerMessage =

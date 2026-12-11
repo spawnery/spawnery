@@ -432,6 +432,89 @@ spec:
                     pattern: ^[a-z0-9_.-]+$
                     type: string
                 type: object
+              matches:
+                description: |-
+                  Matches lets one server of this group host several matches at once.
+                  Ephemeral only, and not together with playableSlots or
+                  enforcePlayableSlots. The game images must come from the release that
+                  ships matches or a later one; a server on an older image is never given
+                  one.
+                properties:
+                  games:
+                    description: |-
+                      Games is what this group may host. A game belongs to one group of a
+                      network: when two list it, the older keeps it, and the younger carries
+                      the GameConflict condition and hosts no match of it. A group being
+                      deleted gives way to any other that lists the game. Removing a game,
+                      or losing it to another group, ends its running matches on this
+                      group's servers. Adding, removing, renaming or reordering games
+                      restarts the group's servers through a rolling update, because the
+                      operator passes the names to the pods as SPAWNERY_GAMES; a change to
+                      maxPlayers, maxMatches or maxSeconds restarts nothing and applies to
+                      matches started afterwards.
+                    items:
+                      description: GameSpec describes one game a group hosts matches
+                        of.
+                      properties:
+                        maxMatches:
+                          description: |-
+                            MaxMatches is a ceiling on the live matches of this game. Unset, there
+                            is none.
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        maxPlayers:
+                          description: |-
+                            MaxPlayers is the seats of one match. It may not exceed
+                            spec.maxPlayers, which stays the limit of the whole server.
+                          format: int32
+                          minimum: 1
+                          type: integer
+                        maxSeconds:
+                          default: 3600
+                          description: |-
+                            MaxSeconds is how long a match may live, counted from when it was
+                            ordered, before its server ends it. 0 means no limit.
+                          format: int32
+                          minimum: 0
+                          type: integer
+                        name:
+                          description: |-
+                            Name is what a match of this game is asked for by. A match is named
+                            <name>-<number>.
+                          maxLength: 40
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                      required:
+                      - maxPlayers
+                      - name
+                      type: object
+                    maxItems: 32
+                    minItems: 1
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  minFreeHeap:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: |-
+                      MinFreeHeap makes a server refuse a new match while its free heap is
+                      below this. Unset, free heap is not looked at.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                  perServer:
+                    description: PerServer is how many matches one server carries
+                      at once.
+                    format: int32
+                    maximum: 256
+                    minimum: 1
+                    type: integer
+                required:
+                - games
+                - perServer
+                type: object
               maxInstances:
                 description: |-
                   MaxInstances is how many members this group may have at once.
@@ -2121,6 +2204,15 @@ spec:
               rule: self.type == 'OnDemand' || !has(self.memberResources)
             - message: spec.playableSlots must be between 1 and spec.maxPlayers
               rule: '!has(self.playableSlots) || (self.playableSlots >= 1 && self.playableSlots
+                <= self.maxPlayers)'
+            - message: spec.matches is only allowed for type Ephemeral
+              rule: self.type == 'Ephemeral' || !has(self.matches)
+            - message: 'spec.playableSlots and spec.enforcePlayableSlots are not allowed
+                with spec.matches: a match''s seats are its game''s maxPlayers'
+              rule: '!has(self.matches) || (!has(self.playableSlots) && (!has(self.enforcePlayableSlots)
+                || !self.enforcePlayableSlots))'
+            - message: a game's maxPlayers must not exceed spec.maxPlayers
+              rule: '!has(self.matches) || self.matches.games.all(g, g.maxPlayers
                 <= self.maxPlayers)'
           status:
             description: ServerGroupStatus is the observed state of a ServerGroup.

@@ -60,8 +60,10 @@ the entrypoint's.
 
 A name may not begin with `SPAWNERY_`. That prefix is the operator's: it writes
 `SPAWNERY_NETWORK`, `SPAWNERY_GROUP`, `SPAWNERY_SERVER` or `SPAWNERY_PROXY`,
-the agent's endpoint, and for a proxy its player limit and fallback groups. The
-agent reads them to know what it is and whom to call.
+the agent's endpoint, and for a proxy its player limit and fallback groups. A
+server of a group with `spec.matches` also gets `SPAWNERY_GAMES`, the names of
+the group's games separated by commas. The agent reads them to know what it is
+and whom to call.
 
 Kubernetes does not refuse a duplicate name in a container's env list: it
 keeps both entries and the last one wins. A group shadowing `SPAWNERY_GROUP`

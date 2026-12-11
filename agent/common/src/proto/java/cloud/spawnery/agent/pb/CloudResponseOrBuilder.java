@@ -271,5 +271,35 @@ public interface CloudResponseOrBuilder extends
    */
   cloud.spawnery.agent.pb.RestoreWorldResultOrBuilder getRestoreWorldOrBuilder();
 
+  /**
+   * <code>.spawnery.agent.v1alpha1.StartMatchResult start_match = 19;</code>
+   * @return Whether the startMatch field is set.
+   */
+  boolean hasStartMatch();
+  /**
+   * <code>.spawnery.agent.v1alpha1.StartMatchResult start_match = 19;</code>
+   * @return The startMatch.
+   */
+  cloud.spawnery.agent.pb.StartMatchResult getStartMatch();
+  /**
+   * <code>.spawnery.agent.v1alpha1.StartMatchResult start_match = 19;</code>
+   */
+  cloud.spawnery.agent.pb.StartMatchResultOrBuilder getStartMatchOrBuilder();
+
+  /**
+   * <code>.spawnery.agent.v1alpha1.EndMatchResult end_match = 20;</code>
+   * @return Whether the endMatch field is set.
+   */
+  boolean hasEndMatch();
+  /**
+   * <code>.spawnery.agent.v1alpha1.EndMatchResult end_match = 20;</code>
+   * @return The endMatch.
+   */
+  cloud.spawnery.agent.pb.EndMatchResult getEndMatch();
+  /**
+   * <code>.spawnery.agent.v1alpha1.EndMatchResult end_match = 20;</code>
+   */
+  cloud.spawnery.agent.pb.EndMatchResultOrBuilder getEndMatchOrBuilder();
+
   cloud.spawnery.agent.pb.CloudResponse.ResultCase getResultCase();
 }

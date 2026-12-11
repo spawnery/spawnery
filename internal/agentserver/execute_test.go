@@ -33,12 +33,13 @@ import (
 )
 
 // recordingFanout is a server fan-out whose live sessions a test chooses, and
-// which hands every ExecuteCommand to onSend.
+// which hands every ExecuteCommand to onSend and every message to onMessage.
 type recordingFanout struct {
-	mu     sync.Mutex
-	live   map[string]bool
-	sent   []string
-	onSend func(podUID string, cmd *agentpb.ExecuteCommand)
+	mu        sync.Mutex
+	live      map[string]bool
+	sent      []string
+	onSend    func(podUID string, cmd *agentpb.ExecuteCommand)
+	onMessage func(podUID string, msg *agentpb.OperatorToServer)
 }
 
 func (f *recordingFanout) Join(context.Context, string, string) (<-chan *agentpb.OperatorToServer, func(), error) {
@@ -53,10 +54,13 @@ func (f *recordingFanout) Send(podUID string, msg *agentpb.OperatorToServer) boo
 	if live {
 		f.sent = append(f.sent, podUID)
 	}
-	on := f.onSend
+	on, onMessage := f.onSend, f.onMessage
 	f.mu.Unlock()
 	if live && on != nil {
 		on(podUID, msg.GetExecuteCommand())
+	}
+	if live && onMessage != nil {
+		onMessage(podUID, msg)
 	}
 	return live
 }

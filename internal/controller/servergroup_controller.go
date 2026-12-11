@@ -36,10 +36,12 @@ import (
 	"k8s.io/client-go/tools/events"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
 
@@ -587,6 +589,7 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		floor = FloorReport{Joinable: decision.Joinable, Min: group.UpdateMinAvailable()}
 	}
 	reportProgressing(group, views, podHash, wait, floor)
+	r.reportGameConflict(ctx, group)
 	// A failed list leaves the rotation condition as it was rather than failing
 	// the pass.
 	if pods, err := r.groupPods(ctx, group); err != nil {
@@ -1524,6 +1527,11 @@ func (r *ServerGroupReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&spawneryv1alpha1.ServerGroup{}).
+		// Games change with the spec only, and a deletion held by a finalizer
+		// raises the generation too.
+		Watches(&spawneryv1alpha1.ServerGroup{},
+			handler.EnqueueRequestsFromMapFunc(r.matchSiblings),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Owns(&spawneryv1alpha1.Server{}).
 		Owns(&policyv1.PodDisruptionBudget{}).
 		// A boost carries an owner reference to its group.

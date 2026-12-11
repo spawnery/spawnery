@@ -1,0 +1,350 @@
+/*
+Copyright paul_wtf.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+// Package match holds the matches, the game rounds one server runs several of,
+// and decides which server group owns a game. Matches live in memory only: the
+// servers running them report them again.
+package match
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"k8s.io/apimachinery/pkg/util/uuid"
+)
+
+// RevokedFor is how long a revoked id is refused. A server that reports it
+// within that time is told to end the match.
+const RevokedFor = 5 * time.Minute
+
+// State is where a match stands. An ended match has none: it is not held.
+type State string
+
+const (
+	Starting State = "starting"
+	Open     State = "open"
+	Running  State = "running"
+)
+
+// Match is one game round on one server.
+type Match struct {
+	ID, Game                  string
+	Number                    int32
+	Namespace, Server, PodUID string
+	State                     State
+	Attributes                map[string]string
+	MaxPlayers                int32
+}
+
+// Name is <game>-<number>, unique among the matches of a namespace as long as
+// the numbers were minted here.
+func (m Match) Name() string {
+	return fmt.Sprintf("%s-%d", m.Game, m.Number)
+}
+
+func (m Match) clone() Match {
+	m.Attributes = maps.Clone(m.Attributes)
+	return m
+}
+
+// Report is everything a server says about its matches: the games it can host
+// and every match it is running.
+type Report struct {
+	Games   []string
+	Matches []Match
+}
+
+type record struct {
+	Match
+	// pending marks an ordered match the server may not know of yet, so a
+	// report without it does not mean it ended.
+	pending bool
+}
+
+// Registry is the matches of all servers. It is safe for concurrent use, and
+// what it returns are copies.
+type Registry struct {
+	mu      sync.Mutex
+	now     func() time.Time
+	matches map[string]record
+	// games is keyed by pod UID; a pod has an entry once it has reported.
+	games   map[string][]string
+	revoked map[string]time.Time
+}
+
+func New(clock func() time.Time) *Registry {
+	return &Registry{
+		now:     clock,
+		matches: make(map[string]record),
+		games:   make(map[string][]string),
+		revoked: make(map[string]time.Time),
+	}
+}
+
+// Limits bound a reservation; 0 is no bound.
+type Limits struct {
+	// PerServer bounds the matches on the pod.
+	PerServer int
+	// MaxMatches bounds the live matches of the game in the namespace.
+	MaxMatches int
+}
+
+var (
+	ErrGameFull   = errors.New("the game has as many live matches as it may")
+	ErrServerFull = errors.New("the server carries as many matches as it may")
+)
+
+// Reserve creates a match to be ordered from a server, with a new id and the
+// lowest number no match of that game in the namespace holds. It is Starting
+// and survives reports that lack it until Confirm; call Release or Revoke if
+// the server does not take it. Limits are checked under the same lock, so two
+// reservations cannot both take the last place; ErrGameFull is checked first.
+func (r *Registry) Reserve(
+	namespace, podUID, server, game string,
+	attributes map[string]string,
+	maxPlayers int32,
+	limits Limits,
+) (Match, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if limits.MaxMatches > 0 && r.live(namespace, game) >= limits.MaxMatches {
+		return Match{}, ErrGameFull
+	}
+	if limits.PerServer > 0 && r.onPod(podUID) >= limits.PerServer {
+		return Match{}, ErrServerFull
+	}
+	m := Match{
+		ID:         string(uuid.NewUUID()),
+		Game:       game,
+		Number:     r.freeNumber(namespace, game),
+		Namespace:  namespace,
+		Server:     server,
+		PodUID:     podUID,
+		State:      Starting,
+		Attributes: maps.Clone(attributes),
+		MaxPlayers: maxPlayers,
+	}
+	r.matches[m.ID] = record{Match: m, pending: true}
+	return m.clone(), nil
+}
+
+// Confirm records that the server took the match: from now on a report without
+// it removes it.
+func (r *Registry) Confirm(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if rec, ok := r.matches[id]; ok {
+		rec.pending = false
+		r.matches[id] = rec
+	}
+}
+
+// Release removes a match. A later report carrying it brings it back.
+func (r *Registry) Release(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	delete(r.matches, id)
+}
+
+// Revoke removes a match and refuses its id for RevokedFor, for an order that
+// was given up on but may still have reached its server.
+func (r *Registry) Revoke(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.expireRevoked()
+	delete(r.matches, id)
+	r.revoked[id] = r.now()
+}
+
+// Report replaces what a pod hosts and runs. Namespace, server and pod UID of
+// every match are taken from the arguments, never from the report; the rest is
+// stored as it comes, so validate it first. An id another pod holds is dropped
+// and returned in heldElsewhere with that pod's server name. The reported ids
+// that are revoked are returned in toEnd and not stored. changed says that the
+// pod's matches or hosted games are not what they were.
+func (r *Registry) Report(
+	namespace, podUID, server string, rep Report,
+) (toEnd []string, heldElsewhere map[string]string, changed bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.expireRevoked()
+	matchesBefore, gamesBefore := r.podMatches(podUID), r.games[podUID]
+	r.games[podUID] = slices.Clone(rep.Games)
+	maps.DeleteFunc(r.matches, func(_ string, rec record) bool {
+		return rec.PodUID == podUID && !rec.pending
+	})
+
+	for _, m := range rep.Matches {
+		if _, ok := r.revoked[m.ID]; ok {
+			toEnd = append(toEnd, m.ID)
+			continue
+		}
+		held, ok := r.matches[m.ID]
+		if ok && held.PodUID != podUID {
+			if heldElsewhere == nil {
+				heldElsewhere = make(map[string]string)
+			}
+			heldElsewhere[m.ID] = held.Server
+			continue
+		}
+		m.Namespace, m.Server, m.PodUID = namespace, server, podUID
+		r.matches[m.ID] = record{Match: m.clone(), pending: held.pending}
+	}
+	changed = !maps.EqualFunc(matchesBefore, r.podMatches(podUID), Match.equals) ||
+		!slices.Equal(gameSet(gamesBefore), gameSet(rep.Games))
+	return toEnd, heldElsewhere, changed
+}
+
+func (r *Registry) podMatches(podUID string) map[string]Match {
+	out := make(map[string]Match)
+	for id, rec := range r.matches {
+		if rec.PodUID == podUID {
+			out[id] = rec.Match
+		}
+	}
+	return out
+}
+
+func (m Match) equals(o Match) bool {
+	return m.ID == o.ID && m.Game == o.Game && m.Number == o.Number &&
+		m.Namespace == o.Namespace && m.Server == o.Server && m.PodUID == o.PodUID &&
+		m.State == o.State && m.MaxPlayers == o.MaxPlayers && maps.Equal(m.Attributes, o.Attributes)
+}
+
+func gameSet(games []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(games)))
+}
+
+// Forget drops everything about a pod that is gone.
+func (r *Registry) Forget(podUID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	delete(r.games, podUID)
+	maps.DeleteFunc(r.matches, func(_ string, rec record) bool { return rec.PodUID == podUID })
+}
+
+// Reported says whether the pod has sent a report since it was last forgotten.
+// Until then OnPod counts only what was ordered from it here.
+func (r *Registry) Reported(podUID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	_, ok := r.games[podUID]
+	return ok
+}
+
+// Hosts says whether the pod's last report listed the game.
+func (r *Registry) Hosts(podUID, game string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return slices.Contains(r.games[podUID], game)
+}
+
+// OnPod counts the pod's matches, ordered ones included.
+func (r *Registry) OnPod(podUID string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.onPod(podUID)
+}
+
+func (r *Registry) onPod(podUID string) int {
+	n := 0
+	for _, rec := range r.matches {
+		if rec.PodUID == podUID {
+			n++
+		}
+	}
+	return n
+}
+
+// Live counts the matches of a game in a namespace, ordered ones included.
+func (r *Registry) Live(namespace, game string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.live(namespace, game)
+}
+
+func (r *Registry) live(namespace, game string) int {
+	n := 0
+	for _, rec := range r.matches {
+		if rec.Namespace == namespace && rec.Game == game {
+			n++
+		}
+	}
+	return n
+}
+
+// Find returns the match with that id, if the namespace holds it.
+func (r *Registry) Find(namespace, id string) (Match, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	rec, ok := r.matches[id]
+	if !ok || rec.Namespace != namespace {
+		return Match{}, false
+	}
+	return rec.clone(), true
+}
+
+// Matches returns the namespace's matches, sorted by name, then id.
+func (r *Registry) Matches(namespace string) []Match {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var out []Match
+	for _, rec := range r.matches {
+		if rec.Namespace == namespace {
+			out = append(out, rec.clone())
+		}
+	}
+	slices.SortFunc(out, func(a, b Match) int {
+		return cmp.Or(cmp.Compare(a.Name(), b.Name()), cmp.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+func (r *Registry) freeNumber(namespace, game string) int32 {
+	taken := make(map[int32]bool)
+	for _, rec := range r.matches {
+		if rec.Namespace == namespace && rec.Game == game {
+			taken[rec.Number] = true
+		}
+	}
+	n := int32(1)
+	for taken[n] {
+		n++
+	}
+	return n
+}
+
+func (r *Registry) expireRevoked() {
+	now := r.now()
+	maps.DeleteFunc(r.revoked, func(_ string, at time.Time) bool { return now.Sub(at) >= RevokedFor })
+}

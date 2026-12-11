@@ -231,6 +231,10 @@ func (s *Server) routeCloudRequest(
 		return s.answerListRestorePoints(ctx, logger, id, req.GetId(), req.GetListRestorePoints())
 	case req.GetRestoreWorld() != nil:
 		return s.answerRestoreWorld(ctx, logger, id, req.GetId(), req.GetRestoreWorld())
+	case req.GetStartMatch() != nil:
+		return s.answerStartMatch(ctx, logger, id, req.GetId(), req.GetStartMatch())
+	case req.GetEndMatch() != nil:
+		return s.answerEndMatch(ctx, logger, id, req.GetId(), req.GetEndMatch())
 	default:
 		return refuse(req.GetId(), agentpb.RequestError_REASON_UNSPECIFIED,
 			"this operator does not know that request")
@@ -610,11 +614,15 @@ func announcementRefusal(req *agentpb.AnnounceRequest) (string, bool) {
 		return fmt.Sprintf("that state is %d characters and the operator carries at most %d",
 			len(req.GetState()), AnnounceMaxStateLength), false
 	}
-	if len(req.GetAttributes()) > AnnounceMaxAttributes {
-		return fmt.Sprintf("that announcement has %d attributes and the operator carries at most %d",
-			len(req.GetAttributes()), AnnounceMaxAttributes), false
+	return attributesRefusal("announcement", req.GetAttributes())
+}
+
+func attributesRefusal(carrier string, attributes map[string]string) (string, bool) {
+	if len(attributes) > AnnounceMaxAttributes {
+		return fmt.Sprintf("that %s has %d attributes and the operator carries at most %d",
+			carrier, len(attributes), AnnounceMaxAttributes), false
 	}
-	for key, value := range req.GetAttributes() {
+	for key, value := range attributes {
 		if key == "" {
 			return "an attribute with no name is one nothing can ask for", false
 		}
