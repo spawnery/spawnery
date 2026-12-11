@@ -20,7 +20,9 @@ import cloud.spawnery.agent.SessionLoop
 import cloud.spawnery.agent.TokenSource
 import cloud.spawnery.agent.pb.CloudRequest
 import cloud.spawnery.agent.pb.EventInterest
+import cloud.spawnery.agent.heapNow
 import cloud.spawnery.agent.pb.ExecuteCommand
+import cloud.spawnery.agent.pb.MatchOutcome
 import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.ServerMessage
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
@@ -71,7 +73,36 @@ class AgentPlugin : JavaPlugin(), Listener {
     private val feedLevels = FeedLevels(LuckPermsFeedLevels.storeIfPresent())
     private val feed = Feed(PaperAudience, feedLevels, format = mirror::feedFormat)
     private val events = CloudEvents()
-    private val role = ServerRole(state, mirror, connector, feed, events, ::execute)
+
+    private val matchHosts = MatchHosts(
+        games = MatchHosts.gamesFrom(System.getenv(MatchHosts.ENV_GAMES)),
+        server = System.getenv("SPAWNERY_SERVER") ?: "",
+        clockMillis = ::monotonicMillis,
+        freeHeapBytes = { heapNow().let { (used, max) -> max - used } },
+        onGlobal = { server.globalRegionScheduler.execute(this, it) },
+        changed = ::sendMatchReport,
+        warn = { message, error -> logger.log(Level.WARNING, message, error) },
+    )
+
+    private val role = ServerRole(
+        state, mirror, connector, feed, events, ::execute,
+        startMatch = { order -> answerMatchOrder(matchHosts.start(order), answer = true) },
+        // Id 0 is the operator ending a match it revoked; nobody waits for that answer.
+        endMatch = { order -> answerMatchOrder(matchHosts.end(order), answer = order.id != 0L) },
+        matchReport = ::matchReport,
+    )
+
+    private fun answerMatchOrder(outcome: MatchOutcome, answer: Boolean) {
+        if (answer) loop?.send(ServerMessage.newBuilder().setMatchOutcome(outcome).build())
+        sendMatchReport()
+    }
+
+    private fun matchReport(): ServerMessage =
+        ServerMessage.newBuilder().setMatchReport(matchHosts.report()).build()
+
+    private fun sendMatchReport() {
+        loop?.send(matchReport())
+    }
 
     private fun execute(command: ExecuteCommand) {
         scheduleCommand(
@@ -201,7 +232,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                     override fun network(): String = System.getenv("SPAWNERY_NETWORK") ?: ""
                     override fun slots(): Int = state.slots
                 }
-                val api = MirrorApi(mirror, self, connector, events, readiness, state::setPlayable)
+                val api = MirrorApi(mirror, self, connector, events, readiness, state::setPlayable, hosting = matchHosts)
                 Spawnery.install(api)
                 // Paper accepts a Brigadier node only inside the COMMANDS
                 // lifecycle event; a direct call from onEnable throws.
@@ -245,6 +276,8 @@ class AgentPlugin : JavaPlugin(), Listener {
                     onStreamChanged = {
                         connector.onStreamChanged()
                         lastInterest = null
+                        // Even when empty: the operator waits on a server it has not heard a report from.
+                        sendMatchReport()
                     },
                     expireRequests = connector::expire,
                 )
@@ -264,6 +297,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                     // leaves and permission changes separately.
                     feed.tick()
                     reportInterest(feed.wanted(events.size()))
+                    matchHosts.tick()
                 }, 1L, SAMPLE_TICKS)
 
                 // The timer's first run comes after onEnable returns, and the
@@ -294,6 +328,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         // First: install refuses a second implementation, so a re-enable
         // would throw and take the agent down.
         Spawnery.uninstall()
+        matchHosts.shutDown()
         loop?.stop()
         if (::scheduler.isInitialized) {
             scheduler.shutdownNow()

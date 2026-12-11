@@ -34,7 +34,9 @@ public interface MatchHost {
 
     /**
      * The match has ended, whoever ended it. Tear down what
-     * {@link #onStart} built.
+     * {@link #onStart} built. It always comes after {@link #onStart}, and
+     * never for a match still live when the server stops: clean those up when
+     * your plugin is disabled.
      */
     void onEnd(Match match);
 }

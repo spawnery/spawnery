@@ -7,7 +7,10 @@ import cloud.spawnery.agent.FeedAudience
 import cloud.spawnery.agent.FeedLevels
 import cloud.spawnery.agent.NetworkMirror
 import cloud.spawnery.agent.dormantConnector
+import cloud.spawnery.agent.pb.EndMatch
+import cloud.spawnery.agent.pb.MatchReport
 import cloud.spawnery.agent.pb.NetworkState
+import cloud.spawnery.agent.pb.StartMatch
 import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.ServerState as PbServerState
 import cloud.spawnery.agent.pb.ReportInterval
@@ -149,7 +152,7 @@ class ServerRoleTest {
     @Test
     fun `an execute command goes to the executor and changes nothing else`() {
         val handed = mutableListOf<Long>()
-        val role = ServerRole(ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents()) { handed += it.id }
+        val role = ServerRole(ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents(), execute = { handed += it.id })
 
         val directive = role.onMessage(
             OperatorToServer.newBuilder()
@@ -159,5 +162,42 @@ class ServerRoleTest {
 
         assertEquals(Directive.None, directive)
         assertEquals(listOf(9L), handed)
+    }
+
+    @Test
+    fun `a StartMatch order reaches the start callback`() {
+        val started = mutableListOf<Long>()
+        val ended = mutableListOf<Long>()
+        val role = ServerRole(
+            ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents(),
+            startMatch = { started += it.id },
+            endMatch = { ended += it.id },
+        )
+
+        assertEquals(
+            Directive.None,
+            role.onMessage(OperatorToServer.newBuilder().setStartMatch(StartMatch.newBuilder().setId(4)).build()),
+        )
+        assertEquals(
+            Directive.None,
+            role.onMessage(OperatorToServer.newBuilder().setEndMatch(EndMatch.newBuilder().setId(5)).build()),
+        )
+        assertEquals(listOf(4L), started)
+        assertEquals(listOf(5L), ended)
+    }
+
+    @Test
+    fun `the match report rides on the periodic report`() {
+        val bare = ServerRole(ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents())
+        assertEquals(emptyList<ServerMessage>(), bare.extraReports())
+
+        val report = ServerMessage.newBuilder()
+            .setMatchReport(MatchReport.newBuilder().addGames("skyduel"))
+            .build()
+        val role = ServerRole(
+            ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents(),
+            matchReport = { report },
+        )
+        assertEquals(listOf(report), role.extraReports())
     }
 }
