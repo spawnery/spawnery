@@ -9,6 +9,9 @@ import cloud.spawnery.agent.pb.StartMatch
  * The operator replaces a server's matches with each report and confirms a
  * start on its outcome, so reports and outcomes go to [send] under one lock,
  * each report built inside it: they leave in the order they were built.
+ *
+ * A server whose group lists no game sends no report at all; each would cost
+ * the operator a look at the namespace's groups to learn it hosts nothing.
  */
 class MatchMessages(
     private val hosts: MatchHosts,
@@ -36,6 +39,6 @@ class MatchMessages(
     }
 
     private fun sendReport() {
-        send(ServerMessage.newBuilder().setMatchReport(hosts.report()).build())
+        if (hosts.listsGames) send(ServerMessage.newBuilder().setMatchReport(hosts.report()).build())
     }
 }

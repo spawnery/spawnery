@@ -111,6 +111,20 @@ class MatchMessagesTest {
     }
 
     @Test
+    fun `a server whose group lists no game sends no report`() {
+        val bare = MatchHosts(emptySet(), "arena-3", { 0L }, { Long.MAX_VALUE }, global::execute, {}, { _, _ -> })
+        val quiet = MatchMessages(bare) { sent += it }
+
+        quiet.report()
+        quiet.end(end(0, SKYDUEL_1))
+        quiet.start(start(11, SKYDUEL_1))
+
+        val all = snapshot()
+        assertTrue(all.none { it.hasMatchReport() }, "sent: $all")
+        assertEquals(MatchOutcome.Refusal.NO_HOST, all.single().matchOutcome.refusal)
+    }
+
+    @Test
     fun `a report built before a start cannot arrive after its outcome`() {
         hosts.host("skyduel", QuietHost)
         val holding = CountDownLatch(1)

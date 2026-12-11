@@ -35,6 +35,8 @@ class MatchHosts(
     private val live = linkedMapOf<String, Hosted>()
     private var shuttingDown = false
 
+    val listsGames: Boolean get() = games.isNotEmpty()
+
     override fun host(game: String, host: MatchHost): AutoCloseable {
         require(game in games) { "this server's group lists no game \"$game\" in spec.matches" }
         val registration = Registration(game, host)
