@@ -129,6 +129,62 @@ type ServerRoutingSpec struct {
 	Strategy RoutingStrategy `json:"strategy,omitempty"`
 }
 
+// MatchesSpec lets one server of a group host several short game rounds, so
+// called matches, at once.
+type MatchesSpec struct {
+	// PerServer is how many matches one server carries at once.
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=256
+	PerServer int32 `json:"perServer"`
+
+	// MinFreeHeap makes a server refuse a new match while its free heap is
+	// below this. Unset, free heap is not looked at.
+	// +optional
+	MinFreeHeap *resource.Quantity `json:"minFreeHeap,omitempty"`
+
+	// Games is what this group may host.
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=32
+	Games []GameSpec `json:"games"`
+}
+
+// GameSpec describes one game a group hosts matches of.
+type GameSpec struct {
+	// Name is what a match of this game is asked for by. A match is named
+	// <name>-<number>.
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:MaxLength=40
+	Name string `json:"name"`
+
+	// MaxPlayers is the seats of one match. It may not exceed
+	// spec.maxPlayers, which stays the limit of the whole server.
+	// +kubebuilder:validation:Minimum=1
+	MaxPlayers int32 `json:"maxPlayers"`
+
+	// MaxMatches is a ceiling on the live matches of this game. Unset, there
+	// is none.
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	MaxMatches *int32 `json:"maxMatches,omitempty"`
+
+	// MaxSeconds is how long a match may live, counted from when it was
+	// ordered, before its server ends it. 0 means no limit.
+	// +kubebuilder:default=3600
+	// +kubebuilder:validation:Minimum=0
+	// +optional
+	MaxSeconds *int32 `json:"maxSeconds,omitempty"`
+}
+
+// LifetimeSeconds is MaxSeconds with its default applied; 0 means no limit.
+func (g *GameSpec) LifetimeSeconds() int32 {
+	if g.MaxSeconds == nil {
+		return 3600
+	}
+	return *g.MaxSeconds
+}
+
 // UpdateStrategy is how a changeover replaces stale servers. A persistent
 // group restarts a stale ordinal in place, one at a time.
 // +kubebuilder:validation:Enum=RollingUpdate;WhenEmpty
@@ -361,6 +417,9 @@ type MemberResourcesSpec struct {
 // +kubebuilder:validation:XValidation:rule="self.type != 'Persistent' || ((has(self.storage) && has(self.storage.backend) ? self.storage.backend : 'Claim') == (has(oldSelf.storage) && has(oldSelf.storage.backend) ? oldSelf.storage.backend : 'Claim'))",message="storage.backend is immutable for type Persistent: a new backend would start every ordinal on a world it does not hold; see the persistent-worlds guide for moving a world"
 // +kubebuilder:validation:XValidation:rule="self.type == 'OnDemand' || !has(self.memberResources)",message="spec.memberResources is only allowed for type OnDemand"
 // +kubebuilder:validation:XValidation:rule="!has(self.playableSlots) || (self.playableSlots >= 1 && self.playableSlots <= self.maxPlayers)",message="spec.playableSlots must be between 1 and spec.maxPlayers"
+// +kubebuilder:validation:XValidation:rule="self.type == 'Ephemeral' || !has(self.matches)",message="spec.matches is only allowed for type Ephemeral"
+// +kubebuilder:validation:XValidation:rule="!has(self.matches) || (!has(self.playableSlots) && (!has(self.enforcePlayableSlots) || !self.enforcePlayableSlots))",message="spec.playableSlots and spec.enforcePlayableSlots are not allowed with spec.matches: a match's seats are its game's maxPlayers"
+// +kubebuilder:validation:XValidation:rule="!has(self.matches) || self.matches.games.all(g, g.maxPlayers <= self.maxPlayers)",message="a game's maxPlayers must not exceed spec.maxPlayers"
 type ServerGroupSpec struct {
 	// NetworkRef names the Network this group belongs to.
 	NetworkRef ObjectRef `json:"networkRef"`
@@ -528,6 +587,14 @@ type ServerGroupSpec struct {
 	// +optional
 	Routing *ServerRoutingSpec `json:"routing,omitempty"`
 
+	// Matches lets one server of this group host several matches at once.
+	// Ephemeral only, and not together with playableSlots or
+	// enforcePlayableSlots. The game images must come from the release that
+	// ships matches or a later one; a server on an older image is never given
+	// one.
+	// +optional
+	Matches *MatchesSpec `json:"matches,omitempty"`
+
 	// Storage configures where members' worlds live: a claim per member, or
 	// the object store with backend ObjectStore. Persistent and OnDemand only.
 	// +optional
@@ -687,6 +754,10 @@ func (g *ServerGroup) IsEphemeral() bool {
 // IsOnDemand reports whether this group's members are asked for by name.
 func (g *ServerGroup) IsOnDemand() bool {
 	return g.Spec.Type == ServerGroupOnDemand
+}
+
+func (g *ServerGroup) HostsMatches() bool {
+	return g.IsEphemeral() && g.Spec.Matches != nil
 }
 
 func (g *ServerGroup) UsesObjectStore() bool {
