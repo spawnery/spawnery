@@ -100,7 +100,9 @@ private static final long serialVersionUID = 0L;
   private int maxSeconds_ = 0;
   /**
    * <pre>
-   * How long after the order the server ends the match; 0: no limit.
+   * How long after the order the server ends the match; 0: no limit. A match
+   * still STARTING 60 seconds after the order is ended by the server, whatever
+   * this says.
    * </pre>
    *
    * <code>int32 max_seconds = 3;</code>
@@ -691,7 +693,9 @@ private static final long serialVersionUID = 0L;
     private int maxSeconds_ ;
     /**
      * <pre>
-     * How long after the order the server ends the match; 0: no limit.
+     * How long after the order the server ends the match; 0: no limit. A match
+     * still STARTING 60 seconds after the order is ended by the server, whatever
+     * this says.
      * </pre>
      *
      * <code>int32 max_seconds = 3;</code>
@@ -703,7 +707,9 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * How long after the order the server ends the match; 0: no limit.
+     * How long after the order the server ends the match; 0: no limit. A match
+     * still STARTING 60 seconds after the order is ended by the server, whatever
+     * this says.
      * </pre>
      *
      * <code>int32 max_seconds = 3;</code>
@@ -719,7 +725,9 @@ private static final long serialVersionUID = 0L;
     }
     /**
      * <pre>
-     * How long after the order the server ends the match; 0: no limit.
+     * How long after the order the server ends the match; 0: no limit. A match
+     * still STARTING 60 seconds after the order is ended by the server, whatever
+     * this says.
      * </pre>
      *
      * <code>int32 max_seconds = 3;</code>

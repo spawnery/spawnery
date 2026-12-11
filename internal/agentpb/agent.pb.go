@@ -4461,7 +4461,9 @@ type StartMatch struct {
 	// The order's id, not the match's, which is match.id.
 	Id    uint64         `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	Match *ReportedMatch `protobuf:"bytes,2,opt,name=match,proto3" json:"match,omitempty"`
-	// How long after the order the server ends the match; 0: no limit.
+	// How long after the order the server ends the match; 0: no limit. A match
+	// still STARTING 60 seconds after the order is ended by the server, whatever
+	// this says.
 	MaxSeconds int32 `protobuf:"varint,3,opt,name=max_seconds,json=maxSeconds,proto3" json:"max_seconds,omitempty"`
 	// The server refuses with LOW_HEAP while its free heap, maximum less used,
 	// is below this; 0: no guard.

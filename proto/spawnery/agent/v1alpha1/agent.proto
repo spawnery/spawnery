@@ -670,7 +670,9 @@ message StartMatch {
   // The order's id, not the match's, which is match.id.
   uint64 id = 1;
   ReportedMatch match = 2;
-  // How long after the order the server ends the match; 0: no limit.
+  // How long after the order the server ends the match; 0: no limit. A match
+  // still STARTING 60 seconds after the order is ended by the server, whatever
+  // this says.
   int32 max_seconds = 3;
   // The server refuses with LOW_HEAP while its free heap, maximum less used,
   // is below this; 0: no guard.
