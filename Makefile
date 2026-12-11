@@ -345,7 +345,7 @@ e2e-tutorial-canvas: manifests
 e2e-ondemand: manifests
 	hack/e2e-ondemand.sh
 
-# A real game image and a stand-in game plugin; nothing runs it on a schedule yet.
+# A real game image and a stand-in game plugin; nightly.yml runs it.
 .PHONY: e2e-matches
 e2e-matches: manifests
 	hack/e2e-matches.sh
