@@ -7,8 +7,12 @@ package cloud.spawnery.agent.pb;
 
 /**
  * <pre>
- * ConnectRequest asks that a player be moved, to a named server or to
- * wherever a group has room, which the operator chooses.
+ * ConnectRequest asks that a player be moved: to a named server, to wherever a
+ * group has room, into a named match, or into a match of a game. The operator
+ * chooses the server of a group and the match of a game.
+ *
+ * A group that hosts matches (GroupState.hosts_matches) is joined by match or
+ * by game only: naming it, or one of its servers, is REFUSED.
  *
  * Requests carry no namespace: names are resolved inside the namespace the
  * pod's own token authenticated.
@@ -65,6 +69,8 @@ private static final long serialVersionUID = 0L;
           com.google.protobuf.AbstractMessage.InternalOneOfEnum {
     SERVER(2),
     GROUP(3),
+    MATCH(4),
+    GAME(5),
     TARGET_NOT_SET(0);
     private final int value;
     private TargetCase(int value) {
@@ -84,6 +90,8 @@ private static final long serialVersionUID = 0L;
       switch (value) {
         case 2: return SERVER;
         case 3: return GROUP;
+        case 4: return MATCH;
+        case 5: return GAME;
         case 0: return TARGET_NOT_SET;
         default: return null;
       }
@@ -234,6 +242,153 @@ private static final long serialVersionUID = 0L;
     }
   }
 
+  public static final int MATCH_FIELD_NUMBER = 4;
+  /**
+   * <pre>
+   * A match's id (MatchState.id).
+   *
+   * NOT_FOUND for a match nobody runs and for a player not on the network;
+   * REFUSED for a match that is still STARTING or has no free seat;
+   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return Whether the match field is set.
+   */
+  public boolean hasMatch() {
+    return targetCase_ == 4;
+  }
+  /**
+   * <pre>
+   * A match's id (MatchState.id).
+   *
+   * NOT_FOUND for a match nobody runs and for a player not on the network;
+   * REFUSED for a match that is still STARTING or has no free seat;
+   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The match.
+   */
+  public java.lang.String getMatch() {
+    if (targetCase_ != 4) {
+      return "";
+    }
+    java.lang.Object ref = target_;
+    if (ref instanceof java.lang.String) {
+      return (java.lang.String) ref;
+    } else {
+      com.google.protobuf.ByteString bs = 
+          (com.google.protobuf.ByteString) ref;
+      java.lang.String s = bs.toStringUtf8();
+      target_ = s;
+      return s;
+    }
+  }
+  /**
+   * <pre>
+   * A match's id (MatchState.id).
+   *
+   * NOT_FOUND for a match nobody runs and for a player not on the network;
+   * REFUSED for a match that is still STARTING or has no free seat;
+   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The bytes for match.
+   */
+  public com.google.protobuf.ByteString
+      getMatchBytes() {
+    if (targetCase_ != 4) {
+      return com.google.protobuf.ByteString.copyFromUtf8("");
+    }
+    java.lang.Object ref = target_;
+    if (ref instanceof java.lang.String) {
+      com.google.protobuf.ByteString b = 
+          com.google.protobuf.ByteString.copyFromUtf8(
+              (java.lang.String) ref);
+      target_ = b;
+      return b;
+    } else {
+      return (com.google.protobuf.ByteString) ref;
+    }
+  }
+
+  public static final int GAME_FIELD_NUMBER = 5;
+  /**
+   * <pre>
+   * A game's name. The operator picks among its OPEN matches with a free
+   * seat, those with the most players first.
+   *
+   * NOT_FOUND for a game no group lists and for a player not on the network;
+   * UNAVAILABLE when no open match of the game has a free seat, or none of
+   * the servers asked grants one. The operator starts no match for it.
+   * </pre>
+   *
+   * <code>string game = 5;</code>
+   * @return Whether the game field is set.
+   */
+  public boolean hasGame() {
+    return targetCase_ == 5;
+  }
+  /**
+   * <pre>
+   * A game's name. The operator picks among its OPEN matches with a free
+   * seat, those with the most players first.
+   *
+   * NOT_FOUND for a game no group lists and for a player not on the network;
+   * UNAVAILABLE when no open match of the game has a free seat, or none of
+   * the servers asked grants one. The operator starts no match for it.
+   * </pre>
+   *
+   * <code>string game = 5;</code>
+   * @return The game.
+   */
+  public java.lang.String getGame() {
+    if (targetCase_ != 5) {
+      return "";
+    }
+    java.lang.Object ref = target_;
+    if (ref instanceof java.lang.String) {
+      return (java.lang.String) ref;
+    } else {
+      com.google.protobuf.ByteString bs = 
+          (com.google.protobuf.ByteString) ref;
+      java.lang.String s = bs.toStringUtf8();
+      target_ = s;
+      return s;
+    }
+  }
+  /**
+   * <pre>
+   * A game's name. The operator picks among its OPEN matches with a free
+   * seat, those with the most players first.
+   *
+   * NOT_FOUND for a game no group lists and for a player not on the network;
+   * UNAVAILABLE when no open match of the game has a free seat, or none of
+   * the servers asked grants one. The operator starts no match for it.
+   * </pre>
+   *
+   * <code>string game = 5;</code>
+   * @return The bytes for game.
+   */
+  public com.google.protobuf.ByteString
+      getGameBytes() {
+    if (targetCase_ != 5) {
+      return com.google.protobuf.ByteString.copyFromUtf8("");
+    }
+    java.lang.Object ref = target_;
+    if (ref instanceof java.lang.String) {
+      com.google.protobuf.ByteString b = 
+          com.google.protobuf.ByteString.copyFromUtf8(
+              (java.lang.String) ref);
+      target_ = b;
+      return b;
+    } else {
+      return (com.google.protobuf.ByteString) ref;
+    }
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -257,6 +412,12 @@ private static final long serialVersionUID = 0L;
     if (targetCase_ == 3) {
       com.google.protobuf.GeneratedMessage.writeString(output, 3, target_);
     }
+    if (targetCase_ == 4) {
+      com.google.protobuf.GeneratedMessage.writeString(output, 4, target_);
+    }
+    if (targetCase_ == 5) {
+      com.google.protobuf.GeneratedMessage.writeString(output, 5, target_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -269,6 +430,12 @@ private static final long serialVersionUID = 0L;
     }
     if (targetCase_ == 3) {
       size += com.google.protobuf.GeneratedMessage.computeStringSize(3, target_);
+    }
+    if (targetCase_ == 4) {
+      size += com.google.protobuf.GeneratedMessage.computeStringSize(4, target_);
+    }
+    if (targetCase_ == 5) {
+      size += com.google.protobuf.GeneratedMessage.computeStringSize(5, target_);
     }
     return size;
   }
@@ -306,6 +473,14 @@ private static final long serialVersionUID = 0L;
         if (!getGroup()
             .equals(other.getGroup())) return false;
         break;
+      case 4:
+        if (!getMatch()
+            .equals(other.getMatch())) return false;
+        break;
+      case 5:
+        if (!getGame()
+            .equals(other.getGame())) return false;
+        break;
       case 0:
       default:
     }
@@ -330,6 +505,14 @@ private static final long serialVersionUID = 0L;
       case 3:
         hash = (37 * hash) + GROUP_FIELD_NUMBER;
         hash = (53 * hash) + getGroup().hashCode();
+        break;
+      case 4:
+        hash = (37 * hash) + MATCH_FIELD_NUMBER;
+        hash = (53 * hash) + getMatch().hashCode();
+        break;
+      case 5:
+        hash = (37 * hash) + GAME_FIELD_NUMBER;
+        hash = (53 * hash) + getGame().hashCode();
         break;
       case 0:
       default:
@@ -433,8 +616,12 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * ConnectRequest asks that a player be moved, to a named server or to
-   * wherever a group has room, which the operator chooses.
+   * ConnectRequest asks that a player be moved: to a named server, to wherever a
+   * group has room, into a named match, or into a match of a game. The operator
+   * chooses the server of a group and the match of a game.
+   *
+   * A group that hosts matches (GroupState.hosts_matches) is joined by match or
+   * by game only: naming it, or one of its servers, is REFUSED.
    *
    * Requests carry no namespace: names are resolved inside the namespace the
    * pod's own token authenticated.
@@ -550,6 +737,18 @@ private static final long serialVersionUID = 0L;
           onChanged();
           break;
         }
+        case MATCH: {
+          targetCase_ = 4;
+          target_ = other.target_;
+          onChanged();
+          break;
+        }
+        case GAME: {
+          targetCase_ = 5;
+          target_ = other.target_;
+          onChanged();
+          break;
+        }
         case TARGET_NOT_SET: {
           break;
         }
@@ -595,6 +794,16 @@ private static final long serialVersionUID = 0L;
               target_ = input.readStringRequireUtf8();
               break;
             } // case 26
+            case 34: {
+              targetCase_ = 4;
+              target_ = input.readStringRequireUtf8();
+              break;
+            } // case 34
+            case 42: {
+              targetCase_ = 5;
+              target_ = input.readStringRequireUtf8();
+              break;
+            } // case 42
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -872,6 +1081,286 @@ private static final long serialVersionUID = 0L;
       if (value == null) { throw new NullPointerException(); }
       checkByteStringIsUtf8(value);
       targetCase_ = 3;
+      target_ = value;
+      onChanged();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * A match's id (MatchState.id).
+     *
+     * NOT_FOUND for a match nobody runs and for a player not on the network;
+     * REFUSED for a match that is still STARTING or has no free seat;
+     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @return Whether the match field is set.
+     */
+    @java.lang.Override
+    public boolean hasMatch() {
+      return targetCase_ == 4;
+    }
+    /**
+     * <pre>
+     * A match's id (MatchState.id).
+     *
+     * NOT_FOUND for a match nobody runs and for a player not on the network;
+     * REFUSED for a match that is still STARTING or has no free seat;
+     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @return The match.
+     */
+    @java.lang.Override
+    public java.lang.String getMatch() {
+      if (targetCase_ != 4) {
+        return "";
+      }
+      java.lang.Object ref = target_;
+      if (!(ref instanceof java.lang.String)) {
+        com.google.protobuf.ByteString bs =
+            (com.google.protobuf.ByteString) ref;
+        java.lang.String s = bs.toStringUtf8();
+          target_ = s;
+        return s;
+      } else {
+        return (java.lang.String) ref;
+      }
+    }
+    /**
+     * <pre>
+     * A match's id (MatchState.id).
+     *
+     * NOT_FOUND for a match nobody runs and for a player not on the network;
+     * REFUSED for a match that is still STARTING or has no free seat;
+     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @return The bytes for match.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getMatchBytes() {
+      if (targetCase_ != 4) {
+        return com.google.protobuf.ByteString.copyFromUtf8(        "");
+      }
+      java.lang.Object ref = target_;
+      if (ref instanceof String) {
+        com.google.protobuf.ByteString b = 
+            com.google.protobuf.ByteString.copyFromUtf8(
+                (java.lang.String) ref);
+        target_ = b;
+        return b;
+      } else {
+        return (com.google.protobuf.ByteString) ref;
+      }
+    }
+    /**
+     * <pre>
+     * A match's id (MatchState.id).
+     *
+     * NOT_FOUND for a match nobody runs and for a player not on the network;
+     * REFUSED for a match that is still STARTING or has no free seat;
+     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @param value The match to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMatch(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      targetCase_ = 4;
+      target_ = value;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * A match's id (MatchState.id).
+     *
+     * NOT_FOUND for a match nobody runs and for a player not on the network;
+     * REFUSED for a match that is still STARTING or has no free seat;
+     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMatch() {
+      if (targetCase_ == 4) {
+        targetCase_ = 0;
+        target_ = null;
+        onChanged();
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * A match's id (MatchState.id).
+     *
+     * NOT_FOUND for a match nobody runs and for a player not on the network;
+     * REFUSED for a match that is still STARTING or has no free seat;
+     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @param value The bytes for match to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMatchBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      targetCase_ = 4;
+      target_ = value;
+      onChanged();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * A game's name. The operator picks among its OPEN matches with a free
+     * seat, those with the most players first.
+     *
+     * NOT_FOUND for a game no group lists and for a player not on the network;
+     * UNAVAILABLE when no open match of the game has a free seat, or none of
+     * the servers asked grants one. The operator starts no match for it.
+     * </pre>
+     *
+     * <code>string game = 5;</code>
+     * @return Whether the game field is set.
+     */
+    @java.lang.Override
+    public boolean hasGame() {
+      return targetCase_ == 5;
+    }
+    /**
+     * <pre>
+     * A game's name. The operator picks among its OPEN matches with a free
+     * seat, those with the most players first.
+     *
+     * NOT_FOUND for a game no group lists and for a player not on the network;
+     * UNAVAILABLE when no open match of the game has a free seat, or none of
+     * the servers asked grants one. The operator starts no match for it.
+     * </pre>
+     *
+     * <code>string game = 5;</code>
+     * @return The game.
+     */
+    @java.lang.Override
+    public java.lang.String getGame() {
+      if (targetCase_ != 5) {
+        return "";
+      }
+      java.lang.Object ref = target_;
+      if (!(ref instanceof java.lang.String)) {
+        com.google.protobuf.ByteString bs =
+            (com.google.protobuf.ByteString) ref;
+        java.lang.String s = bs.toStringUtf8();
+          target_ = s;
+        return s;
+      } else {
+        return (java.lang.String) ref;
+      }
+    }
+    /**
+     * <pre>
+     * A game's name. The operator picks among its OPEN matches with a free
+     * seat, those with the most players first.
+     *
+     * NOT_FOUND for a game no group lists and for a player not on the network;
+     * UNAVAILABLE when no open match of the game has a free seat, or none of
+     * the servers asked grants one. The operator starts no match for it.
+     * </pre>
+     *
+     * <code>string game = 5;</code>
+     * @return The bytes for game.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGameBytes() {
+      if (targetCase_ != 5) {
+        return com.google.protobuf.ByteString.copyFromUtf8(        "");
+      }
+      java.lang.Object ref = target_;
+      if (ref instanceof String) {
+        com.google.protobuf.ByteString b = 
+            com.google.protobuf.ByteString.copyFromUtf8(
+                (java.lang.String) ref);
+        target_ = b;
+        return b;
+      } else {
+        return (com.google.protobuf.ByteString) ref;
+      }
+    }
+    /**
+     * <pre>
+     * A game's name. The operator picks among its OPEN matches with a free
+     * seat, those with the most players first.
+     *
+     * NOT_FOUND for a game no group lists and for a player not on the network;
+     * UNAVAILABLE when no open match of the game has a free seat, or none of
+     * the servers asked grants one. The operator starts no match for it.
+     * </pre>
+     *
+     * <code>string game = 5;</code>
+     * @param value The game to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGame(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      targetCase_ = 5;
+      target_ = value;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * A game's name. The operator picks among its OPEN matches with a free
+     * seat, those with the most players first.
+     *
+     * NOT_FOUND for a game no group lists and for a player not on the network;
+     * UNAVAILABLE when no open match of the game has a free seat, or none of
+     * the servers asked grants one. The operator starts no match for it.
+     * </pre>
+     *
+     * <code>string game = 5;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGame() {
+      if (targetCase_ == 5) {
+        targetCase_ = 0;
+        target_ = null;
+        onChanged();
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * A game's name. The operator picks among its OPEN matches with a free
+     * seat, those with the most players first.
+     *
+     * NOT_FOUND for a game no group lists and for a player not on the network;
+     * UNAVAILABLE when no open match of the game has a free seat, or none of
+     * the servers asked grants one. The operator starts no match for it.
+     * </pre>
+     *
+     * <code>string game = 5;</code>
+     * @param value The bytes for game to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGameBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      targetCase_ = 5;
       target_ = value;
       onChanged();
       return this;

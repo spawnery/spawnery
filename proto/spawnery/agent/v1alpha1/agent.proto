@@ -146,16 +146,37 @@ message CloudResponse {
   }
 }
 
-// ConnectRequest asks that a player be moved, to a named server or to
-// wherever a group has room, which the operator chooses.
+// ConnectRequest asks that a player be moved: to a named server, to wherever a
+// group has room, into a named match, or into a match of a game. The operator
+// chooses the server of a group and the match of a game.
+//
+// A group that hosts matches (GroupState.hosts_matches) is joined by match or
+// by game only: naming it, or one of its servers, is REFUSED.
 //
 // Requests carry no namespace: names are resolved inside the namespace the
 // pod's own token authenticated.
 message ConnectRequest {
   string player_uuid = 1;
+  // For a match or a game, the operator first asks the match's server for a
+  // seat (SeatPlayer) and moves the player only once the seat is granted. An
+  // operator older than these two targets sees a request without a target and
+  // answers NOT_FOUND.
   oneof target {
     string server = 2;
     string group = 3;
+    // A match's id (MatchState.id).
+    //
+    // NOT_FOUND for a match nobody runs and for a player not on the network;
+    // REFUSED for a match that is still STARTING or has no free seat;
+    // UNAVAILABLE when its server is shutting down or does not answer in time.
+    string match = 4;
+    // A game's name. The operator picks among its OPEN matches with a free
+    // seat, those with the most players first.
+    //
+    // NOT_FOUND for a game no group lists and for a player not on the network;
+    // UNAVAILABLE when no open match of the game has a free seat, or none of
+    // the servers asked grants one. The operator starts no match for it.
+    string game = 5;
   }
 }
 
@@ -167,12 +188,17 @@ message ConnectRequest {
 // NetworkState.
 //
 // `already_there`: nothing was ordered because the player was on the target.
+// For a match or a game that is the match's server, and the player has the
+// seat: the server switches them to the match itself.
 message ConnectResult {
   bool ordered = 1;
   bool already_there = 2;
   // The server the move was aimed at, or the player's current one when
   // already_there is set.
   string target = 3;
+  // The id of the match the player was seated in. Empty for a server or group
+  // target, and from an operator older than this field.
+  string match = 4;
 }
 
 // RetireRequest asks that one server stop taking joins and empty out.
@@ -662,6 +688,14 @@ message ReportedMatch {
   map<string, string> attributes = 5;
   // The seats of this match, as the StartMatch said.
   int32 max_players = 6;
+  // The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+  // not yet arrived, present, and disconnected inside the rejoin time. Empty in
+  // a StartMatch, and from an agent older than this field.
+  //
+  // The operator discards a whole MatchReport in which an entry is not a UUID,
+  // a match lists more than max_players, a player appears twice, or the
+  // matches list more than 4096 players together.
+  repeated string players = 7;
 }
 
 // StartMatch asks this server to run one match and answer with a MatchOutcome
@@ -678,6 +712,11 @@ message StartMatch {
   // The server refuses with LOW_HEAP while its free heap, maximum less used,
   // is below this; 0: no guard.
   int64 min_free_heap_bytes = 4;
+  // How long a seat of this match outlives its player's disconnect. Until then
+  // it still counts against max_players and a new login of theirs is admitted.
+  // 0, which is also what an operator older than this field sends: the seat
+  // ends with the disconnect. An agent older than this field holds no seats.
+  int32 rejoin_seconds = 5;
 }
 
 // EndMatch asks this server to end one match and answer with a MatchOutcome
@@ -709,6 +748,48 @@ message MatchOutcome {
   string message = 4;
 }
 
+// SeatPlayer asks this server to seat one player in one of its matches and
+// answer with a SeatOutcome carrying the same id. An agent that predates it
+// ignores it, the operator reads that as no answer, and the connect that
+// needed the seat is UNAVAILABLE.
+//
+// The operator moves the player only after an ok, so nobody arrives ahead of
+// their seat. A granted seat is not yet a player on the server: it counts
+// against the match's max_players, and lapses if its player has not arrived
+// after 300 seconds. A player has at most one seat on a server: granting one
+// ends their seat in another match here. Asking again for a seat already held
+// is ok.
+message SeatPlayer {
+  // The order's id, which the SeatOutcome echoes.
+  uint64 id = 1;
+  string match_id = 2;
+  // The Minecraft UUID, as in RosterEntry.uuid.
+  string player_uuid = 3;
+}
+
+// SeatOutcome is the server's answer to a SeatPlayer.
+message SeatOutcome {
+  // Why not. REFUSAL_UNSPECIFIED is also what accompanies ok.
+  enum Refusal {
+    REFUSAL_UNSPECIFIED = 0;
+    // The match is not running here.
+    UNKNOWN_MATCH = 1;
+    // The match is still STARTING.
+    NOT_JOINABLE = 2;
+    // The match has no free seat, or the server holds 4096 seats already.
+    FULL = 3;
+    SHUTTING_DOWN = 4;
+  }
+
+  // The id of the SeatPlayer this answers.
+  uint64 id = 1;
+  // True when the player holds the seat.
+  bool ok = 2;
+  Refusal refusal = 3;
+  // For a person.
+  string message = 4;
+}
+
 message ServerMessage {
   oneof message {
     Hello hello = 1;
@@ -719,6 +800,7 @@ message ServerMessage {
     ExecuteOutcome execute_outcome = 6;
     MatchReport match_report = 7;
     MatchOutcome match_outcome = 8;
+    SeatOutcome seat_outcome = 9;
   }
 }
 
@@ -732,6 +814,7 @@ message OperatorToServer {
     ExecuteCommand execute_command = 6;
     StartMatch start_match = 7;
     EndMatch end_match = 8;
+    SeatPlayer seat_player = 9;
   }
 }
 
@@ -861,6 +944,11 @@ message GroupState {
   // Empty for a group that hosts no matches, and from an operator older than
   // this field.
   repeated GameState games = 17;
+  // True when the group sets spec.matches, whether or not any of its games is
+  // its own to host. Players reach its servers through a seat in a match, and
+  // the proxies never pick such a group on their own. False from an operator
+  // older than this field.
+  bool hosts_matches = 18;
 }
 
 // ServerState is one backend as the operator last observed it.
@@ -945,8 +1033,9 @@ message MatchState {
   // The Server object's name.
   string server = 5;
   State state = 6;
-  // The players seated in the match, by UUID. Always empty for now: nothing
-  // seats a player yet.
+  // The players seated in the match, by UUID, sorted: every seat, as
+  // ReportedMatch.players has them, so a player listed here need not be on the
+  // server. Empty from an operator older than seats.
   repeated string players = 7;
   int32 max_players = 8;
   map<string, string> attributes = 9;

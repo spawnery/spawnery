@@ -56,5 +56,90 @@ public interface ConnectRequestOrBuilder extends
   com.google.protobuf.ByteString
       getGroupBytes();
 
+  /**
+   * <pre>
+   * A match's id (MatchState.id).
+   *
+   * NOT_FOUND for a match nobody runs and for a player not on the network;
+   * REFUSED for a match that is still STARTING or has no free seat;
+   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return Whether the match field is set.
+   */
+  boolean hasMatch();
+  /**
+   * <pre>
+   * A match's id (MatchState.id).
+   *
+   * NOT_FOUND for a match nobody runs and for a player not on the network;
+   * REFUSED for a match that is still STARTING or has no free seat;
+   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The match.
+   */
+  java.lang.String getMatch();
+  /**
+   * <pre>
+   * A match's id (MatchState.id).
+   *
+   * NOT_FOUND for a match nobody runs and for a player not on the network;
+   * REFUSED for a match that is still STARTING or has no free seat;
+   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The bytes for match.
+   */
+  com.google.protobuf.ByteString
+      getMatchBytes();
+
+  /**
+   * <pre>
+   * A game's name. The operator picks among its OPEN matches with a free
+   * seat, those with the most players first.
+   *
+   * NOT_FOUND for a game no group lists and for a player not on the network;
+   * UNAVAILABLE when no open match of the game has a free seat, or none of
+   * the servers asked grants one. The operator starts no match for it.
+   * </pre>
+   *
+   * <code>string game = 5;</code>
+   * @return Whether the game field is set.
+   */
+  boolean hasGame();
+  /**
+   * <pre>
+   * A game's name. The operator picks among its OPEN matches with a free
+   * seat, those with the most players first.
+   *
+   * NOT_FOUND for a game no group lists and for a player not on the network;
+   * UNAVAILABLE when no open match of the game has a free seat, or none of
+   * the servers asked grants one. The operator starts no match for it.
+   * </pre>
+   *
+   * <code>string game = 5;</code>
+   * @return The game.
+   */
+  java.lang.String getGame();
+  /**
+   * <pre>
+   * A game's name. The operator picks among its OPEN matches with a free
+   * seat, those with the most players first.
+   *
+   * NOT_FOUND for a game no group lists and for a player not on the network;
+   * UNAVAILABLE when no open match of the game has a free seat, or none of
+   * the servers asked grants one. The operator starts no match for it.
+   * </pre>
+   *
+   * <code>string game = 5;</code>
+   * @return The bytes for game.
+   */
+  com.google.protobuf.ByteString
+      getGameBytes();
+
   cloud.spawnery.agent.pb.ConnectRequest.TargetCase getTargetCase();
 }

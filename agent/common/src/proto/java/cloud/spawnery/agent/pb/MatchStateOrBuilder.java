@@ -101,8 +101,9 @@ public interface MatchStateOrBuilder extends
 
   /**
    * <pre>
-   * The players seated in the match, by UUID. Always empty for now: nothing
-   * seats a player yet.
+   * The players seated in the match, by UUID, sorted: every seat, as
+   * ReportedMatch.players has them, so a player listed here need not be on the
+   * server. Empty from an operator older than seats.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -112,8 +113,9 @@ public interface MatchStateOrBuilder extends
       getPlayersList();
   /**
    * <pre>
-   * The players seated in the match, by UUID. Always empty for now: nothing
-   * seats a player yet.
+   * The players seated in the match, by UUID, sorted: every seat, as
+   * ReportedMatch.players has them, so a player listed here need not be on the
+   * server. Empty from an operator older than seats.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -122,8 +124,9 @@ public interface MatchStateOrBuilder extends
   int getPlayersCount();
   /**
    * <pre>
-   * The players seated in the match, by UUID. Always empty for now: nothing
-   * seats a player yet.
+   * The players seated in the match, by UUID, sorted: every seat, as
+   * ReportedMatch.players has them, so a player listed here need not be on the
+   * server. Empty from an operator older than seats.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -133,8 +136,9 @@ public interface MatchStateOrBuilder extends
   java.lang.String getPlayers(int index);
   /**
    * <pre>
-   * The players seated in the match, by UUID. Always empty for now: nothing
-   * seats a player yet.
+   * The players seated in the match, by UUID, sorted: every seat, as
+   * ReportedMatch.players has them, so a player listed here need not be on the
+   * server. Empty from an operator older than seats.
    * </pre>
    *
    * <code>repeated string players = 7;</code>

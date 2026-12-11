@@ -822,6 +822,24 @@ java.lang.String defaultValue) {
     return games_.get(index);
   }
 
+  public static final int HOSTS_MATCHES_FIELD_NUMBER = 18;
+  private boolean hostsMatches_ = false;
+  /**
+   * <pre>
+   * True when the group sets spec.matches, whether or not any of its games is
+   * its own to host. Players reach its servers through a seat in a match, and
+   * the proxies never pick such a group on their own. False from an operator
+   * older than this field.
+   * </pre>
+   *
+   * <code>bool hosts_matches = 18;</code>
+   * @return The hostsMatches.
+   */
+  @java.lang.Override
+  public boolean getHostsMatches() {
+    return hostsMatches_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -889,6 +907,9 @@ java.lang.String defaultValue) {
     }
     for (int i = 0; i < games_.size(); i++) {
       output.writeMessage(17, games_.get(i));
+    }
+    if (hostsMatches_ != false) {
+      output.writeBool(18, hostsMatches_);
     }
     getUnknownFields().writeTo(output);
   }
@@ -970,6 +991,10 @@ java.lang.String defaultValue) {
           }
           size += 2 * count;
         }
+    if (hostsMatches_ != false) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeBoolSize(18, hostsMatches_);
+    }
     return size;
   }
   @java.lang.Override
@@ -1026,6 +1051,8 @@ java.lang.String defaultValue) {
     if (routingStrategy_ != other.routingStrategy_) return false;
     if (!getGamesList()
         .equals(other.getGamesList())) return false;
+    if (getHostsMatches()
+        != other.getHostsMatches()) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -1079,6 +1106,9 @@ java.lang.String defaultValue) {
       hash = (37 * hash) + GAMES_FIELD_NUMBER;
       hash = (53 * hash) + getGamesList().hashCode();
     }
+    hash = (37 * hash) + HOSTS_MATCHES_FIELD_NUMBER;
+    hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
+        getHostsMatches());
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -1259,6 +1289,7 @@ java.lang.String defaultValue) {
         gamesBuilder_.clear();
       }
       bitField0_ = (bitField0_ & ~0x00010000);
+      hostsMatches_ = false;
       return this;
     }
 
@@ -1354,6 +1385,9 @@ java.lang.String defaultValue) {
       if (((from_bitField0_ & 0x00008000) != 0)) {
         result.routingStrategy_ = routingStrategy_;
       }
+      if (((from_bitField0_ & 0x00020000) != 0)) {
+        result.hostsMatches_ = hostsMatches_;
+      }
     }
 
     @java.lang.Override
@@ -1447,6 +1481,9 @@ java.lang.String defaultValue) {
             gamesBuilder_.addAllMessages(other.games_);
           }
         }
+      }
+      if (other.getHostsMatches() != false) {
+        setHostsMatches(other.getHostsMatches());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -1571,6 +1608,11 @@ java.lang.String defaultValue) {
               }
               break;
             } // case 138
+            case 144: {
+              hostsMatches_ = input.readBool();
+              bitField0_ |= 0x00020000;
+              break;
+            } // case 144
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2867,6 +2909,59 @@ java.lang.String defaultValue) {
         games_ = null;
       }
       return gamesBuilder_;
+    }
+
+    private boolean hostsMatches_ ;
+    /**
+     * <pre>
+     * True when the group sets spec.matches, whether or not any of its games is
+     * its own to host. Players reach its servers through a seat in a match, and
+     * the proxies never pick such a group on their own. False from an operator
+     * older than this field.
+     * </pre>
+     *
+     * <code>bool hosts_matches = 18;</code>
+     * @return The hostsMatches.
+     */
+    @java.lang.Override
+    public boolean getHostsMatches() {
+      return hostsMatches_;
+    }
+    /**
+     * <pre>
+     * True when the group sets spec.matches, whether or not any of its games is
+     * its own to host. Players reach its servers through a seat in a match, and
+     * the proxies never pick such a group on their own. False from an operator
+     * older than this field.
+     * </pre>
+     *
+     * <code>bool hosts_matches = 18;</code>
+     * @param value The hostsMatches to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHostsMatches(boolean value) {
+
+      hostsMatches_ = value;
+      bitField0_ |= 0x00020000;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * True when the group sets spec.matches, whether or not any of its games is
+     * its own to host. Players reach its servers through a seat in a match, and
+     * the proxies never pick such a group on their own. False from an operator
+     * older than this field.
+     * </pre>
+     *
+     * <code>bool hosts_matches = 18;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHostsMatches() {
+      bitField0_ = (bitField0_ & ~0x00020000);
+      hostsMatches_ = false;
+      onChanged();
+      return this;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.GroupState)
