@@ -1,6 +1,6 @@
 # Many matches on one server
 
-**Status:** design, awaiting approval
+**Status:** design, approved 2026-12-11
 **Date:** 2026-12-11
 
 ## 1. What this operator cannot do today
