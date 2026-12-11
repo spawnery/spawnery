@@ -8,7 +8,6 @@ import cloud.spawnery.agent.FeedLevels
 import cloud.spawnery.agent.NetworkMirror
 import cloud.spawnery.agent.dormantConnector
 import cloud.spawnery.agent.pb.EndMatch
-import cloud.spawnery.agent.pb.MatchReport
 import cloud.spawnery.agent.pb.NetworkState
 import cloud.spawnery.agent.pb.StartMatch
 import cloud.spawnery.agent.pb.OperatorToServer
@@ -187,17 +186,16 @@ class ServerRoleTest {
     }
 
     @Test
-    fun `the match report rides on the periodic report`() {
-        val bare = ServerRole(ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents())
-        assertEquals(emptyList<ServerMessage>(), bare.extraReports())
-
-        val report = ServerMessage.newBuilder()
-            .setMatchReport(MatchReport.newBuilder().addGames("skyduel"))
-            .build()
+    fun `the reporting timer sends the match report`() {
+        var reported = 0
         val role = ServerRole(
             ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents(),
-            matchReport = { report },
+            reportMatches = { reported++ },
         )
-        assertEquals(listOf(report), role.extraReports())
+
+        role.afterReport()
+
+        assertEquals(1, reported)
+        assertEquals(emptyList<ServerMessage>(), role.extraReports())
     }
 }

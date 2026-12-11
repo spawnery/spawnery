@@ -29,7 +29,7 @@ class ServerRole(
     private val execute: (ExecuteCommand) -> Unit = {},
     private val startMatch: (StartMatch) -> Unit = {},
     private val endMatch: (EndMatch) -> Unit = {},
-    private val matchReport: () -> ServerMessage? = { null },
+    private val reportMatches: () -> Unit = {},
 ) : AgentRole<ServerMessage, OperatorToServer> {
     override fun open(
         channel: ManagedChannel,
@@ -97,7 +97,7 @@ class ServerRole(
             else -> Directive.None
         }
 
-    override fun extraReports(): List<ServerMessage> = listOfNotNull(matchReport())
+    override fun afterReport() = reportMatches()
 
     /** Readiness itself rides on Hello. */
     fun ready(): ServerMessage =

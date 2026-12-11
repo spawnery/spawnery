@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * [Directive]. Its counters are its own because `ServerState` is in `:paper`.
  */
 class FakeRole(
+    private val afterReport: () -> Unit = {},
     private val decide: (OperatorToServer) -> Directive = ::asServerRoleWould,
 ) : AgentRole<ServerMessage, OperatorToServer> {
     private val readyFlag = AtomicBoolean(false)
@@ -62,6 +63,8 @@ class FakeRole(
 
     override fun onMessage(message: OperatorToServer): Directive =
         decide(message).also { directives.add(it) }
+
+    override fun afterReport() = afterReport.invoke()
 
     /** Readiness itself rides on Hello. */
     fun ready(): ServerMessage =

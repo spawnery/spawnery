@@ -18,11 +18,10 @@ import cloud.spawnery.agent.LuckPermsFeedLevels
 import cloud.spawnery.agent.OperatorChannel
 import cloud.spawnery.agent.SessionLoop
 import cloud.spawnery.agent.TokenSource
+import cloud.spawnery.agent.heapNow
 import cloud.spawnery.agent.pb.CloudRequest
 import cloud.spawnery.agent.pb.EventInterest
-import cloud.spawnery.agent.heapNow
 import cloud.spawnery.agent.pb.ExecuteCommand
-import cloud.spawnery.agent.pb.MatchOutcome
 import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.ServerMessage
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
@@ -80,29 +79,17 @@ class AgentPlugin : JavaPlugin(), Listener {
         clockMillis = ::monotonicMillis,
         freeHeapBytes = { heapNow().let { (used, max) -> max - used } },
         onGlobal = { server.globalRegionScheduler.execute(this, it) },
-        changed = ::sendMatchReport,
+        changed = { matchMessages.report() },
         warn = { message, error -> logger.log(Level.WARNING, message, error) },
     )
+    private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
 
     private val role = ServerRole(
         state, mirror, connector, feed, events, ::execute,
-        startMatch = { order -> answerMatchOrder(matchHosts.start(order), answer = true) },
-        // Id 0 is the operator ending a match it revoked; nobody waits for that answer.
-        endMatch = { order -> answerMatchOrder(matchHosts.end(order), answer = order.id != 0L) },
-        matchReport = ::matchReport,
+        startMatch = matchMessages::start,
+        endMatch = matchMessages::end,
+        reportMatches = matchMessages::report,
     )
-
-    private fun answerMatchOrder(outcome: MatchOutcome, answer: Boolean) {
-        if (answer) loop?.send(ServerMessage.newBuilder().setMatchOutcome(outcome).build())
-        sendMatchReport()
-    }
-
-    private fun matchReport(): ServerMessage =
-        ServerMessage.newBuilder().setMatchReport(matchHosts.report()).build()
-
-    private fun sendMatchReport() {
-        loop?.send(matchReport())
-    }
 
     private fun execute(command: ExecuteCommand) {
         scheduleCommand(
@@ -277,7 +264,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                         connector.onStreamChanged()
                         lastInterest = null
                         // Even when empty: the operator waits on a server it has not heard a report from.
-                        sendMatchReport()
+                        matchMessages.report()
                     },
                     expireRequests = connector::expire,
                 )
