@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/go-logr/logr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -48,11 +49,17 @@ const (
 	// MaxMessageBytes, so a report built only from starts the operator accepted
 	// always fits.
 	matchMaxAttributeBytes = 1 << 10
+
+	// MaxSeatsPerServer bounds the players of all matches in one report. A UUID
+	// string is 38 bytes on the wire, so 4096 are 152 KiB; with the 256 KiB of
+	// attributes above that is 408 KiB, under half of MaxMessageBytes, which
+	// leaves the rest of a report ample room.
+	MaxSeatsPerServer = 4096
 )
 
 // Lower case only: that is how the operator mints a match id, and the registry
-// compares ids as strings.
-var matchID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+// compares ids as strings. A player's UUID is lowered before it is matched.
+var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 var reportedStates = map[agentpb.MatchState_State]match.State{
 	agentpb.MatchState_STARTING: match.Starting,
@@ -155,6 +162,13 @@ func matchReportFrom(
 	if n := len(rep.GetGames()); n > matchReportMaxGames {
 		return match.Report{}, nil, fmt.Errorf("%d games, the operator takes at most %d", n, matchReportMaxGames)
 	}
+	seats := 0
+	for _, m := range rep.GetMatches() {
+		seats += len(m.GetPlayers())
+	}
+	if seats > MaxSeatsPerServer {
+		return match.Report{}, nil, fmt.Errorf("%d seats, a server reports at most %d", seats, MaxSeatsPerServer)
+	}
 	owns := func(game string) bool {
 		return group != nil && group.HostsMatches() && owned[game] == group.Name
 	}
@@ -166,10 +180,11 @@ func matchReportFrom(
 		}
 	}
 	seen := make(map[string]bool, len(rep.GetMatches()))
+	seated := make(map[string]bool, seats)
 	for _, m := range rep.GetMatches() {
 		state, live := reportedStates[m.GetState()]
 		switch {
-		case !matchID.MatchString(m.GetId()):
+		case !canonicalUUID.MatchString(m.GetId()):
 			return match.Report{}, nil, errors.New("a match id is not a UUID")
 		case seen[m.GetId()]:
 			return match.Report{}, nil, fmt.Errorf("match %s is listed twice", m.GetId())
@@ -179,9 +194,16 @@ func matchReportFrom(
 			return match.Report{}, nil, fmt.Errorf("match %s is in state %s", m.GetId(), m.GetState())
 		case m.GetMaxPlayers() < 1:
 			return match.Report{}, nil, fmt.Errorf("match %s has max_players %d", m.GetId(), m.GetMaxPlayers())
+		case len(m.GetPlayers()) > int(m.GetMaxPlayers()):
+			return match.Report{}, nil, fmt.Errorf("match %s lists %d players for max_players %d",
+				m.GetId(), len(m.GetPlayers()), m.GetMaxPlayers())
 		}
 		if message, ok := matchAttributesRefusal(m.GetAttributes()); !ok {
 			return match.Report{}, nil, errors.New(message)
+		}
+		players, err := seatedPlayers(m, seated)
+		if err != nil {
+			return match.Report{}, nil, err
 		}
 		seen[m.GetId()] = true
 
@@ -196,7 +218,26 @@ func matchReportFrom(
 			State:      state,
 			Attributes: m.GetAttributes(),
 			MaxPlayers: m.GetMaxPlayers(),
+			Players:    players,
 		})
 	}
 	return out, foreign, nil
+}
+
+// seatedPlayers returns the match's players in lower case and adds them to
+// seated, which holds those of the report's matches so far.
+func seatedPlayers(m *agentpb.ReportedMatch, seated map[string]bool) ([]string, error) {
+	var out []string
+	for _, player := range m.GetPlayers() {
+		id := strings.ToLower(player)
+		switch {
+		case !canonicalUUID.MatchString(id):
+			return nil, fmt.Errorf("match %s lists a player that is not a UUID", m.GetId())
+		case seated[id]:
+			return nil, fmt.Errorf("match %s lists a player twice or one seated in another match", m.GetId())
+		}
+		seated[id] = true
+		out = append(out, id)
+	}
+	return out, nil
 }

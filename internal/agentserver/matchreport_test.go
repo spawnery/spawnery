@@ -37,6 +37,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/testenv"
 )
 
@@ -194,6 +195,34 @@ func TestAMalformedMatchReportIsDiscarded(t *testing.T) {
 		"a malformed match of a foreign game": {
 			one(func(m *agentpb.ReportedMatch) { m.Game, m.Number = "tower", 0 }), "number",
 		},
+		"a player that is not a UUID": {
+			one(func(m *agentpb.ReportedMatch) { m.Players = []string{"steve"} }), "player that is not a UUID",
+		},
+		"more players than the match seats": {
+			one(func(m *agentpb.ReportedMatch) { m.MaxPlayers, m.Players = 1, playerIDs(2) }),
+			"2 players for max_players 1",
+		},
+		"a player twice in one match": {
+			one(func(m *agentpb.ReportedMatch) { m.Players = []string{playerOne, playerOne} }), "player twice",
+		},
+		"a player in two matches": {
+			&agentpb.MatchReport{Matches: []*agentpb.ReportedMatch{
+				seatedMatch(matchOne, "skyduel", playerOne),
+				seatedMatch(matchTwo, "skyduel", strings.ToUpper(playerOne)),
+			}},
+			"player twice",
+		},
+		"more seats than a server may report": {
+			&agentpb.MatchReport{Matches: []*agentpb.ReportedMatch{
+				seatedMatch(matchOne, "skyduel", playerIDs(MaxSeatsPerServer)...),
+				seatedMatch(matchTwo, "skyduel", playerOne),
+			}},
+			"4097 seats",
+		},
+		"a malformed seat of a foreign game": {
+			one(func(m *agentpb.ReportedMatch) { m.Game, m.Players = "tower", []string{"steve"} }),
+			"player that is not a UUID",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, foreign, err := matchReportFrom(c.report, group, owned)
@@ -220,12 +249,31 @@ func attributesOfBytes(n int) map[string]string {
 	return out
 }
 
+const playerOne = "abcdef00-0000-4000-8000-00000000000a"
+
+func playerIDs(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("10000000-0000-4000-8000-%012d", i)
+	}
+	return out
+}
+
+func seatedMatch(id, game string, players ...string) *agentpb.ReportedMatch {
+	m := reportedMatch(id, game)
+	m.MaxPlayers, m.Players = MaxSeatsPerServer, players
+	return m
+}
+
 // Every match here is one a start would have been accepted with, so the
 // operator may well have placed all of them on one server.
 func TestAServerFullOfTheLargestAcceptedMatchesIsHeard(t *testing.T) {
 	matches := numberedMatches(maxMatchesPerServer)
-	for _, m := range matches {
+	players := playerIDs(MaxSeatsPerServer)
+	perMatch := MaxSeatsPerServer / maxMatchesPerServer
+	for i, m := range matches {
 		m.Attributes = attributesOfBytes(matchMaxAttributeBytes)
+		m.MaxPlayers, m.Players = int32(perMatch), players[i*perMatch:(i+1)*perMatch]
 	}
 	rep := &agentpb.MatchReport{Games: []string{"skyduel"}, Matches: matches}
 
@@ -239,6 +287,30 @@ func TestAServerFullOfTheLargestAcceptedMatchesIsHeard(t *testing.T) {
 	}
 	if size := proto.Size(rep); size > MaxMessageBytes {
 		t.Errorf("the report is %d bytes on the wire, the operator takes %d", size, MaxMessageBytes)
+	}
+}
+
+func TestAReportsPlayersReachThePicture(t *testing.T) {
+	s, _, registry, _ := matchFixtureWith(t,
+		matchHost("duels", 4, "skyduel"), readyServer("duels-a", "duels", "pod-a"))
+	s.opts.State.Agents = s.opts.Agents
+	s.opts.State.Matches = registry
+	later := "ffffff00-0000-4000-8000-00000000000f"
+
+	sendReport(s, matchCaller, seatedMatch(matchOne, "skyduel", later, strings.ToUpper(playerOne)))
+
+	for _, audience := range []netstate.Audience{netstate.ForProxies, netstate.ForServers} {
+		state, err := s.opts.State.Build(context.Background(), "ns", audience)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		matches := state.GetMatches()
+		if len(matches) != 1 {
+			t.Fatalf("audience %d: matches = %v, want the reported one", audience, matches)
+		}
+		if got := matches[0].GetPlayers(); !reflect.DeepEqual(got, []string{playerOne, later}) {
+			t.Errorf("audience %d: players = %v, want them in lower case and sorted", audience, got)
+		}
 	}
 }
 

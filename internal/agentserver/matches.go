@@ -262,6 +262,7 @@ func (s *Server) orderMatch(
 			},
 			MaxSeconds:       game.LifetimeSeconds(),
 			MinFreeHeapBytes: o.minFreeHeap,
+			RejoinSeconds:    game.RejoinWindowSeconds(),
 		}},
 	})
 	if !sent {

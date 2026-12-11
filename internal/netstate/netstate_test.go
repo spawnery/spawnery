@@ -18,6 +18,7 @@ package netstate_test
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -911,6 +912,33 @@ func TestAGroupsOwnedGamesReachItsState(t *testing.T) {
 	}
 }
 
+func TestAMatchGroupSaysSoInItsState(t *testing.T) {
+	src, _ := source(t,
+		matchGroup("ns", "duels", time.Hour, spawneryv1alpha1.GameSpec{Name: "skyduel", MaxPlayers: 12}),
+		matchGroup("ns", "arcade", time.Minute, spawneryv1alpha1.GameSpec{Name: "skyduel", MaxPlayers: 8}),
+		ephemeralGroup("ns", "lobby"),
+		proxyGroupNamed("ns", "gateway"),
+	)
+	want := map[string]bool{"duels": true, "arcade": true, "lobby": false, "gateway": false}
+
+	for _, audience := range []netstate.Audience{netstate.ForProxies, netstate.ForServers} {
+		got, err := src.Build(context.Background(), "ns", audience)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		hosts := map[string]bool{}
+		for _, g := range got.GetGroups() {
+			hosts[g.GetName()] = g.GetHostsMatches()
+		}
+		if !maps.Equal(hosts, want) {
+			t.Errorf("audience %d: hosts_matches = %v, want %v", audience, hosts, want)
+		}
+		if games := gamesOf(got, "arcade"); len(games) != 0 {
+			t.Errorf("audience %d: arcade games = %v, want it to have lost its only one", audience, games)
+		}
+	}
+}
+
 func TestMatchesReachBothAudiences(t *testing.T) {
 	src, _ := source(t,
 		matchGroup("ns", "duels", time.Hour, spawneryv1alpha1.GameSpec{Name: "skyduel", MaxPlayers: 12}),
@@ -924,7 +952,7 @@ func TestMatchesReachBothAudiences(t *testing.T) {
 	}})
 	src.Matches.Report("ns", "pod-a", "duels-a", match.Report{Matches: []match.Match{
 		{ID: "id-1", Game: "skyduel", Number: 1, State: match.Open, MaxPlayers: 12,
-			Attributes: map[string]string{"map": "cliffs"}},
+			Attributes: map[string]string{"map": "cliffs"}, Players: []string{"ben", "ada"}},
 	}})
 	src.Matches.Report("other", "pod-c", "duels-a", match.Report{Matches: []match.Match{
 		{ID: "id-9", Game: "skyduel", Number: 9, State: match.Open, MaxPlayers: 12},
@@ -932,7 +960,8 @@ func TestMatchesReachBothAudiences(t *testing.T) {
 
 	want := &agentpb.NetworkState{Matches: []*agentpb.MatchState{
 		{Id: "id-1", Name: "skyduel-1", Game: "skyduel", Number: 1, Server: "duels-a",
-			State: agentpb.MatchState_OPEN, MaxPlayers: 12, Attributes: map[string]string{"map": "cliffs"}},
+			State: agentpb.MatchState_OPEN, MaxPlayers: 12, Attributes: map[string]string{"map": "cliffs"},
+			Players: []string{"ada", "ben"}},
 		{Id: "id-2", Name: "skyduel-2", Game: "skyduel", Number: 2, Server: "duels-b",
 			State: agentpb.MatchState_RUNNING, MaxPlayers: 12},
 		{Id: "id-3", Name: "skyduel-3", Game: "skyduel", Number: 3, Server: "duels-b",
