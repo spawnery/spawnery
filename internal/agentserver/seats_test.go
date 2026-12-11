@@ -380,6 +380,49 @@ func TestAGameConnectSkipsAMatchOnAnUnregisteredServer(t *testing.T) {
 	}
 }
 
+func (r *seatRig) closeDoor(t *testing.T, podUID string) {
+	t.Helper()
+	r.agents.Connect(podUID, agent.RoleServer)
+	if _, err := r.agents.ReportAcceptJoins(podUID, "ns", false, false); err != nil {
+		t.Fatalf("close the door of %s: %v", podUID, err)
+	}
+}
+
+func TestAConnectToAMatchBehindAClosedDoorIsRefused(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1))
+	rig.closeDoor(t, "pod-a")
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	refusedWith(t, askSeat(rig.s, proxyCaller, byMatch(matchOne)), agentpb.RequestError_REFUSED, "closed its door")
+
+	if n := rig.ordersSent(); n != 0 {
+		t.Errorf("orders = %d, want none behind a closed door", n)
+	}
+	if moves := rig.fleet.ordered(); len(moves) != 0 {
+		t.Errorf("moves = %v, want none", moves)
+	}
+}
+
+func TestAGameConnectSkipsAMatchBehindAClosedDoor(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedBob))
+	rig.host("pod-b", "duels-b", openMatch(matchTwo, 2))
+	rig.closeDoor(t, "pod-a")
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	resp := askSeat(rig.s, proxyCaller, byGame("skyduel"))
+
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetTarget() != "duels-b" || got.GetMatch() != matchTwo {
+		t.Fatalf("answer = %v, want a move to duels-b for match %s", resp.GetResult(), matchTwo)
+	}
+	if sent := rig.sentTo("pod-a"); len(sent) != 0 {
+		t.Errorf("orders behind the closed door = %v, want none", sent)
+	}
+}
+
 func TestASilentServerSeatsNobodyAndNothingMoves(t *testing.T) {
 	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
 	rig.host("pod-a", "duels-a", openMatch(matchOne, 1))

@@ -98,9 +98,14 @@ func (s *Server) seatInMatch(
 		return refuse(reqID, agentpb.RequestError_REFUSED,
 			"that match is still starting; it takes players once its host opens it")
 	}
-	if serverOf(state, m) == nil {
+	srv := serverOf(state, m)
+	if srv == nil {
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			"that match's server is not on this network just now, so nobody can be seated in it")
+	}
+	if srv.GetJoinsClosed() {
+		return refuse(reqID, agentpb.RequestError_REFUSED,
+			"that match's server has closed its door, so it gives no new seats until it opens it again")
 	}
 
 	c := seatCandidate{ID: m.ID, PodUID: m.PodUID, Server: m.Server, Number: m.Number}
@@ -157,7 +162,7 @@ func (s *Server) seatInGame(
 		if m.Game != name || m.State != match.Open || len(m.Players) >= int(m.MaxPlayers) {
 			continue
 		}
-		if srv := serverOf(state, m); srv == nil || !srv.GetRegistered() {
+		if srv := serverOf(state, m); srv == nil || !srv.GetRegistered() || srv.GetJoinsClosed() {
 			continue
 		}
 		cands = append(cands, seatCandidate{

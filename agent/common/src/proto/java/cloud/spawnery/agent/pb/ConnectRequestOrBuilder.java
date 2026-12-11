@@ -88,9 +88,10 @@ public interface ConnectRequestOrBuilder extends
    * A match's id (MatchState.id).
    *
    * NOT_FOUND for a match nobody runs and for a player not on the network;
-   * REFUSED for a match that is still STARTING or has no free seat;
-   * UNAVAILABLE when its server is shutting down, cannot be reached or does
-   * not answer in time.
+   * REFUSED for a match that is still STARTING or has no free seat, and when
+   * its server has closed its door (ServerState.joins_closed); UNAVAILABLE
+   * when its server is shutting down, cannot be reached or does not answer
+   * in time.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -102,9 +103,10 @@ public interface ConnectRequestOrBuilder extends
    * A match's id (MatchState.id).
    *
    * NOT_FOUND for a match nobody runs and for a player not on the network;
-   * REFUSED for a match that is still STARTING or has no free seat;
-   * UNAVAILABLE when its server is shutting down, cannot be reached or does
-   * not answer in time.
+   * REFUSED for a match that is still STARTING or has no free seat, and when
+   * its server has closed its door (ServerState.joins_closed); UNAVAILABLE
+   * when its server is shutting down, cannot be reached or does not answer
+   * in time.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -116,9 +118,10 @@ public interface ConnectRequestOrBuilder extends
    * A match's id (MatchState.id).
    *
    * NOT_FOUND for a match nobody runs and for a player not on the network;
-   * REFUSED for a match that is still STARTING or has no free seat;
-   * UNAVAILABLE when its server is shutting down, cannot be reached or does
-   * not answer in time.
+   * REFUSED for a match that is still STARTING or has no free seat, and when
+   * its server has closed its door (ServerState.joins_closed); UNAVAILABLE
+   * when its server is shutting down, cannot be reached or does not answer
+   * in time.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -130,7 +133,7 @@ public interface ConnectRequestOrBuilder extends
   /**
    * <pre>
    * A game's name. The operator picks among its OPEN matches with a free
-   * seat, those with the most players first.
+   * seat on a server whose door is open, those with the most players first.
    *
    * NOT_FOUND for a game no group lists and for a player not on the network;
    * UNAVAILABLE when no open match of the game has a free seat, or none of
@@ -144,7 +147,7 @@ public interface ConnectRequestOrBuilder extends
   /**
    * <pre>
    * A game's name. The operator picks among its OPEN matches with a free
-   * seat, those with the most players first.
+   * seat on a server whose door is open, those with the most players first.
    *
    * NOT_FOUND for a game no group lists and for a player not on the network;
    * UNAVAILABLE when no open match of the game has a free seat, or none of
@@ -158,7 +161,7 @@ public interface ConnectRequestOrBuilder extends
   /**
    * <pre>
    * A game's name. The operator picks among its OPEN matches with a free
-   * seat, those with the most players first.
+   * seat on a server whose door is open, those with the most players first.
    *
    * NOT_FOUND for a game no group lists and for a player not on the network;
    * UNAVAILABLE when no open match of the game has a free seat, or none of
