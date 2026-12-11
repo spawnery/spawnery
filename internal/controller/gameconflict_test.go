@@ -18,15 +18,18 @@ package controller
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/rest"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -77,6 +80,20 @@ func changeGames(t *testing.T, ctx context.Context, c client.Client, g *spawnery
 	setGames(g, games...)
 	if err := c.Patch(ctx, g, patch); err != nil {
 		t.Fatalf("change the games of %s: %v", g.Name, err)
+	}
+}
+
+func setMatches(
+	t *testing.T, ctx context.Context, c client.Client,
+	g *spawneryv1alpha1.ServerGroup, matches *spawneryv1alpha1.MatchesSpec,
+) {
+	t.Helper()
+	if err := c.Get(ctx, client.ObjectKeyFromObject(g), g); err != nil {
+		t.Fatalf("get group %s: %v", g.Name, err)
+	}
+	g.Spec.Matches = matches
+	if err := c.Update(ctx, g); err != nil {
+		t.Fatalf("set spec.matches of %s: %v", g.Name, err)
 	}
 }
 
@@ -170,11 +187,31 @@ func TestAChangeToAMatchGroupWakesItsSiblings(t *testing.T) {
 	c, ctx := testenv.Client(t)
 	ns := testenv.Namespace(t, ctx, c)
 
+	var readMu sync.Mutex
+	lastRead := map[string]string{}
 	mgr, err := ctrl.NewManager(testenv.Config(t), manager.Options{
 		Scheme:     testenv.Scheme(t),
 		Metrics:    metricsserver.Options{BindAddress: "0"},
 		Cache:      cache.Options{DefaultNamespaces: map[string]cache.Config{ns: {}}},
 		Controller: config.Controller{SkipNameValidation: ptr.To(true)},
+		NewClient: func(cfg *rest.Config, opts client.Options) (client.Client, error) {
+			inner, err := client.NewWithWatch(cfg, opts)
+			if err != nil {
+				return nil, err
+			}
+			return interceptor.NewClient(inner, interceptor.Funcs{
+				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object,
+					opts ...client.GetOption) error {
+					err := c.Get(ctx, key, obj, opts...)
+					if _, ok := obj.(*spawneryv1alpha1.ServerGroup); ok && err == nil {
+						readMu.Lock()
+						lastRead[key.Name] = obj.GetResourceVersion()
+						readMu.Unlock()
+					}
+					return err
+				},
+			}), nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("new manager: %v", err)
@@ -221,9 +258,26 @@ func TestAChangeToAMatchGroupWakesItsSiblings(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
-		// Lets the pass the group's own status write queued run out, so that it
-		// cannot stand in for the watch at the next step.
-		time.Sleep(time.Second)
+		// The status write just seen queues a pass of the group's own, which
+		// could stand in for the watch at the next step. Once a pass has read
+		// the group as it now is, that one has run.
+		for {
+			current := &spawneryv1alpha1.ServerGroup{}
+			if err := c.Get(ctx, client.ObjectKeyFromObject(g), current); err != nil {
+				t.Fatalf("get group %s: %v", g.Name, err)
+			}
+			readMu.Lock()
+			read := lastRead[g.Name]
+			readMu.Unlock()
+			if read == current.ResourceVersion {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("after %s: no pass read %s at resource version %s, the last read %q",
+					after, g.Name, current.ResourceVersion, read)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
 
 	older := create("arena-a", "skyduel")
@@ -235,6 +289,13 @@ func TestAChangeToAMatchGroupWakesItsSiblings(t *testing.T) {
 
 	changeGames(t, ctx, c, older, "skyduel")
 	await(younger, true, "the older group listed the game again")
+
+	// The new object sets no spec.matches, so only the old one maps.
+	setMatches(t, ctx, c, older, nil)
+	await(younger, false, "the older group dropped spec.matches")
+
+	setMatches(t, ctx, c, older, matchGroup(ns, older.Name, "missing", "skyduel").Spec.Matches)
+	await(younger, true, "the older group set spec.matches again")
 
 	if err := c.Delete(ctx, older); err != nil {
 		t.Fatalf("delete %s: %v", older.Name, err)

@@ -20,6 +20,7 @@ package e2e
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -45,8 +46,9 @@ const (
 	matchesGame       = "skyduel"
 
 	matchOpenWithin = 10 * time.Second
-	// A lost server's matches leave the registry at the latest at the 30 s
-	// resync; the rest is the replacement server's start, as in waitReady.
+	// A lost server's matches leave the picture when its Server object goes or
+	// the orphan sweep forgets its pod, within a minute; the rest is the
+	// replacement server's start, as in waitReady.
 	serverReplacedWithin = 6 * time.Minute
 )
 
@@ -88,12 +90,15 @@ func TestMatchesStartAndEnd(t *testing.T) {
 		return true, ""
 	})
 
+	// Which server took skyduel-1 depends on which had reported the game by then,
+	// so the expectation comes from the numbers of the two that now run one each.
+	tied := placedFirst(t, networkPicture(t, proxy), first.GetServer(), third.GetServer())
 	again := startMatch(t, proxy)
 	wantMatch(t, "the start after skyduel-1 ended", again, "skyduel-1", "")
-	if again.GetServer() != first.GetServer() {
-		t.Fatalf("the start after skyduel-1 ended put it on %s, want %s: both servers run one "+
-			"match, and a tie goes to the server with the lower number",
-			again.GetServer(), first.GetServer())
+	if again.GetServer() != tied {
+		t.Fatalf("the start after skyduel-1 ended put it on %s, want %s: %s and %s run one "+
+			"match each, and a tie goes to the server with the lower number",
+			again.GetServer(), tied, first.GetServer(), third.GetServer())
 	}
 	if again.GetId() == first.GetId() {
 		t.Fatalf("the new skyduel-1 carries the id %s of the one that ended; an id is never reused",
@@ -244,6 +249,28 @@ func matchByID(picture *agentpb.NetworkState, id string) *agentpb.MatchState {
 
 // networkPicture opens a session and returns the picture the operator sends a
 // proxy as it joins, built at that moment.
+// placedFirst returns which of two servers holding as many matches the operator
+// tries first: the lower number, an unnumbered one last, then the name.
+func placedFirst(t *testing.T, picture *agentpb.NetworkState, a, b string) string {
+	t.Helper()
+	rank := map[string]int64{}
+	for _, srv := range picture.GetServers() {
+		rank[srv.GetName()] = int64(srv.GetNumber())
+		if srv.GetNumber() == 0 {
+			rank[srv.GetName()] = math.MaxInt64
+		}
+	}
+	ra, okA := rank[a]
+	rb, okB := rank[b]
+	if !okA || !okB {
+		t.Fatalf("the network picture lists %s: %t, %s: %t, want both", a, okA, b, okB)
+	}
+	if rb < ra || (rb == ra && b < a) {
+		return b
+	}
+	return a
+}
+
 func networkPicture(t *testing.T, proxy *corev1.Pod) *agentpb.NetworkState {
 	t.Helper()
 	s := openProxySession(t, proxy)

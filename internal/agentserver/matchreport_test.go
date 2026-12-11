@@ -528,6 +528,23 @@ func TestAReportFromAForgottenPodIsNotStored(t *testing.T) {
 	}
 }
 
+// The match registry reads its clock inside Report, which is where a sweep
+// running between the live-stream check and the store would land.
+func TestAReportStoredWhileTheSweepForgetsThePodIsDropped(t *testing.T) {
+	s, _, _ := matchFixture(t)
+	registry := match.New(func() time.Time {
+		s.opts.Agents.Forget(matchCaller.PodUID)
+		return commandNow
+	})
+	s.opts.Matches = registry
+
+	sendReport(s, matchCaller, reportedMatch(matchOne, "skyduel"))
+
+	if registry.Reported("pod-a") || len(registry.Matches("ns")) != 0 {
+		t.Errorf("matches = %+v, want nothing held for a pod forgotten during the store", registry.Matches("ns"))
+	}
+}
+
 func TestOnlyAChangedMatchPictureIsAnnounced(t *testing.T) {
 	s, _, _ := matchFixture(t)
 	var changed []string

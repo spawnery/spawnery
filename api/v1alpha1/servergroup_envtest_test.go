@@ -1249,28 +1249,41 @@ func TestMatchesBounds(t *testing.T) {
 		return out
 	}
 
+	// refused names the field the refusal must be about; empty, the group is
+	// accepted.
 	for name, tc := range map[string]struct {
-		edit func(*spawneryv1alpha1.MatchesSpec)
-		ok   bool
+		edit    func(*spawneryv1alpha1.MatchesSpec)
+		refused string
 	}{
-		"per-server-256": {func(m *spawneryv1alpha1.MatchesSpec) { m.PerServer = 256 }, true},
-		"per-server-257": {func(m *spawneryv1alpha1.MatchesSpec) { m.PerServer = 257 }, false},
-		"per-server-0":   {func(m *spawneryv1alpha1.MatchesSpec) { m.PerServer = 0 }, false},
-		"games-32":       {func(m *spawneryv1alpha1.MatchesSpec) { m.Games = games(32) }, true},
-		"games-33":       {func(m *spawneryv1alpha1.MatchesSpec) { m.Games = games(33) }, false},
-		"games-0":        {func(m *spawneryv1alpha1.MatchesSpec) { m.Games = []spawneryv1alpha1.GameSpec{} }, false},
-		"seats-0":        {func(m *spawneryv1alpha1.MatchesSpec) { m.Games[0].MaxPlayers = 0 }, false},
-		"max-matches-0":  {func(m *spawneryv1alpha1.MatchesSpec) { m.Games[0].MaxMatches = ptr.To[int32](0) }, false},
+		"per-server-256": {func(m *spawneryv1alpha1.MatchesSpec) { m.PerServer = 256 }, ""},
+		"per-server-257": {func(m *spawneryv1alpha1.MatchesSpec) { m.PerServer = 257 }, "spec.matches.perServer"},
+		"per-server-0":   {func(m *spawneryv1alpha1.MatchesSpec) { m.PerServer = 0 }, "spec.matches.perServer"},
+		"games-32":       {func(m *spawneryv1alpha1.MatchesSpec) { m.Games = games(32) }, ""},
+		"games-33":       {func(m *spawneryv1alpha1.MatchesSpec) { m.Games = games(33) }, "spec.matches.games"},
+		"games-0": {
+			func(m *spawneryv1alpha1.MatchesSpec) { m.Games = []spawneryv1alpha1.GameSpec{} }, "spec.matches.games",
+		},
+		"seats-0": {
+			func(m *spawneryv1alpha1.MatchesSpec) { m.Games[0].MaxPlayers = 0 }, "spec.matches.games[0].maxPlayers",
+		},
+		"max-matches-0": {
+			func(m *spawneryv1alpha1.MatchesSpec) { m.Games[0].MaxMatches = ptr.To[int32](0) },
+			"spec.matches.games[0].maxMatches",
+		},
 		"max-seconds-negative": {
-			func(m *spawneryv1alpha1.MatchesSpec) { m.Games[0].MaxSeconds = ptr.To[int32](-1) }, false,
+			func(m *spawneryv1alpha1.MatchesSpec) { m.Games[0].MaxSeconds = ptr.To[int32](-1) },
+			"spec.matches.games[0].maxSeconds",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := matchesGroup(ns, "bounds-"+name)
 			tc.edit(g.Spec.Matches)
 			err := c.Create(ctx, g)
-			if tc.ok != (err == nil) {
-				t.Fatalf("create = %v, want accepted = %v", err, tc.ok)
+			if tc.refused == "" && err != nil {
+				t.Fatalf("create = %v, want it accepted", err)
+			}
+			if tc.refused != "" && (err == nil || !strings.Contains(err.Error(), tc.refused+":")) {
+				t.Fatalf("create = %v, want a refusal of %s", err, tc.refused)
 			}
 		})
 	}
