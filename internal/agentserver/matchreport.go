@@ -33,9 +33,16 @@ import (
 	"github.com/spawnery/spawnery/internal/match"
 )
 
-// matchReportMaxGames bounds what one pod makes the registry hold, far above
-// the games a group would list.
-const matchReportMaxGames = 32
+const (
+	// matchReportMaxGames bounds what one pod makes the registry hold, far above
+	// the games a group would list.
+	matchReportMaxGames = 32
+
+	// maxMatchesPerServer is the most spec.matches.perServer can be set to. A
+	// report is not held to the group's current value: an edit rolls no pod, and
+	// a server above a lowered one still has to be heard.
+	maxMatchesPerServer = 256
+)
 
 // Lower case only: that is how the operator mints a match id, and the registry
 // compares ids as strings.
@@ -107,8 +114,8 @@ func matchReportFrom(
 	if !group.HostsMatches() {
 		return match.Report{}, nil
 	}
-	if n, limit := len(rep.GetMatches()), group.Spec.Matches.PerServer; n > int(limit) {
-		return match.Report{}, fmt.Errorf("%d matches, perServer is %d", n, limit)
+	if n := len(rep.GetMatches()); n > maxMatchesPerServer {
+		return match.Report{}, fmt.Errorf("%d matches, a server carries at most %d", n, maxMatchesPerServer)
 	}
 	if n := len(rep.GetGames()); n > matchReportMaxGames {
 		return match.Report{}, fmt.Errorf("%d games, the operator takes at most %d", n, matchReportMaxGames)

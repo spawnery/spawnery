@@ -19,6 +19,7 @@ package agentserver
 import (
 	"context"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -27,12 +28,14 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/yaml"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/testenv"
 )
 
 const (
@@ -64,6 +67,58 @@ func reportedMatch(id, game string) *agentpb.ReportedMatch {
 	}
 }
 
+func numberedMatches(n int) []*agentpb.ReportedMatch {
+	out := make([]*agentpb.ReportedMatch, n)
+	for i := range out {
+		out[i] = reportedMatch(fmt.Sprintf("00000000-0000-4000-8000-%012d", i), "skyduel")
+	}
+	return out
+}
+
+// An edit of perServer rolls no pod, so a server may be running more matches
+// than the group now allows.
+func TestAReportAboveALoweredPerServerIsStillTaken(t *testing.T) {
+	for _, n := range []int{3, maxMatchesPerServer} {
+		got, err := matchReportFrom(&agentpb.MatchReport{Matches: numberedMatches(n)},
+			matchHost("duels", 1, "skyduel"), map[string]string{"skyduel": "duels"})
+		if err != nil {
+			t.Fatalf("%d matches: %v", n, err)
+		}
+		if len(got.Matches) != n {
+			t.Errorf("%d matches reported, %d taken", n, len(got.Matches))
+		}
+	}
+}
+
+// A kubebuilder marker cannot interpolate a Go constant.
+func TestTheReportBoundIsTheCRDsMaximumPerServer(t *testing.T) {
+	const rel = "config/crd/bases/spawnery.cloud_servergroups.yaml"
+	raw, err := os.ReadFile(testenv.RepoPath(t, rel))
+	if err != nil {
+		t.Fatalf("read %s: %v", rel, err)
+	}
+	var node any
+	if err := yaml.Unmarshal(raw, &node); err != nil {
+		t.Fatalf("parse %s: %v", rel, err)
+	}
+	crd, _ := node.(map[string]any)
+	spec, _ := crd["spec"].(map[string]any)
+	versions, _ := spec["versions"].([]any)
+	if len(versions) == 0 {
+		t.Fatalf("%s: no versions", rel)
+	}
+	node = versions[0]
+	for _, key := range []string{"schema", "openAPIV3Schema", "properties", "spec", "properties",
+		"matches", "properties", "perServer", "maximum"} {
+		m, _ := node.(map[string]any)
+		node = m[key]
+	}
+	if got, _ := node.(float64); got != maxMatchesPerServer {
+		t.Errorf("%s: spec.matches.perServer maximum = %v, maxMatchesPerServer = %d",
+			rel, node, maxMatchesPerServer)
+	}
+}
+
 func TestAMalformedMatchReportIsDiscarded(t *testing.T) {
 	group := matchHost("duels", 2, "skyduel")
 	owned := map[string]string{"skyduel": "duels"}
@@ -82,13 +137,9 @@ func TestAMalformedMatchReportIsDiscarded(t *testing.T) {
 		report *agentpb.MatchReport
 		says   string
 	}{
-		"more matches than perServer": {
-			&agentpb.MatchReport{Matches: []*agentpb.ReportedMatch{
-				reportedMatch(matchOne, "skyduel"),
-				reportedMatch(matchTwo, "skyduel"),
-				reportedMatch("33333333-3333-4333-8333-333333333333", "skyduel"),
-			}},
-			"perServer",
+		"more matches than any server may carry": {
+			&agentpb.MatchReport{Matches: numberedMatches(maxMatchesPerServer + 1)},
+			"257 matches",
 		},
 		"more than 32 games": {&agentpb.MatchReport{Games: make([]string, 33)}, "games"},
 		"an id that is not a UUID": {
