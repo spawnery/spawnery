@@ -3937,7 +3937,8 @@ func (x *StartMatchResult) GetMatch() *MatchState {
 // EndMatchRequest ends one match, wherever it runs.
 //
 // NOT_FOUND for a match the operator does not know; UNAVAILABLE when its
-// server cannot be reached or does not answer in time.
+// server cannot be reached, does not answer in time, or refuses for a reason
+// other than not running it.
 type EndMatchRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	MatchId       string                 `protobuf:"bytes,1,opt,name=match_id,json=matchId,proto3" json:"match_id,omitempty"`
