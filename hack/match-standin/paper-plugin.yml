@@ -1,0 +1,9 @@
+name: MatchStandIn
+version: '0.0.0-standin'
+main: cloud.spawnery.standin.match.MatchStandIn
+api-version: '26.3'
+dependencies:
+  server:
+    SpawneryAgent:
+      load: BEFORE
+      required: true

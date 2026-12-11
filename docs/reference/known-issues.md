@@ -114,3 +114,38 @@ the source address, which is not measured here. What remains:
   preference. A voice announcement of the pod's own node (HostPort or an
   own-node override) sends voice to the replica's own node and covers most
   of this.
+
+## A match host is sized, retired and rolled by its players alone
+
+A group with `spec.matches` is sized by free slots like any other `Ephemeral`
+group, and the operator counts a server's players, not its matches. A server
+running matches with nobody on it is empty to the scaler, so a scale-down can
+remove it and its matches end with its pod. A retirement does not wait for the
+matches either: a lowered ceiling, a rolling update or a `WhenEmpty` rollout
+takes such a server out of the proxies' table as it would any server with the
+same players, and a match that still needs players is stranded there.
+
+A `minReplicas` as high as the number of servers the matches need keeps the
+scaler from removing one, and a spec change made while no match runs strands
+nothing.
+
+## Nothing sends a player into a match, and anybody can log in to a match host
+
+The operator places matches but seats nobody: there is no `connect` to a match
+or to a game, and `MatchState.players` is always empty. A plugin that starts a
+match has to send its players to the match's server itself, with
+`connect(player, Target.server(match.server()))`.
+
+A match-hosting server has no door of its own either. Any player can reach it
+by its name, through `/server`, or as a fallback when a `ProxyGroup` lists its
+group, and nothing on the server tells them from a match's players. The host
+plugin decides who may stay, and a match group does not belong in
+`fallbackGroups`.
+
+## Matches on one server share its worlds, chat and players
+
+The Paper agent keeps nothing apart between the matches of one server. They
+load into the same worlds unless the host plugin makes its own, every player
+sees every other one, and chat, death, advancement, join and quit messages
+reach the whole server. The host plugin has to separate them, or the group
+sets `perServer: 1`.
