@@ -54,6 +54,8 @@ class CloudConnector(
             when (to) {
                 is Target.Server -> request.setServer(to.name())
                 is Target.Group -> request.setGroup(to.name())
+                is Target.Match -> request.setMatch(to.id())
+                is Target.Game -> request.setGame(to.name())
             }
             sendRequest(CloudRequest.newBuilder().setId(id).setConnect(request).build())
         }
@@ -337,6 +339,7 @@ class CloudConnector(
                     response.connect.ordered,
                     response.connect.alreadyThere,
                     response.connect.target,
+                    response.connect.match,
                 ),
             )
             response.hasRetire() -> requests.complete(response.id, null)

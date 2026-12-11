@@ -21,7 +21,11 @@ import java.util.Objects;
 /**
  * Where a player is to be sent.
  *
- * <p>A server says exactly where; a group hands the choice to the operator.
+ * <p>A server says exactly where; a group hands the choice to the operator. A
+ * match and a game do the same for the rounds of the servers that host matches,
+ * and are the only way onto one: {@link #server} and {@link #group} naming such
+ * a server or its group are {@code REFUSED}. An operator older than
+ * {@link #match} and {@link #game} answers them {@code NOT_FOUND}.
  */
 public sealed interface Target {
     /** That exact server, by the name {@link ServerInfo#name()} carries. */
@@ -34,7 +38,29 @@ public sealed interface Target {
         return new Group(Objects.requireNonNull(name, "name"));
     }
 
+    /**
+     * That match, by its {@link MatchInfo#id()} and not its name. It can be
+     * joined while it is {@link MatchInfo.State#OPEN} or
+     * {@link MatchInfo.State#RUNNING}.
+     */
+    static Target match(String id) {
+        return new Match(Objects.requireNonNull(id, "id"));
+    }
+
+    /**
+     * A match of that game, chosen by the operator: of the
+     * {@link MatchInfo.State#OPEN} ones with a free seat, the one with the most
+     * players.
+     */
+    static Target game(String name) {
+        return new Game(Objects.requireNonNull(name, "name"));
+    }
+
     record Server(String name) implements Target { }
 
     record Group(String name) implements Target { }
+
+    record Match(String id) implements Target { }
+
+    record Game(String name) implements Target { }
 }

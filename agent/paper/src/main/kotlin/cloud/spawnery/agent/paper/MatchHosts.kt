@@ -10,6 +10,7 @@ import cloud.spawnery.agent.pb.MatchReport
 import cloud.spawnery.agent.pb.MatchState
 import cloud.spawnery.agent.pb.ReportedMatch
 import cloud.spawnery.agent.pb.StartMatch
+import java.util.UUID
 
 /**
  * The games this server's plugins host and the matches it runs. Host code is
@@ -47,6 +48,8 @@ class MatchHosts(
         changed()
         return registration
     }
+
+    override fun matchOf(player: UUID): Match? = null
 
     fun start(order: StartMatch): MatchOutcome {
         val wanted = order.match
@@ -213,6 +216,8 @@ class MatchHosts(
         override fun running() = move(this, MatchInfo.State.RUNNING)
 
         override fun end() = finish(this)
+
+        override fun players(): List<UUID> = emptyList()
     }
 
     companion object {
