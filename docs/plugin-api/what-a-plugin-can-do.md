@@ -320,8 +320,58 @@ touch the world from it. Hand the work to your platform's scheduler. A
 listener that throws is dropped from the next dispatch rather than taking the
 session down with it, but it is still your bug and nothing tells you twice.
 
+## Running matches
+
+A match is one game round that shares its server with others: a `skyduel`
+round of eight players, say, on a server that carries four of them. A group
+offers matches by listing games in `spec.matches`, and a plugin on either side
+of the proxy can then ask for one.
+
+```java
+api.startMatch("skyduel", Map.of("map", "canyon"))
+   .thenAccept(m -> getLogger().info("placed " + m.name() + " on " + m.server()));
+```
+
+`startMatch(game, attributes)` asks the operator to place a match on a server
+of the group that lists the game. The stage completes with a `MatchInfo` in
+`STARTING`, which nobody can join yet. It fails with `NOT_FOUND` for a game no
+group lists, with `REFUSED` at the game's `maxMatches` or past the bounds
+`announce` has for attributes, and with `UNAVAILABLE` when no server can take a
+match now. `endMatch(id)` ends a match wherever it runs; it takes the id, not
+the name.
+
+On the server, the plugin that runs the game registers with
+`hostGame(game, host)`. Until one does, the server is given no match of that
+game.
+
+```java
+AutoCloseable hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
+    public void onStart(Match match) { buildArena(match); match.open(); }
+    public void onEnd(Match match) { tearDownArena(match); }
+});
+```
+
+Both callbacks run on the global region, which on Paper is the main thread. A
+match stays `STARTING` until the host calls `open()`, and the server ends one
+that is still starting 60 seconds after it was ordered. It also ends every
+match once the game's `maxSeconds` have passed, an hour unless the group says
+otherwise. `running()` says the round has begun, and `end()` ends the match
+from the host's side without a round trip. The operator learns of each from
+the server's next report, and every agent's `matches()` shows it about a second
+later.
+
+**`onEnd` always follows `onStart`, except when the server stops.** A match
+still live at shutdown gets no `onEnd`, so tear down what is left when your
+plugin is disabled. Closing the handle `hostGame` returned stops new matches of
+the game here; the ones already running keep their host.
+
 ## What is not here yet
 
-Nothing from the design remains unbuilt at this layer. Methods will be
-**added** to `SpawneryApi`, never changed: plugins consume this interface and
-do not implement it, so an addition breaks no caller.
+Nothing sends a player into a match. Send them to `MatchInfo.server()` with
+`connect` and `Target.server`, and seat them yourself; `MatchInfo.players()`
+stays empty until the operator does this. Nothing keeps the matches on one
+server apart either: they share its worlds, its chat, its tab list and its
+player limit, and the host plugin has to separate them.
+
+Methods will be **added** to `SpawneryApi`, never changed: plugins consume this
+interface and do not implement it, so an addition breaks no caller.
