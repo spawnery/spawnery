@@ -362,8 +362,10 @@ later.
 
 **`onEnd` always follows `onStart`, except when the server stops.** A match
 still live at shutdown gets no `onEnd`, so tear down what is left when your
-plugin is disabled. Closing the handle `hostGame` returned stops new matches of
-the game here; the ones already running keep their host.
+plugin is disabled. A match that ends before the server gets to `onStart`, for
+example one the operator gave up on, gets neither. Closing the handle
+`hostGame` returned stops new matches of the game here; the ones already
+running keep their host.
 
 ## What is not here yet
 

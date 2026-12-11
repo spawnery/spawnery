@@ -38,7 +38,9 @@ public interface MatchHost {
      * The match has ended, whoever ended it. Tear down what
      * {@link #onStart} built. It always comes after {@link #onStart}, and
      * never for a match still live when the server stops: clean those up when
-     * your plugin is disabled.
+     * your plugin is disabled. A match that ends before this server gets to
+     * {@link #onStart}, for example because the operator gave up on it, gets
+     * neither method.
      *
      * @param match the match {@link #onStart} was given; its state is
      *     {@link MatchInfo.State#ENDED}.

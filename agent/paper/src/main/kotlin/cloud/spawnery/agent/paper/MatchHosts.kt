@@ -111,6 +111,7 @@ class MatchHosts(
     }
 
     private fun begin(match: Hosted) {
+        if (synchronized(lock) { match.state == MatchInfo.State.ENDED }) return
         val failure = try {
             match.host.onStart(match)
             null
@@ -142,7 +143,8 @@ class MatchHosts(
         }
     }
 
-    // onEnd waits for onStart, whatever order onGlobal runs the two in.
+    // onEnd waits for onStart, whatever order onGlobal runs the two in, and
+    // never comes for a match begin found already ended.
     private fun afterEnd(match: Hosted) {
         val now = synchronized(lock) {
             if (!match.started) match.endWaiting = true
@@ -229,8 +231,8 @@ class MatchHosts(
                 MatchInfo.State.STARTING -> MatchState.State.STARTING
                 MatchInfo.State.OPEN -> MatchState.State.OPEN
                 MatchInfo.State.RUNNING -> MatchState.State.RUNNING
-                MatchInfo.State.ENDED -> MatchState.State.ENDED
-                MatchInfo.State.UNKNOWN -> MatchState.State.STATE_UNSPECIFIED
+                MatchInfo.State.ENDED, MatchInfo.State.UNKNOWN ->
+                    error("a live match is in state $this; the operator would discard the whole report")
             }
     }
 }

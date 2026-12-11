@@ -223,6 +223,25 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a match ended before onStart runs gets neither callback`() {
+        val host = RecordingHost()
+        hosts.host("skyduel", host)
+
+        hosts.start(order())
+        assertTrue(hosts.end(end(SKYDUEL_1, id = 0)).ok)
+        runGlobal()
+
+        hosts.start(order(id = 13, matchId = SKYDUEL_2, number = 2))
+        assertTrue(hosts.end(end(SKYDUEL_2)).ok)
+        while (global.isNotEmpty()) global.removeLast().run()
+
+        assertTrue(host.started.isEmpty(), "onStart ran for an ended match: ${host.started.map { it.info() }}")
+        assertTrue(host.ended.isEmpty(), "onEnd ran for a match its host never heard of")
+        assertTrue(warnings.isEmpty(), "warnings: $warnings")
+        assertTrue(hosts.report().matchesList.isEmpty())
+    }
+
+    @Test
     fun `a match nobody opens is ended after 60 seconds`() {
         val host = RecordingHost()
         hosts.host("skyduel", host)
