@@ -78,6 +78,26 @@ func TestTheFirstChangeInAQuietNamespaceGoesOutAtOnce(t *testing.T) {
 	target.waitFor(t, "a", 1)
 }
 
+func TestAChangeReachesBothTargetsOnce(t *testing.T) {
+	proxies, servers := &recordingTarget{}, &recordingTarget{}
+	n := New(Options{Proxies: proxies, Servers: servers, Interval: testInterval})
+
+	n.Changed("a")
+	proxies.waitFor(t, "a", 1)
+	servers.waitFor(t, "a", 1)
+
+	// The second one waits out the interval, which is the other way a push
+	// leaves.
+	n.Changed("a")
+	proxies.waitFor(t, "a", 2)
+	servers.waitFor(t, "a", 2)
+
+	time.Sleep(2 * testInterval)
+	if proxies.count("a") != 2 || servers.count("a") != 2 {
+		t.Errorf("pushes proxies=%d servers=%d, want 2 each", proxies.count("a"), servers.count("a"))
+	}
+}
+
 func TestAPushThatBlocksDoesNotBlockTheCaller(t *testing.T) {
 	release := make(chan struct{})
 	target := &blockingTarget{release: release, entered: make(chan struct{}, 1)}

@@ -135,6 +135,68 @@ func TestAReportReplacesThePodsMatches(t *testing.T) {
 	}
 }
 
+func TestAnUnchangedReportIsNotAChange(t *testing.T) {
+	r, _ := newTestRegistry()
+	first := reported("id-1", "skyduel", 1)
+	first.Attributes = map[string]string{"map": "cliffs"}
+	second := reported("id-2", "tower", 1)
+	report := Report{Games: []string{"skyduel", "tower"}, Matches: []Match{first, second}}
+	changed := func(podUID string, rep Report) bool {
+		_, changed := r.Report(ns, podUID, "arena-a", rep)
+		return changed
+	}
+
+	if !changed("uid-a", report) {
+		t.Fatal("the first report of two matches is no change")
+	}
+	if changed("uid-a", report) {
+		t.Error("the same report again is a change")
+	}
+	if changed("uid-a", Report{Games: []string{"tower", "skyduel"}, Matches: []Match{second, first}}) {
+		t.Error("the same report in another order is a change")
+	}
+	if changed("uid-b", Report{}) {
+		t.Error("an empty first report is a change")
+	}
+
+	pending := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8)
+	if changed("uid-a", report) {
+		t.Error("a report that predates a reservation is a change")
+	}
+	r.Revoke(pending.ID)
+	report.Matches = append(report.Matches, pending)
+	if changed("uid-a", report) {
+		t.Error("a report carrying a revoked id is a change")
+	}
+}
+
+func TestAStateChangeIsAChange(t *testing.T) {
+	base := func() Report {
+		m := reported("id-1", "skyduel", 1)
+		m.Attributes = map[string]string{"map": "cliffs"}
+		return Report{Games: []string{"skyduel"}, Matches: []Match{m}}
+	}
+	for name, change := range map[string]func(*Report){
+		"state":         func(r *Report) { r.Matches[0].State = Running },
+		"attributes":    func(r *Report) { r.Matches[0].Attributes = map[string]string{"map": "caves"} },
+		"max players":   func(r *Report) { r.Matches[0].MaxPlayers = 16 },
+		"number":        func(r *Report) { r.Matches[0].Number = 2 },
+		"match added":   func(r *Report) { r.Matches = append(r.Matches, reported("id-2", "skyduel", 2)) },
+		"match removed": func(r *Report) { r.Matches = nil },
+		"game added":    func(r *Report) { r.Games = append(r.Games, "tower") },
+		"game removed":  func(r *Report) { r.Games = nil },
+	} {
+		r, _ := newTestRegistry()
+		r.Report(ns, "uid-a", "arena-a", base())
+		next := base()
+		change(&next)
+
+		if _, changed := r.Report(ns, "uid-a", "arena-a", next); !changed {
+			t.Errorf("%s: no change", name)
+		}
+	}
+}
+
 func TestAPendingMatchSurvivesAReportThatPredatesIt(t *testing.T) {
 	r, _ := newTestRegistry()
 	m := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8)
@@ -169,7 +231,7 @@ func TestAnIdAnotherPodHoldsIsDropped(t *testing.T) {
 	r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{reported("id-b", "tower", 1)}})
 
 	stolen := reported(m.ID, "skyduel", 7)
-	revoked := r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{stolen, reported("id-b", "tower", 1)}})
+	revoked, _ := r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{stolen, reported("id-b", "tower", 1)}})
 
 	if len(revoked) != 0 {
 		t.Errorf("revoked = %v, want nothing", revoked)
@@ -193,7 +255,7 @@ func TestARevokedIdIsHandedBackAndNotStored(t *testing.T) {
 
 	report := Report{Matches: []Match{m, reported("id-kept", "skyduel", 2)}}
 	clock.Advance(RevokedFor - time.Second)
-	if got := r.Report(ns, "uid-a", "arena-a", report); !slices.Equal(got, []string{m.ID}) {
+	if got, _ := r.Report(ns, "uid-a", "arena-a", report); !slices.Equal(got, []string{m.ID}) {
 		t.Errorf("revoked = %v, want [%s]", got, m.ID)
 	}
 	if _, ok := r.Find(ns, m.ID); ok {
@@ -204,7 +266,7 @@ func TestARevokedIdIsHandedBackAndNotStored(t *testing.T) {
 	}
 
 	clock.Advance(time.Second)
-	if got := r.Report(ns, "uid-a", "arena-a", report); len(got) != 0 {
+	if got, _ := r.Report(ns, "uid-a", "arena-a", report); len(got) != 0 {
 		t.Errorf("revoked after RevokedFor = %v, want nothing", got)
 	}
 	if _, ok := r.Find(ns, m.ID); !ok {

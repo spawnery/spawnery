@@ -462,7 +462,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	statePush := statepush.New(statepush.Options{Proxies: proxies})
+	statePush := statepush.New(statepush.Options{Proxies: proxies, Servers: servers})
 	if err := mgr.Add(statePush); err != nil {
 		setupLog.Error(err, "unable to add the state push")
 		os.Exit(1)
@@ -531,11 +531,12 @@ func main() {
 			Cache:    grpcauth.NewReviewCache(time.Now),
 			Limiter:  grpcauth.NewPeerLimiter(time.Now),
 		},
-		Agents:  registry,
-		Matches: matches,
-		Proxies: proxies,
-		Servers: servers,
-		State:   state,
+		Agents:         registry,
+		Matches:        matches,
+		MatchesChanged: statePush.Changed,
+		Proxies:        proxies,
+		Servers:        servers,
+		State:          state,
 		Writer: agentserver.KubeWriter{
 			Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Clock: time.Now,
 			Worlds: worlds, History: history, Lease: guard,

@@ -71,10 +71,14 @@ func (s *Server) recordMatchReport(
 		logger.V(1).Info("discarded a match report", "reason", err.Error())
 		return
 	}
-	for _, revoked := range s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, report) {
+	toEnd, changed := s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, report)
+	for _, ended := range toEnd {
 		s.opts.Servers.Send(id.PodUID, &agentpb.OperatorToServer{
-			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: revoked}},
+			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: ended}},
 		})
+	}
+	if changed && s.opts.MatchesChanged != nil {
+		s.opts.MatchesChanged(id.Namespace)
 	}
 }
 

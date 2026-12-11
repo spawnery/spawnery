@@ -26,7 +26,7 @@ import (
 )
 
 // StateNotifier is told when a server changed in a way the proxies show, so
-// they get a fresh picture now and not at the next resync.
+// the agents get a fresh picture now and not at the next resync.
 type StateNotifier interface {
 	Changed(namespace string)
 }

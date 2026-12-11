@@ -155,12 +155,14 @@ func (r *Registry) Revoke(id string) {
 // Report replaces what a pod hosts and runs. Namespace, server and pod UID of
 // every match are taken from the arguments, never from the report; the rest is
 // stored as it comes, so validate it first. An id another pod holds is dropped.
-// The reported ids that are revoked are returned and not stored.
-func (r *Registry) Report(namespace, podUID, server string, rep Report) (revoked []string) {
+// The reported ids that are revoked are returned in toEnd and not stored.
+// changed says that the pod's matches or hosted games are not what they were.
+func (r *Registry) Report(namespace, podUID, server string, rep Report) (toEnd []string, changed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	r.expireRevoked()
+	matchesBefore, gamesBefore := r.podMatches(podUID), r.games[podUID]
 	r.games[podUID] = slices.Clone(rep.Games)
 	maps.DeleteFunc(r.matches, func(_ string, rec record) bool {
 		return rec.PodUID == podUID && !rec.pending
@@ -168,7 +170,7 @@ func (r *Registry) Report(namespace, podUID, server string, rep Report) (revoked
 
 	for _, m := range rep.Matches {
 		if _, ok := r.revoked[m.ID]; ok {
-			revoked = append(revoked, m.ID)
+			toEnd = append(toEnd, m.ID)
 			continue
 		}
 		held, ok := r.matches[m.ID]
@@ -178,7 +180,29 @@ func (r *Registry) Report(namespace, podUID, server string, rep Report) (revoked
 		m.Namespace, m.Server, m.PodUID = namespace, server, podUID
 		r.matches[m.ID] = record{Match: m.clone(), pending: held.pending}
 	}
-	return revoked
+	changed = !maps.EqualFunc(matchesBefore, r.podMatches(podUID), Match.equals) ||
+		!slices.Equal(gameSet(gamesBefore), gameSet(rep.Games))
+	return toEnd, changed
+}
+
+func (r *Registry) podMatches(podUID string) map[string]Match {
+	out := make(map[string]Match)
+	for id, rec := range r.matches {
+		if rec.PodUID == podUID {
+			out[id] = rec.Match
+		}
+	}
+	return out
+}
+
+func (m Match) equals(o Match) bool {
+	return m.ID == o.ID && m.Game == o.Game && m.Number == o.Number &&
+		m.Namespace == o.Namespace && m.Server == o.Server && m.PodUID == o.PodUID &&
+		m.State == o.State && m.MaxPlayers == o.MaxPlayers && maps.Equal(m.Attributes, o.Attributes)
+}
+
+func gameSet(games []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(games)))
 }
 
 // Forget drops everything about a pod that is gone.

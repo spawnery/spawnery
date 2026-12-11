@@ -129,6 +129,9 @@ type Options struct {
 	Status StatusSource
 	// Matches nil ignores MatchReport.
 	Matches *match.Registry
+	// MatchesChanged is told that a namespace's match picture moved, so agents
+	// need not wait for the resync; nil tells nobody. It must not block.
+	MatchesChanged func(namespace string)
 	// Recorder records ForceStopped and CommandExecuted on the Server. Nil
 	// records nothing.
 	Recorder events.EventRecorder

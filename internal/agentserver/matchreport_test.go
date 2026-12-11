@@ -386,6 +386,26 @@ func TestAReportFromAForgottenPodIsNotStored(t *testing.T) {
 	}
 }
 
+func TestOnlyAChangedMatchPictureIsAnnounced(t *testing.T) {
+	s, _, _ := matchFixture(t)
+	var changed []string
+	s.opts.MatchesChanged = func(namespace string) { changed = append(changed, namespace) }
+
+	sendReport(s, matchCaller, reportedMatch(matchOne, "skyduel"))
+	sendReport(s, matchCaller, reportedMatch(matchOne, "skyduel"))
+	if !reflect.DeepEqual(changed, []string{"ns"}) {
+		t.Fatalf("announced %v after one report sent twice, want the namespace once", changed)
+	}
+
+	running := reportedMatch(matchOne, "skyduel")
+	running.State = agentpb.MatchState_RUNNING
+	sendReport(s, matchCaller, running)
+	sendReport(s, matchCaller, reportedMatch("nope", "skyduel"))
+	if len(changed) != 2 {
+		t.Errorf("announced %d times, want once more for the new state and not for a discarded report", len(changed))
+	}
+}
+
 func TestAMatchReportWithoutARegistryIsIgnored(t *testing.T) {
 	s, _, _ := matchFixture(t)
 	s.opts.Matches = nil

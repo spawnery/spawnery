@@ -14,11 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package statepush turns "a server's lifecycle changed" into a fresh
-// NetworkState for the proxies, at most once per namespace per interval. The
-// Server controller sees the change; the proxy registry owns the sessions; this
-// package sits between them for the same reason as cloudevent: neither may
-// import the other.
+// Package statepush turns "something in the network picture changed" into a
+// fresh NetworkState for the proxies and the backends, at most once per
+// namespace per interval. The Server controller sees a server's lifecycle
+// change and the agent server a change of matches; the two registries own the
+// sessions; this package sits between them for the same reason as cloudevent:
+// neither may import the other.
 package statepush
 
 import (
@@ -40,6 +41,8 @@ type Target interface {
 type Options struct {
 	// Proxies receive the pushes. Required.
 	Proxies Target
+	// Servers receive them too; nil leaves the backends to their resync.
+	Servers Target
 	// Interval is the shortest time between two pushes for one namespace;
 	// DefaultInterval when zero.
 	Interval time.Duration
@@ -51,6 +54,7 @@ type Options struct {
 // end, built from whatever the cache holds by then.
 type Notifier struct {
 	proxies  Target
+	servers  Target
 	interval time.Duration
 
 	mu      sync.Mutex
@@ -74,16 +78,17 @@ func New(opts Options) *Notifier {
 	}
 	return &Notifier{
 		proxies:  opts.Proxies,
+		servers:  opts.Servers,
 		interval: interval,
 		ctx:      context.Background(),
 		states:   map[string]*namespaceState{},
 	}
 }
 
-// Changed says that a server in the namespace changed in a way proxies show.
-// It must be called after the change is visible in the cache the picture is
-// built from, which is why the Server reconciler calls it and the request
-// handlers do not.
+// Changed says that the namespace's picture changed. It must be called after
+// the change is visible to whoever builds the picture: for a cluster object
+// that is the cache, which is why the Server reconciler calls it and the
+// request handlers that write objects do not.
 func (n *Notifier) Changed(namespace string) {
 	n.mu.Lock()
 	if n.stopped {
@@ -109,9 +114,16 @@ func (n *Notifier) Changed(namespace string) {
 	n.mu.Unlock()
 
 	// Off the caller's goroutine: SendState can wait on the registry's lock
-	// while a resync holds it, and the caller is the Server controller's one
-	// worker.
-	go n.proxies.SendState(ctx, namespace)
+	// while a resync holds it, and the callers are the Server controller's one
+	// worker and the agents' session loops.
+	go n.push(ctx, namespace)
+}
+
+func (n *Notifier) push(ctx context.Context, namespace string) {
+	n.proxies.SendState(ctx, namespace)
+	if n.servers != nil {
+		n.servers.SendState(ctx, namespace)
+	}
 }
 
 func (n *Notifier) flush(namespace string) {
@@ -126,7 +138,7 @@ func (n *Notifier) flush(namespace string) {
 	ctx := n.ctx
 	n.mu.Unlock()
 
-	n.proxies.SendState(ctx, namespace)
+	n.push(ctx, namespace)
 }
 
 // Start runs until ctx ends, then drops every push still waiting.
@@ -149,6 +161,6 @@ func (n *Notifier) Start(ctx context.Context) error {
 	return nil
 }
 
-// NeedLeaderElection runs the notifier beside the controllers that feed it,
-// which are leader-only.
+// NeedLeaderElection runs the notifier beside what feeds it, which is
+// leader-only.
 func (n *Notifier) NeedLeaderElection() bool { return true }
