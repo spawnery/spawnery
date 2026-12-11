@@ -37,6 +37,7 @@ private static final long serialVersionUID = 0L;
     displayName_ = "";
     joinPermission_ = "";
     routingStrategy_ = 0;
+    games_ = java.util.Collections.emptyList();
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -750,6 +751,77 @@ java.lang.String defaultValue) {
     return result == null ? cloud.spawnery.agent.pb.GroupState.RoutingStrategy.UNRECOGNIZED : result;
   }
 
+  public static final int GAMES_FIELD_NUMBER = 17;
+  @SuppressWarnings("serial")
+  private java.util.List<cloud.spawnery.agent.pb.GameState> games_;
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  @java.lang.Override
+  public java.util.List<cloud.spawnery.agent.pb.GameState> getGamesList() {
+    return games_;
+  }
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  @java.lang.Override
+  public java.util.List<? extends cloud.spawnery.agent.pb.GameStateOrBuilder> 
+      getGamesOrBuilderList() {
+    return games_;
+  }
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  @java.lang.Override
+  public int getGamesCount() {
+    return games_.size();
+  }
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.GameState getGames(int index) {
+    return games_.get(index);
+  }
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.GameStateOrBuilder getGamesOrBuilder(
+      int index) {
+    return games_.get(index);
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -814,6 +886,9 @@ java.lang.String defaultValue) {
     }
     if (routingStrategy_ != cloud.spawnery.agent.pb.GroupState.RoutingStrategy.ROUTING_SPREAD.getNumber()) {
       output.writeEnum(16, routingStrategy_);
+    }
+    for (int i = 0; i < games_.size(); i++) {
+      output.writeMessage(17, games_.get(i));
     }
     getUnknownFields().writeTo(output);
   }
@@ -886,6 +961,15 @@ java.lang.String defaultValue) {
       size += com.google.protobuf.CodedOutputStream
         .computeEnumSize(16, routingStrategy_);
     }
+
+        {
+          final int count = games_.size();
+          for (int i = 0; i < count; i++) {
+            size += com.google.protobuf.CodedOutputStream
+              .computeMessageSizeNoTag(games_.get(i));
+          }
+          size += 2 * count;
+        }
     return size;
   }
   @java.lang.Override
@@ -940,6 +1024,8 @@ java.lang.String defaultValue) {
     if (getPinnedUntilUnix()
         != other.getPinnedUntilUnix()) return false;
     if (routingStrategy_ != other.routingStrategy_) return false;
+    if (!getGamesList()
+        .equals(other.getGamesList())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -989,6 +1075,10 @@ java.lang.String defaultValue) {
         getPinnedUntilUnix());
     hash = (37 * hash) + ROUTING_STRATEGY_FIELD_NUMBER;
     hash = (53 * hash) + routingStrategy_;
+    if (getGamesCount() > 0) {
+      hash = (37 * hash) + GAMES_FIELD_NUMBER;
+      hash = (53 * hash) + getGamesList().hashCode();
+    }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -1162,6 +1252,13 @@ java.lang.String defaultValue) {
       pinnedReplicas_ = 0;
       pinnedUntilUnix_ = 0L;
       routingStrategy_ = 0;
+      if (gamesBuilder_ == null) {
+        games_ = java.util.Collections.emptyList();
+      } else {
+        games_ = null;
+        gamesBuilder_.clear();
+      }
+      bitField0_ = (bitField0_ & ~0x00010000);
       return this;
     }
 
@@ -1188,9 +1285,22 @@ java.lang.String defaultValue) {
     @java.lang.Override
     public cloud.spawnery.agent.pb.GroupState buildPartial() {
       cloud.spawnery.agent.pb.GroupState result = new cloud.spawnery.agent.pb.GroupState(this);
+      buildPartialRepeatedFields(result);
       if (bitField0_ != 0) { buildPartial0(result); }
       onBuilt();
       return result;
+    }
+
+    private void buildPartialRepeatedFields(cloud.spawnery.agent.pb.GroupState result) {
+      if (gamesBuilder_ == null) {
+        if (((bitField0_ & 0x00010000) != 0)) {
+          games_ = java.util.Collections.unmodifiableList(games_);
+          bitField0_ = (bitField0_ & ~0x00010000);
+        }
+        result.games_ = games_;
+      } else {
+        result.games_ = gamesBuilder_.build();
+      }
     }
 
     private void buildPartial0(cloud.spawnery.agent.pb.GroupState result) {
@@ -1312,6 +1422,32 @@ java.lang.String defaultValue) {
       if (other.routingStrategy_ != 0) {
         setRoutingStrategyValue(other.getRoutingStrategyValue());
       }
+      if (gamesBuilder_ == null) {
+        if (!other.games_.isEmpty()) {
+          if (games_.isEmpty()) {
+            games_ = other.games_;
+            bitField0_ = (bitField0_ & ~0x00010000);
+          } else {
+            ensureGamesIsMutable();
+            games_.addAll(other.games_);
+          }
+          onChanged();
+        }
+      } else {
+        if (!other.games_.isEmpty()) {
+          if (gamesBuilder_.isEmpty()) {
+            gamesBuilder_.dispose();
+            gamesBuilder_ = null;
+            games_ = other.games_;
+            bitField0_ = (bitField0_ & ~0x00010000);
+            gamesBuilder_ = 
+              com.google.protobuf.GeneratedMessage.alwaysUseFieldBuilders ?
+                 internalGetGamesFieldBuilder() : null;
+          } else {
+            gamesBuilder_.addAllMessages(other.games_);
+          }
+        }
+      }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
       return this;
@@ -1422,6 +1558,19 @@ java.lang.String defaultValue) {
               bitField0_ |= 0x00008000;
               break;
             } // case 128
+            case 138: {
+              cloud.spawnery.agent.pb.GameState m =
+                  input.readMessage(
+                      cloud.spawnery.agent.pb.GameState.parser(),
+                      extensionRegistry);
+              if (gamesBuilder_ == null) {
+                ensureGamesIsMutable();
+                games_.add(m);
+              } else {
+                gamesBuilder_.addMessage(m);
+              }
+              break;
+            } // case 138
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2370,6 +2519,354 @@ java.lang.String defaultValue) {
       routingStrategy_ = 0;
       onChanged();
       return this;
+    }
+
+    private java.util.List<cloud.spawnery.agent.pb.GameState> games_ =
+      java.util.Collections.emptyList();
+    private void ensureGamesIsMutable() {
+      if (!((bitField0_ & 0x00010000) != 0)) {
+        games_ = new java.util.ArrayList<cloud.spawnery.agent.pb.GameState>(games_);
+        bitField0_ |= 0x00010000;
+       }
+    }
+
+    private com.google.protobuf.RepeatedFieldBuilder<
+        cloud.spawnery.agent.pb.GameState, cloud.spawnery.agent.pb.GameState.Builder, cloud.spawnery.agent.pb.GameStateOrBuilder> gamesBuilder_;
+
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public java.util.List<cloud.spawnery.agent.pb.GameState> getGamesList() {
+      if (gamesBuilder_ == null) {
+        return java.util.Collections.unmodifiableList(games_);
+      } else {
+        return gamesBuilder_.getMessageList();
+      }
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public int getGamesCount() {
+      if (gamesBuilder_ == null) {
+        return games_.size();
+      } else {
+        return gamesBuilder_.getCount();
+      }
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public cloud.spawnery.agent.pb.GameState getGames(int index) {
+      if (gamesBuilder_ == null) {
+        return games_.get(index);
+      } else {
+        return gamesBuilder_.getMessage(index);
+      }
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public Builder setGames(
+        int index, cloud.spawnery.agent.pb.GameState value) {
+      if (gamesBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureGamesIsMutable();
+        games_.set(index, value);
+        onChanged();
+      } else {
+        gamesBuilder_.setMessage(index, value);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public Builder setGames(
+        int index, cloud.spawnery.agent.pb.GameState.Builder builderForValue) {
+      if (gamesBuilder_ == null) {
+        ensureGamesIsMutable();
+        games_.set(index, builderForValue.build());
+        onChanged();
+      } else {
+        gamesBuilder_.setMessage(index, builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public Builder addGames(cloud.spawnery.agent.pb.GameState value) {
+      if (gamesBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureGamesIsMutable();
+        games_.add(value);
+        onChanged();
+      } else {
+        gamesBuilder_.addMessage(value);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public Builder addGames(
+        int index, cloud.spawnery.agent.pb.GameState value) {
+      if (gamesBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureGamesIsMutable();
+        games_.add(index, value);
+        onChanged();
+      } else {
+        gamesBuilder_.addMessage(index, value);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public Builder addGames(
+        cloud.spawnery.agent.pb.GameState.Builder builderForValue) {
+      if (gamesBuilder_ == null) {
+        ensureGamesIsMutable();
+        games_.add(builderForValue.build());
+        onChanged();
+      } else {
+        gamesBuilder_.addMessage(builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public Builder addGames(
+        int index, cloud.spawnery.agent.pb.GameState.Builder builderForValue) {
+      if (gamesBuilder_ == null) {
+        ensureGamesIsMutable();
+        games_.add(index, builderForValue.build());
+        onChanged();
+      } else {
+        gamesBuilder_.addMessage(index, builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public Builder addAllGames(
+        java.lang.Iterable<? extends cloud.spawnery.agent.pb.GameState> values) {
+      if (gamesBuilder_ == null) {
+        ensureGamesIsMutable();
+        com.google.protobuf.AbstractMessageLite.Builder.addAll(
+            values, games_);
+        onChanged();
+      } else {
+        gamesBuilder_.addAllMessages(values);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public Builder clearGames() {
+      if (gamesBuilder_ == null) {
+        games_ = java.util.Collections.emptyList();
+        bitField0_ = (bitField0_ & ~0x00010000);
+        onChanged();
+      } else {
+        gamesBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public Builder removeGames(int index) {
+      if (gamesBuilder_ == null) {
+        ensureGamesIsMutable();
+        games_.remove(index);
+        onChanged();
+      } else {
+        gamesBuilder_.remove(index);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public cloud.spawnery.agent.pb.GameState.Builder getGamesBuilder(
+        int index) {
+      return internalGetGamesFieldBuilder().getBuilder(index);
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public cloud.spawnery.agent.pb.GameStateOrBuilder getGamesOrBuilder(
+        int index) {
+      if (gamesBuilder_ == null) {
+        return games_.get(index);  } else {
+        return gamesBuilder_.getMessageOrBuilder(index);
+      }
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public java.util.List<? extends cloud.spawnery.agent.pb.GameStateOrBuilder> 
+         getGamesOrBuilderList() {
+      if (gamesBuilder_ != null) {
+        return gamesBuilder_.getMessageOrBuilderList();
+      } else {
+        return java.util.Collections.unmodifiableList(games_);
+      }
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public cloud.spawnery.agent.pb.GameState.Builder addGamesBuilder() {
+      return internalGetGamesFieldBuilder().addBuilder(
+          cloud.spawnery.agent.pb.GameState.getDefaultInstance());
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public cloud.spawnery.agent.pb.GameState.Builder addGamesBuilder(
+        int index) {
+      return internalGetGamesFieldBuilder().addBuilder(
+          index, cloud.spawnery.agent.pb.GameState.getDefaultInstance());
+    }
+    /**
+     * <pre>
+     * The games of spec.matches that are this group's to host, in spec order.
+     * Empty for a group that hosts no matches, and from an operator older than
+     * this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+     */
+    public java.util.List<cloud.spawnery.agent.pb.GameState.Builder> 
+         getGamesBuilderList() {
+      return internalGetGamesFieldBuilder().getBuilderList();
+    }
+    private com.google.protobuf.RepeatedFieldBuilder<
+        cloud.spawnery.agent.pb.GameState, cloud.spawnery.agent.pb.GameState.Builder, cloud.spawnery.agent.pb.GameStateOrBuilder> 
+        internalGetGamesFieldBuilder() {
+      if (gamesBuilder_ == null) {
+        gamesBuilder_ = new com.google.protobuf.RepeatedFieldBuilder<
+            cloud.spawnery.agent.pb.GameState, cloud.spawnery.agent.pb.GameState.Builder, cloud.spawnery.agent.pb.GameStateOrBuilder>(
+                games_,
+                ((bitField0_ & 0x00010000) != 0),
+                getParentForChildren(),
+                isClean());
+        games_ = null;
+      }
+      return gamesBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.GroupState)

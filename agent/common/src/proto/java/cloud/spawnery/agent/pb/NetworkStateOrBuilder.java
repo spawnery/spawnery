@@ -192,4 +192,53 @@ public interface NetworkStateOrBuilder extends
    */
   cloud.spawnery.agent.pb.ProxyStateOrBuilder getProxiesOrBuilder(
       int index);
+
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  java.util.List<cloud.spawnery.agent.pb.MatchState> 
+      getMatchesList();
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  cloud.spawnery.agent.pb.MatchState getMatches(int index);
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  int getMatchesCount();
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  java.util.List<? extends cloud.spawnery.agent.pb.MatchStateOrBuilder> 
+      getMatchesOrBuilderList();
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  cloud.spawnery.agent.pb.MatchStateOrBuilder getMatchesOrBuilder(
+      int index);
 }

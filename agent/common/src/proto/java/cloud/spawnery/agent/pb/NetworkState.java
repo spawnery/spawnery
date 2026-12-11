@@ -44,6 +44,7 @@ private static final long serialVersionUID = 0L;
     players_ = java.util.Collections.emptyList();
     feedFormat_ = "";
     proxies_ = java.util.Collections.emptyList();
+    matches_ = java.util.Collections.emptyList();
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -342,6 +343,72 @@ private static final long serialVersionUID = 0L;
     return proxies_.get(index);
   }
 
+  public static final int MATCHES_FIELD_NUMBER = 6;
+  @SuppressWarnings("serial")
+  private java.util.List<cloud.spawnery.agent.pb.MatchState> matches_;
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  @java.lang.Override
+  public java.util.List<cloud.spawnery.agent.pb.MatchState> getMatchesList() {
+    return matches_;
+  }
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  @java.lang.Override
+  public java.util.List<? extends cloud.spawnery.agent.pb.MatchStateOrBuilder> 
+      getMatchesOrBuilderList() {
+    return matches_;
+  }
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  @java.lang.Override
+  public int getMatchesCount() {
+    return matches_.size();
+  }
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.MatchState getMatches(int index) {
+    return matches_.get(index);
+  }
+  /**
+   * <pre>
+   * Every match that has not ended, as the servers last reported them, sorted
+   * by name, then id. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.MatchStateOrBuilder getMatchesOrBuilder(
+      int index) {
+    return matches_.get(index);
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -370,6 +437,9 @@ private static final long serialVersionUID = 0L;
     }
     for (int i = 0; i < proxies_.size(); i++) {
       output.writeMessage(5, proxies_.get(i));
+    }
+    for (int i = 0; i < matches_.size(); i++) {
+      output.writeMessage(6, matches_.get(i));
     }
     getUnknownFields().writeTo(output);
   }
@@ -414,6 +484,15 @@ private static final long serialVersionUID = 0L;
           }
           size += 1 * count;
         }
+
+        {
+          final int count = matches_.size();
+          for (int i = 0; i < count; i++) {
+            size += com.google.protobuf.CodedOutputStream
+              .computeMessageSizeNoTag(matches_.get(i));
+          }
+          size += 1 * count;
+        }
     return size;
   }
   @java.lang.Override
@@ -448,6 +527,8 @@ private static final long serialVersionUID = 0L;
         .equals(other.getFeedFormat())) return false;
     if (!getProxiesList()
         .equals(other.getProxiesList())) return false;
+    if (!getMatchesList()
+        .equals(other.getMatchesList())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -476,6 +557,10 @@ private static final long serialVersionUID = 0L;
     if (getProxiesCount() > 0) {
       hash = (37 * hash) + PROXIES_FIELD_NUMBER;
       hash = (53 * hash) + getProxiesList().hashCode();
+    }
+    if (getMatchesCount() > 0) {
+      hash = (37 * hash) + MATCHES_FIELD_NUMBER;
+      hash = (53 * hash) + getMatchesList().hashCode();
     }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
@@ -648,6 +733,13 @@ private static final long serialVersionUID = 0L;
         proxiesBuilder_.clear();
       }
       bitField0_ = (bitField0_ & ~0x00000010);
+      if (matchesBuilder_ == null) {
+        matches_ = java.util.Collections.emptyList();
+      } else {
+        matches_ = null;
+        matchesBuilder_.clear();
+      }
+      bitField0_ = (bitField0_ & ~0x00000020);
       return this;
     }
 
@@ -716,6 +808,15 @@ private static final long serialVersionUID = 0L;
         result.proxies_ = proxies_;
       } else {
         result.proxies_ = proxiesBuilder_.build();
+      }
+      if (matchesBuilder_ == null) {
+        if (((bitField0_ & 0x00000020) != 0)) {
+          matches_ = java.util.Collections.unmodifiableList(matches_);
+          bitField0_ = (bitField0_ & ~0x00000020);
+        }
+        result.matches_ = matches_;
+      } else {
+        result.matches_ = matchesBuilder_.build();
       }
     }
 
@@ -847,6 +948,32 @@ private static final long serialVersionUID = 0L;
           }
         }
       }
+      if (matchesBuilder_ == null) {
+        if (!other.matches_.isEmpty()) {
+          if (matches_.isEmpty()) {
+            matches_ = other.matches_;
+            bitField0_ = (bitField0_ & ~0x00000020);
+          } else {
+            ensureMatchesIsMutable();
+            matches_.addAll(other.matches_);
+          }
+          onChanged();
+        }
+      } else {
+        if (!other.matches_.isEmpty()) {
+          if (matchesBuilder_.isEmpty()) {
+            matchesBuilder_.dispose();
+            matchesBuilder_ = null;
+            matches_ = other.matches_;
+            bitField0_ = (bitField0_ & ~0x00000020);
+            matchesBuilder_ = 
+              com.google.protobuf.GeneratedMessage.alwaysUseFieldBuilders ?
+                 internalGetMatchesFieldBuilder() : null;
+          } else {
+            matchesBuilder_.addAllMessages(other.matches_);
+          }
+        }
+      }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
       return this;
@@ -930,6 +1057,19 @@ private static final long serialVersionUID = 0L;
               }
               break;
             } // case 42
+            case 50: {
+              cloud.spawnery.agent.pb.MatchState m =
+                  input.readMessage(
+                      cloud.spawnery.agent.pb.MatchState.parser(),
+                      extensionRegistry);
+              if (matchesBuilder_ == null) {
+                ensureMatchesIsMutable();
+                matches_.add(m);
+              } else {
+                matchesBuilder_.addMessage(m);
+              }
+              break;
+            } // case 50
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2236,6 +2376,336 @@ private static final long serialVersionUID = 0L;
         proxies_ = null;
       }
       return proxiesBuilder_;
+    }
+
+    private java.util.List<cloud.spawnery.agent.pb.MatchState> matches_ =
+      java.util.Collections.emptyList();
+    private void ensureMatchesIsMutable() {
+      if (!((bitField0_ & 0x00000020) != 0)) {
+        matches_ = new java.util.ArrayList<cloud.spawnery.agent.pb.MatchState>(matches_);
+        bitField0_ |= 0x00000020;
+       }
+    }
+
+    private com.google.protobuf.RepeatedFieldBuilder<
+        cloud.spawnery.agent.pb.MatchState, cloud.spawnery.agent.pb.MatchState.Builder, cloud.spawnery.agent.pb.MatchStateOrBuilder> matchesBuilder_;
+
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public java.util.List<cloud.spawnery.agent.pb.MatchState> getMatchesList() {
+      if (matchesBuilder_ == null) {
+        return java.util.Collections.unmodifiableList(matches_);
+      } else {
+        return matchesBuilder_.getMessageList();
+      }
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public int getMatchesCount() {
+      if (matchesBuilder_ == null) {
+        return matches_.size();
+      } else {
+        return matchesBuilder_.getCount();
+      }
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public cloud.spawnery.agent.pb.MatchState getMatches(int index) {
+      if (matchesBuilder_ == null) {
+        return matches_.get(index);
+      } else {
+        return matchesBuilder_.getMessage(index);
+      }
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public Builder setMatches(
+        int index, cloud.spawnery.agent.pb.MatchState value) {
+      if (matchesBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureMatchesIsMutable();
+        matches_.set(index, value);
+        onChanged();
+      } else {
+        matchesBuilder_.setMessage(index, value);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public Builder setMatches(
+        int index, cloud.spawnery.agent.pb.MatchState.Builder builderForValue) {
+      if (matchesBuilder_ == null) {
+        ensureMatchesIsMutable();
+        matches_.set(index, builderForValue.build());
+        onChanged();
+      } else {
+        matchesBuilder_.setMessage(index, builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public Builder addMatches(cloud.spawnery.agent.pb.MatchState value) {
+      if (matchesBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureMatchesIsMutable();
+        matches_.add(value);
+        onChanged();
+      } else {
+        matchesBuilder_.addMessage(value);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public Builder addMatches(
+        int index, cloud.spawnery.agent.pb.MatchState value) {
+      if (matchesBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureMatchesIsMutable();
+        matches_.add(index, value);
+        onChanged();
+      } else {
+        matchesBuilder_.addMessage(index, value);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public Builder addMatches(
+        cloud.spawnery.agent.pb.MatchState.Builder builderForValue) {
+      if (matchesBuilder_ == null) {
+        ensureMatchesIsMutable();
+        matches_.add(builderForValue.build());
+        onChanged();
+      } else {
+        matchesBuilder_.addMessage(builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public Builder addMatches(
+        int index, cloud.spawnery.agent.pb.MatchState.Builder builderForValue) {
+      if (matchesBuilder_ == null) {
+        ensureMatchesIsMutable();
+        matches_.add(index, builderForValue.build());
+        onChanged();
+      } else {
+        matchesBuilder_.addMessage(index, builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public Builder addAllMatches(
+        java.lang.Iterable<? extends cloud.spawnery.agent.pb.MatchState> values) {
+      if (matchesBuilder_ == null) {
+        ensureMatchesIsMutable();
+        com.google.protobuf.AbstractMessageLite.Builder.addAll(
+            values, matches_);
+        onChanged();
+      } else {
+        matchesBuilder_.addAllMessages(values);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public Builder clearMatches() {
+      if (matchesBuilder_ == null) {
+        matches_ = java.util.Collections.emptyList();
+        bitField0_ = (bitField0_ & ~0x00000020);
+        onChanged();
+      } else {
+        matchesBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public Builder removeMatches(int index) {
+      if (matchesBuilder_ == null) {
+        ensureMatchesIsMutable();
+        matches_.remove(index);
+        onChanged();
+      } else {
+        matchesBuilder_.remove(index);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public cloud.spawnery.agent.pb.MatchState.Builder getMatchesBuilder(
+        int index) {
+      return internalGetMatchesFieldBuilder().getBuilder(index);
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public cloud.spawnery.agent.pb.MatchStateOrBuilder getMatchesOrBuilder(
+        int index) {
+      if (matchesBuilder_ == null) {
+        return matches_.get(index);  } else {
+        return matchesBuilder_.getMessageOrBuilder(index);
+      }
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public java.util.List<? extends cloud.spawnery.agent.pb.MatchStateOrBuilder> 
+         getMatchesOrBuilderList() {
+      if (matchesBuilder_ != null) {
+        return matchesBuilder_.getMessageOrBuilderList();
+      } else {
+        return java.util.Collections.unmodifiableList(matches_);
+      }
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public cloud.spawnery.agent.pb.MatchState.Builder addMatchesBuilder() {
+      return internalGetMatchesFieldBuilder().addBuilder(
+          cloud.spawnery.agent.pb.MatchState.getDefaultInstance());
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public cloud.spawnery.agent.pb.MatchState.Builder addMatchesBuilder(
+        int index) {
+      return internalGetMatchesFieldBuilder().addBuilder(
+          index, cloud.spawnery.agent.pb.MatchState.getDefaultInstance());
+    }
+    /**
+     * <pre>
+     * Every match that has not ended, as the servers last reported them, sorted
+     * by name, then id. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.MatchState matches = 6;</code>
+     */
+    public java.util.List<cloud.spawnery.agent.pb.MatchState.Builder> 
+         getMatchesBuilderList() {
+      return internalGetMatchesFieldBuilder().getBuilderList();
+    }
+    private com.google.protobuf.RepeatedFieldBuilder<
+        cloud.spawnery.agent.pb.MatchState, cloud.spawnery.agent.pb.MatchState.Builder, cloud.spawnery.agent.pb.MatchStateOrBuilder> 
+        internalGetMatchesFieldBuilder() {
+      if (matchesBuilder_ == null) {
+        matchesBuilder_ = new com.google.protobuf.RepeatedFieldBuilder<
+            cloud.spawnery.agent.pb.MatchState, cloud.spawnery.agent.pb.MatchState.Builder, cloud.spawnery.agent.pb.MatchStateOrBuilder>(
+                matches_,
+                ((bitField0_ & 0x00000020) != 0),
+                getParentForChildren(),
+                isClean());
+        matches_ = null;
+      }
+      return matchesBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.NetworkState)
