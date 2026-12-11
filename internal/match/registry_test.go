@@ -19,6 +19,7 @@ package match
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -228,7 +229,7 @@ func TestAnUnchangedReportIsNotAChange(t *testing.T) {
 	second := reported("id-2", "tower", 1)
 	report := Report{Games: []string{"skyduel", "tower"}, Matches: []Match{first, second}}
 	changed := func(podUID string, rep Report) bool {
-		_, changed := r.Report(ns, podUID, "arena-a", rep)
+		_, _, changed := r.Report(ns, podUID, "arena-a", rep)
 		return changed
 	}
 
@@ -277,7 +278,7 @@ func TestAStateChangeIsAChange(t *testing.T) {
 		next := base()
 		change(&next)
 
-		if _, changed := r.Report(ns, "uid-a", "arena-a", next); !changed {
+		if _, _, changed := r.Report(ns, "uid-a", "arena-a", next); !changed {
 			t.Errorf("%s: no change", name)
 		}
 	}
@@ -317,10 +318,14 @@ func TestAnIdAnotherPodHoldsIsDropped(t *testing.T) {
 	r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{reported("id-b", "tower", 1)}})
 
 	stolen := reported(m.ID, "skyduel", 7)
-	revoked, _ := r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{stolen, reported("id-b", "tower", 1)}})
+	revoked, heldElsewhere, _ := r.Report(ns, "uid-b", "arena-b",
+		Report{Matches: []Match{stolen, reported("id-b", "tower", 1)}})
 
 	if len(revoked) != 0 {
 		t.Errorf("revoked = %v, want nothing", revoked)
+	}
+	if want := map[string]string{m.ID: "arena-a"}; !maps.Equal(heldElsewhere, want) {
+		t.Errorf("held elsewhere = %v, want %v", heldElsewhere, want)
 	}
 	got, ok := r.Find(ns, m.ID)
 	if !ok || got.PodUID != "uid-a" || got.Number != 1 {
@@ -341,7 +346,7 @@ func TestARevokedIdIsHandedBackAndNotStored(t *testing.T) {
 
 	report := Report{Matches: []Match{m, reported("id-kept", "skyduel", 2)}}
 	clock.Advance(RevokedFor - time.Second)
-	if got, _ := r.Report(ns, "uid-a", "arena-a", report); !slices.Equal(got, []string{m.ID}) {
+	if got, _, _ := r.Report(ns, "uid-a", "arena-a", report); !slices.Equal(got, []string{m.ID}) {
 		t.Errorf("revoked = %v, want [%s]", got, m.ID)
 	}
 	if _, ok := r.Find(ns, m.ID); ok {
@@ -352,7 +357,7 @@ func TestARevokedIdIsHandedBackAndNotStored(t *testing.T) {
 	}
 
 	clock.Advance(time.Second)
-	if got, _ := r.Report(ns, "uid-a", "arena-a", report); len(got) != 0 {
+	if got, _, _ := r.Report(ns, "uid-a", "arena-a", report); len(got) != 0 {
 		t.Errorf("revoked after RevokedFor = %v, want nothing", got)
 	}
 	if _, ok := r.Find(ns, m.ID); !ok {

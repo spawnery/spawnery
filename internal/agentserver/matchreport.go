@@ -42,6 +42,12 @@ const (
 	// report is not held to the group's current value: an edit rolls no pod, and
 	// a server above a lowered one still has to be heard.
 	maxMatchesPerServer = 256
+
+	// matchReportMaxAttributeBytes bounds the attribute keys and values of all
+	// matches of one report. They go into every NetworkState of the namespace,
+	// and a namespace's picture has to stay far below the 4 MiB an agent takes
+	// in one message; 256 matches at the per-match bounds would be 1.3 MB.
+	matchReportMaxAttributeBytes = 64 << 10
 )
 
 // Lower case only: that is how the operator mints a match id, and the registry
@@ -65,20 +71,23 @@ func (s *Server) recordMatchReport(
 	if s.opts.Matches == nil {
 		return
 	}
-	report, err := s.admitMatchReport(ctx, id, rep)
+	report, foreign, err := s.admitMatchReport(ctx, id, rep)
 	if err != nil {
 		RejectedReports.WithLabelValues(string(agent.RoleServer)).Inc()
 		logger.V(1).Info("discarded a match report", "reason", err.Error())
 		return
 	}
-	toEnd, changed := s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, report)
+	toEnd, heldElsewhere, changed := s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, report)
 	// The sweep forgets the agent before its matches, so a sweep that ran since
 	// admitMatchReport looked shows here.
 	if !s.opts.Agents.Lookup(id.PodUID).Known {
 		s.opts.Matches.Forget(id.PodUID)
 		return
 	}
-	for _, ended := range toEnd {
+	for matchID, holder := range heldElsewhere {
+		logger.V(1).Info("left out a reported match another pod holds", "match", matchID, "holder", holder)
+	}
+	for _, ended := range slices.Concat(foreign, toEnd) {
 		s.opts.Servers.Send(id.PodUID, &agentpb.OperatorToServer{
 			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: ended}},
 		})
@@ -92,72 +101,82 @@ func (s *Server) admitMatchReport(
 	ctx context.Context,
 	id grpcauth.Identity,
 	rep *agentpb.MatchReport,
-) (match.Report, error) {
+) (match.Report, []string, error) {
 	var groups spawneryv1alpha1.ServerGroupList
 	if err := s.opts.State.Reader.List(ctx, &groups, client.InNamespace(id.Namespace)); err != nil {
-		return match.Report{}, fmt.Errorf("list server groups: %w", err)
+		return match.Report{}, nil, fmt.Errorf("list server groups: %w", err)
 	}
-	own := slices.IndexFunc(groups.Items, func(g spawneryv1alpha1.ServerGroup) bool { return g.Name == id.Group })
-	if own < 0 {
-		return match.Report{}, fmt.Errorf("no server group %q", id.Group)
+	var group *spawneryv1alpha1.ServerGroup
+	if own := slices.IndexFunc(groups.Items, func(g spawneryv1alpha1.ServerGroup) bool {
+		return g.Name == id.Group
+	}); own >= 0 {
+		group = &groups.Items[own]
 	}
-	report, err := matchReportFrom(rep, &groups.Items[own], match.Owners(groups.Items))
+	report, foreign, err := matchReportFrom(rep, group, match.Owners(groups.Items))
 	if err != nil {
-		return match.Report{}, err
+		return match.Report{}, nil, err
 	}
 	// The orphan sweep forgets a pod once. A report taken from a stream that
 	// outlived its pod would stay in the registry for good.
 	if !s.opts.Agents.Lookup(id.PodUID).Connected {
-		return match.Report{}, errors.New("no live stream for this pod")
+		return match.Report{}, nil, errors.New("no live stream for this pod")
 	}
-	return report, nil
+	return report, foreign, nil
 }
 
-// matchReportFrom checks a report against the sender's group. A malformed one
-// is an error as a whole; a game the group does not own, and its matches, are
-// left out.
+// matchReportFrom checks a report against the sender's group, nil if it has
+// none. A malformed one is an error as a whole. A game the group does not own
+// is left out, and the ids of its matches are returned in foreign.
 func matchReportFrom(
 	rep *agentpb.MatchReport,
 	group *spawneryv1alpha1.ServerGroup,
 	owned map[string]string,
-) (match.Report, error) {
-	if !group.HostsMatches() {
-		return match.Report{}, nil
-	}
+) (report match.Report, foreign []string, err error) {
 	if n := len(rep.GetMatches()); n > maxMatchesPerServer {
-		return match.Report{}, fmt.Errorf("%d matches, a server carries at most %d", n, maxMatchesPerServer)
+		return match.Report{}, nil, fmt.Errorf("%d matches, a server carries at most %d", n, maxMatchesPerServer)
 	}
 	if n := len(rep.GetGames()); n > matchReportMaxGames {
-		return match.Report{}, fmt.Errorf("%d games, the operator takes at most %d", n, matchReportMaxGames)
+		return match.Report{}, nil, fmt.Errorf("%d games, the operator takes at most %d", n, matchReportMaxGames)
+	}
+	owns := func(game string) bool {
+		return group != nil && group.HostsMatches() && owned[game] == group.Name
 	}
 
 	var out match.Report
 	for _, game := range rep.GetGames() {
-		if owned[game] == group.Name {
+		if owns(game) {
 			out.Games = append(out.Games, game)
 		}
 	}
 	seen := make(map[string]bool, len(rep.GetMatches()))
+	attributeBytes := 0
 	for _, m := range rep.GetMatches() {
 		state, live := reportedStates[m.GetState()]
 		switch {
 		case !matchID.MatchString(m.GetId()):
-			return match.Report{}, errors.New("a match id is not a UUID")
+			return match.Report{}, nil, errors.New("a match id is not a UUID")
 		case seen[m.GetId()]:
-			return match.Report{}, fmt.Errorf("match %s is listed twice", m.GetId())
+			return match.Report{}, nil, fmt.Errorf("match %s is listed twice", m.GetId())
 		case m.GetNumber() < 1:
-			return match.Report{}, fmt.Errorf("match %s has number %d", m.GetId(), m.GetNumber())
+			return match.Report{}, nil, fmt.Errorf("match %s has number %d", m.GetId(), m.GetNumber())
 		case !live:
-			return match.Report{}, fmt.Errorf("match %s is in state %s", m.GetId(), m.GetState())
+			return match.Report{}, nil, fmt.Errorf("match %s is in state %s", m.GetId(), m.GetState())
 		case m.GetMaxPlayers() < 1:
-			return match.Report{}, fmt.Errorf("match %s has max_players %d", m.GetId(), m.GetMaxPlayers())
+			return match.Report{}, nil, fmt.Errorf("match %s has max_players %d", m.GetId(), m.GetMaxPlayers())
 		}
 		if message, ok := attributesRefusal("match", m.GetAttributes()); !ok {
-			return match.Report{}, errors.New(message)
+			return match.Report{}, nil, errors.New(message)
+		}
+		for key, value := range m.GetAttributes() {
+			attributeBytes += len(key) + len(value)
+		}
+		if attributeBytes > matchReportMaxAttributeBytes {
+			return match.Report{}, nil, fmt.Errorf("the match attributes exceed %d bytes", matchReportMaxAttributeBytes)
 		}
 		seen[m.GetId()] = true
 
-		if owned[m.GetGame()] != group.Name {
+		if !owns(m.GetGame()) {
+			foreign = append(foreign, m.GetId())
 			continue
 		}
 		out.Matches = append(out.Matches, match.Match{
@@ -169,5 +188,5 @@ func matchReportFrom(
 			MaxPlayers: m.GetMaxPlayers(),
 		})
 	}
-	return out, nil
+	return out, foreign, nil
 }

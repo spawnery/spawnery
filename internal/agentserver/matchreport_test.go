@@ -28,6 +28,7 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
@@ -79,7 +80,7 @@ func numberedMatches(n int) []*agentpb.ReportedMatch {
 // than the group now allows.
 func TestAReportAboveALoweredPerServerIsStillTaken(t *testing.T) {
 	for _, n := range []int{3, maxMatchesPerServer} {
-		got, err := matchReportFrom(&agentpb.MatchReport{Matches: numberedMatches(n)},
+		got, _, err := matchReportFrom(&agentpb.MatchReport{Matches: numberedMatches(n)},
 			matchHost("duels", 1, "skyduel"), map[string]string{"skyduel": "duels"})
 		if err != nil {
 			t.Fatalf("%d matches: %v", n, err)
@@ -187,14 +188,53 @@ func TestAMalformedMatchReportIsDiscarded(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := matchReportFrom(c.report, group, owned)
+			got, foreign, err := matchReportFrom(c.report, group, owned)
 			if err == nil || !strings.Contains(err.Error(), c.says) {
 				t.Fatalf("err = %v, want one mentioning %q", err, c.says)
 			}
-			if !reflect.DeepEqual(got, match.Report{}) {
-				t.Errorf("report = %+v, want nothing of it", got)
+			if !reflect.DeepEqual(got, match.Report{}) || foreign != nil {
+				t.Errorf("report = %+v, foreign = %v, want nothing of it", got, foreign)
 			}
 		})
+	}
+}
+
+// Keys of the longest length and values of at most the longest, n bytes in all;
+// n must be a multiple of 64.
+func attributesOfBytes(n int) map[string]string {
+	out := map[string]string{}
+	for i := 0; n > 0; i++ {
+		key := fmt.Sprintf("%0*d", AnnounceMaxKeyLength, i)
+		value := strings.Repeat("v", min(n-len(key), AnnounceMaxValueLength))
+		out[key] = value
+		n -= len(key) + len(value)
+	}
+	return out
+}
+
+func TestTheAttributesOfAReportHaveAByteBudget(t *testing.T) {
+	const perMatch = 4096
+	full := func(extra bool) *agentpb.MatchReport {
+		matches := numberedMatches(matchReportMaxAttributeBytes/perMatch + 1)
+		for i, m := range matches {
+			m.Attributes = attributesOfBytes(min(perMatch, matchReportMaxAttributeBytes-i*perMatch))
+		}
+		if extra {
+			matches[0].Attributes["x"] = ""
+		}
+		return &agentpb.MatchReport{Games: []string{"skyduel"}, Matches: matches}
+	}
+	group, owned := matchHost("duels", 4, "skyduel"), map[string]string{"skyduel": "duels"}
+
+	if _, _, err := matchReportFrom(full(false), group, owned); err != nil {
+		t.Fatalf("a report exactly at the budget: %v", err)
+	}
+	got, _, err := matchReportFrom(full(true), group, owned)
+	if err == nil || !strings.Contains(err.Error(), "bytes") {
+		t.Fatalf("err = %v, want a refusal naming the bytes", err)
+	}
+	if !reflect.DeepEqual(got, match.Report{}) {
+		t.Errorf("report = %+v, want nothing of it", got)
 	}
 }
 
@@ -208,7 +248,7 @@ func TestAMatchReportIsTranslatedWhole(t *testing.T) {
 		},
 	}
 
-	got, err := matchReportFrom(rep, matchHost("duels", 2, "skyduel"), map[string]string{"skyduel": "duels"})
+	got, _, err := matchReportFrom(rep, matchHost("duels", 2, "skyduel"), map[string]string{"skyduel": "duels"})
 	if err != nil {
 		t.Fatalf("matchReportFrom: %v", err)
 	}
@@ -236,7 +276,7 @@ func TestAForeignGameIsDroppedFromAReport(t *testing.T) {
 	}
 	owned := map[string]string{"skyduel": "duels", "tower": "towers"}
 
-	got, err := matchReportFrom(rep, matchHost("duels", 4, "skyduel", "tower"), owned)
+	got, foreign, err := matchReportFrom(rep, matchHost("duels", 4, "skyduel", "tower"), owned)
 	if err != nil {
 		t.Fatalf("matchReportFrom: %v", err)
 	}
@@ -246,6 +286,9 @@ func TestAForeignGameIsDroppedFromAReport(t *testing.T) {
 	}
 	if len(got.Matches) != 1 || got.Matches[0].ID != matchTwo {
 		t.Errorf("matches = %+v, want only the skyduel one", got.Matches)
+	}
+	if !reflect.DeepEqual(foreign, []string{matchOne}) {
+		t.Errorf("foreign = %v, want the tower match", foreign)
 	}
 }
 
@@ -260,14 +303,17 @@ func TestAGroupWithoutMatchesReportsNothing(t *testing.T) {
 		Matches: []*agentpb.ReportedMatch{reportedMatch(matchOne, "skyduel")},
 	}
 	for name, group := range map[string]*spawneryv1alpha1.ServerGroup{
-		"no spec.matches": plain, "not ephemeral": persistent,
+		"no spec.matches": plain, "not ephemeral": persistent, "no group": nil,
 	} {
-		got, err := matchReportFrom(rep, group, map[string]string{"skyduel": "duels"})
+		got, foreign, err := matchReportFrom(rep, group, map[string]string{"skyduel": "duels"})
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if !reflect.DeepEqual(got, match.Report{}) {
 			t.Errorf("%s: report = %+v, want an empty one", name, got)
+		}
+		if !reflect.DeepEqual(foreign, []string{matchOne}) {
+			t.Errorf("%s: foreign = %v, want the reported match", name, foreign)
 		}
 	}
 }
@@ -284,14 +330,126 @@ func (r *orderRecorder) Send(podUID string, msg *agentpb.OperatorToServer) bool 
 
 func matchFixture(t *testing.T) (*Server, *match.Registry, *orderRecorder) {
 	t.Helper()
-	s, _, _ := commandFixture(t, matchHost("duels", 4, "skyduel"))
+	s, _, registry, orders := matchFixtureWith(t, matchHost("duels", 4, "skyduel"))
+	return s, registry, orders
+}
+
+func matchFixtureWith(t *testing.T, objects ...client.Object) (*Server, client.Client, *match.Registry, *orderRecorder) {
+	t.Helper()
+	s, c, _ := commandFixture(t, objects...)
 	registry := match.New(func() time.Time { return commandNow })
 	orders := &orderRecorder{orders: map[string][]*agentpb.OperatorToServer{}}
 	s.opts.Matches = registry
 	s.opts.Servers = orders
 	s.opts.Agents = agent.New(time.Now, time.Second)
 	s.opts.Agents.Connect(matchCaller.PodUID, agent.RoleServer)
-	return s, registry, orders
+	return s, c, registry, orders
+}
+
+func endedWithoutOrder(t *testing.T, sent []*agentpb.OperatorToServer, ids ...string) {
+	t.Helper()
+	var got []string
+	for _, msg := range sent {
+		end := msg.GetEndMatch()
+		if end == nil || end.GetId() != 0 {
+			t.Fatalf("orders = %v, want only EndMatch with id 0", sent)
+		}
+		got = append(got, end.GetMatchId())
+	}
+	if !reflect.DeepEqual(got, ids) {
+		t.Errorf("ended %v, want %v", got, ids)
+	}
+}
+
+// The server keeps running a match the operator stops listing, so it is told
+// to end it, the way spec.matches says a game that is not the group's is.
+func TestAMatchOfAGameTheGroupNoLongerOwnsIsOrderedToEnd(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, c client.Client){
+		"the game is removed": func(t *testing.T, c client.Client) {
+			editGroup(t, c, func(g *spawneryv1alpha1.ServerGroup) {
+				g.Spec.Matches.Games = matchHost("duels", 4, "tower").Spec.Matches.Games
+			})
+		},
+		"spec.matches is removed": func(t *testing.T, c client.Client) {
+			editGroup(t, c, func(g *spawneryv1alpha1.ServerGroup) { g.Spec.Matches = nil })
+		},
+		"an older group takes the game": func(t *testing.T, c client.Client) {
+			older := matchHost("towers", 4, "skyduel")
+			older.CreationTimestamp = metav1.NewTime(commandNow.Add(-time.Hour))
+			if err := c.Create(context.Background(), older); err != nil {
+				t.Fatalf("create the older group: %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			duels := matchHost("duels", 4, "skyduel")
+			duels.CreationTimestamp = metav1.NewTime(commandNow)
+			s, c, registry, orders := matchFixtureWith(t, duels)
+			sendReport(s, matchCaller, reportedMatch(matchOne, "skyduel"))
+			if len(registry.Matches("ns")) != 1 {
+				t.Fatalf("matches = %+v, want the reported one held", registry.Matches("ns"))
+			}
+
+			change(t, c)
+			sendReport(s, matchCaller, reportedMatch(matchOne, "skyduel"))
+
+			endedWithoutOrder(t, orders.orders["pod-a"], matchOne)
+			if held := registry.Matches("ns"); len(held) != 0 {
+				t.Errorf("matches = %+v, want none", held)
+			}
+		})
+	}
+}
+
+func editGroup(t *testing.T, c client.Client, edit func(*spawneryv1alpha1.ServerGroup)) {
+	t.Helper()
+	var g spawneryv1alpha1.ServerGroup
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: "duels"}, &g); err != nil {
+		t.Fatalf("get duels: %v", err)
+	}
+	edit(&g)
+	if err := c.Update(context.Background(), &g); err != nil {
+		t.Fatalf("update duels: %v", err)
+	}
+}
+
+// Discarding the report would leave the pod's last picture standing until the
+// sweep, with matches it may have ended long ago.
+func TestAPodWithoutAGroupHostsNothing(t *testing.T) {
+	groupless := matchCaller
+	groupless.Group = ""
+	for name, c := range map[string]struct {
+		caller grpcauth.Identity
+		remove bool
+	}{
+		"its group is gone": {matchCaller, true},
+		"it has no group":   {groupless, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, cl, registry, orders := matchFixtureWith(t, matchHost("duels", 4, "skyduel"))
+			sendReport(s, matchCaller, reportedMatch(matchOne, "skyduel"))
+			if c.remove {
+				if err := cl.Delete(context.Background(), matchHost("duels", 4)); err != nil {
+					t.Fatalf("delete duels: %v", err)
+				}
+			}
+			rejected := RejectedReports.WithLabelValues(string(agent.RoleServer))
+			before := testutil.ToFloat64(rejected)
+
+			sendReport(s, c.caller, reportedMatch(matchOne, "skyduel"))
+
+			if got := testutil.ToFloat64(rejected) - before; got != 0 {
+				t.Errorf("rejected reports rose by %v, want 0", got)
+			}
+			if !registry.Reported("pod-a") || registry.Hosts("pod-a", "skyduel") {
+				t.Error("the pod's report was not stored as hosting nothing")
+			}
+			if held := registry.Matches("ns"); len(held) != 0 {
+				t.Errorf("matches = %+v, want none", held)
+			}
+			endedWithoutOrder(t, orders.orders["pod-a"], matchOne)
+		})
+	}
 }
 
 func sendReport(s *Server, id grpcauth.Identity, matches ...*agentpb.ReportedMatch) *agentpb.OperatorToServer {
@@ -340,36 +498,20 @@ func TestARevokedMatchIsOrderedToEnd(t *testing.T) {
 }
 
 func TestADiscardedMatchReportIsCountedAndChangesNothing(t *testing.T) {
-	groupless, strayed := matchCaller, matchCaller
-	groupless.Group = ""
-	strayed.Group = "gone"
-	malformed := reportedMatch("nope", "skyduel")
+	s, registry, _ := matchFixture(t)
+	sendReport(s, matchCaller, reportedMatch(matchOne, "skyduel"))
+	rejected := RejectedReports.WithLabelValues(string(agent.RoleServer))
+	before := testutil.ToFloat64(rejected)
 
-	for name, c := range map[string]struct {
-		caller grpcauth.Identity
-		match  *agentpb.ReportedMatch
-	}{
-		"malformed":            {matchCaller, malformed},
-		"a pod with no group":  {groupless, reportedMatch(matchTwo, "skyduel")},
-		"a group that is gone": {strayed, reportedMatch(matchTwo, "skyduel")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			s, registry, _ := matchFixture(t)
-			sendReport(s, matchCaller, reportedMatch(matchOne, "skyduel"))
-			rejected := RejectedReports.WithLabelValues(string(agent.RoleServer))
-			before := testutil.ToFloat64(rejected)
+	if got := sendReport(s, matchCaller, reportedMatch("nope", "skyduel")); got != nil {
+		t.Errorf("answer = %v, want none", got)
+	}
 
-			if got := sendReport(s, c.caller, c.match); got != nil {
-				t.Errorf("answer = %v, want none", got)
-			}
-
-			if got := testutil.ToFloat64(rejected) - before; got != 1 {
-				t.Errorf("rejected reports rose by %v, want 1", got)
-			}
-			if held := registry.Matches("ns"); len(held) != 1 || held[0].ID != matchOne {
-				t.Errorf("matches = %+v, want the earlier report to stand", held)
-			}
-		})
+	if got := testutil.ToFloat64(rejected) - before; got != 1 {
+		t.Errorf("rejected reports rose by %v, want 1", got)
+	}
+	if held := registry.Matches("ns"); len(held) != 1 || held[0].ID != matchOne {
+		t.Errorf("matches = %+v, want the earlier report to stand", held)
 	}
 }
 

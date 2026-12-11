@@ -180,10 +180,13 @@ func (r *Registry) Revoke(id string) {
 
 // Report replaces what a pod hosts and runs. Namespace, server and pod UID of
 // every match are taken from the arguments, never from the report; the rest is
-// stored as it comes, so validate it first. An id another pod holds is dropped.
-// The reported ids that are revoked are returned in toEnd and not stored.
-// changed says that the pod's matches or hosted games are not what they were.
-func (r *Registry) Report(namespace, podUID, server string, rep Report) (toEnd []string, changed bool) {
+// stored as it comes, so validate it first. An id another pod holds is dropped
+// and returned in heldElsewhere with that pod's server name. The reported ids
+// that are revoked are returned in toEnd and not stored. changed says that the
+// pod's matches or hosted games are not what they were.
+func (r *Registry) Report(
+	namespace, podUID, server string, rep Report,
+) (toEnd []string, heldElsewhere map[string]string, changed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -201,6 +204,10 @@ func (r *Registry) Report(namespace, podUID, server string, rep Report) (toEnd [
 		}
 		held, ok := r.matches[m.ID]
 		if ok && held.PodUID != podUID {
+			if heldElsewhere == nil {
+				heldElsewhere = make(map[string]string)
+			}
+			heldElsewhere[m.ID] = held.Server
 			continue
 		}
 		m.Namespace, m.Server, m.PodUID = namespace, server, podUID
@@ -208,7 +215,7 @@ func (r *Registry) Report(namespace, podUID, server string, rep Report) (toEnd [
 	}
 	changed = !maps.EqualFunc(matchesBefore, r.podMatches(podUID), Match.equals) ||
 		!slices.Equal(gameSet(gamesBefore), gameSet(rep.Games))
-	return toEnd, changed
+	return toEnd, heldElsewhere, changed
 }
 
 func (r *Registry) podMatches(podUID string) map[string]Match {

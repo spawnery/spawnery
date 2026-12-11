@@ -341,7 +341,7 @@ func TestASilentServerIsRevokedAndToldToEndTheMatch(t *testing.T) {
 	if end := sent[1].GetEndMatch(); end.GetMatchId() != silent || end.GetId() != 0 {
 		t.Errorf("end = %v, want match %s under order id 0", end, silent)
 	}
-	if toEnd, _ := rig.matches.Report("ns", "pod-a", "duels-a",
+	if toEnd, _, _ := rig.matches.Report("ns", "pod-a", "duels-a",
 		match.Report{Games: []string{"skyduel"}, Matches: []match.Match{runningMatch(silent, 1)}}); !reflect.DeepEqual(toEnd, []string{silent}) {
 		t.Errorf("a late report of the silent match was answered with %v, want it ended: its id is revoked", toEnd)
 	}
