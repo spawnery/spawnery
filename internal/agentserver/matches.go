@@ -19,6 +19,7 @@ package agentserver
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -168,9 +169,16 @@ func (s *Server) answerStartMatch(
 			}
 		}
 	}
-	if ceiling := ptr.Deref(game.MaxMatches, 0); ceiling > 0 && s.opts.Matches.Live(id.Namespace, game.Name) >= int(ceiling) {
+	limits := match.Limits{
+		PerServer:  int(group.Spec.Matches.PerServer),
+		MaxMatches: int(ptr.Deref(game.MaxMatches, 0)),
+	}
+	gameFull := func() *agentpb.CloudResponse {
 		return refuse(reqID, agentpb.RequestError_REFUSED,
-			fmt.Sprintf("that game has its maxMatches of %d live matches; one has to end first", ceiling))
+			fmt.Sprintf("that game has its maxMatches of %d live matches; one has to end first", limits.MaxMatches))
+	}
+	if limits.MaxMatches > 0 && s.opts.Matches.Live(id.Namespace, game.Name) >= limits.MaxMatches {
+		return gameFull()
 	}
 
 	var cands []placeCandidate
@@ -180,7 +188,7 @@ func (s *Server) answerStartMatch(
 			!s.opts.Matches.Hosts(pod, game.Name) {
 			continue
 		}
-		if n := s.opts.Matches.OnPod(pod); n < int(group.Spec.Matches.PerServer) {
+		if n := s.opts.Matches.OnPod(pod); n < limits.PerServer {
 			cands = append(cands, placeCandidate{Name: srv.GetName(), PodUID: pod, Number: srv.GetNumber(), Matches: n})
 		}
 	}
@@ -190,12 +198,16 @@ func (s *Server) answerStartMatch(
 				"the same request works once one is")
 	}
 
-	var minFreeHeap int64
+	order := matchOrder{namespace: id.Namespace, game: game, attributes: req.GetAttributes(), limits: limits}
 	if q := group.Spec.Matches.MinFreeHeap; q != nil {
-		minFreeHeap = q.Value()
+		order.minFreeHeap = q.Value()
 	}
 	for _, c := range placementOrder(cands) {
-		if m, ok := s.orderMatch(ctx, logger, id.Namespace, c, game, req.GetAttributes(), minFreeHeap); ok {
+		m, taken, err := s.orderMatch(ctx, logger, order, c)
+		if errors.Is(err, match.ErrGameFull) {
+			return gameFull()
+		}
+		if taken {
 			return &agentpb.CloudResponse{
 				Id: reqID,
 				Result: &agentpb.CloudResponse_StartMatch{StartMatch: &agentpb.StartMatchResult{
@@ -208,18 +220,32 @@ func (s *Server) answerStartMatch(
 		"no server of that game's group could take a match now; the same request may work in a moment")
 }
 
-// orderMatch reserves a match on one server and orders it there. ok means the
-// server took it.
+type matchOrder struct {
+	namespace   string
+	game        *spawneryv1alpha1.GameSpec
+	attributes  map[string]string
+	minFreeHeap int64
+	limits      match.Limits
+}
+
+// orderMatch reserves a match on one server and orders it there. taken means
+// the server took it; the only error is match.ErrGameFull, which ends the
+// request. The candidate list is seconds old by the second try, so the limits
+// are checked again by Reserve.
 func (s *Server) orderMatch(
 	ctx context.Context,
 	logger logr.Logger,
-	namespace string,
+	o matchOrder,
 	c placeCandidate,
-	game *spawneryv1alpha1.GameSpec,
-	attributes map[string]string,
-	minFreeHeap int64,
-) (match.Match, bool) {
-	m := s.opts.Matches.Reserve(namespace, c.PodUID, c.Name, game.Name, attributes, game.MaxPlayers)
+) (m match.Match, taken bool, err error) {
+	namespace, game := o.namespace, o.game
+	m, err = s.opts.Matches.Reserve(namespace, c.PodUID, c.Name, game.Name, o.attributes, game.MaxPlayers, o.limits)
+	switch {
+	case errors.Is(err, match.ErrServerFull):
+		return match.Match{}, false, nil
+	case err != nil:
+		return match.Match{}, false, err
+	}
 	s.matchesChanged(namespace)
 
 	orderID, answer, forget := s.matchOrders.open(c.PodUID)
@@ -235,14 +261,14 @@ func (s *Server) orderMatch(
 				MaxPlayers: m.MaxPlayers,
 			},
 			MaxSeconds:       game.LifetimeSeconds(),
-			MinFreeHeapBytes: minFreeHeap,
+			MinFreeHeapBytes: o.minFreeHeap,
 		}},
 	})
 	if !sent {
 		forget()
 		s.opts.Matches.Release(m.ID)
 		s.matchesChanged(namespace)
-		return match.Match{}, false
+		return match.Match{}, false, nil
 	}
 
 	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
@@ -256,21 +282,20 @@ func (s *Server) orderMatch(
 			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: m.ID}},
 		})
 		logger.Info("a server did not answer a match order in time", "server", c.Name, "match", m.Name())
-		return match.Match{}, false
+		return match.Match{}, false, nil
 	case outcome.GetOk():
 		s.opts.Matches.Confirm(m.ID)
 		logger.V(1).Info("started a match", "server", c.Name, "match", m.Name())
-		return m, true
+		return m, true, nil
 	default:
 		s.opts.Matches.Release(m.ID)
 		s.matchesChanged(namespace)
 		logger.V(1).Info("a server refused a match", "server", c.Name, "refusal", outcome.GetRefusal().String(),
 			"message", clip(outcome.GetMessage(), matchOutcomeMaxMessage))
-		return match.Match{}, false
+		return match.Match{}, false, nil
 	}
 }
 
-// gameOwner is the group that owns the game, and the game's entry in it.
 func gameOwner(groups []spawneryv1alpha1.ServerGroup, name string) (*spawneryv1alpha1.ServerGroup, *spawneryv1alpha1.GameSpec) {
 	owner, ok := match.Owners(groups)[name]
 	if !ok {
@@ -322,6 +347,8 @@ func (s *Server) answerEndMatch(
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			fmt.Sprintf("that match's server did not answer within %s", wait))
 	case outcome.GetOk(), outcome.GetRefusal() == agentpb.MatchOutcome_UNKNOWN_MATCH:
+		s.opts.Matches.Release(m.ID)
+		s.matchesChanged(id.Namespace)
 		logger.V(1).Info("ended a match", "server", m.Server, "match", m.Name())
 		return &agentpb.CloudResponse{
 			Id:     reqID,

@@ -21,6 +21,7 @@ package match
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -98,14 +99,39 @@ func New(clock func() time.Time) *Registry {
 	}
 }
 
+// Limits bound a reservation; 0 is no bound.
+type Limits struct {
+	// PerServer bounds the matches on the pod.
+	PerServer int
+	// MaxMatches bounds the live matches of the game in the namespace.
+	MaxMatches int
+}
+
+var (
+	ErrGameFull   = errors.New("the game has as many live matches as it may")
+	ErrServerFull = errors.New("the server carries as many matches as it may")
+)
+
 // Reserve creates a match to be ordered from a server, with a new id and the
 // lowest number no match of that game in the namespace holds. It is Starting
 // and survives reports that lack it until Confirm; call Release or Revoke if
-// the server does not take it.
-func (r *Registry) Reserve(namespace, podUID, server, game string, attributes map[string]string, maxPlayers int32) Match {
+// the server does not take it. Limits are checked under the same lock, so two
+// reservations cannot both take the last place; ErrGameFull is checked first.
+func (r *Registry) Reserve(
+	namespace, podUID, server, game string,
+	attributes map[string]string,
+	maxPlayers int32,
+	limits Limits,
+) (Match, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if limits.MaxMatches > 0 && r.live(namespace, game) >= limits.MaxMatches {
+		return Match{}, ErrGameFull
+	}
+	if limits.PerServer > 0 && r.onPod(podUID) >= limits.PerServer {
+		return Match{}, ErrServerFull
+	}
 	m := Match{
 		ID:         string(uuid.NewUUID()),
 		Game:       game,
@@ -118,7 +144,7 @@ func (r *Registry) Reserve(namespace, podUID, server, game string, attributes ma
 		MaxPlayers: maxPlayers,
 	}
 	r.matches[m.ID] = record{Match: m, pending: true}
-	return m.clone()
+	return m.clone(), nil
 }
 
 // Confirm records that the server took the match: from now on a report without
@@ -237,6 +263,10 @@ func (r *Registry) OnPod(podUID string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	return r.onPod(podUID)
+}
+
+func (r *Registry) onPod(podUID string) int {
 	n := 0
 	for _, rec := range r.matches {
 		if rec.PodUID == podUID {
@@ -251,6 +281,10 @@ func (r *Registry) Live(namespace, game string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	return r.live(namespace, game)
+}
+
+func (r *Registry) live(namespace, game string) int {
 	n := 0
 	for _, rec := range r.matches {
 		if rec.Namespace == namespace && rec.Game == game {

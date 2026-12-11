@@ -38,6 +38,8 @@ import (
 	"github.com/spawnery/spawnery/internal/phase"
 )
 
+const matchThree = "33333333-3333-4333-8333-333333333333"
+
 func names(cands []placeCandidate) []string {
 	out := make([]string, len(cands))
 	for i, c := range cands {
@@ -348,6 +350,69 @@ func TestASilentServerIsRevokedAndToldToEndTheMatch(t *testing.T) {
 	}
 }
 
+func TestAStartSkipsAServerItCannotReach(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.host("pod-b", "duels-b")
+	rig.fan.live["pod-a"] = false
+	rig.answer(acceptStarts)
+
+	got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch()
+
+	if got.GetServer() != "duels-b" {
+		t.Fatalf("match = %v, want it on duels-b: duels-a has no session", got)
+	}
+	if held := rig.matches.Matches("ns"); len(held) != 2 || rig.matches.OnPod("pod-a") != 1 {
+		t.Errorf("matches = %+v, want duels-a's running one and the new one: the unsent reservation is released", held)
+	}
+	if rig.changed != 3 {
+		t.Errorf("the match picture was announced %d times, want three: two reservations and a release", rig.changed)
+	}
+}
+
+// The candidates are listed once, and a second try comes a whole wait later.
+func TestAServerFilledWhileAStartWaitsGetsNoOrder(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.host("pod-b", "duels-b")
+	rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if podUID == "pod-a" && msg.GetStartMatch() != nil {
+			rig.host("pod-b", "duels-b", runningMatch(matchTwo, 2), runningMatch(matchThree, 3))
+		}
+		return nil
+	})
+
+	refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", nil), agentpb.RequestError_UNAVAILABLE, "could take a match now")
+	if sent := rig.sentTo("pod-b"); len(sent) != 0 {
+		t.Errorf("orders to duels-b = %v, want none: it filled up while duels-a was asked", sent)
+	}
+	if got := rig.matches.OnPod("pod-b"); got != 2 {
+		t.Errorf("duels-b carries %d matches, want its perServer of 2", got)
+	}
+	if rig.changed != 2 {
+		t.Errorf("the match picture was announced %d times, want two: a reservation and its revocation", rig.changed)
+	}
+}
+
+func TestAGameFilledWhileAStartWaitsIsRefused(t *testing.T) {
+	group := skyduelGroup(4)
+	group.Spec.Matches.Games[0].MaxMatches = ptr.To[int32](2)
+	rig := newStartRig(t, group, matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.host("pod-b", "duels-b")
+	rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if podUID == "pod-a" && msg.GetStartMatch() != nil {
+			rig.host("pod-x", "duels-x", runningMatch(matchTwo, 2))
+		}
+		return nil
+	})
+
+	refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", nil), agentpb.RequestError_REFUSED, "maxMatches of 2")
+	if sent := rig.sentTo("pod-b"); len(sent) != 0 {
+		t.Errorf("orders to duels-b = %v, want none: the game reached maxMatches while duels-a was asked", sent)
+	}
+}
+
 func TestAStartNobodyTakesIsUnavailable(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
 	rig.host("pod-a", "duels-a")
@@ -538,12 +603,16 @@ func TestEndingAMatchReachesItsServer(t *testing.T) {
 
 			resp := askEndMatch(rig.s, serverCaller, matchOne)
 
-			if c.want == agentpb.RequestError_REASON_UNSPECIFIED {
+			ended := c.want == agentpb.RequestError_REASON_UNSPECIFIED
+			if ended {
 				if resp.GetEndMatch() == nil {
 					t.Errorf("answer = %v, want the match ended", resp.GetResult())
 				}
 			} else if resp.GetError().GetReason() != c.want {
 				t.Errorf("answer = %v, want %s", resp.GetResult(), c.want)
+			}
+			if _, held := rig.matches.Find("ns", matchOne); held == ended {
+				t.Errorf("the match is held = %v after the answer, want %v", held, !ended)
 			}
 			if !c.live {
 				return

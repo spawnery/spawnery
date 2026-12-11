@@ -17,7 +17,11 @@ limitations under the License.
 package match
 
 import (
+	"errors"
+	"fmt"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -38,6 +42,15 @@ func reported(id, game string, number int32) Match {
 	return Match{ID: id, Game: game, Number: number, State: Open, MaxPlayers: 8}
 }
 
+func mustReserve(t *testing.T, r *Registry, namespace, podUID, server, game string, attributes map[string]string) Match {
+	t.Helper()
+	m, err := r.Reserve(namespace, podUID, server, game, attributes, 8, Limits{})
+	if err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+	return m
+}
+
 func names(matches []Match) []string {
 	var out []string
 	for _, m := range matches {
@@ -49,13 +62,13 @@ func names(matches []Match) []string {
 func TestAReservedMatchIsStartingOnItsPod(t *testing.T) {
 	r, _ := newTestRegistry()
 
-	m := r.Reserve(ns, "uid-a", "arena-a", "skyduel", map[string]string{"map": "cliffs"}, 8)
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", map[string]string{"map": "cliffs"})
 
 	if m.ID == "" || m.Name() != "skyduel-1" || m.State != Starting || m.MaxPlayers != 8 ||
 		m.Namespace != ns || m.PodUID != "uid-a" || m.Server != "arena-a" || m.Attributes["map"] != "cliffs" {
 		t.Errorf("Reserve() = %+v", m)
 	}
-	if other := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8); other.ID == m.ID {
+	if other := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil); other.ID == m.ID {
 		t.Errorf("two reservations share the id %q", m.ID)
 	}
 	if got := r.OnPod("uid-a"); got != 2 {
@@ -69,10 +82,83 @@ func TestAReservedMatchIsStartingOnItsPod(t *testing.T) {
 	}
 }
 
+func TestAReservationStopsAtPerServer(t *testing.T) {
+	r, _ := newTestRegistry()
+	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("id-1", "skyduel", 1)}})
+	limits := Limits{PerServer: 2}
+
+	if _, err := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8, limits); err != nil {
+		t.Fatalf("the second match on arena-a: %v", err)
+	}
+	if _, err := r.Reserve(ns, "uid-a", "arena-a", "tower", nil, 8, limits); !errors.Is(err, ErrServerFull) {
+		t.Errorf("a third match on arena-a: err = %v, want ErrServerFull: the pending one counts", err)
+	}
+	if _, err := r.Reserve(ns, "uid-b", "arena-b", "skyduel", nil, 8, limits); err != nil {
+		t.Errorf("a match on arena-b: %v", err)
+	}
+	if got := r.OnPod("uid-a"); got != 2 {
+		t.Errorf("OnPod() = %d, want 2: a refused reservation holds nothing", got)
+	}
+}
+
+func TestAReservationStopsAtMaxMatches(t *testing.T) {
+	r, _ := newTestRegistry()
+	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("id-1", "skyduel", 1)}})
+	limits := Limits{MaxMatches: 2}
+
+	if _, err := r.Reserve(ns, "uid-b", "arena-b", "skyduel", nil, 8, limits); err != nil {
+		t.Fatalf("the second skyduel match: %v", err)
+	}
+	if _, err := r.Reserve(ns, "uid-c", "arena-c", "skyduel", nil, 8, limits); !errors.Is(err, ErrGameFull) {
+		t.Errorf("a third skyduel match: err = %v, want ErrGameFull", err)
+	}
+	if _, err := r.Reserve(ns, "uid-c", "arena-c", "tower", nil, 8, limits); err != nil {
+		t.Errorf("a tower match: %v", err)
+	}
+	if _, err := r.Reserve("elsewhere", "uid-x", "arena-x", "skyduel", nil, 8, limits); err != nil {
+		t.Errorf("a skyduel match in another namespace: %v", err)
+	}
+	if _, err := r.Reserve(ns, "uid-b", "arena-b", "skyduel", nil, 8,
+		Limits{PerServer: 1, MaxMatches: 2}); !errors.Is(err, ErrGameFull) {
+		t.Errorf("both limits reached: err = %v, want ErrGameFull, the one that ends the request", err)
+	}
+}
+
+func TestConcurrentReservationsKeepTheirLimits(t *testing.T) {
+	r, _ := newTestRegistry()
+	const tries = 32
+	var wg sync.WaitGroup
+	var onePod, game atomic.Int32
+	for i := range tries {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if _, err := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8, Limits{PerServer: 1}); err == nil {
+				onePod.Add(1)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			pod := fmt.Sprintf("uid-%d", i)
+			if _, err := r.Reserve(ns, pod, pod, "tower", nil, 8, Limits{MaxMatches: 3}); err == nil {
+				game.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if got := onePod.Load(); got != 1 {
+		t.Errorf("%d reservations on arena-a at perServer 1, want 1", got)
+	}
+	if got := game.Load(); got != 3 {
+		t.Errorf("%d tower reservations at maxMatches 3, want 3", got)
+	}
+}
+
 func TestTheLowestFreeNumberIsMinted(t *testing.T) {
 	r, _ := newTestRegistry()
 	reserve := func(namespace, game string) Match {
-		return r.Reserve(namespace, "uid-a", "arena-a", game, nil, 8)
+		return mustReserve(t, r, namespace, "uid-a", "arena-a", game, nil)
 	}
 
 	first, second := reserve(ns, "skyduel"), reserve(ns, "skyduel")
@@ -95,7 +181,7 @@ func TestANumberAServerReportedIsNotMintedAgain(t *testing.T) {
 	r, _ := newTestRegistry()
 	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("id-1", "skyduel", 1)}})
 
-	if got := r.Reserve(ns, "uid-b", "arena-b", "skyduel", nil, 8).Number; got != 2 {
+	if got := mustReserve(t, r, ns, "uid-b", "arena-b", "skyduel", nil).Number; got != 2 {
 		t.Errorf("number = %d, want 2", got)
 	}
 }
@@ -159,7 +245,7 @@ func TestAnUnchangedReportIsNotAChange(t *testing.T) {
 		t.Error("an empty first report is a change")
 	}
 
-	pending := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8)
+	pending := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
 	if changed("uid-a", report) {
 		t.Error("a report that predates a reservation is a change")
 	}
@@ -199,7 +285,7 @@ func TestAStateChangeIsAChange(t *testing.T) {
 
 func TestAPendingMatchSurvivesAReportThatPredatesIt(t *testing.T) {
 	r, _ := newTestRegistry()
-	m := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8)
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
 
 	r.Report(ns, "uid-a", "arena-a", Report{})
 	if _, ok := r.Find(ns, m.ID); !ok {
@@ -227,7 +313,7 @@ func TestAPendingMatchSurvivesAReportThatPredatesIt(t *testing.T) {
 
 func TestAnIdAnotherPodHoldsIsDropped(t *testing.T) {
 	r, _ := newTestRegistry()
-	m := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8)
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
 	r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{reported("id-b", "tower", 1)}})
 
 	stolen := reported(m.ID, "skyduel", 7)
@@ -247,7 +333,7 @@ func TestAnIdAnotherPodHoldsIsDropped(t *testing.T) {
 
 func TestARevokedIdIsHandedBackAndNotStored(t *testing.T) {
 	r, clock := newTestRegistry()
-	m := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8)
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
 	r.Revoke(m.ID)
 	if _, ok := r.Find(ns, m.ID); ok {
 		t.Fatal("a revoked match is still held")
@@ -276,7 +362,7 @@ func TestARevokedIdIsHandedBackAndNotStored(t *testing.T) {
 
 func TestReleasingOrConfirmingAnUnknownIdDoesNothing(t *testing.T) {
 	r, _ := newTestRegistry()
-	m := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8)
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
 
 	r.Release("nobody")
 	r.Confirm("nobody")
@@ -292,7 +378,7 @@ func TestForgettingAPodDropsItsMatchesAndItsReport(t *testing.T) {
 		Games:   []string{"skyduel"},
 		Matches: []Match{reported("id-1", "skyduel", 1)},
 	})
-	r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8)
+	mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
 	r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{reported("id-b", "tower", 1)}})
 
 	r.Forget("uid-a")
@@ -328,7 +414,7 @@ func TestACallerCannotReachTheRegistryThroughSharedMapsOrSlices(t *testing.T) {
 	r, _ := newTestRegistry()
 
 	given := map[string]string{"map": "cliffs"}
-	reserved := r.Reserve(ns, "uid-a", "arena-a", "skyduel", given, 8)
+	reserved := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", given)
 	given["map"] = "changed"
 	reserved.Attributes["map"] = "changed"
 
