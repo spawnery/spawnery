@@ -70,8 +70,8 @@ public record MatchInfo(
         OPEN,
         /**
          * Set by the host plugin with {@link Match#running()}: the round has
-         * begun. It is not open to new players; a spectator or a returning
-         * player may still join it.
+         * begun. Do not offer it to new players; a spectator or a returning
+         * player can still be sent to it. Nothing enforces either.
          */
         RUNNING,
         /**

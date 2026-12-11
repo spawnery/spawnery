@@ -35,7 +35,7 @@ public interface Match {
     void open();
 
     /**
-     * Says the round has begun, which closes the match to new players.
+     * Says the round has begun; see {@link MatchInfo.State#RUNNING}.
      *
      * @throws IllegalStateException if the match has ended
      */

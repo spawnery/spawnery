@@ -29,7 +29,7 @@ import java.util.concurrent.CompletionStage;
  * <p><b>The methods that return a {@link CompletionStage} ask the operator, and
  * can fail; every other method is answered locally.</b> The operator keeps a
  * mirror current in each agent, so a read -- {@link #self()} through
- * {@link #player} -- never crosses a network, blocks, or fails: there is no
+ * {@link #match} -- never crosses a network, blocks, or fails: there is no
  * timeout and no exception to handle. What it returns is the last thing the
  * operator said, which during a reconnect may be a few seconds old and is
  * never wrong about a moment that happened. A proxy is told of a server's
@@ -38,7 +38,8 @@ import java.util.concurrent.CompletionStage;
  * and announcements arrive with the operator's 30 second resync, and a
  * backend's mirror is refreshed by that resync and by such a change of
  * matches. Each stage-returning method says
- * how it can fail; {@link #holdReadiness} is local and throws on a proxy.
+ * how it can fail; {@link #holdReadiness} and {@link #hostGame} are local and
+ * throw on a proxy.
  *
  * <p><b>Consume this interface; do not implement it.</b> New methods break
  * implementors but no caller. The agent supplies the implementation; a plugin
