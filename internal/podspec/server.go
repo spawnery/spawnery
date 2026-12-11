@@ -104,6 +104,7 @@ const (
 
 	EnvOperatorEndpoint = "SPAWNERY_OPERATOR_ENDPOINT"
 	EnvHeap             = "SPAWNERY_HEAP"
+	EnvGames            = "SPAWNERY_GAMES"
 
 	// TokenExpirationSeconds is short to keep the replay window small; the
 	// kubelet rotates the token well before it runs out.
@@ -168,6 +169,17 @@ func heapEnv(srv *spawneryv1alpha1.Server) []corev1.EnvVar {
 		return nil
 	}
 	return []corev1.EnvVar{{Name: EnvHeap, Value: strconv.FormatInt(srv.Spec.Heap.Value()>>20, 10) + "m"}}
+}
+
+func matchEnv(group *spawneryv1alpha1.ServerGroup) []corev1.EnvVar {
+	if !group.HostsMatches() {
+		return nil
+	}
+	games := make([]string, 0, len(group.Spec.Matches.Games))
+	for _, game := range group.Spec.Matches.Games {
+		games = append(games, game.Name)
+	}
+	return []corev1.EnvVar{{Name: EnvGames, Value: strings.Join(games, ",")}}
 }
 
 // BuildServerPod's pod is owned by the Server, so deleting the Server cascades.
@@ -291,12 +303,12 @@ func BuildServerPod(
 		}},
 		// The group's own variables come last; ReservedEnvPrefix and the CEL rule on
 		// spec.env, not order, protect the operator's own.
-		Env: append(append(append(append(append(append([]corev1.EnvVar{
+		Env: append(append(append(append(append(append(append([]corev1.EnvVar{
 			{Name: "SPAWNERY_NETWORK", Value: net.Name},
 			{Name: "SPAWNERY_GROUP", Value: group.Name},
 			{Name: "SPAWNERY_SERVER", Value: srv.Name},
 			{Name: EnvOperatorEndpoint, Value: agentEndpoint},
-		}, heapEnv(srv)...), substitutionEnv(group.Spec.Substitution)...), keepEnv(group.Spec.Storage)...), replaceEnv(group.Spec.Storage)...), worldSyncEnv(group)...), group.Spec.Env...),
+		}, heapEnv(srv)...), substitutionEnv(group.Spec.Substitution)...), keepEnv(group.Spec.Storage)...), replaceEnv(group.Spec.Storage)...), worldSyncEnv(group)...), matchEnv(group)...), group.Spec.Env...),
 		VolumeMounts: mounts,
 		// Readiness only: a liveness restart would kick every player, whereas the
 		// state machine deregisters on a red readiness probe.
