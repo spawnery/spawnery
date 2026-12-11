@@ -196,6 +196,16 @@ func (r *Registry) MarkServing() {
 	}
 }
 
+// ServingFor is the time since MarkServing, zero before it.
+func (r *Registry) ServingFor() time.Duration {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.servingAt.IsZero() {
+		return 0
+	}
+	return r.now().Sub(r.servingAt)
+}
+
 // Connect records a new agent stream. Readiness and emptiness are cleared: the
 // process behind it may have restarted, so only its own Hello may say it is
 // ready again.

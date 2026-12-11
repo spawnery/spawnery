@@ -44,6 +44,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agentserver"
 	"github.com/spawnery/spawnery/internal/certs"
 	"github.com/spawnery/spawnery/internal/grpcauth"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/netstatus"
 	"github.com/spawnery/spawnery/internal/podspec"
@@ -142,7 +143,8 @@ func newFixtureWithProxies(t *testing.T, renewAfter, hardDeadline time.Duration,
 	}
 
 	registry := agent.New(now, 5*time.Second)
-	state := netstate.Source{Reader: c, Agents: registry}
+	matches := match.New(now)
+	state := netstate.Source{Reader: c, Agents: registry, Matches: matches}
 	// The real writer, not a stub: a retire that patches nothing would pass every
 	// assertion about the answer.
 	writer := agentserver.KubeWriter{Client: c, Clock: now}
@@ -164,6 +166,7 @@ func newFixtureWithProxies(t *testing.T, renewAfter, hardDeadline time.Duration,
 			Audience: podspec.AgentTokenAudience,
 		},
 		Agents:         registry,
+		Matches:        matches,
 		Proxies:        proxies,
 		Servers:        servers,
 		State:          state,

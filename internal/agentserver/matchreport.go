@@ -72,6 +72,12 @@ func (s *Server) recordMatchReport(
 		return
 	}
 	toEnd, changed := s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, report)
+	// The sweep forgets the agent before its matches, so a sweep that ran since
+	// admitMatchReport looked shows here.
+	if !s.opts.Agents.Lookup(id.PodUID).Known {
+		s.opts.Matches.Forget(id.PodUID)
+		return
+	}
 	for _, ended := range toEnd {
 		s.opts.Servers.Send(id.PodUID, &agentpb.OperatorToServer{
 			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: ended}},

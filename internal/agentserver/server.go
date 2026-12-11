@@ -136,7 +136,9 @@ type Options struct {
 	// records nothing.
 	Recorder events.EventRecorder
 	// ExecuteWait zero means ExecuteWait.
-	ExecuteWait    time.Duration
+	ExecuteWait time.Duration
+	// MatchOrderWait zero means MatchOrderWait.
+	MatchOrderWait time.Duration
 	ReportInterval time.Duration
 	// ReconcileLag is how long the Server reconciler can take to publish a
 	// report; zero counts none.
@@ -160,7 +162,8 @@ type Server struct {
 	// requestRate is a bucket separate from grpcauth's; see requestLimiter.
 	requestRate *requestLimiter
 	pending     *pendingMoves
-	executions  executions
+	executions  orders[*agentpb.ExecuteOutcome]
+	matchOrders orders[*agentpb.MatchOutcome]
 	addr        atomic.Pointer[string]
 	serving     chan struct{}
 }
@@ -451,6 +454,8 @@ func (s *Server) handle(
 		}
 	case *agentpb.ServerMessage_ExecuteOutcome:
 		s.executions.deliver(id.PodUID, m.ExecuteOutcome)
+	case *agentpb.ServerMessage_MatchOutcome:
+		s.matchOrders.deliver(id.PodUID, m.MatchOutcome)
 	case *agentpb.ServerMessage_MatchReport:
 		s.recordMatchReport(ctx, logger, id, m.MatchReport)
 	case *agentpb.ServerMessage_CloudRequest:

@@ -231,6 +231,10 @@ func (s *Server) routeCloudRequest(
 		return s.answerListRestorePoints(ctx, logger, id, req.GetId(), req.GetListRestorePoints())
 	case req.GetRestoreWorld() != nil:
 		return s.answerRestoreWorld(ctx, logger, id, req.GetId(), req.GetRestoreWorld())
+	case req.GetStartMatch() != nil:
+		return s.answerStartMatch(ctx, logger, id, req.GetId(), req.GetStartMatch())
+	case req.GetEndMatch() != nil:
+		return s.answerEndMatch(ctx, logger, id, req.GetId(), req.GetEndMatch())
 	default:
 		return refuse(req.GetId(), agentpb.RequestError_REASON_UNSPECIFIED,
 			"this operator does not know that request")

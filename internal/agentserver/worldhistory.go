@@ -58,10 +58,12 @@ type RestorePoints struct {
 	Settling bool
 }
 
-// answersOffTheLoop is true for the requests that wait on the object store,
-// which would hold a session's loop for as long.
+// answersOffTheLoop is true for the requests that wait on the object store or
+// on a server's answer, which would hold a session's loop for as long. A
+// server that starts a match on itself answers the order on that same loop.
 func answersOffTheLoop(req *agentpb.CloudRequest) bool {
-	return req.GetListRestorePoints() != nil || req.GetRestoreWorld() != nil
+	return req.GetListRestorePoints() != nil || req.GetRestoreWorld() != nil ||
+		req.GetStartMatch() != nil || req.GetEndMatch() != nil
 }
 
 // restoreTimeout ends a restore long before the lease it holds goes stale. The
