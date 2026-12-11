@@ -342,7 +342,8 @@ the name.
 
 On the server, the plugin that runs the game registers with
 `hostGame(game, host)`. Until one does, the server is given no match of that
-game.
+game. Nor is it while another group owns the game, which `hostGame` does not
+tell you: look for the `GameConflict` condition on your group.
 
 ```java
 AutoCloseable hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {

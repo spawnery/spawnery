@@ -3937,9 +3937,13 @@ spec:
                       Games is what this group may host. A game belongs to one group of a
                       network: when two list it, the older keeps it, and the younger carries
                       the GameConflict condition and hosts no match of it. A group being
-                      deleted gives way to any other that lists the game. Changing or
-                      reordering the list restarts the group's servers through a rolling
-                      update, because the operator passes it to the pods as SPAWNERY_GAMES.
+                      deleted gives way to any other that lists the game. Removing a game,
+                      or losing it to another group, ends its running matches on this
+                      group's servers. Adding, removing, renaming or reordering games
+                      restarts the group's servers through a rolling update, because the
+                      operator passes the names to the pods as SPAWNERY_GAMES; a change to
+                      maxPlayers, maxMatches or maxSeconds restarts nothing and applies to
+                      matches started afterwards.
                     items:
                       description: GameSpec describes one game a group hosts matches
                         of.

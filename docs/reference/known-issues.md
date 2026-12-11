@@ -133,7 +133,10 @@ alone does not: it sets how many servers stay, not which ones. With the two
 equal, a change that rolls the group also waits, because there is no room for
 the first new server. Once there is one, after `maxReplicas` was raised or an
 old server stopped, the other old servers are retired as above. A rollout
-strands nothing if no match runs or starts until it is done.
+strands nothing if no match runs or starts until it is done. A change that
+takes a game from the group (removing it or `spec.matches`, or an older group
+listing it) does not wait for the rollout: each server ends that game's
+matches at its next report, players or not.
 
 ## Nothing sends a player into a match, and nothing keeps others out of one
 
@@ -142,8 +145,8 @@ or to a game, and `MatchState.players` is always empty. A plugin that starts a
 match has to send its players to the match's server itself, with
 `connect(player, Target.server(match.server()))`.
 
-There is no admission per match either. Any player can reach a match host by its
-name, through `/server`, or as a fallback when a `ProxyGroup` lists its group,
+There is no admission per match either. Any player the group admits can reach a
+match host by its name, through `/server`, or as a fallback when a `ProxyGroup` lists its group,
 and the agent does not tell them from a match's players. `spec.joinPermission`
 admits or refuses a player for the whole group, never for one match.
 `acceptJoins(false)` does not stop a player who is sent to the server by name,

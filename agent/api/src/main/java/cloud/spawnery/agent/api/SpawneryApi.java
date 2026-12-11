@@ -515,6 +515,9 @@ public interface SpawneryApi {
      * accepting new matches of the game. Matches that already run go on, with
      * the same host.
      *
+     * <p>A game another group of the network owns (this group then carries the
+     * {@code GameConflict} condition) is accepted here and never gets a match.
+     *
      * <p>Servers only.
      *
      * @param game a game this server's group lists in {@code spec.matches}.
