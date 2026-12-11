@@ -1594,7 +1594,9 @@ func (*ConnectRequest_Game) isConnectRequest_Target() {}
 //
 // `already_there`: nothing was ordered because the player was on the target.
 // For a match or a game that is the match's server, and the player has the
-// seat: the server switches them to the match itself.
+// seat. Nothing moves them: their seat changes in place, the host of a match
+// they leave hears onLeave and the new match's host onJoin. For the match they
+// are already in, nothing happens.
 type ConnectResult struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Ordered      bool                   `protobuf:"varint,1,opt,name=ordered,proto3" json:"ordered,omitempty"`
@@ -4809,19 +4811,21 @@ func (x *MatchOutcome) GetMessage() string {
 
 // SeatPlayer asks this server to seat one player in one of its matches and
 // answer with a SeatOutcome carrying the same id. An agent that predates it
-// ignores it, the operator reads that as no answer, and the connect that
-// needed the seat is UNAVAILABLE.
+// ignores it and the operator reads that as no answer: a connect by match is
+// then UNAVAILABLE, while a connect by game goes on to the next match and may
+// succeed.
 //
 // The operator moves the player only after an ok, so nobody arrives ahead of
-// their seat. A granted seat is not yet a player on the server: it counts
-// against the match's max_players, and lapses if its player has not arrived
-// after 300 seconds. A player has at most one seat on a server: granting one
-// ends their seat in another match here. Asking again for a seat already held
-// is ok.
+// their seat. A seat granted ahead of its player's arrival is not yet a player
+// on the server: it counts against the match's max_players, and lapses if they
+// have not arrived after 300 seconds. A player has at most one seat on a
+// server: granting one ends their seat in another match here. Asking again for
+// a seat already held is ok.
 type SeatPlayer struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The order's id, which the SeatOutcome echoes.
-	Id      uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Id uint64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The match to seat them in: MatchState.id.
 	MatchId string `protobuf:"bytes,2,opt,name=match_id,json=matchId,proto3" json:"match_id,omitempty"`
 	// The Minecraft UUID, as in RosterEntry.uuid.
 	PlayerUuid    string `protobuf:"bytes,3,opt,name=player_uuid,json=playerUuid,proto3" json:"player_uuid,omitempty"`
@@ -5740,8 +5744,9 @@ type GroupState struct {
 	Games []*GameState `protobuf:"bytes,17,rep,name=games,proto3" json:"games,omitempty"`
 	// True when the group sets spec.matches, whether or not any of its games is
 	// its own to host. Players reach its servers through a seat in a match, and
-	// the proxies never pick such a group on their own. False from an operator
-	// older than this field.
+	// the proxies never pick such a group on their own. A proxy older than this
+	// field ignores it and may pick the group; the server then refuses the login
+	// of a player without a seat. False from an operator older than this field.
 	HostsMatches  bool `protobuf:"varint,18,opt,name=hosts_matches,json=hostsMatches,proto3" json:"hosts_matches,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

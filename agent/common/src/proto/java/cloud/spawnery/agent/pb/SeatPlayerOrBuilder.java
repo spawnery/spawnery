@@ -21,11 +21,19 @@ public interface SeatPlayerOrBuilder extends
   long getId();
 
   /**
+   * <pre>
+   * The match to seat them in: MatchState.id.
+   * </pre>
+   *
    * <code>string match_id = 2;</code>
    * @return The matchId.
    */
   java.lang.String getMatchId();
   /**
+   * <pre>
+   * The match to seat them in: MatchState.id.
+   * </pre>
+   *
    * <code>string match_id = 2;</code>
    * @return The bytes for matchId.
    */

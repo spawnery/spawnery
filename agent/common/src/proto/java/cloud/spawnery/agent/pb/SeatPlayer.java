@@ -9,15 +9,16 @@ package cloud.spawnery.agent.pb;
  * <pre>
  * SeatPlayer asks this server to seat one player in one of its matches and
  * answer with a SeatOutcome carrying the same id. An agent that predates it
- * ignores it, the operator reads that as no answer, and the connect that
- * needed the seat is UNAVAILABLE.
+ * ignores it and the operator reads that as no answer: a connect by match is
+ * then UNAVAILABLE, while a connect by game goes on to the next match and may
+ * succeed.
  *
  * The operator moves the player only after an ok, so nobody arrives ahead of
- * their seat. A granted seat is not yet a player on the server: it counts
- * against the match's max_players, and lapses if its player has not arrived
- * after 300 seconds. A player has at most one seat on a server: granting one
- * ends their seat in another match here. Asking again for a seat already held
- * is ok.
+ * their seat. A seat granted ahead of its player's arrival is not yet a player
+ * on the server: it counts against the match's max_players, and lapses if they
+ * have not arrived after 300 seconds. A player has at most one seat on a
+ * server: granting one ends their seat in another match here. Asking again for
+ * a seat already held is ok.
  * </pre>
  *
  * Protobuf type {@code spawnery.agent.v1alpha1.SeatPlayer}
@@ -83,6 +84,10 @@ private static final long serialVersionUID = 0L;
   @SuppressWarnings("serial")
   private volatile java.lang.Object matchId_ = "";
   /**
+   * <pre>
+   * The match to seat them in: MatchState.id.
+   * </pre>
+   *
    * <code>string match_id = 2;</code>
    * @return The matchId.
    */
@@ -100,6 +105,10 @@ private static final long serialVersionUID = 0L;
     }
   }
   /**
+   * <pre>
+   * The match to seat them in: MatchState.id.
+   * </pre>
+   *
    * <code>string match_id = 2;</code>
    * @return The bytes for matchId.
    */
@@ -351,15 +360,16 @@ private static final long serialVersionUID = 0L;
    * <pre>
    * SeatPlayer asks this server to seat one player in one of its matches and
    * answer with a SeatOutcome carrying the same id. An agent that predates it
-   * ignores it, the operator reads that as no answer, and the connect that
-   * needed the seat is UNAVAILABLE.
+   * ignores it and the operator reads that as no answer: a connect by match is
+   * then UNAVAILABLE, while a connect by game goes on to the next match and may
+   * succeed.
    *
    * The operator moves the player only after an ok, so nobody arrives ahead of
-   * their seat. A granted seat is not yet a player on the server: it counts
-   * against the match's max_players, and lapses if its player has not arrived
-   * after 300 seconds. A player has at most one seat on a server: granting one
-   * ends their seat in another match here. Asking again for a seat already held
-   * is ok.
+   * their seat. A seat granted ahead of its player's arrival is not yet a player
+   * on the server: it counts against the match's max_players, and lapses if they
+   * have not arrived after 300 seconds. A player has at most one seat on a
+   * server: granting one ends their seat in another match here. Asking again for
+   * a seat already held is ok.
    * </pre>
    *
    * Protobuf type {@code spawnery.agent.v1alpha1.SeatPlayer}
@@ -571,6 +581,10 @@ private static final long serialVersionUID = 0L;
 
     private java.lang.Object matchId_ = "";
     /**
+     * <pre>
+     * The match to seat them in: MatchState.id.
+     * </pre>
+     *
      * <code>string match_id = 2;</code>
      * @return The matchId.
      */
@@ -587,6 +601,10 @@ private static final long serialVersionUID = 0L;
       }
     }
     /**
+     * <pre>
+     * The match to seat them in: MatchState.id.
+     * </pre>
+     *
      * <code>string match_id = 2;</code>
      * @return The bytes for matchId.
      */
@@ -604,6 +622,10 @@ private static final long serialVersionUID = 0L;
       }
     }
     /**
+     * <pre>
+     * The match to seat them in: MatchState.id.
+     * </pre>
+     *
      * <code>string match_id = 2;</code>
      * @param value The matchId to set.
      * @return This builder for chaining.
@@ -617,6 +639,10 @@ private static final long serialVersionUID = 0L;
       return this;
     }
     /**
+     * <pre>
+     * The match to seat them in: MatchState.id.
+     * </pre>
+     *
      * <code>string match_id = 2;</code>
      * @return This builder for chaining.
      */
@@ -627,6 +653,10 @@ private static final long serialVersionUID = 0L;
       return this;
     }
     /**
+     * <pre>
+     * The match to seat them in: MatchState.id.
+     * </pre>
+     *
      * <code>string match_id = 2;</code>
      * @param value The bytes for matchId to set.
      * @return This builder for chaining.
