@@ -24,12 +24,13 @@ import (
 
 // Owners maps each game to the name of the group that hosts its matches. Pass
 // the groups of one namespace. Of two groups listing one game the older one
-// owns it, and on equal age the one with the lower name.
+// owns it, and on equal age the one with the lower name. A group being deleted
+// owns nothing, or a finalizer could keep its games from the others for good.
 func Owners(groups []spawneryv1alpha1.ServerGroup) map[string]string {
 	best := make(map[string]*spawneryv1alpha1.ServerGroup)
 	for i := range groups {
 		g := &groups[i]
-		if !g.HostsMatches() {
+		if !g.HostsMatches() || !g.DeletionTimestamp.IsZero() {
 			continue
 		}
 		for _, game := range g.Spec.Matches.Games {

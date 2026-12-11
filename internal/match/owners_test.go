@@ -96,6 +96,20 @@ func TestAGroupThatDoesNotHostMatchesOwnsNothing(t *testing.T) {
 	}
 }
 
+func TestAGroupBeingDeletedOwnsNothing(t *testing.T) {
+	going := hosting("going", 2*time.Hour, "skyduel", "tower")
+	going.DeletionTimestamp = &metav1.Time{Time: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}
+
+	groups := []spawneryv1alpha1.ServerGroup{going, hosting("staying", time.Hour, "skyduel")}
+
+	if got, want := Owners(groups), map[string]string{"skyduel": "staying"}; !maps.Equal(got, want) {
+		t.Errorf("Owners() = %v, want %v", got, want)
+	}
+	if got := Conflicts(groups, "staying"); len(got) != 0 {
+		t.Errorf("Conflicts(staying) = %v, want nothing", got)
+	}
+}
+
 func TestConflictsNameTheGamesAGroupLost(t *testing.T) {
 	groups := []spawneryv1alpha1.ServerGroup{
 		hosting("first", 2*time.Hour, "tower", "skyduel"),

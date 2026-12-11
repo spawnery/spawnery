@@ -91,6 +91,10 @@ const (
 	// SPAWNERY_HEAP or an -Xmx from _JAVA_OPTIONS wins. Absent until the
 	// Server has both a spec.heap and a report.
 	ConditionHeapMismatch = "HeapMismatch"
+	// ConditionGameConflict is True while a ServerGroup lists a game that an
+	// older group of the namespace also lists; it hosts no match of that game.
+	// Absent otherwise.
+	ConditionGameConflict = "GameConflict"
 )
 
 // Condition reasons.
@@ -127,6 +131,7 @@ const (
 	ReasonOrdinalNameTaken       = "OrdinalNameTaken"
 	ReasonHeapMismatched         = "HeapMismatched"
 	ReasonHeapAsAsked            = "HeapAsAsked"
+	ReasonGameListedTwice        = "GameListedTwice"
 	// The Voice reasons on a ProxyGroup.
 	ReasonVoiceRelaying         = "Relaying"
 	ReasonVoiceOffInNetwork     = "VoiceOffInNetwork"

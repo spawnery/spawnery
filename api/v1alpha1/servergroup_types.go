@@ -142,7 +142,11 @@ type MatchesSpec struct {
 	// +optional
 	MinFreeHeap *resource.Quantity `json:"minFreeHeap,omitempty"`
 
-	// Games is what this group may host.
+	// Games is what this group may host. A game belongs to one group of a
+	// network: when two list it, the older keeps it, and the younger carries
+	// the GameConflict condition and hosts no match of it. Changing or
+	// reordering the list restarts the group's servers through a rolling
+	// update, because the operator passes it to the pods as SPAWNERY_GAMES.
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MinItems=1
