@@ -78,24 +78,74 @@ func TestTheFirstChangeInAQuietNamespaceGoesOutAtOnce(t *testing.T) {
 	target.waitFor(t, "a", 1)
 }
 
-func TestAChangeReachesBothTargetsOnce(t *testing.T) {
+// wantPushes waits for the counts and then for another interval to pass, so
+// that a push too many shows as well as one too few.
+func wantPushes(t *testing.T, proxies, servers *recordingTarget, wantProxies, wantServers int) {
+	t.Helper()
+	proxies.waitFor(t, "a", wantProxies)
+	servers.waitFor(t, "a", wantServers)
+	time.Sleep(2 * testInterval)
+	if p, s := proxies.count("a"), servers.count("a"); p != wantProxies || s != wantServers {
+		t.Errorf("pushes proxies=%d servers=%d, want %d and %d", p, s, wantProxies, wantServers)
+	}
+}
+
+func TestALifecycleChangeReachesTheProxiesOnly(t *testing.T) {
+	proxies, servers := &recordingTarget{}, &recordingTarget{}
+	n := New(Options{Proxies: proxies, Servers: servers, Interval: testInterval})
+
+	// At once, and again at the end of the interval: both ways a push leaves.
+	n.Changed("a")
+	n.Changed("a")
+
+	wantPushes(t, proxies, servers, 2, 0)
+}
+
+func TestAMatchChangeReachesBothTargetsOnce(t *testing.T) {
+	proxies, servers := &recordingTarget{}, &recordingTarget{}
+	n := New(Options{Proxies: proxies, Servers: servers, Interval: testInterval})
+
+	n.MatchesChanged("a")
+	wantPushes(t, proxies, servers, 1, 1)
+
+	n.Changed("a")
+	n.MatchesChanged("a")
+	n.MatchesChanged("a")
+	wantPushes(t, proxies, servers, 3, 2)
+}
+
+func TestAMatchChangeJoinsTheLifecyclePushThatWaits(t *testing.T) {
 	proxies, servers := &recordingTarget{}, &recordingTarget{}
 	n := New(Options{Proxies: proxies, Servers: servers, Interval: testInterval})
 
 	n.Changed("a")
-	proxies.waitFor(t, "a", 1)
-	servers.waitFor(t, "a", 1)
-
-	// The second one waits out the interval, which is the other way a push
-	// leaves.
 	n.Changed("a")
-	proxies.waitFor(t, "a", 2)
-	servers.waitFor(t, "a", 2)
+	n.MatchesChanged("a")
+	n.Changed("a")
 
-	time.Sleep(2 * testInterval)
-	if proxies.count("a") != 2 || servers.count("a") != 2 {
-		t.Errorf("pushes proxies=%d servers=%d, want 2 each", proxies.count("a"), servers.count("a"))
-	}
+	wantPushes(t, proxies, servers, 2, 1)
+}
+
+func TestAWaitingPushOwesTheBackendsNothingFromTheOneBefore(t *testing.T) {
+	proxies, servers := &recordingTarget{}, &recordingTarget{}
+	n := New(Options{Proxies: proxies, Servers: servers, Interval: testInterval})
+
+	n.Changed("a")
+	n.MatchesChanged("a")
+	wantPushes(t, proxies, servers, 2, 1)
+
+	n.Changed("a")
+	n.Changed("a")
+	wantPushes(t, proxies, servers, 4, 1)
+}
+
+func TestAMatchChangeWithoutABackendTargetReachesTheProxies(t *testing.T) {
+	target := &recordingTarget{}
+	n := New(Options{Proxies: target, Interval: time.Hour})
+
+	n.MatchesChanged("a")
+
+	target.waitFor(t, "a", 1)
 }
 
 func TestAPushThatBlocksDoesNotBlockTheCaller(t *testing.T) {

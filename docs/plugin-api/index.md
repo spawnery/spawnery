@@ -115,11 +115,13 @@ admin took a server's retirement back.
 Reads never block, never time out, and throw nothing: the operator keeps a
 mirror current inside the agent, so `servers()` is a lookup in a local map.
 
-**How current the mirror is depends on what changed.** Proxies and backends are
-sent a fresh picture when a server is created, changes phase, gets its pod, is
-placed on a node, becomes unschedulable or goes away, and when a match starts,
-ends or changes, at most once a second per namespace. Player counts and
-announcements are not part of that: they arrive with the 30 second resync.
+**How current the mirror is depends on what changed.** A proxy is sent a fresh
+picture when a server is created, changes phase, gets its pod, is placed on a
+node, becomes unschedulable or goes away. Proxies and backends alike are sent
+one when a server reports that its matches changed. Either happens at most once
+a second per namespace. Player counts and announcements are not part of that:
+they arrive with the 30 second resync, and a backend's mirror is refreshed by
+the resync and by a change of matches.
 
 `CloudPlayer.server()` is empty for a player the proxy has and no backend does
 (during login, and between one backend and the next). That is ordinary, and it

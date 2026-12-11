@@ -75,7 +75,7 @@ type Options struct {
 	// Proxies tells a surplus proxy to stop taking connections. Required.
 	Proxies ProxyReadinessSetter
 	// State is told when a server changes in a way the proxies show; nil means
-	// the agents learn of it at the next resync.
+	// they learn of it at the next resync.
 	State StateNotifier
 	// DrainTaintKeys mark a node as departing beside spec.unschedulable, for
 	// autoscalers that taint without cordoning.

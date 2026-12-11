@@ -264,7 +264,6 @@ func matchesOn(servers []*agentpb.ServerState, matches []match.Match) []*agentpb
 	return out
 }
 
-// ToMatchState is one match as the agents are told about it.
 func ToMatchState(m match.Match) *agentpb.MatchState {
 	var state agentpb.MatchState_State
 	switch m.State {

@@ -162,8 +162,13 @@ func TestAGonePodsMatchesAreForgotten(t *testing.T) {
 	o := orphanReconciler(f)
 	o.Matches = match.New(f.clock.Now)
 
-	live := f.createProxyPod("gateway-m4tch", "gateway")
-	for uid, id := range map[string]string{"pod-uid-that-never-existed": "gone", live: "kept"} {
+	f.createServer("duels-m4tch")
+	f.reconcile("duels-m4tch")
+	pod, ok := f.pod("duels-m4tch")
+	if !ok {
+		t.Fatal("precondition: the server has no pod")
+	}
+	for uid, id := range map[string]string{"pod-uid-that-never-existed": "gone", string(pod.UID): "kept"} {
 		f.agents.Connect(uid, agent.RoleServer)
 		o.Matches.Report(f.ns, uid, "duels-"+id, match.Report{
 			Games:   []string{"skyduel"},

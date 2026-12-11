@@ -533,7 +533,7 @@ func main() {
 		},
 		Agents:         registry,
 		Matches:        matches,
-		MatchesChanged: statePush.Changed,
+		MatchesChanged: statePush.MatchesChanged,
 		Proxies:        proxies,
 		Servers:        servers,
 		State:          state,
