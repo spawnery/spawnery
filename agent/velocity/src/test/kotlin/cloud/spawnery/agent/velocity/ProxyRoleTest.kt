@@ -344,6 +344,21 @@ class ProxyRoleTest {
     }
 
     @Test
+    fun `a move ordered by the operator still reaches a match host`() {
+        mirror.apply(
+            NetworkState.newBuilder()
+                .addGroups(GroupState.newBuilder().setName("skyduel").setHostsMatches(true))
+                .build(),
+        )
+        role.onMessage(fullSync(backend("skyduel-1", "10.0.0.1:25565", "skyduel")))
+        roster[0].currentServer = "lobby-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
     fun `a move for a player on another proxy touches nobody here`() {
         role.onMessage(fullSync(backend("hub-1", "10.0.0.1:25565", "hub")))
 

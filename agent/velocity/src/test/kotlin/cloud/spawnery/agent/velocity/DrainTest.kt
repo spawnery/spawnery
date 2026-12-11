@@ -301,6 +301,24 @@ class DrainTest {
     }
 
     @Test
+    fun `a drain never sends anybody to a match group`() {
+        val router = Router(
+            directory(
+                Backend("skyduel-1", "10.0.0.1:25565", "skyduel"),
+                Backend("lobby-1", "10.0.0.2:25565", "lobby"),
+            ),
+            skip = mirrorHosting("skyduel")::hostsMatches,
+        )
+        val players = FakePlayers(listOf(FakePlayer("alice", "hub-1")))
+        val drain = Drain(players, router, { _, _ -> })
+
+        drain.run("hub-1", listOf("skyduel", "lobby"))
+        drain.landed(players.ref(FakePlayer("bob", "hub-1")))
+
+        assertEquals(listOf("alice" to "lobby-1", "bob" to "lobby-1"), players.moves)
+    }
+
+    @Test
     fun `draining a full server into a Fill group never overfills one target`() {
         val mirror = mirrorOf(
             setOf("lobby"),

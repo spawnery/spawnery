@@ -104,6 +104,27 @@ class RescueTest {
     }
 
     @Test
+    fun `a rescue never lands on a match group`() {
+        val registry = FakeRegistry()
+        val directory = ServerDirectory(registry) { _, _ -> }
+        directory.apply(
+            listOf(
+                Backend("skyduel-1", "10.0.0.1:25565", "skyduel"),
+                Backend("skyduel-2", "10.0.0.2:25565", "skyduel"),
+                Backend("lobby-1", "10.0.0.3:25565", "lobby"),
+            ),
+        )
+        val router = Router(directory, skip = mirrorHosting("skyduel")::hostsMatches)
+        val rescue = Rescue(router, { _, _ -> })
+        val player = UUID.randomUUID()
+
+        val target = rescue.target(player, "skyduel-1", false, listOf("skyduel", "lobby"))
+
+        assertEquals("lobby-1", target?.serverInfo?.name)
+        assertNull(rescue.target(player, "lobby-1", false, listOf("skyduel", "lobby")))
+    }
+
+    @Test
     fun `a rescued player is not sent into a group they may not join`() {
         val registry = FakeRegistry()
         val directory = ServerDirectory(registry) { _, _ -> }

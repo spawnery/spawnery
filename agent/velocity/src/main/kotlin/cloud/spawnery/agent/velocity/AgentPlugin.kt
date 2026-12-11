@@ -181,7 +181,11 @@ class AgentPlugin @Inject constructor(
 
         val directory = ServerDirectory(VelocityRegistry(proxy), ::warn)
         val players = VelocityPlayers(proxy)
-        val router = Router(directory, FillSource(mirror, SentTally(System::nanoTime, mirror::appliedAtNanos)))
+        val router = Router(
+            directory,
+            FillSource(mirror, SentTally(System::nanoTime, mirror::appliedAtNanos)),
+            skip = mirror::hostsMatches,
+        )
         this.directory = directory
         this.router = router
         this.fallbackGroups = env.fallbackGroups
@@ -435,7 +439,8 @@ class AgentPlugin @Inject constructor(
             if (router != null) {
                 logger.warn(
                     "spawnery: no server '${event.player.username}' may join in $fallbackGroups " +
-                        "(empty, or closed to them by a join permission); letting the proxy refuse the connection",
+                        "(empty, closed to them by a join permission, or hosting matches, which takes a seat); " +
+                        "letting the proxy refuse the connection",
                 )
             }
             return
