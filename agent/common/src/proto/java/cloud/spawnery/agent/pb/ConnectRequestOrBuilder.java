@@ -23,16 +23,31 @@ public interface ConnectRequestOrBuilder extends
       getPlayerUuidBytes();
 
   /**
+   * <pre>
+   * REFUSED for a server of a group with matches: it is joined by match or
+   * by game.
+   * </pre>
+   *
    * <code>string server = 2;</code>
    * @return Whether the server field is set.
    */
   boolean hasServer();
   /**
+   * <pre>
+   * REFUSED for a server of a group with matches: it is joined by match or
+   * by game.
+   * </pre>
+   *
    * <code>string server = 2;</code>
    * @return The server.
    */
   java.lang.String getServer();
   /**
+   * <pre>
+   * REFUSED for a server of a group with matches: it is joined by match or
+   * by game.
+   * </pre>
+   *
    * <code>string server = 2;</code>
    * @return The bytes for server.
    */
@@ -40,16 +55,28 @@ public interface ConnectRequestOrBuilder extends
       getServerBytes();
 
   /**
+   * <pre>
+   * REFUSED for a group with matches, as for its servers.
+   * </pre>
+   *
    * <code>string group = 3;</code>
    * @return Whether the group field is set.
    */
   boolean hasGroup();
   /**
+   * <pre>
+   * REFUSED for a group with matches, as for its servers.
+   * </pre>
+   *
    * <code>string group = 3;</code>
    * @return The group.
    */
   java.lang.String getGroup();
   /**
+   * <pre>
+   * REFUSED for a group with matches, as for its servers.
+   * </pre>
+   *
    * <code>string group = 3;</code>
    * @return The bytes for group.
    */
@@ -62,7 +89,8 @@ public interface ConnectRequestOrBuilder extends
    *
    * NOT_FOUND for a match nobody runs and for a player not on the network;
    * REFUSED for a match that is still STARTING or has no free seat;
-   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * UNAVAILABLE when its server is shutting down, cannot be reached or does
+   * not answer in time.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -75,7 +103,8 @@ public interface ConnectRequestOrBuilder extends
    *
    * NOT_FOUND for a match nobody runs and for a player not on the network;
    * REFUSED for a match that is still STARTING or has no free seat;
-   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * UNAVAILABLE when its server is shutting down, cannot be reached or does
+   * not answer in time.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -88,7 +117,8 @@ public interface ConnectRequestOrBuilder extends
    *
    * NOT_FOUND for a match nobody runs and for a player not on the network;
    * REFUSED for a match that is still STARTING or has no free seat;
-   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * UNAVAILABLE when its server is shutting down, cannot be reached or does
+   * not answer in time.
    * </pre>
    *
    * <code>string match = 4;</code>

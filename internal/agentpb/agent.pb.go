@@ -1551,10 +1551,13 @@ type isConnectRequest_Target interface {
 }
 
 type ConnectRequest_Server struct {
+	// REFUSED for a server of a group with matches: it is joined by match or
+	// by game.
 	Server string `protobuf:"bytes,2,opt,name=server,proto3,oneof"`
 }
 
 type ConnectRequest_Group struct {
+	// REFUSED for a group with matches, as for its servers.
 	Group string `protobuf:"bytes,3,opt,name=group,proto3,oneof"`
 }
 
@@ -1563,7 +1566,8 @@ type ConnectRequest_Match struct {
 	//
 	// NOT_FOUND for a match nobody runs and for a player not on the network;
 	// REFUSED for a match that is still STARTING or has no free seat;
-	// UNAVAILABLE when its server is shutting down or does not answer in time.
+	// UNAVAILABLE when its server is shutting down, cannot be reached or does
+	// not answer in time.
 	Match string `protobuf:"bytes,4,opt,name=match,proto3,oneof"`
 }
 

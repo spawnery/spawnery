@@ -162,13 +162,17 @@ message ConnectRequest {
   // operator older than these two targets sees a request without a target and
   // answers NOT_FOUND.
   oneof target {
+    // REFUSED for a server of a group with matches: it is joined by match or
+    // by game.
     string server = 2;
+    // REFUSED for a group with matches, as for its servers.
     string group = 3;
     // A match's id (MatchState.id).
     //
     // NOT_FOUND for a match nobody runs and for a player not on the network;
     // REFUSED for a match that is still STARTING or has no free seat;
-    // UNAVAILABLE when its server is shutting down or does not answer in time.
+    // UNAVAILABLE when its server is shutting down, cannot be reached or does
+    // not answer in time.
     string match = 4;
     // A game's name. The operator picks among its OPEN matches with a free
     // seat, those with the most players first.

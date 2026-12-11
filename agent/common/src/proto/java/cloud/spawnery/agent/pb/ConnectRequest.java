@@ -148,6 +148,11 @@ private static final long serialVersionUID = 0L;
 
   public static final int SERVER_FIELD_NUMBER = 2;
   /**
+   * <pre>
+   * REFUSED for a server of a group with matches: it is joined by match or
+   * by game.
+   * </pre>
+   *
    * <code>string server = 2;</code>
    * @return Whether the server field is set.
    */
@@ -155,6 +160,11 @@ private static final long serialVersionUID = 0L;
     return targetCase_ == 2;
   }
   /**
+   * <pre>
+   * REFUSED for a server of a group with matches: it is joined by match or
+   * by game.
+   * </pre>
+   *
    * <code>string server = 2;</code>
    * @return The server.
    */
@@ -174,6 +184,11 @@ private static final long serialVersionUID = 0L;
     }
   }
   /**
+   * <pre>
+   * REFUSED for a server of a group with matches: it is joined by match or
+   * by game.
+   * </pre>
+   *
    * <code>string server = 2;</code>
    * @return The bytes for server.
    */
@@ -196,6 +211,10 @@ private static final long serialVersionUID = 0L;
 
   public static final int GROUP_FIELD_NUMBER = 3;
   /**
+   * <pre>
+   * REFUSED for a group with matches, as for its servers.
+   * </pre>
+   *
    * <code>string group = 3;</code>
    * @return Whether the group field is set.
    */
@@ -203,6 +222,10 @@ private static final long serialVersionUID = 0L;
     return targetCase_ == 3;
   }
   /**
+   * <pre>
+   * REFUSED for a group with matches, as for its servers.
+   * </pre>
+   *
    * <code>string group = 3;</code>
    * @return The group.
    */
@@ -222,6 +245,10 @@ private static final long serialVersionUID = 0L;
     }
   }
   /**
+   * <pre>
+   * REFUSED for a group with matches, as for its servers.
+   * </pre>
+   *
    * <code>string group = 3;</code>
    * @return The bytes for group.
    */
@@ -249,7 +276,8 @@ private static final long serialVersionUID = 0L;
    *
    * NOT_FOUND for a match nobody runs and for a player not on the network;
    * REFUSED for a match that is still STARTING or has no free seat;
-   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * UNAVAILABLE when its server is shutting down, cannot be reached or does
+   * not answer in time.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -264,7 +292,8 @@ private static final long serialVersionUID = 0L;
    *
    * NOT_FOUND for a match nobody runs and for a player not on the network;
    * REFUSED for a match that is still STARTING or has no free seat;
-   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * UNAVAILABLE when its server is shutting down, cannot be reached or does
+   * not answer in time.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -291,7 +320,8 @@ private static final long serialVersionUID = 0L;
    *
    * NOT_FOUND for a match nobody runs and for a player not on the network;
    * REFUSED for a match that is still STARTING or has no free seat;
-   * UNAVAILABLE when its server is shutting down or does not answer in time.
+   * UNAVAILABLE when its server is shutting down, cannot be reached or does
+   * not answer in time.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -909,6 +939,11 @@ private static final long serialVersionUID = 0L;
     }
 
     /**
+     * <pre>
+     * REFUSED for a server of a group with matches: it is joined by match or
+     * by game.
+     * </pre>
+     *
      * <code>string server = 2;</code>
      * @return Whether the server field is set.
      */
@@ -917,6 +952,11 @@ private static final long serialVersionUID = 0L;
       return targetCase_ == 2;
     }
     /**
+     * <pre>
+     * REFUSED for a server of a group with matches: it is joined by match or
+     * by game.
+     * </pre>
+     *
      * <code>string server = 2;</code>
      * @return The server.
      */
@@ -937,6 +977,11 @@ private static final long serialVersionUID = 0L;
       }
     }
     /**
+     * <pre>
+     * REFUSED for a server of a group with matches: it is joined by match or
+     * by game.
+     * </pre>
+     *
      * <code>string server = 2;</code>
      * @return The bytes for server.
      */
@@ -958,6 +1003,11 @@ private static final long serialVersionUID = 0L;
       }
     }
     /**
+     * <pre>
+     * REFUSED for a server of a group with matches: it is joined by match or
+     * by game.
+     * </pre>
+     *
      * <code>string server = 2;</code>
      * @param value The server to set.
      * @return This builder for chaining.
@@ -971,6 +1021,11 @@ private static final long serialVersionUID = 0L;
       return this;
     }
     /**
+     * <pre>
+     * REFUSED for a server of a group with matches: it is joined by match or
+     * by game.
+     * </pre>
+     *
      * <code>string server = 2;</code>
      * @return This builder for chaining.
      */
@@ -983,6 +1038,11 @@ private static final long serialVersionUID = 0L;
       return this;
     }
     /**
+     * <pre>
+     * REFUSED for a server of a group with matches: it is joined by match or
+     * by game.
+     * </pre>
+     *
      * <code>string server = 2;</code>
      * @param value The bytes for server to set.
      * @return This builder for chaining.
@@ -998,6 +1058,10 @@ private static final long serialVersionUID = 0L;
     }
 
     /**
+     * <pre>
+     * REFUSED for a group with matches, as for its servers.
+     * </pre>
+     *
      * <code>string group = 3;</code>
      * @return Whether the group field is set.
      */
@@ -1006,6 +1070,10 @@ private static final long serialVersionUID = 0L;
       return targetCase_ == 3;
     }
     /**
+     * <pre>
+     * REFUSED for a group with matches, as for its servers.
+     * </pre>
+     *
      * <code>string group = 3;</code>
      * @return The group.
      */
@@ -1026,6 +1094,10 @@ private static final long serialVersionUID = 0L;
       }
     }
     /**
+     * <pre>
+     * REFUSED for a group with matches, as for its servers.
+     * </pre>
+     *
      * <code>string group = 3;</code>
      * @return The bytes for group.
      */
@@ -1047,6 +1119,10 @@ private static final long serialVersionUID = 0L;
       }
     }
     /**
+     * <pre>
+     * REFUSED for a group with matches, as for its servers.
+     * </pre>
+     *
      * <code>string group = 3;</code>
      * @param value The group to set.
      * @return This builder for chaining.
@@ -1060,6 +1136,10 @@ private static final long serialVersionUID = 0L;
       return this;
     }
     /**
+     * <pre>
+     * REFUSED for a group with matches, as for its servers.
+     * </pre>
+     *
      * <code>string group = 3;</code>
      * @return This builder for chaining.
      */
@@ -1072,6 +1152,10 @@ private static final long serialVersionUID = 0L;
       return this;
     }
     /**
+     * <pre>
+     * REFUSED for a group with matches, as for its servers.
+     * </pre>
+     *
      * <code>string group = 3;</code>
      * @param value The bytes for group to set.
      * @return This builder for chaining.
@@ -1092,7 +1176,8 @@ private static final long serialVersionUID = 0L;
      *
      * NOT_FOUND for a match nobody runs and for a player not on the network;
      * REFUSED for a match that is still STARTING or has no free seat;
-     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * UNAVAILABLE when its server is shutting down, cannot be reached or does
+     * not answer in time.
      * </pre>
      *
      * <code>string match = 4;</code>
@@ -1108,7 +1193,8 @@ private static final long serialVersionUID = 0L;
      *
      * NOT_FOUND for a match nobody runs and for a player not on the network;
      * REFUSED for a match that is still STARTING or has no free seat;
-     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * UNAVAILABLE when its server is shutting down, cannot be reached or does
+     * not answer in time.
      * </pre>
      *
      * <code>string match = 4;</code>
@@ -1136,7 +1222,8 @@ private static final long serialVersionUID = 0L;
      *
      * NOT_FOUND for a match nobody runs and for a player not on the network;
      * REFUSED for a match that is still STARTING or has no free seat;
-     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * UNAVAILABLE when its server is shutting down, cannot be reached or does
+     * not answer in time.
      * </pre>
      *
      * <code>string match = 4;</code>
@@ -1165,7 +1252,8 @@ private static final long serialVersionUID = 0L;
      *
      * NOT_FOUND for a match nobody runs and for a player not on the network;
      * REFUSED for a match that is still STARTING or has no free seat;
-     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * UNAVAILABLE when its server is shutting down, cannot be reached or does
+     * not answer in time.
      * </pre>
      *
      * <code>string match = 4;</code>
@@ -1186,7 +1274,8 @@ private static final long serialVersionUID = 0L;
      *
      * NOT_FOUND for a match nobody runs and for a player not on the network;
      * REFUSED for a match that is still STARTING or has no free seat;
-     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * UNAVAILABLE when its server is shutting down, cannot be reached or does
+     * not answer in time.
      * </pre>
      *
      * <code>string match = 4;</code>
@@ -1206,7 +1295,8 @@ private static final long serialVersionUID = 0L;
      *
      * NOT_FOUND for a match nobody runs and for a player not on the network;
      * REFUSED for a match that is still STARTING or has no free seat;
-     * UNAVAILABLE when its server is shutting down or does not answer in time.
+     * UNAVAILABLE when its server is shutting down, cannot be reached or does
+     * not answer in time.
      * </pre>
      *
      * <code>string match = 4;</code>

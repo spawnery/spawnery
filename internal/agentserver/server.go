@@ -164,6 +164,7 @@ type Server struct {
 	pending     *pendingMoves
 	executions  orders[*agentpb.ExecuteOutcome]
 	matchOrders orders[*agentpb.MatchOutcome]
+	seatOrders  orders[*agentpb.SeatOutcome]
 	addr        atomic.Pointer[string]
 	serving     chan struct{}
 }
@@ -456,6 +457,8 @@ func (s *Server) handle(
 		s.executions.deliver(id.PodUID, m.ExecuteOutcome)
 	case *agentpb.ServerMessage_MatchOutcome:
 		s.matchOrders.deliver(id.PodUID, m.MatchOutcome)
+	case *agentpb.ServerMessage_SeatOutcome:
+		s.seatOrders.deliver(id.PodUID, m.SeatOutcome)
 	case *agentpb.ServerMessage_MatchReport:
 		s.recordMatchReport(ctx, logger, id, m.MatchReport)
 	case *agentpb.ServerMessage_CloudRequest:

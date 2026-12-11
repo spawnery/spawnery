@@ -404,9 +404,18 @@ func (s *Server) answerConnect(
 			"no player with that id is on this network")
 	}
 
+	if seatsAPlayer(req) {
+		return s.answerSeatConnect(ctx, logger, id, reqID, state, player, req)
+	}
+
 	if s.namesAnOnDemandGroup(ctx, id.Namespace, req) {
 		return refuse(reqID, agentpb.RequestError_REFUSED,
 			"the members of an on-demand group are addressed by name, because each one belongs to somebody")
+	}
+	if s.namesAMatchHost(ctx, id.Namespace, req) {
+		return refuse(reqID, agentpb.RequestError_REFUSED,
+			"that group hosts matches, and its servers are joined by match or by game, "+
+				"not by their own or the group's name")
 	}
 
 	var (
