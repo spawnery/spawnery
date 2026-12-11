@@ -155,7 +155,7 @@ func TestTheGamesEnvNameAgreesWithThePaperAgent(t *testing.T) {
 	}
 }
 
-const voiceKotlinDir ="agent/velocity/src/main/kotlin/cloud/spawnery/agent/velocity/"
+const voiceKotlinDir = "agent/velocity/src/main/kotlin/cloud/spawnery/agent/velocity/"
 
 func readVoiceSource(t *testing.T, name string) string {
 	t.Helper()
