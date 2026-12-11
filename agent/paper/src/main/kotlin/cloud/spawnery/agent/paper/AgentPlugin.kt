@@ -79,6 +79,13 @@ class AgentPlugin : JavaPlugin(), Listener {
         clockMillis = ::monotonicMillis,
         freeHeapBytes = { heapNow().let { (used, max) -> max - used } },
         onGlobal = { server.globalRegionScheduler.execute(this, it) },
+        // getPlayer is not safe off the main thread on a server without
+        // regions, and the order that asks for this arrives on a gRPC thread.
+        onPlayer = { player, task ->
+            server.globalRegionScheduler.execute(this) {
+                server.getPlayer(player)?.scheduler?.run(this, { task.run() }, null)
+            }
+        },
         changed = { matchMessages.report() },
         warn = { message, error -> logger.log(Level.WARNING, message, error) },
     )
@@ -89,6 +96,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         startMatch = matchMessages::start,
         endMatch = matchMessages::end,
         reportMatches = matchMessages::report,
+        seatPlayer = matchMessages::seat,
     )
 
     private fun execute(command: ExecuteCommand) {

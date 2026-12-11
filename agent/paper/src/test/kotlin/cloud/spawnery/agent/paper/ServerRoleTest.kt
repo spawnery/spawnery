@@ -13,6 +13,7 @@ import cloud.spawnery.agent.pb.StartMatch
 import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.ServerState as PbServerState
 import cloud.spawnery.agent.pb.ReportInterval
+import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.ServerMessage
 import cloud.spawnery.agent.pb.SessionDeadline
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -183,6 +184,23 @@ class ServerRoleTest {
         )
         assertEquals(listOf(4L), started)
         assertEquals(listOf(5L), ended)
+    }
+
+    @Test
+    fun `a SeatPlayer order reaches the seat callback`() {
+        val seated = mutableListOf<SeatPlayer>()
+        val role = ServerRole(
+            ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents(),
+            seatPlayer = { seated += it },
+        )
+        val order = SeatPlayer.newBuilder()
+            .setId(6)
+            .setMatchId("0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e01")
+            .setPlayerUuid("5c1f9a7e-0000-4000-8000-00000000a11c")
+            .build()
+
+        assertEquals(Directive.None, role.onMessage(OperatorToServer.newBuilder().setSeatPlayer(order).build()))
+        assertEquals(listOf(order), seated)
     }
 
     @Test

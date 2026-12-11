@@ -74,9 +74,9 @@ class FakeRole(
 /**
  * A hand-maintained copy of `ServerRole.onMessage`, which is in `:paper`.
  * Nothing enforces the copy: a case added there and not here fails no test.
- * NETWORK_STATE, CLOUD_RESPONSE, CLOUD_EVENT, EXECUTE_COMMAND, START_MATCH and
- * END_MATCH fall to `else` because ServerRole's branches also return
- * Directive.None; their effects are on objects this does not model.
+ * NETWORK_STATE, CLOUD_RESPONSE, CLOUD_EVENT, EXECUTE_COMMAND, START_MATCH,
+ * END_MATCH and SEAT_PLAYER fall to `else` because ServerRole's branches also
+ * return Directive.None; their effects are on objects this does not model.
  */
 private fun asServerRoleWould(message: OperatorToServer): Directive =
     when (message.messageCase) {

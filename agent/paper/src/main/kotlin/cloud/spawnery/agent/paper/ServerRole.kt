@@ -14,6 +14,7 @@ import cloud.spawnery.agent.pb.Hello
 import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.PlayerCount
 import cloud.spawnery.agent.pb.Ready
+import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.ServerMessage
 import cloud.spawnery.agent.pb.StartMatch
 import io.grpc.CallCredentials
@@ -30,7 +31,8 @@ class ServerRole(
     private val startMatch: (StartMatch) -> Unit = {},
     private val endMatch: (EndMatch) -> Unit = {},
     private val reportMatches: () -> Unit = {},
-) : AgentRole<ServerMessage, OperatorToServer> {
+    private val seatPlayer: (SeatPlayer) -> Unit = {},
+): AgentRole<ServerMessage, OperatorToServer> {
     override fun open(
         channel: ManagedChannel,
         credentials: CallCredentials,
@@ -92,6 +94,10 @@ class ServerRole(
             }
             OperatorToServer.MessageCase.END_MATCH -> {
                 endMatch(message.endMatch)
+                Directive.None
+            }
+            OperatorToServer.MessageCase.SEAT_PLAYER -> {
+                seatPlayer(message.seatPlayer)
                 Directive.None
             }
             else -> Directive.None
