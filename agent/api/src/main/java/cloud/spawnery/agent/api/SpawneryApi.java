@@ -469,10 +469,12 @@ public interface SpawneryApi {
      * <ul>
      *   <li>{@code NOT_FOUND} for a game no group of this network lists.</li>
      *   <li>{@code REFUSED} at the game's {@code maxMatches}, and for more than
-     *       16 attributes, a name longer than 64 characters or a value longer
-     *       than 256.</li>
+     *       16 attributes, an empty attribute name, a name longer than 64 bytes
+     *       or a value longer than 256, counted in UTF-8.</li>
      *   <li>{@code UNAVAILABLE} when no server can take a match now. Ask again
      *       later.</li>
+     *   <li>{@code RATE_LIMITED} when this pod has asked the operator more
+     *       often than it answers, as for any request.</li>
      * </ul>
      * Without an answer within ten seconds the stage fails with a
      * {@link java.util.concurrent.TimeoutException}. The request is not
@@ -491,9 +493,11 @@ public interface SpawneryApi {
      * <p>The stage completes with no value once the match's server no longer
      * runs it. It fails with {@code NOT_FOUND} for a match the operator does
      * not know, and with {@code UNAVAILABLE} when the match's server cannot be
-     * reached or does not answer in time. The failure has the shape
-     * {@link #startServer} describes, the timeout and the renewed stream
-     * included; asking again is safe.
+     * reached, does not answer in time, or answers without ending the match.
+     * The failure has the shape {@link #startServer} describes, the timeout
+     * and the renewed stream included. Asking again is safe; if the answer to
+     * an end that went through was lost, asking again fails with
+     * {@code NOT_FOUND}, because the match is gone.
      *
      * <p>A host plugin ends its own match with {@link Match#end()}, which needs
      * no round trip.
@@ -514,6 +518,7 @@ public interface SpawneryApi {
      * <p>Servers only.
      *
      * @param game a game this server's group lists in {@code spec.matches}.
+     * @param host told of each match of the game placed here.
      * @return the registration.
      * @throws UnsupportedOperationException on a proxy
      * @throws IllegalArgumentException if this server's group does not list the

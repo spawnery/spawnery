@@ -29,6 +29,8 @@ public interface MatchHost {
      * {@link MatchInfo.State#STARTING}. Set it up, then call
      * {@link Match#open()}; the server ends a match that is still starting
      * after 60 seconds. If this method throws, the match is ended.
+     *
+     * @param match the new match, a handle that stays good until it ends.
      */
     void onStart(Match match);
 
@@ -37,6 +39,9 @@ public interface MatchHost {
      * {@link #onStart} built. It always comes after {@link #onStart}, and
      * never for a match still live when the server stops: clean those up when
      * your plugin is disabled.
+     *
+     * @param match the match {@link #onStart} was given; its state is
+     *     {@link MatchInfo.State#ENDED}.
      */
     void onEnd(Match match);
 }
