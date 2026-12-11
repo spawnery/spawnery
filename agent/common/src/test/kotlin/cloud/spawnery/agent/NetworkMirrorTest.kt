@@ -1,9 +1,11 @@
 package cloud.spawnery.agent
 
 import cloud.spawnery.agent.api.Group
+import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.ServerPhase
 import cloud.spawnery.agent.api.ServerResources
 import cloud.spawnery.agent.pb.GroupState
+import cloud.spawnery.agent.pb.MatchState
 import cloud.spawnery.agent.pb.NetworkState
 import cloud.spawnery.agent.pb.ProxyState
 import cloud.spawnery.agent.pb.RosterEntry
@@ -13,6 +15,7 @@ import java.util.Optional
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -472,6 +475,53 @@ class NetworkMirrorTest {
                 .build(),
         )
         assertEquals(emptySet(), mirror.acceptingTransfers())
+    }
+
+    @Test
+    fun `the mirror lists the matches of the last state`() {
+        val mirror = NetworkMirror()
+        mirror.apply(
+            NetworkState.newBuilder()
+                .addMatches(
+                    MatchState.newBuilder().setId("id-1").setName("skyduel-1").setGame("skyduel").setNumber(1)
+                        .setServer("duels-a").setState(MatchState.State.OPEN).addPlayers(someUuid)
+                        .addPlayers("not-a-uuid").setMaxPlayers(4).putAttributes("map", "islands"),
+                )
+                .addMatches(MatchState.newBuilder().setId("id-2").setState(MatchState.State.STARTING))
+                .addMatches(MatchState.newBuilder().setId("id-3").setState(MatchState.State.RUNNING))
+                .build(),
+        )
+
+        val first = MatchInfo(
+            "id-1", "skyduel-1", "skyduel", 1, "duels-a", MatchInfo.State.OPEN,
+            listOf(UUID.fromString(someUuid)), 4, mapOf("map" to "islands"),
+        )
+        assertEquals(listOf("id-1", "id-2", "id-3"), mirror.matches().map { it.id() })
+        assertEquals(first, mirror.matches().first())
+        assertEquals(first, mirror.match("id-1"))
+        assertEquals(MatchInfo.State.STARTING, mirror.match("id-2")?.state())
+        assertEquals(MatchInfo.State.RUNNING, mirror.match("id-3")?.state())
+        assertNull(mirror.match("skyduel-1"))
+        assertFailsWith<UnsupportedOperationException> { (mirror.matches() as MutableList).removeIf { true } }
+
+        mirror.apply(NetworkState.getDefaultInstance())
+
+        assertEquals(emptyList(), mirror.matches())
+        assertNull(mirror.match("id-1"))
+    }
+
+    @Test
+    fun `a match of an unknown state reads as UNKNOWN`() {
+        val mirror = NetworkMirror()
+        mirror.apply(
+            NetworkState.newBuilder()
+                .addMatches(MatchState.newBuilder().setId("unset"))
+                .addMatches(MatchState.newBuilder().setId("later").setStateValue(99))
+                .build(),
+        )
+
+        assertEquals(MatchInfo.State.UNKNOWN, mirror.match("unset")?.state())
+        assertEquals(MatchInfo.State.UNKNOWN, mirror.match("later")?.state())
     }
 
     @Test

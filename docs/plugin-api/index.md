@@ -106,11 +106,13 @@ permission, because a command has somebody running it.
 
 ## What is a value and what is a moment
 
-`ServerInfo`, `ProxyInfo`, `Group` and `CloudPlayer` are records describing
-what the operator last said. They do not update. Ask again for a newer one.
-`proxies()` and `proxy(name)` read the network's proxies the way `servers()`
-and `server(name)` read its servers, and `ServerInfo.held()` says whether an
-admin took a server's retirement back.
+`ServerInfo`, `ProxyInfo`, `Group`, `CloudPlayer` and `MatchInfo` are records
+describing what the operator last said. They do not update. Ask again for a
+newer one. `proxies()` and `proxy(name)` read the network's proxies the way
+`servers()` and `server(name)` read its servers, and `ServerInfo.held()` says
+whether an admin took a server's retirement back. `matches()` and `match(id)`
+read its matches, game rounds that share a server; `match` takes the id, not
+the name.
 
 Reads never block, never time out, and throw nothing: the operator keeps a
 mirror current inside the agent, so `servers()` is a lookup in a local map.
@@ -153,8 +155,8 @@ throws a `LinkageError`.
 
 ## Version skew
 
-`ServerPhase` and `Group.Kind` both carry `UNKNOWN`, and the operator is free
-to publish a value your copy of this jar predates. Handle it. A `switch` that
+`ServerPhase`, `Group.Kind` and `MatchInfo.State` carry `UNKNOWN`, and the
+operator is free to publish a value your copy of this jar predates. Handle it. A `switch` that
 throws on an unrecognised phase breaks on an operator upgrade that had nothing
 to do with your plugin. Read a phase with `ServerPhase.fromWire`, which never
 throws, rather than `valueOf`, which does.

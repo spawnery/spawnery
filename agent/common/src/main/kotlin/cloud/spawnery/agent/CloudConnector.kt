@@ -2,6 +2,7 @@ package cloud.spawnery.agent
 
 import cloud.spawnery.agent.api.BoostResult
 import cloud.spawnery.agent.api.ConnectResult
+import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.StartedServer
 import cloud.spawnery.agent.api.Target
 import cloud.spawnery.agent.api.NetworkStatus
@@ -17,6 +18,7 @@ import cloud.spawnery.agent.pb.CloudRequest
 import cloud.spawnery.agent.pb.CloudResponse
 import cloud.spawnery.agent.pb.ConnectRequest
 import cloud.spawnery.agent.pb.DeleteServerRequest
+import cloud.spawnery.agent.pb.EndMatchRequest
 import cloud.spawnery.agent.pb.ExecuteRequest
 import cloud.spawnery.agent.pb.ForceStopRequest
 import cloud.spawnery.agent.pb.ListRestorePointsRequest
@@ -24,6 +26,7 @@ import cloud.spawnery.agent.pb.RequestError
 import cloud.spawnery.agent.pb.RestoreWorldRequest
 import cloud.spawnery.agent.pb.RetireRequest
 import cloud.spawnery.agent.pb.ScaleRequest
+import cloud.spawnery.agent.pb.StartMatchRequest
 import cloud.spawnery.agent.pb.StartServerRequest
 import cloud.spawnery.agent.pb.StartServerResult
 import cloud.spawnery.agent.pb.StatusRequest
@@ -225,6 +228,26 @@ class CloudConnector(
             )
         }
 
+    fun startMatch(game: String, attributes: Map<String, String>): CompletionStage<MatchInfo> =
+        requests.start<MatchInfo> { id ->
+            sendRequest(
+                CloudRequest.newBuilder()
+                    .setId(id)
+                    .setStartMatch(StartMatchRequest.newBuilder().setGame(game).putAllAttributes(attributes))
+                    .build(),
+            )
+        }
+
+    fun endMatch(id: String): CompletionStage<Void> =
+        requests.start<Void> { requestId ->
+            sendRequest(
+                CloudRequest.newBuilder()
+                    .setId(requestId)
+                    .setEndMatch(EndMatchRequest.newBuilder().setMatchId(id))
+                    .build(),
+            )
+        }
+
     /**
      * What this server last said about itself, re-sent on every new stream:
      * the operator forgets it with the session that made it.
@@ -342,6 +365,8 @@ class CloudConnector(
                 response.id,
                 RestoredWorld(response.restoreWorld.generation, response.restoreWorld.restoredFrom),
             )
+            response.hasStartMatch() -> requests.complete(response.id, toMatchInfo(response.startMatch.match))
+            response.hasEndMatch() -> requests.complete(response.id, null)
             response.hasStopBoost() -> requests.complete(response.id, response.stopBoost.removed)
             response.hasAnnounce() -> requests.complete(response.id, null)
             response.hasAcceptJoins() -> requests.complete(response.id, null)

@@ -9,6 +9,8 @@ import cloud.spawnery.agent.api.RestoredWorld
 import cloud.spawnery.agent.api.ScaleResult
 import cloud.spawnery.agent.api.ReadinessHold
 import cloud.spawnery.agent.api.EventBus
+import cloud.spawnery.agent.api.MatchHost
+import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.Self
 import cloud.spawnery.agent.api.Target
 import cloud.spawnery.agent.api.NetworkStatus
@@ -34,6 +36,8 @@ class MirrorApi(
     private val playable: ((Int) -> Unit)? = null,
     /** Null on a server. */
     private val transfers: TransferView? = null,
+    /** Null on a proxy. */
+    private val hosting: MatchHosting? = null,
 ) : SpawneryApi {
     override fun self(): Self = self
 
@@ -56,6 +60,23 @@ class MirrorApi(
 
     override fun player(id: UUID): Optional<CloudPlayer> =
         Optional.ofNullable(mirror.player(id))
+
+    override fun matches(): List<MatchInfo> = mirror.matches()
+
+    override fun match(id: String): Optional<MatchInfo> = Optional.ofNullable(mirror.match(id))
+
+    override fun startMatch(game: String, attributes: Map<String, String>?): CompletionStage<MatchInfo> =
+        connector.startMatch(game, attributes.orEmpty())
+
+    override fun endMatch(id: String): CompletionStage<Void> =
+        connector.endMatch(id)
+
+    override fun hostGame(game: String, host: MatchHost): AutoCloseable {
+        val platform = hosting ?: throw UnsupportedOperationException(
+            "this is a proxy; a proxy hosts no match",
+        )
+        return platform.host(game, host)
+    }
 
     override fun arrivedByTransfer(player: UUID): Boolean = transfers?.arrived(player) ?: false
 

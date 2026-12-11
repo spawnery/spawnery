@@ -77,6 +77,15 @@ public interface SpawneryApi {
     Optional<CloudPlayer> player(UUID id);
 
     /**
+     * Every match on this network that has not ended, sorted by name. The list
+     * is unmodifiable.
+     */
+    List<MatchInfo> matches();
+
+    /** One match by its id (not its name), empty if no live match has it. */
+    Optional<MatchInfo> match(String id);
+
+    /**
      * Whether this player's connection to this proxy is a transfer from
      * another proxy of the network, carrying a cookie this agent verified.
      *
@@ -438,6 +447,80 @@ public interface SpawneryApi {
      * restored.
      */
     CompletionStage<RestoredWorld> restoreWorld(String group, String key, long generation);
+
+    /**
+     * Asks for one new match of a game, on whichever server of the game's group
+     * the operator picks.
+     *
+     * <p><b>The stage completes with the match in
+     * {@link MatchInfo.State#STARTING}, not with one that can be joined.</b> It
+     * becomes joinable when its host plugin opens it, which {@link #match} shows
+     * once the next picture arrives. Right after the stage completes, that
+     * lookup may still be empty.
+     *
+     * <p>Nothing moves a player into a match. Send them to
+     * {@link MatchInfo#server()} with {@link #connect} and
+     * {@link Target#server}.
+     *
+     * <p>When the operator answers no, the stage fails with an
+     * {@link IllegalStateException} of the shape {@link #startServer}
+     * describes. The reasons:
+     * <ul>
+     *   <li>{@code NOT_FOUND} for a game no group of this network lists.</li>
+     *   <li>{@code REFUSED} at the game's {@code maxMatches}, and for more than
+     *       16 attributes, a name longer than 64 characters or a value longer
+     *       than 256.</li>
+     *   <li>{@code UNAVAILABLE} when no server can take a match now. Ask again
+     *       later.</li>
+     * </ul>
+     * Without an answer within ten seconds the stage fails with a
+     * {@link java.util.concurrent.TimeoutException}. The request is not
+     * retried, and the match may have been started all the same: look in
+     * {@link #matches()} before asking again.
+     *
+     * @param game the game's name, as a group lists it.
+     * @param attributes what the host plugin should know about this match: a
+     *     map, a mode, an owner. Null reads as empty.
+     */
+    CompletionStage<MatchInfo> startMatch(String game, Map<String, String> attributes);
+
+    /**
+     * Ends one match, wherever it runs.
+     *
+     * <p>The stage completes with no value once the match's server no longer
+     * runs it. It fails with {@code NOT_FOUND} for a match the operator does
+     * not know, and with {@code UNAVAILABLE} when the match's server cannot be
+     * reached or does not answer in time. The failure has the shape
+     * {@link #startServer} describes, the timeout and the renewed stream
+     * included; asking again is safe.
+     *
+     * <p>A host plugin ends its own match with {@link Match#end()}, which needs
+     * no round trip.
+     *
+     * @param id the match's {@link MatchInfo#id()}, not its name.
+     */
+    CompletionStage<Void> endMatch(String id);
+
+    /**
+     * Registers this server as a host of a game: from now on the operator may
+     * place matches of it here, and {@code host} is told of each.
+     *
+     * <p>Local, with no stage to wait for; the operator learns of it from the
+     * server's next report. Closing the returned handle stops this server from
+     * accepting new matches of the game. Matches that already run go on, with
+     * the same host.
+     *
+     * <p>Servers only.
+     *
+     * @param game a game this server's group lists in {@code spec.matches}.
+     * @return the registration.
+     * @throws UnsupportedOperationException on a proxy
+     * @throws IllegalArgumentException if this server's group does not list the
+     *     game
+     * @throws IllegalStateException if the game is already hosted on this
+     *     server
+     */
+    AutoCloseable hostGame(String game, MatchHost host);
 
     /**
      * Opens or closes this server's own door.
