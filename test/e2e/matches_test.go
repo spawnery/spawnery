@@ -89,7 +89,12 @@ func TestMatchesStartAndEnd(t *testing.T) {
 	})
 
 	again := startMatch(t, proxy)
-	wantMatch(t, "the start after skyduel-1 ended", again, "skyduel-1", first.GetServer())
+	wantMatch(t, "the start after skyduel-1 ended", again, "skyduel-1", "")
+	if again.GetServer() != first.GetServer() {
+		t.Fatalf("the start after skyduel-1 ended put it on %s, want %s: both servers run one "+
+			"match, and a tie goes to the server with the lower number",
+			again.GetServer(), first.GetServer())
+	}
 	if again.GetId() == first.GetId() {
 		t.Fatalf("the new skyduel-1 carries the id %s of the one that ended; an id is never reused",
 			again.GetId())
