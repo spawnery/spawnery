@@ -309,7 +309,7 @@ ProxyGroupSpec describes the Velocity layer of a network.
 <tr><td><code>replicas</code></td><td>integer (int32) (&gt;= 1)</td><td align="center">&#10003;</td><td></td><td>Replicas is the number of proxy pods.</td></tr>
 <tr><td><code>resources</code></td><td><a href="https://pkg.go.dev/k8s.io/api/core/v1#ResourceRequirements">ResourceRequirements</a> (Kubernetes, not expanded here)</td><td align="center"></td><td></td><td>Resources overrides Network.spec.defaults.resources.</td></tr>
 <tr><td><code>routing</code></td><td>object</td><td align="center">&#10003;</td><td></td><td>Routing configures the fallback groups.</td></tr>
-<tr><td><code>routing.fallbackGroups</code></td><td>array of string (at least 1 item(s))</td><td align="center">&#10003;</td><td></td><td>FallbackGroups is the ordered try-list on join and on drain.</td></tr>
+<tr><td><code>routing.fallbackGroups</code></td><td>array of string (at least 1 item(s))</td><td align="center">&#10003;</td><td></td><td>FallbackGroups is the ordered try-list on join and on drain. A listed group that sets spec.matches is passed over, because its servers take only players with a seat in a match.</td></tr>
 <tr><td><code>scheduling</code></td><td>object</td><td align="center"></td><td></td><td>Scheduling overrides Network.spec.defaults.scheduling.</td></tr>
 <tr><td><code>scheduling.affinity</code></td><td><a href="https://pkg.go.dev/k8s.io/api/core/v1#Affinity">Affinity</a> (Kubernetes, not expanded here)</td><td align="center"></td><td></td><td>Affinity expresses scheduling preferences and constraints.</td></tr>
 <tr><td><code>scheduling.nodeSelector</code></td><td>map[string]string</td><td align="center"></td><td></td><td>NodeSelector restricts pods to nodes carrying all these labels.</td></tr>

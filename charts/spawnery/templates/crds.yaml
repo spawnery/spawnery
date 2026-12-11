@@ -2119,8 +2119,10 @@ spec:
                 description: Routing configures the fallback groups.
                 properties:
                   fallbackGroups:
-                    description: FallbackGroups is the ordered try-list on join and
-                      on drain.
+                    description: |-
+                      FallbackGroups is the ordered try-list on join and on drain. A listed
+                      group that sets spec.matches is passed over, because its servers take
+                      only players with a seat in a match.
                     items:
                       type: string
                     minItems: 1
