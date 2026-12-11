@@ -52,6 +52,7 @@ import (
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/leaderonly"
 	"github.com/spawnery/spawnery/internal/leaseguard"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/netstatus"
 	"github.com/spawnery/spawnery/internal/phase"
@@ -443,9 +444,11 @@ func main() {
 
 	registry := agent.New(time.Now, reportInterval)
 
+	matches := match.New(time.Now)
+
 	// One Source for both fan-outs, so backends and proxies get the same
 	// picture.
-	state := netstate.Source{Reader: mgr.GetClient(), Agents: registry}
+	state := netstate.Source{Reader: mgr.GetClient(), Agents: registry, Matches: matches}
 
 	proxies := proxyreg.New(proxyreg.Options{Reader: mgr.GetClient(), State: state})
 
@@ -529,6 +532,7 @@ func main() {
 			Limiter:  grpcauth.NewPeerLimiter(time.Now),
 		},
 		Agents:  registry,
+		Matches: matches,
 		Proxies: proxies,
 		Servers: servers,
 		State:   state,
@@ -570,6 +574,7 @@ func main() {
 
 	if err := controller.SetupAll(mgr, controller.Options{
 		Agents:               registry,
+		Matches:              matches,
 		Events:               cloudevent.Fanout{Backends: servers, Proxies: proxies},
 		AllowPluginVolumes:   allowPluginVolumes,
 		AllowFileVolumes:     allowFileVolumes,

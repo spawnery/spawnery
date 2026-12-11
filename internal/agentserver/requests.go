@@ -610,11 +610,15 @@ func announcementRefusal(req *agentpb.AnnounceRequest) (string, bool) {
 		return fmt.Sprintf("that state is %d characters and the operator carries at most %d",
 			len(req.GetState()), AnnounceMaxStateLength), false
 	}
-	if len(req.GetAttributes()) > AnnounceMaxAttributes {
-		return fmt.Sprintf("that announcement has %d attributes and the operator carries at most %d",
-			len(req.GetAttributes()), AnnounceMaxAttributes), false
+	return attributesRefusal("announcement", req.GetAttributes())
+}
+
+func attributesRefusal(carrier string, attributes map[string]string) (string, bool) {
+	if len(attributes) > AnnounceMaxAttributes {
+		return fmt.Sprintf("that %s has %d attributes and the operator carries at most %d",
+			carrier, len(attributes), AnnounceMaxAttributes), false
 	}
-	for key, value := range req.GetAttributes() {
+	for key, value := range attributes {
 		if key == "" {
 			return "an attribute with no name is one nothing can ask for", false
 		}

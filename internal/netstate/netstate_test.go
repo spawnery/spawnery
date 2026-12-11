@@ -18,9 +18,11 @@ package netstate_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -33,6 +35,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/podspec"
 )
@@ -854,5 +857,138 @@ func TestAServerIsStaleOnlyAgainstAKnownHash(t *testing.T) {
 				t.Errorf("Visible stale = %v, want %v", v.GetStale(), c.want)
 			}
 		})
+	}
+}
+
+func matchGroup(ns, name string, age time.Duration, games ...spawneryv1alpha1.GameSpec) *spawneryv1alpha1.ServerGroup {
+	g := ephemeralGroup(ns, name)
+	g.CreationTimestamp = metav1.NewTime(time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC).Add(-age))
+	g.Spec.Matches = &spawneryv1alpha1.MatchesSpec{PerServer: 4, Games: games}
+	return g
+}
+
+func serverOnPod(name, group, podUID string) *spawneryv1alpha1.Server {
+	srv := readyServer("ns", name, group, 0, 100)
+	srv.Status.PodUID = podUID
+	return srv
+}
+
+func gamesOf(state *agentpb.NetworkState, group string) []*agentpb.GameState {
+	for _, g := range state.GetGroups() {
+		if g.GetName() == group {
+			return g.GetGames()
+		}
+	}
+	return nil
+}
+
+func TestAGroupsOwnedGamesReachItsState(t *testing.T) {
+	src, _ := source(t,
+		matchGroup("ns", "duels", time.Hour,
+			spawneryv1alpha1.GameSpec{Name: "tower", MaxPlayers: 16, MaxMatches: ptr.To(int32(20))},
+			spawneryv1alpha1.GameSpec{Name: "skyduel", MaxPlayers: 12}),
+		matchGroup("ns", "arcade", time.Minute,
+			spawneryv1alpha1.GameSpec{Name: "skyduel", MaxPlayers: 8}),
+	)
+
+	for _, audience := range []netstate.Audience{netstate.ForProxies, netstate.ForServers} {
+		got, err := src.Build(context.Background(), "ns", audience)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		want := []*agentpb.GameState{
+			{Name: "tower", MaxPlayers: 16, MaxMatches: 20},
+			{Name: "skyduel", MaxPlayers: 12},
+		}
+		if games := gamesOf(got, "duels"); !slices.EqualFunc(games, want, func(a, b *agentpb.GameState) bool {
+			return proto.Equal(a, b)
+		}) {
+			t.Errorf("audience %d: duels games = %v, want %v in spec order", audience, games, want)
+		}
+		if games := gamesOf(got, "arcade"); len(games) != 0 {
+			t.Errorf("audience %d: arcade games = %v, want none: the older group owns skyduel", audience, games)
+		}
+	}
+}
+
+func TestMatchesReachBothAudiences(t *testing.T) {
+	src, _ := source(t,
+		matchGroup("ns", "duels", time.Hour, spawneryv1alpha1.GameSpec{Name: "skyduel", MaxPlayers: 12}),
+		serverOnPod("duels-a", "duels", "pod-a"),
+		serverOnPod("duels-b", "duels", "pod-b"),
+	)
+	src.Matches = match.New(time.Now)
+	src.Matches.Report("ns", "pod-b", "duels-b", match.Report{Matches: []match.Match{
+		{ID: "id-2", Game: "skyduel", Number: 2, State: match.Running, MaxPlayers: 12},
+		{ID: "id-3", Game: "skyduel", Number: 3, State: match.Starting, MaxPlayers: 12},
+	}})
+	src.Matches.Report("ns", "pod-a", "duels-a", match.Report{Matches: []match.Match{
+		{ID: "id-1", Game: "skyduel", Number: 1, State: match.Open, MaxPlayers: 12,
+			Attributes: map[string]string{"map": "cliffs"}},
+	}})
+	src.Matches.Report("other", "pod-c", "duels-a", match.Report{Matches: []match.Match{
+		{ID: "id-9", Game: "skyduel", Number: 9, State: match.Open, MaxPlayers: 12},
+	}})
+
+	want := &agentpb.NetworkState{Matches: []*agentpb.MatchState{
+		{Id: "id-1", Name: "skyduel-1", Game: "skyduel", Number: 1, Server: "duels-a",
+			State: agentpb.MatchState_OPEN, MaxPlayers: 12, Attributes: map[string]string{"map": "cliffs"}},
+		{Id: "id-2", Name: "skyduel-2", Game: "skyduel", Number: 2, Server: "duels-b",
+			State: agentpb.MatchState_RUNNING, MaxPlayers: 12},
+		{Id: "id-3", Name: "skyduel-3", Game: "skyduel", Number: 3, Server: "duels-b",
+			State: agentpb.MatchState_STARTING, MaxPlayers: 12},
+	}}
+	for _, audience := range []netstate.Audience{netstate.ForProxies, netstate.ForServers} {
+		got, err := src.Build(context.Background(), "ns", audience)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		if matches := (&agentpb.NetworkState{Matches: got.GetMatches()}); !proto.Equal(matches, want) {
+			t.Errorf("audience %d: matches = %v, want %v", audience, matches.GetMatches(), want.GetMatches())
+		}
+	}
+}
+
+func TestAMatchOfAReplacedPodIsLeftOut(t *testing.T) {
+	src, _ := source(t,
+		matchGroup("ns", "duels", time.Hour, spawneryv1alpha1.GameSpec{Name: "skyduel", MaxPlayers: 12}),
+		serverOnPod("duels-a", "duels", "b"),
+	)
+	src.Matches = match.New(time.Now)
+	src.Matches.Report("ns", "a", "duels-a", match.Report{Matches: []match.Match{
+		{ID: "id-1", Game: "skyduel", Number: 1, State: match.Open, MaxPlayers: 12},
+	}})
+	src.Matches.Report("ns", "gone", "duels-gone", match.Report{Matches: []match.Match{
+		{ID: "id-2", Game: "skyduel", Number: 2, State: match.Open, MaxPlayers: 12},
+	}})
+
+	got, err := src.Build(context.Background(), "ns", netstate.ForProxies)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if len(got.GetMatches()) != 0 {
+		t.Errorf("matches = %v, want none: neither pod is behind a server of this picture", got.GetMatches())
+	}
+}
+
+func TestAStateWithoutMatchGroupsHasNoGames(t *testing.T) {
+	src, _ := source(t,
+		ephemeralGroup("ns", "lobby"),
+		proxyGroupNamed("ns", "gateway"),
+		readyServer("ns", "lobby-a", "lobby", 0, 100),
+	)
+	src.Matches = match.New(time.Now)
+
+	got, err := src.Build(context.Background(), "ns", netstate.ForProxies)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, g := range got.GetGroups() {
+		if len(g.GetGames()) != 0 {
+			t.Errorf("group %s games = %v, want none", g.GetName(), g.GetGames())
+		}
+	}
+	if len(got.GetMatches()) != 0 {
+		t.Errorf("matches = %v, want none", got.GetMatches())
 	}
 }

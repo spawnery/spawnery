@@ -33,6 +33,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
 )
@@ -70,11 +71,13 @@ func AudienceOf(role agent.Role) Audience {
 }
 
 // Source is what a NetworkState is built from: groups and servers from the
-// manager's cache, players from the in-memory registry (see
+// manager's cache, players and matches from the in-memory registries (see
 // docs/explanation/network-boundaries.md).
 type Source struct {
 	Reader client.Reader
 	Agents *agent.Registry
+	// Matches nil leaves the matches out of the picture.
+	Matches *match.Registry
 }
 
 // Build describes one namespace to one kind of agent. Every slice it returns
@@ -99,6 +102,7 @@ func (s Source) Build(ctx context.Context, namespace string, audience Audience) 
 	if err := s.Reader.List(ctx, &serverGroups, client.InNamespace(namespace)); err != nil {
 		return nil, fmt.Errorf("list server groups in %s: %w", namespace, err)
 	}
+	owners := match.Owners(serverGroups.Items)
 	for i := range serverGroups.Items {
 		g := &serverGroups.Items[i]
 		if audience == ForServers && g.IsOnDemand() {
@@ -121,6 +125,7 @@ func (s Source) Build(ctx context.Context, namespace string, audience Audience) 
 			Pinned:                 g.Status.PinnedReplicas != nil,
 			PinnedReplicas:         ptr.Deref(g.Status.PinnedReplicas, 0),
 			PinnedUntilUnix:        unixOrZero(g.Status.PinnedUntil),
+			Games:                  ownedGames(g, owners),
 		})
 	}
 
@@ -178,6 +183,9 @@ func (s Source) Build(ctx context.Context, namespace string, audience Audience) 
 			srv, nodeOf[srv.Status.PodName], announcements[srv.Name], closedDoors[srv.Status.PodUID],
 			s.Agents.DesiredServerHash(namespace, srv.Spec.GroupRef.Name)))
 	}
+	if s.Matches != nil {
+		state.Matches = matchesOn(state.Servers, s.Matches.Matches(namespace))
+	}
 
 	// The staleness flag is not consulted: a namespace with no fresh proxy and one
 	// with nobody online are the same picture to a plugin.
@@ -220,6 +228,63 @@ func (s Source) Build(ctx context.Context, namespace string, audience Audience) 
 	sort.Slice(state.Servers, func(i, j int) bool { return state.Servers[i].Name < state.Servers[j].Name })
 	sort.Slice(state.Players, func(i, j int) bool { return state.Players[i].Uuid < state.Players[j].Uuid })
 	return state, nil
+}
+
+func ownedGames(g *spawneryv1alpha1.ServerGroup, owners map[string]string) []*agentpb.GameState {
+	if !g.HostsMatches() {
+		return nil
+	}
+	var games []*agentpb.GameState
+	for _, game := range g.Spec.Matches.Games {
+		if owners[game.Name] != g.Name {
+			continue
+		}
+		games = append(games, &agentpb.GameState{
+			Name:       game.Name,
+			MaxPlayers: game.MaxPlayers,
+			MaxMatches: ptr.Deref(game.MaxMatches, 0),
+		})
+	}
+	return games
+}
+
+// matchesOn keeps the matches whose pod is the one behind a server of the
+// picture, in the order given.
+func matchesOn(servers []*agentpb.ServerState, matches []match.Match) []*agentpb.MatchState {
+	podOf := make(map[string]string, len(servers))
+	for _, srv := range servers {
+		podOf[srv.Name] = srv.Incarnation
+	}
+	var out []*agentpb.MatchState
+	for _, m := range matches {
+		if podOf[m.Server] == m.PodUID {
+			out = append(out, ToMatchState(m))
+		}
+	}
+	return out
+}
+
+// ToMatchState is one match as the agents are told about it.
+func ToMatchState(m match.Match) *agentpb.MatchState {
+	var state agentpb.MatchState_State
+	switch m.State {
+	case match.Starting:
+		state = agentpb.MatchState_STARTING
+	case match.Open:
+		state = agentpb.MatchState_OPEN
+	case match.Running:
+		state = agentpb.MatchState_RUNNING
+	}
+	return &agentpb.MatchState{
+		Id:         m.ID,
+		Name:       m.Name(),
+		Game:       m.Game,
+		Number:     m.Number,
+		Server:     m.Server,
+		State:      state,
+		MaxPlayers: m.MaxPlayers,
+		Attributes: m.Attributes,
+	}
 }
 
 // Unschedulable reports whether the Kubernetes scheduler has found no node for

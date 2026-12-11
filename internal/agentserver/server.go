@@ -42,6 +42,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/certs"
 	"github.com/spawnery/spawnery/internal/grpcauth"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 )
 
@@ -126,6 +127,8 @@ type Options struct {
 	Writer   ClusterWriter
 	// Status nil refuses StatusRequest as unavailable.
 	Status StatusSource
+	// Matches nil ignores MatchReport.
+	Matches *match.Registry
 	// Recorder records ForceStopped and CommandExecuted on the Server. Nil
 	// records nothing.
 	Recorder events.EventRecorder
@@ -445,6 +448,8 @@ func (s *Server) handle(
 		}
 	case *agentpb.ServerMessage_ExecuteOutcome:
 		s.executions.deliver(id.PodUID, m.ExecuteOutcome)
+	case *agentpb.ServerMessage_MatchReport:
+		s.recordMatchReport(ctx, logger, id, m.MatchReport)
 	case *agentpb.ServerMessage_CloudRequest:
 		if answersOffTheLoop(m.CloudRequest) {
 			if refused := s.answerOffTheLoop(ctx, logger, id, m.CloudRequest, box); refused != nil {

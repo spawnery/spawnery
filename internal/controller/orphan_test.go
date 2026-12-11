@@ -11,6 +11,7 @@ import (
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
 )
@@ -153,6 +154,32 @@ func TestSweepForgetsAgentsOfVanishedPods(t *testing.T) {
 	}
 	if f.agents.Lookup("pod-uid-that-never-existed").Known {
 		t.Error("the registry still knows an agent whose pod does not exist")
+	}
+}
+
+func TestAGonePodsMatchesAreForgotten(t *testing.T) {
+	f := newFixture(t)
+	o := orphanReconciler(f)
+	o.Matches = match.New(f.clock.Now)
+
+	live := f.createProxyPod("gateway-m4tch", "gateway")
+	for uid, id := range map[string]string{"pod-uid-that-never-existed": "gone", live: "kept"} {
+		f.agents.Connect(uid, agent.RoleServer)
+		o.Matches.Report(f.ns, uid, "duels-"+id, match.Report{
+			Games:   []string{"skyduel"},
+			Matches: []match.Match{{ID: id, Game: "skyduel", Number: 1, State: match.Open}},
+		})
+	}
+
+	if err := o.Sweep(f.ctx); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+
+	if o.Matches.Reported("pod-uid-that-never-existed") {
+		t.Error("the match registry still holds the report of a pod that does not exist")
+	}
+	if got := o.Matches.Matches(f.ns); len(got) != 1 || got[0].ID != "kept" {
+		t.Errorf("matches = %+v, want only the live pod's", got)
 	}
 }
 
