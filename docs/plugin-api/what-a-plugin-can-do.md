@@ -335,10 +335,10 @@ api.startMatch("skyduel", Map.of("map", "canyon"))
 `startMatch(game, attributes)` asks the operator to place a match on a server
 of the group that lists the game. The stage completes with a `MatchInfo` in
 `STARTING`, which nobody can join yet. It fails with `NOT_FOUND` for a game no
-group lists, with `REFUSED` at the game's `maxMatches` or past the bounds
-`announce` has for attributes, and with `UNAVAILABLE` when no server can take a
-match now. `endMatch(id)` ends a match wherever it runs; it takes the id, not
-the name.
+group lists, with `REFUSED` at the game's `maxMatches`, past the bounds
+`announce` has for attributes or past 1024 bytes of attribute names and values
+in all, and with `UNAVAILABLE` when no server can take a match now.
+`endMatch(id)` ends a match wherever it runs; it takes the id, not the name.
 
 On the server, the plugin that runs the game registers with
 `hostGame(game, host)`. Until one does, the server is given no match of that

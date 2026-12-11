@@ -457,6 +457,23 @@ func TestAStartWithAttributesBeyondTheBoundsIsRefused(t *testing.T) {
 	}
 }
 
+func TestAStartsAttributesAreBoundedInAll(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(acceptStarts)
+
+	refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", attributesOfBytes(matchMaxAttributeBytes+1)),
+		agentpb.RequestError_REFUSED, "1025 bytes of names and values, and the operator carries at most 1024")
+	if n := rig.ordersSent(); n != 0 {
+		t.Fatalf("%d orders went out, want none", n)
+	}
+
+	resp := askStartMatch(rig.s, proxyCaller, "skyduel", attributesOfBytes(matchMaxAttributeBytes))
+	if resp.GetStartMatch().GetMatch() == nil {
+		t.Errorf("answer = %v, want a start at exactly the bound placed", resp.GetResult())
+	}
+}
+
 func TestAStartForAnUnknownGameIsNotFound(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a")

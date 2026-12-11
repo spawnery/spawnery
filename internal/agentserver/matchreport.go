@@ -43,11 +43,11 @@ const (
 	// a server above a lowered one still has to be heard.
 	maxMatchesPerServer = 256
 
-	// matchReportMaxAttributeBytes bounds the attribute keys and values of all
-	// matches of one report. They go into every NetworkState of the namespace,
-	// and a namespace's picture has to stay far below the 4 MiB an agent takes
-	// in one message; 256 matches at the per-match bounds would be 1.3 MB.
-	matchReportMaxAttributeBytes = 64 << 10
+	// matchMaxAttributeBytes bounds the attribute names and values of one match.
+	// maxMatchesPerServer matches at 1 KiB each are 256 KiB, a quarter of
+	// MaxMessageBytes, so a report built only from starts the operator accepted
+	// always fits.
+	matchMaxAttributeBytes = 1 << 10
 )
 
 // Lower case only: that is how the operator mints a match id, and the registry
@@ -124,6 +124,23 @@ func (s *Server) admitMatchReport(
 	return report, foreign, nil
 }
 
+// A start and a report share this check, so what the operator places it can
+// also hear back.
+func matchAttributesRefusal(attributes map[string]string) (string, bool) {
+	if message, ok := attributesRefusal("match", attributes); !ok {
+		return message, false
+	}
+	total := 0
+	for key, value := range attributes {
+		total += len(key) + len(value)
+	}
+	if total > matchMaxAttributeBytes {
+		return fmt.Sprintf("that match's attributes are %d bytes of names and values, "+
+			"and the operator carries at most %d per match", total, matchMaxAttributeBytes), false
+	}
+	return "", true
+}
+
 // matchReportFrom checks a report against the sender's group, nil if it has
 // none. A malformed one is an error as a whole. A game the group does not own
 // is left out, and the ids of its matches are returned in foreign.
@@ -149,7 +166,6 @@ func matchReportFrom(
 		}
 	}
 	seen := make(map[string]bool, len(rep.GetMatches()))
-	attributeBytes := 0
 	for _, m := range rep.GetMatches() {
 		state, live := reportedStates[m.GetState()]
 		switch {
@@ -164,14 +180,8 @@ func matchReportFrom(
 		case m.GetMaxPlayers() < 1:
 			return match.Report{}, nil, fmt.Errorf("match %s has max_players %d", m.GetId(), m.GetMaxPlayers())
 		}
-		if message, ok := attributesRefusal("match", m.GetAttributes()); !ok {
+		if message, ok := matchAttributesRefusal(m.GetAttributes()); !ok {
 			return match.Report{}, nil, errors.New(message)
-		}
-		for key, value := range m.GetAttributes() {
-			attributeBytes += len(key) + len(value)
-		}
-		if attributeBytes > matchReportMaxAttributeBytes {
-			return match.Report{}, nil, fmt.Errorf("the match attributes exceed %d bytes", matchReportMaxAttributeBytes)
 		}
 		seen[m.GetId()] = true
 

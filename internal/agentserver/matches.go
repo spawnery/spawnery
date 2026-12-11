@@ -131,7 +131,7 @@ func (s *Server) answerStartMatch(
 	if game == nil {
 		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no group of this network hosts a game by that name")
 	}
-	if message, ok := attributesRefusal("match", req.GetAttributes()); !ok {
+	if message, ok := matchAttributesRefusal(req.GetAttributes()); !ok {
 		return refuse(reqID, agentpb.RequestError_REFUSED, message)
 	}
 

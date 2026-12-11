@@ -469,8 +469,9 @@ public interface SpawneryApi {
      * <ul>
      *   <li>{@code NOT_FOUND} for a game no group of this network lists.</li>
      *   <li>{@code REFUSED} at the game's {@code maxMatches}, and for more than
-     *       16 attributes, an empty attribute name, a name longer than 64 bytes
-     *       or a value longer than 256, counted in UTF-8.</li>
+     *       16 attributes, an empty attribute name, a name longer than 64 bytes,
+     *       a value longer than 256, or more than 1024 bytes of names and values
+     *       in all, counted in UTF-8.</li>
      *   <li>{@code UNAVAILABLE} when no server can take a match now. Ask again
      *       later.</li>
      *   <li>{@code RATE_LIMITED} when this pod has asked the operator more

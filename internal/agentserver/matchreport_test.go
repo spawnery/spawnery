@@ -27,6 +27,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
@@ -177,6 +178,13 @@ func TestAMalformedMatchReportIsDiscarded(t *testing.T) {
 				m.Attributes = map[string]string{"map": strings.Repeat("v", AnnounceMaxValueLength+1)}
 			}), "map",
 		},
+		"one match with a byte of attributes too many": {
+			&agentpb.MatchReport{Matches: append(numberedMatches(1), &agentpb.ReportedMatch{
+				Id: matchTwo, Game: "skyduel", Number: 2, State: agentpb.MatchState_OPEN, MaxPlayers: 12,
+				Attributes: attributesOfBytes(matchMaxAttributeBytes + 1),
+			})},
+			"1025 bytes",
+		},
 		"an id twice": {
 			&agentpb.MatchReport{Matches: []*agentpb.ReportedMatch{
 				reportedMatch(matchOne, "skyduel"), reportedMatch(matchOne, "skyduel"),
@@ -200,7 +208,7 @@ func TestAMalformedMatchReportIsDiscarded(t *testing.T) {
 }
 
 // Keys of the longest length and values of at most the longest, n bytes in all;
-// n must be a multiple of 64.
+// what is left over after whole pairs must be 0 or hold a key.
 func attributesOfBytes(n int) map[string]string {
 	out := map[string]string{}
 	for i := 0; n > 0; i++ {
@@ -212,29 +220,25 @@ func attributesOfBytes(n int) map[string]string {
 	return out
 }
 
-func TestTheAttributesOfAReportHaveAByteBudget(t *testing.T) {
-	const perMatch = 4096
-	full := func(extra bool) *agentpb.MatchReport {
-		matches := numberedMatches(matchReportMaxAttributeBytes/perMatch + 1)
-		for i, m := range matches {
-			m.Attributes = attributesOfBytes(min(perMatch, matchReportMaxAttributeBytes-i*perMatch))
-		}
-		if extra {
-			matches[0].Attributes["x"] = ""
-		}
-		return &agentpb.MatchReport{Games: []string{"skyduel"}, Matches: matches}
+// Every match here is one a start would have been accepted with, so the
+// operator may well have placed all of them on one server.
+func TestAServerFullOfTheLargestAcceptedMatchesIsHeard(t *testing.T) {
+	matches := numberedMatches(maxMatchesPerServer)
+	for _, m := range matches {
+		m.Attributes = attributesOfBytes(matchMaxAttributeBytes)
 	}
-	group, owned := matchHost("duels", 4, "skyduel"), map[string]string{"skyduel": "duels"}
+	rep := &agentpb.MatchReport{Games: []string{"skyduel"}, Matches: matches}
 
-	if _, _, err := matchReportFrom(full(false), group, owned); err != nil {
-		t.Fatalf("a report exactly at the budget: %v", err)
+	got, _, err := matchReportFrom(rep, matchHost("duels", maxMatchesPerServer, "skyduel"),
+		map[string]string{"skyduel": "duels"})
+	if err != nil {
+		t.Fatalf("matchReportFrom: %v", err)
 	}
-	got, _, err := matchReportFrom(full(true), group, owned)
-	if err == nil || !strings.Contains(err.Error(), "bytes") {
-		t.Fatalf("err = %v, want a refusal naming the bytes", err)
+	if len(got.Matches) != maxMatchesPerServer {
+		t.Errorf("%d matches reported, %d taken", maxMatchesPerServer, len(got.Matches))
 	}
-	if !reflect.DeepEqual(got, match.Report{}) {
-		t.Errorf("report = %+v, want nothing of it", got)
+	if size := proto.Size(rep); size > MaxMessageBytes {
+		t.Errorf("the report is %d bytes on the wire, the operator takes %d", size, MaxMessageBytes)
 	}
 }
 

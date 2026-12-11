@@ -10,10 +10,11 @@ package cloud.spawnery.agent.pb;
  * StartMatchRequest asks for one new match of a game, on whichever server of
  * the game's group the operator picks.
  *
- * NOT_FOUND for a game no group lists; REFUSED at the game's maxMatches and
- * for attributes beyond the bounds of an AnnounceRequest; UNAVAILABLE when no
- * server can take a match now, which a caller may repeat. An operator older
- * than this request does not know it, and the request fails.
+ * NOT_FOUND for a game no group lists; REFUSED at the game's maxMatches, for
+ * attributes beyond the bounds of an AnnounceRequest, and for more than 1024
+ * bytes of attribute names and values in all; UNAVAILABLE when no server can
+ * take a match now, which a caller may repeat. An operator older than this
+ * request does not know it, and the request fails.
  * </pre>
  *
  * Protobuf type {@code spawnery.agent.v1alpha1.StartMatchRequest}
@@ -396,10 +397,11 @@ java.lang.String defaultValue) {
    * StartMatchRequest asks for one new match of a game, on whichever server of
    * the game's group the operator picks.
    *
-   * NOT_FOUND for a game no group lists; REFUSED at the game's maxMatches and
-   * for attributes beyond the bounds of an AnnounceRequest; UNAVAILABLE when no
-   * server can take a match now, which a caller may repeat. An operator older
-   * than this request does not know it, and the request fails.
+   * NOT_FOUND for a game no group lists; REFUSED at the game's maxMatches, for
+   * attributes beyond the bounds of an AnnounceRequest, and for more than 1024
+   * bytes of attribute names and values in all; UNAVAILABLE when no server can
+   * take a match now, which a caller may repeat. An operator older than this
+   * request does not know it, and the request fails.
    * </pre>
    *
    * Protobuf type {@code spawnery.agent.v1alpha1.StartMatchRequest}

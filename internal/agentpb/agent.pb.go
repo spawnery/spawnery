@@ -3830,10 +3830,11 @@ func (x *RestoreWorldResult) GetRestoredFrom() int64 {
 // StartMatchRequest asks for one new match of a game, on whichever server of
 // the game's group the operator picks.
 //
-// NOT_FOUND for a game no group lists; REFUSED at the game's maxMatches and
-// for attributes beyond the bounds of an AnnounceRequest; UNAVAILABLE when no
-// server can take a match now, which a caller may repeat. An operator older
-// than this request does not know it, and the request fails.
+// NOT_FOUND for a game no group lists; REFUSED at the game's maxMatches, for
+// attributes beyond the bounds of an AnnounceRequest, and for more than 1024
+// bytes of attribute names and values in all; UNAVAILABLE when no server can
+// take a match now, which a caller may repeat. An operator older than this
+// request does not know it, and the request fails.
 type StartMatchRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Game  string                 `protobuf:"bytes,1,opt,name=game,proto3" json:"game,omitempty"`
