@@ -22,6 +22,7 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/go-logr/logr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -75,7 +76,6 @@ func TestSeatOrderOffersAtMostThree(t *testing.T) {
 	}
 }
 
-// moveFleet records the moves it is ordered.
 type moveFleet struct {
 	stubFleet
 	mu    sync.Mutex
@@ -295,8 +295,9 @@ func TestAConnectToAnUnknownMatchIsNotFound(t *testing.T) {
 	if err := rig.agents.ReportRoster("proxy-a", "ns", nil); err != nil {
 		t.Fatalf("ReportRoster: %v", err)
 	}
+	before := len(rig.seatOrders())
 	refusedWith(t, askSeat(rig.s, proxyCaller, byMatch(matchOne)), agentpb.RequestError_NOT_FOUND, "no player")
-	if n := len(rig.seatOrders()); n != 1 {
+	if n := len(rig.seatOrders()) - before; n != 0 {
 		t.Errorf("seat orders = %d, want none for a player not on the network", n)
 	}
 }
@@ -420,6 +421,63 @@ func TestAGameConnectSkipsAMatchBehindAClosedDoor(t *testing.T) {
 	}
 	if sent := rig.sentTo("pod-a"); len(sent) != 0 {
 		t.Errorf("orders behind the closed door = %v, want none", sent)
+	}
+}
+
+func TestAMatchOnAnUnregisteredServerSeatsOnlyThoseAlreadyThere(t *testing.T) {
+	draining := matchServer("duels-a", "pod-a", 1)
+	draining.Status.Registered = false
+	rig := newSeatRig(t, skyduelGroup(2), draining)
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1))
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	refusedWith(t, askSeat(rig.s, proxyCaller, byMatch(matchOne)), agentpb.RequestError_UNAVAILABLE, "through the proxies")
+	if n := rig.ordersSent(); n != 0 {
+		t.Errorf("orders = %d, want none for a player the proxies could not move there", n)
+	}
+
+	rig.online(t, "duels-a")
+	resp := askSeat(rig.s, matchCaller, byMatch(matchOne))
+
+	if got := resp.GetConnect(); !got.GetAlreadyThere() || got.GetTarget() != "duels-a" || got.GetMatch() != matchOne {
+		t.Errorf("answer = %v, want already there on duels-a in match %s", resp.GetResult(), matchOne)
+	}
+	if moves := rig.fleet.ordered(); len(moves) != 0 {
+		t.Errorf("moves = %v, want none", moves)
+	}
+}
+
+func TestALateSeatOnTheGamePathMovesNobodyThere(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedBob))
+	rig.host("pod-b", "duels-b", openMatch(matchTwo, 2))
+	rig.online(t, "lobby-a")
+	late := make(chan struct{})
+	rig.seat(func(podUID string, order *agentpb.SeatPlayer) (string, *agentpb.SeatOutcome) {
+		if podUID != "pod-a" {
+			return grantSeats(podUID, order)
+		}
+		go func() {
+			defer close(late)
+			time.Sleep(rig.s.opts.MatchOrderWait + 100*time.Millisecond)
+			rig.s.handle(context.Background(), logr.Discard(),
+				grpcauth.Identity{Namespace: "ns", PodUID: podUID, Role: agent.RoleServer},
+				&agentpb.ServerMessage{Message: &agentpb.ServerMessage_SeatOutcome{
+					SeatOutcome: &agentpb.SeatOutcome{Id: order.GetId(), Ok: true},
+				}}, nil)
+		}()
+		return podUID, nil
+	})
+
+	resp := askSeat(rig.s, proxyCaller, byGame("skyduel"))
+	<-late
+
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetTarget() != "duels-b" || got.GetMatch() != matchTwo {
+		t.Fatalf("answer = %v, want a move to duels-b for match %s", resp.GetResult(), matchTwo)
+	}
+	if moves := rig.fleet.ordered(); !reflect.DeepEqual(moves, []string{"ns/" + seatedAlice + "->duels-b"}) {
+		t.Errorf("moves = %v, want exactly one, alice to duels-b", moves)
 	}
 }
 

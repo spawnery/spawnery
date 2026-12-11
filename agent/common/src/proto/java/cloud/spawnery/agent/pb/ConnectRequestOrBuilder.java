@@ -90,8 +90,9 @@ public interface ConnectRequestOrBuilder extends
    * NOT_FOUND for a match nobody runs and for a player not on the network;
    * REFUSED for a match that is still STARTING or has no free seat, and when
    * its server has closed its door (ServerState.joins_closed); UNAVAILABLE
-   * when its server is shutting down, cannot be reached or does not answer
-   * in time.
+   * when its server is shutting down, cannot be reached, does not answer in
+   * time, or is not registered with the proxies and the player is not on it
+   * already.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -105,8 +106,9 @@ public interface ConnectRequestOrBuilder extends
    * NOT_FOUND for a match nobody runs and for a player not on the network;
    * REFUSED for a match that is still STARTING or has no free seat, and when
    * its server has closed its door (ServerState.joins_closed); UNAVAILABLE
-   * when its server is shutting down, cannot be reached or does not answer
-   * in time.
+   * when its server is shutting down, cannot be reached, does not answer in
+   * time, or is not registered with the proxies and the player is not on it
+   * already.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -120,8 +122,9 @@ public interface ConnectRequestOrBuilder extends
    * NOT_FOUND for a match nobody runs and for a player not on the network;
    * REFUSED for a match that is still STARTING or has no free seat, and when
    * its server has closed its door (ServerState.joins_closed); UNAVAILABLE
-   * when its server is shutting down, cannot be reached or does not answer
-   * in time.
+   * when its server is shutting down, cannot be reached, does not answer in
+   * time, or is not registered with the proxies and the player is not on it
+   * already.
    * </pre>
    *
    * <code>string match = 4;</code>

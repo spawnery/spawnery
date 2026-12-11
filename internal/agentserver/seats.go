@@ -107,6 +107,11 @@ func (s *Server) seatInMatch(
 		return refuse(reqID, agentpb.RequestError_REFUSED,
 			"that match's server has closed its door, so it gives no new seats until it opens it again")
 	}
+	if !srv.GetRegistered() && player.GetServer() != m.Server {
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			"that match's server is not taking players through the proxies right now, "+
+				"so only a player already on it can be seated there")
+	}
 
 	c := seatCandidate{ID: m.ID, PodUID: m.PodUID, Server: m.Server, Number: m.Number}
 	outcome, sent := s.askSeat(ctx, c, player.GetUuid())
@@ -242,9 +247,8 @@ func serverSaid(sentence string, outcome *agentpb.SeatOutcome) string {
 	return sentence
 }
 
-// namesAMatchHost reports whether a server or group target names a group with
-// matches or one of its servers. A player moved there without a seat would be
-// turned away at the door.
+// A player moved to a match host without a seat would be turned away at the
+// door.
 func (s *Server) namesAMatchHost(ctx context.Context, namespace string, req *agentpb.ConnectRequest) bool {
 	group := req.GetGroup()
 	if name := req.GetServer(); name != "" {
