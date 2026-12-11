@@ -92,8 +92,8 @@ const (
 	// Server has both a spec.heap and a report.
 	ConditionHeapMismatch = "HeapMismatch"
 	// ConditionGameConflict is True while a ServerGroup lists a game that an
-	// older group of the namespace also lists; it hosts no match of that game.
-	// Absent otherwise.
+	// older group of the namespace, not being deleted, also lists; it hosts no
+	// match of that game. Absent otherwise.
 	ConditionGameConflict = "GameConflict"
 )
 

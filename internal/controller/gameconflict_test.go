@@ -106,6 +106,12 @@ func TestGameConflictNamesEveryLostGame(t *testing.T) {
 	if got := gameConflict(older, []spawneryv1alpha1.ServerGroup{*younger}); got != nil {
 		t.Errorf("gameConflict(older) = %+v, want nil", got)
 	}
+
+	setGames(older, "skyduel")
+	want.Message = "skyduel belongs to an older group of this network; this group hosts no match of it"
+	if got := gameConflict(younger, []spawneryv1alpha1.ServerGroup{*older}); got == nil || *got != want {
+		t.Errorf("gameConflict(younger) with one game lost = %+v, want %+v", got, want)
+	}
 }
 
 // Creation timestamps have one-second resolution and a tie goes to the lower
@@ -126,7 +132,7 @@ func TestTheYoungerGroupCarriesGameConflict(t *testing.T) {
 	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Reason != spawneryv1alpha1.ReasonGameListedTwice {
 		t.Fatalf("GameConflict on the younger group = %+v, want True/GameListedTwice", cond)
 	}
-	if want := "skyduel belong to an older group of this network; this group hosts no match of them"; cond.Message != want {
+	if want := "skyduel belongs to an older group of this network; this group hosts no match of it"; cond.Message != want {
 		t.Errorf("message = %q, want %q", cond.Message, want)
 	}
 	if cond := gameConflictOf(t, f.ctx, f.c, older); cond != nil {

@@ -25,12 +25,14 @@ import (
 // Owners maps each game to the name of the group that hosts its matches. Pass
 // the groups of one namespace. Of two groups listing one game the older one
 // owns it, and on equal age the one with the lower name. A group being deleted
-// owns nothing, or a finalizer could keep its games from the others for good.
+// ranks below every other: a finalizer must not keep a game from a live group,
+// while the matches on its draining servers stay in the picture until one takes
+// the game.
 func Owners(groups []spawneryv1alpha1.ServerGroup) map[string]string {
 	best := make(map[string]*spawneryv1alpha1.ServerGroup)
 	for i := range groups {
 		g := &groups[i]
-		if !g.HostsMatches() || !g.DeletionTimestamp.IsZero() {
+		if !g.HostsMatches() {
 			continue
 		}
 		for _, game := range g.Spec.Matches.Games {
@@ -68,6 +70,9 @@ func Conflicts(groups []spawneryv1alpha1.ServerGroup, group string) []string {
 }
 
 func outranks(a, b *spawneryv1alpha1.ServerGroup) bool {
+	if a.DeletionTimestamp.IsZero() != b.DeletionTimestamp.IsZero() {
+		return a.DeletionTimestamp.IsZero()
+	}
 	if !a.CreationTimestamp.Equal(&b.CreationTimestamp) {
 		return a.CreationTimestamp.Before(&b.CreationTimestamp)
 	}

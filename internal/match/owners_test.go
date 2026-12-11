@@ -66,6 +66,14 @@ func TestTheOlderGroupOwnsAGameTwoGroupsList(t *testing.T) {
 			},
 			want: map[string]string{"skyduel": "alpha"},
 		},
+		{
+			name: "of two groups being deleted the older wins",
+			groups: []spawneryv1alpha1.ServerGroup{
+				beingDeleted(hosting("alpha", time.Hour, "skyduel")),
+				beingDeleted(hosting("beta", 2*time.Hour, "skyduel")),
+			},
+			want: map[string]string{"skyduel": "beta"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -96,17 +104,36 @@ func TestAGroupThatDoesNotHostMatchesOwnsNothing(t *testing.T) {
 	}
 }
 
-func TestAGroupBeingDeletedOwnsNothing(t *testing.T) {
-	going := hosting("going", 2*time.Hour, "skyduel", "tower")
-	going.DeletionTimestamp = &metav1.Time{Time: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}
+func beingDeleted(g spawneryv1alpha1.ServerGroup) spawneryv1alpha1.ServerGroup {
+	g.DeletionTimestamp = &metav1.Time{Time: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}
+	return g
+}
 
-	groups := []spawneryv1alpha1.ServerGroup{going, hosting("staying", time.Hour, "skyduel")}
+func TestAGroupBeingDeletedKeepsAGameNobodyElseLists(t *testing.T) {
+	groups := []spawneryv1alpha1.ServerGroup{
+		beingDeleted(hosting("going", 2*time.Hour, "skyduel", "tower")),
+		hosting("staying", time.Hour, "skyduel"),
+	}
 
-	if got, want := Owners(groups), map[string]string{"skyduel": "staying"}; !maps.Equal(got, want) {
+	if got, want := Owners(groups), map[string]string{"skyduel": "staying", "tower": "going"}; !maps.Equal(got, want) {
 		t.Errorf("Owners() = %v, want %v", got, want)
 	}
-	if got := Conflicts(groups, "staying"); len(got) != 0 {
-		t.Errorf("Conflicts(staying) = %v, want nothing", got)
+}
+
+func TestAYoungerLiveGroupTakesAGameFromAnOlderOneBeingDeleted(t *testing.T) {
+	groups := []spawneryv1alpha1.ServerGroup{
+		beingDeleted(hosting("going", 2*time.Hour, "skyduel")),
+		hosting("staying", time.Hour, "skyduel"),
+	}
+
+	for range 2 {
+		if got, want := Owners(groups), map[string]string{"skyduel": "staying"}; !maps.Equal(got, want) {
+			t.Errorf("Owners() = %v, want %v", got, want)
+		}
+		if got := Conflicts(groups, "staying"); len(got) != 0 {
+			t.Errorf("Conflicts(staying) = %v, want nothing", got)
+		}
+		slices.Reverse(groups)
 	}
 }
 

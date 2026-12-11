@@ -48,12 +48,16 @@ func gameConflict(
 	if len(lost) == 0 {
 		return nil
 	}
+	verb, object := "belong", "them"
+	if len(lost) == 1 {
+		verb, object = "belongs", "it"
+	}
 	return &metav1.Condition{
 		Type:   spawneryv1alpha1.ConditionGameConflict,
 		Status: metav1.ConditionTrue,
 		Reason: spawneryv1alpha1.ReasonGameListedTwice,
-		Message: fmt.Sprintf("%s belong to an older group of this network; this group hosts no match of them",
-			strings.Join(lost, ", ")),
+		Message: fmt.Sprintf("%s %s to an older group of this network; this group hosts no match of %s",
+			strings.Join(lost, ", "), verb, object),
 	}
 }
 
