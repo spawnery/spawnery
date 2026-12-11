@@ -247,8 +247,6 @@ func matchByID(picture *agentpb.NetworkState, id string) *agentpb.MatchState {
 	return nil
 }
 
-// networkPicture opens a session and returns the picture the operator sends a
-// proxy as it joins, built at that moment.
 // placedFirst returns which of two servers holding as many matches the operator
 // tries first: the lower number, an unnumbered one last, then the name.
 func placedFirst(t *testing.T, picture *agentpb.NetworkState, a, b string) string {
@@ -271,6 +269,8 @@ func placedFirst(t *testing.T, picture *agentpb.NetworkState, a, b string) strin
 	return a
 }
 
+// networkPicture opens a session and returns the picture the operator sends a
+// proxy as it joins, built at that moment.
 func networkPicture(t *testing.T, proxy *corev1.Pod) *agentpb.NetworkState {
 	t.Helper()
 	s := openProxySession(t, proxy)
