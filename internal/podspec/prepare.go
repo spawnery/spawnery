@@ -42,6 +42,8 @@ const (
 	prepareTokenFile     = "token"
 	prepareContainerName = "prepare"
 	prepareBackoffLimit  = 2
+	// Preparations took 3 to 13 s in e2e; 15 min covers a slow link and ends a stalled download.
+	prepareDeadlineSeconds int64 = 900
 )
 
 func PrepareJobLabels() map[string]string {
@@ -86,7 +88,8 @@ func BuildPrepareJob(
 			Annotations: annotations,
 		},
 		Spec: batchv1.JobSpec{
-			BackoffLimit: ptr.To[int32](prepareBackoffLimit),
+			BackoffLimit:          ptr.To[int32](prepareBackoffLimit),
+			ActiveDeadlineSeconds: ptr.To(prepareDeadlineSeconds),
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels:      PrepareJobLabels(),

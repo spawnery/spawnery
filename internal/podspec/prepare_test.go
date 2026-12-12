@@ -60,6 +60,9 @@ func TestThePrepareJobRunsTheCommandWithEveryDigest(t *testing.T) {
 	if job.Spec.BackoffLimit == nil || *job.Spec.BackoffLimit != 2 || job.Spec.TTLSecondsAfterFinished != nil {
 		t.Errorf("backoff %v, ttl %v", job.Spec.BackoffLimit, job.Spec.TTLSecondsAfterFinished)
 	}
+	if d := job.Spec.ActiveDeadlineSeconds; d == nil || *d != 900 {
+		t.Errorf("activeDeadlineSeconds = %v, want 900: a stalled download must end the Job", d)
+	}
 
 	pod := job.Spec.Template.Spec
 	if pod.RestartPolicy != corev1.RestartPolicyNever || pod.ServiceAccountName != PrepareServiceAccountName ||

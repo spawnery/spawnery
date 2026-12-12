@@ -19,6 +19,7 @@ package podspec
 import (
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -41,8 +42,9 @@ const goldenServerDigest = "85fe4733710a4013"
 const goldenEphemeralServerDigest = "1918d30a757abb1d"
 
 // goldenSoftwareServerDigest covers a group whose build comes from the depot
-// (software purpur 26.3 2661): the fetch init container and its volume.
-const goldenSoftwareServerDigest = "99abd8e9e0f5fc1a"
+// (software purpur 26.3 2661): the fetch init container, the requests it
+// copies from the main container, and its volume.
+const goldenSoftwareServerDigest = "8a175688b2feb9bc"
 
 const goldenAgentEndpoint = "spawnery-operator.spawnery-system.svc:9443"
 
@@ -135,6 +137,9 @@ func goldenSoftwareServerGroup() *spawneryv1alpha1.ServerGroup {
 			MaxPlayers: 20,
 			Replicas:   ptr.To(int32(1)),
 			Storage:    &spawneryv1alpha1.StorageSpec{Size: resource.MustParse("1Gi")},
+			Resources: &corev1.ResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")},
+			},
 		},
 		Status: spawneryv1alpha1.ServerGroupStatus{
 			Software: &spawneryv1alpha1.SoftwareStatus{

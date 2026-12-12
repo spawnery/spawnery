@@ -96,8 +96,11 @@ func assertSoftwarePod(t *testing.T, pod *corev1.Pod, image, key string) {
 	if fetch.SecurityContext == main.SecurityContext {
 		t.Error("fetch shares the main container's securityContext pointer; a later edit to one would move both")
 	}
-	if !reflect.DeepEqual(fetch.Resources, corev1.ResourceRequirements{}) {
-		t.Errorf("fetch resources = %+v, want none", fetch.Resources)
+	if len(main.Resources.Requests) == 0 {
+		t.Fatal("the fixture's main container has no requests to copy")
+	}
+	if !reflect.DeepEqual(fetch.Resources, main.Resources) {
+		t.Errorf("fetch resources = %+v, want the main container's %+v", fetch.Resources, main.Resources)
 	}
 	if len(fetch.Env) != 0 {
 		t.Errorf("fetch env = %v before WithDepot, want none", fetch.Env)

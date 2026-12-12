@@ -202,8 +202,11 @@ server image (it has the JRE) with `spawnery-prepare`:
    (a Go port of `nix/flat-launch.nix`).
 5. Upload the tree to the depot.
 
-The operator creates at most one Job per build, keeps failed Jobs' pods for
-their logs, and reports the failure on every group waiting for that build.
+The operator creates at most one Job per build, keeps a failed Job's pods for
+their logs for ten minutes before it deletes the Job and tries again, and
+reports the failure on every group waiting for that build. A Job that
+finished is deleted once the depot holds its build. A Job runs at most 15
+minutes.
 
 ### 5.5 The two images
 

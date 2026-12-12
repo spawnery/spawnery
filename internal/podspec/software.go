@@ -67,8 +67,6 @@ func softwareRef(status *spawneryv1alpha1.SoftwareStatus) software.Ref {
 	return software.Ref{Type: software.Type(status.Type), Version: status.Version, Build: status.Build}
 }
 
-// withSoftware appends rather than inserts, so a pod without software renders
-// exactly as it did before software existed.
 func withSoftware(pod *corev1.Pod, sw *spawneryv1alpha1.SoftwareStatus) {
 	main := &pod.Spec.Containers[0]
 	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
@@ -93,6 +91,7 @@ func withSoftware(pod *corev1.Pod, sw *spawneryv1alpha1.SoftwareStatus) {
 			Name:      SoftwareVolumeName,
 			MountPath: SoftwareMountPath,
 		}},
+		Resources:       *main.Resources.DeepCopy(),
 		SecurityContext: main.SecurityContext.DeepCopy(),
 	})
 }

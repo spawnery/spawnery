@@ -201,7 +201,9 @@ is kept for its logs for ten minutes, then deleted and created again:
 kubectl -n spawnery-system logs job/<name>
 ```
 
-A Job that finished is deleted once the depot holds its build.
+A Job that finished is deleted once the depot holds its build. A Job that
+runs longer than 15 minutes, a download that stalls for instance, is stopped
+and counts as failed.
 
 In the end-to-end run on the development VM (one-node kind, 2026-12-13), the
 Job for purpur 26.3 build 2661 ran 13 s and the one for Velocity
