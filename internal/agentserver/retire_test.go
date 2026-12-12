@@ -58,6 +58,33 @@ func TestEndMatchesOnEndsEveryMatchOfThePod(t *testing.T) {
 	}
 }
 
+func TestEndMatchesOnLeavesAMatchOfAnotherNamespaceOnTheSamePodUID(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	other, err := rig.matches.Reserve("other", "pod-a", "duels-a", "skyduel", nil, 12, match.Limits{PerServer: 2})
+	if err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+
+	if n := rig.s.EndMatchesOn("ns", "pod-a"); n != 1 {
+		t.Errorf("EndMatchesOn = %d, want 1", n)
+	}
+
+	if got := endedMatches(t, rig.sentTo("pod-a")); !slices.Equal(got, []string{matchOne}) {
+		t.Errorf("ended = %v, want only %s: %s belongs to namespace other", got, matchOne, other.ID)
+	}
+}
+
+func TestEndMatchesOnCountsNoOrderThatCouldNotBeSent(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1), runningMatch(matchTwo, 2))
+	rig.fan.live["pod-a"] = false
+
+	if n := rig.s.EndMatchesOn("ns", "pod-a"); n != 0 {
+		t.Errorf("EndMatchesOn = %d with no stream to duels-a, want 0", n)
+	}
+}
+
 func TestEndMatchesOnIncludesAMatchStillStarting(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
