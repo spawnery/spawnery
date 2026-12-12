@@ -103,7 +103,8 @@ type ServerView struct {
 	// matches the registry does not know.
 	MatchesUnknown bool
 	// MatchlessFor is how long the pod has held no match, zero while it holds
-	// one or before it reported.
+	// one. A registered host that never reported counts from the end of
+	// phase.ReconnectGrace; one never registered stays zero.
 	MatchlessFor time.Duration
 	// HeapExhausted: the pod refused match.HeapRefusalLimit start orders in a
 	// row for heap.
@@ -212,11 +213,11 @@ func (v ServerView) leavingByPhase() bool {
 
 // leaving reports whether the server is already on its way out. Retiring and
 // Condemned servers drop out of the group's size here, which is what makes the
-// spare-slot rule order their replacements in the same pass. So does a match
-// host with spec.retire, which stays Ready until its matches end; an ordinary
-// server's Ready-with-retire lasts one pass and counts as before.
+// spare-slot rule order their replacements in the same pass. So does a Ready
+// match host with spec.retire, which stays Ready until its matches end; an
+// ordinary server's Ready-with-retire lasts one pass and counts as before.
 func (v ServerView) leaving() bool {
-	return v.leavingByPhase() || v.Condemned || (v.MatchHost && v.Retire)
+	return v.leavingByPhase() || v.Condemned || (v.MatchHost && v.Retire && v.Phase == phase.Ready)
 }
 
 // countsTowardSize reports whether this server holds the group at its floor.

@@ -660,6 +660,18 @@ func TestARetiringMatchHostDoesNotCountTowardSize(t *testing.T) {
 	}
 }
 
+func TestAFailedMatchHostWithRetireIsPrunedLikeAnyOther(t *testing.T) {
+	base := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	kept := matchHost(ServerView{Name: "duels-aaa", Phase: phase.Failed, Generation: 3, CreatedAt: base})
+	retired := matchHost(ServerView{
+		Name: "duels-bbb", Phase: phase.Failed, Generation: 3, CreatedAt: base.Add(time.Minute), Retire: true,
+	})
+
+	if got := selectFailedForPruning([]ServerView{kept, retired}, maxRetainedFailures); !slices.Equal(got, []string{"duels-bbb"}) {
+		t.Errorf("pruned = %v, want [duels-bbb]: spec.retire makes only a Ready match host leave", got)
+	}
+}
+
 func TestAReadyServerWithRetireStillCountsInAnOrdinaryGroup(t *testing.T) {
 	v := view("retiring", phase.Ready, 0, 100, false, 1, 0)
 	v.Retire = true

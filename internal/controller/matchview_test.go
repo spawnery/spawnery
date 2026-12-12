@@ -25,6 +25,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/phase"
 )
 
 type matchViewFixture struct {
@@ -68,21 +69,32 @@ func TestReadMatchesIsZeroForAGroupWithoutMatches(t *testing.T) {
 
 func TestReadMatchesCountsAnUnreportedHostDuringTheGrace(t *testing.T) {
 	f := newMatchViewFixture()
-	f.clock.Advance(44 * time.Second)
+	f.clock.Advance(phase.ReconnectGrace - time.Second)
 
 	got := readMatches(f.matches, f.agents, f.group, "pod-1", true, false)
 	if !got.Unknown || !got.holds() {
-		t.Errorf("readMatches = %+v 44 s after the operator came up, want Unknown: the "+
+		t.Errorf("readMatches = %+v a second before the reconnect grace ends, want Unknown: the "+
 			"empty registry does not say the host has no match", got)
 	}
 }
 
-func TestReadMatchesForgetsTheGraceAfterFortyFiveSeconds(t *testing.T) {
+func TestReadMatchesForgetsTheGraceOnceItHasPassed(t *testing.T) {
 	f := newMatchViewFixture()
-	f.clock.Advance(45 * time.Second)
+	f.clock.Advance(phase.ReconnectGrace)
 
 	if got := readMatches(f.matches, f.agents, f.group, "pod-1", true, false); got.Unknown || got.holds() {
 		t.Errorf("readMatches = %+v once the reconnect grace has passed, want no match held", got)
+	}
+}
+
+func TestANeverReportingHostIsIdleSinceTheGraceEnded(t *testing.T) {
+	f := newMatchViewFixture()
+	f.clock.Advance(100 * time.Second)
+
+	got := readMatches(f.matches, f.agents, f.group, "pod-1", true, false)
+	if got.holds() || got.IdleFor != 100*time.Second-phase.ReconnectGrace {
+		t.Errorf("readMatches = %+v for a registered host silent for 100 s, want no match held "+
+			"and idle for %v, since the grace ended", got, 100*time.Second-phase.ReconnectGrace)
 	}
 }
 
@@ -93,6 +105,12 @@ func TestANeverRegisteredServerIsNotUnknown(t *testing.T) {
 	if got := readMatches(f.matches, f.agents, f.group, "pod-1", false, false); got.Unknown {
 		t.Errorf("readMatches = %+v for a server never registered, want it known to hold "+
 			"nothing: no match can have reached it", got)
+	}
+
+	f.clock.Advance(100 * time.Second)
+	if got := readMatches(f.matches, f.agents, f.group, "pod-1", false, false); got.holds() || got.IdleFor != 0 {
+		t.Errorf("readMatches = %+v for a server never registered, 101 s in, want no match "+
+			"held and no idle time", got)
 	}
 }
 
