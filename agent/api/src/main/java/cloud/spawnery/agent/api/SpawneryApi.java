@@ -195,6 +195,10 @@ public interface SpawneryApi {
      * disconnected. Emptied, it is taken down by the same rules that take down
      * any server its group no longer needs.
      *
+     * <p>A server whose group hosts matches stays registered until its last
+     * match has ended, takes no new match, and its matches are joined by id
+     * only.
+     *
      * <p>The stage completes with no value. It fails when the operator
      * refuses, and <b>asking for a server that is already retiring is a
      * failure</b>, so a caller can tell "you retired it" from "somebody had

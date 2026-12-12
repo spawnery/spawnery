@@ -322,7 +322,9 @@ While it lives, the group's floor and its ceiling are both `replicas`, and
 Empty servers above the number are deleted. Occupied ones are retired:
 the proxies stop sending anyone there, the players stay until they leave, and
 the server goes once it is empty. A pin to 0 therefore admits nobody new
-without ending a running round. A group with `spec.update.maxStaleSeconds`
+without ending a running round, except on a match host, which keeps seating
+players by match id until its last match has ended (see
+[A group that hosts matches](#a-group-that-hosts-matches)). A group with `spec.update.maxStaleSeconds`
 also bounds these retirements: after that window the server is drained.
 A rolling update cannot surge above the pin, as at `maxReplicas`.
 
@@ -342,8 +344,8 @@ wanted = ceil((spareMatches - places) / perServer)       when places < spareMatc
 The larger of the two `wanted` wins. Like `provisional`, `places` credits a
 server that is still starting. It credits nothing for a server whose door is
 closed or whose counts are stale, or for one that refused three start orders
-in a row for lack of heap (`minFreeHeap`). Such a server is asked last for a
-match and counts again once it accepts one.
+in a row for lack of heap (`minFreeHeap`). A heap-exhausted server is still
+asked for a match, but last, and counts again once it accepts one.
 
 A server is removed for lack of demand only once it has had neither a player
 nor a match for `scaleDownStabilizationSeconds`, and only if the others still
@@ -355,7 +357,9 @@ A retired match host, whether a pin, a rolling update or `retire` retired it,
 stays `Ready` and registered with the proxies until its last match has ended.
 It is given no new match, and a connect by game passes over its matches, but a
 connect by match id still seats players there. It no longer counts toward the
-group's size, so its replacement is ordered at once, within `maxReplicas`.
+group's size, so whatever the group's rules want in its place is ordered at
+once: nothing for a server a pin retired as surplus, a new server after
+`retire` only if the floor or a spare rule asks for one.
 `spec.update.maxStaleSeconds`, counted from the retirement, ends its remaining
 matches and drains it. Once its last match has ended it goes like any retired
 server: when its players have left.

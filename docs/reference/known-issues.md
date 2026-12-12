@@ -118,9 +118,10 @@ the source address, which is not measured here. What remains:
 ## A group shows nothing about its matches yet
 
 `ServerGroupStatus` has no field for the group's matches or its free match
-places, and no condition says why a match group grew. A group that adds a
-server while it has free slots to spare is keeping `spareMatches`; only
-`ScalingLimited`, when `maxReplicas` holds the group back, names that field. A
+places, and no condition says which rule grew a match group. A group that adds
+a server while it has free slots to spare is keeping `spareMatches`.
+`ScalingLimited` names `spareSlots` and `spareMatches` together in every
+message of a match group, so it does not tell the two apart either. A
 server whose plugin never calls `hostGame` still counts its `perServer` places
 as free, so a group whose host plugin is missing or fails to load looks sized
 while every `startMatch` of its games answers `UNAVAILABLE`, and nothing on
