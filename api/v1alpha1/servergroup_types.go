@@ -361,6 +361,8 @@ type MemberResourcesSpec struct {
 // +kubebuilder:validation:XValidation:rule="self.type != 'Persistent' || ((has(self.storage) && has(self.storage.backend) ? self.storage.backend : 'Claim') == (has(oldSelf.storage) && has(oldSelf.storage.backend) ? oldSelf.storage.backend : 'Claim'))",message="storage.backend is immutable for type Persistent: a new backend would start every ordinal on a world it does not hold; see the persistent-worlds guide for moving a world"
 // +kubebuilder:validation:XValidation:rule="self.type == 'OnDemand' || !has(self.memberResources)",message="spec.memberResources is only allowed for type OnDemand"
 // +kubebuilder:validation:XValidation:rule="!has(self.playableSlots) || (self.playableSlots >= 1 && self.playableSlots <= self.maxPlayers)",message="spec.playableSlots must be between 1 and spec.maxPlayers"
+// +kubebuilder:validation:XValidation:rule="has(self.software) || (has(self.image) && size(self.image) > 0)",message="one of spec.software and spec.image must be set"
+// +kubebuilder:validation:XValidation:rule="!has(self.software) || self.software.type != 'velocity'",message="spec.software.type velocity is for a ProxyGroup"
 type ServerGroupSpec struct {
 	// NetworkRef names the Network this group belongs to.
 	NetworkRef ObjectRef `json:"networkRef"`
@@ -368,9 +370,17 @@ type ServerGroupSpec struct {
 	// Type selects ephemeral, persistent or on-demand operation. Immutable.
 	Type ServerGroupType `json:"type"`
 
-	// Image is the Paper base image. A digest reference is recommended.
-	// +kubebuilder:validation:MinLength=1
-	Image string `json:"image"`
+	// Image is the single-build Paper image when software is unset, and a
+	// digest reference is recommended. With software set it names the runtime
+	// image to use instead of the operator's default.
+	// +optional
+	Image string `json:"image,omitempty"`
+
+	// Software names the server software to run, fetched and prepared by the
+	// operator. Unset, the image carries the server and decides what runs.
+	// Editing it rolls the group.
+	// +optional
+	Software *SoftwareSpec `json:"software,omitempty"`
 
 	// MaxPlayers is the player capacity of a single server of this group.
 	// +kubebuilder:validation:Minimum=1
@@ -635,6 +645,11 @@ type ServerGroupStatus struct {
 	// +optional
 	// +kubebuilder:validation:Enum="";Waiting;Begun;Deferred
 	Changeover ChangeoverState `json:"changeover,omitempty"`
+
+	// Software is the build the pods are made from, with latest resolved.
+	// Absent without spec.software.
+	// +optional
+	Software *SoftwareStatus `json:"software,omitempty"`
 
 	// Conditions follow the standard Kubernetes condition contract.
 	// +optional
