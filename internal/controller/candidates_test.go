@@ -624,3 +624,97 @@ func TestAggregateGroupCountsPlayableSeats(t *testing.T) {
 		t.Errorf("OnlinePlayers = %d, want all 23 including the spectators", got.OnlinePlayers)
 	}
 }
+
+func matchHost(v ServerView) ServerView {
+	v.MatchHost = true
+	return v
+}
+
+func TestAServerWithAMatchIsNeverNominatedForDeletion(t *testing.T) {
+	busy := matchHost(view("busy", phase.Ready, 0, 100, false, 1, 60))
+	busy.Matches = 1
+	idle := matchHost(view("idle", phase.Ready, 0, 100, false, 1, 0))
+
+	if got := SelectDeletionCandidates([]ServerView{busy, idle}, 2); !slices.Equal(got, []string{"idle"}) {
+		t.Errorf("SelectDeletionCandidates = %v, want only the server without a match", got)
+	}
+}
+
+func TestAnUnreportedMatchHostIsNeverNominated(t *testing.T) {
+	unknown := matchHost(view("unknown", phase.Ready, 0, 100, false, 1, 60))
+	unknown.MatchesUnknown = true
+
+	if got := SelectDeletionCandidates([]ServerView{unknown}, 1); got != nil {
+		t.Errorf("SelectDeletionCandidates = %v, want none: a host that has not reported since "+
+			"the operator came up may be running a match", got)
+	}
+}
+
+func TestARetiringMatchHostDoesNotCountTowardSize(t *testing.T) {
+	v := matchHost(view("retiring", phase.Ready, 0, 100, false, 1, 0))
+	v.Retire = true
+
+	if v.countsTowardSize() {
+		t.Error("a Ready match host with spec.retire counts toward size, want it leaving: " +
+			"its replacement is ordered while its matches finish")
+	}
+}
+
+func TestAFailedMatchHostWithRetireIsPrunedLikeAnyOther(t *testing.T) {
+	base := time.Date(2026, 12, 12, 12, 0, 0, 0, time.UTC)
+	kept := matchHost(ServerView{Name: "duels-aaa", Phase: phase.Failed, Generation: 3, CreatedAt: base})
+	retired := matchHost(ServerView{
+		Name: "duels-bbb", Phase: phase.Failed, Generation: 3, CreatedAt: base.Add(time.Minute), Retire: true,
+	})
+
+	if got := selectFailedForPruning([]ServerView{kept, retired}, maxRetainedFailures); !slices.Equal(got, []string{"duels-bbb"}) {
+		t.Errorf("pruned = %v, want [duels-bbb]: spec.retire does not make a Failed match host leave", got)
+	}
+}
+
+func TestAWaitingHostThatLostReadinessStaysOutOfTheSize(t *testing.T) {
+	waiting := host("w", 1)
+	waiting.Retire = true
+	waiting.Phase, waiting.Registered, waiting.ReadinessLosses = phase.Starting, false, 1
+	in := matchInputs(waiting, host("x", 1), host("y", 1), idleHost("z", time.Hour))
+	in.MinReplicas, in.MaxReplicas = 3, 3
+
+	got := DecideSize(in)
+	if got.Surplus != 0 || len(got.Delete) != 0 || got.Create != 0 {
+		t.Errorf("Surplus = %d, Delete = %v, Create = %d; want nothing: w was out of the size "+
+			"before the flap, and z would come straight back", got.Surplus, got.Delete, got.Create)
+	}
+}
+
+func TestAReadyServerWithRetireStillCountsInAnOrdinaryGroup(t *testing.T) {
+	v := view("retiring", phase.Ready, 0, 100, false, 1, 0)
+	v.Retire = true
+
+	if !v.countsTowardSize() {
+		t.Error("a Ready server with spec.retire outside a match group does not count toward size")
+	}
+}
+
+func TestAMatchHostWithAMatchAndNobodyOnIsOccupied(t *testing.T) {
+	v := matchHost(view("busy", phase.Ready, 0, 100, false, 1, 0))
+	v.Matches = 1
+
+	if !v.Occupied() {
+		t.Error("a match host running a match with nobody on is not occupied")
+	}
+	if v.knownEmpty() {
+		t.Error("a match host running a match is known empty")
+	}
+}
+
+func TestAMatchHostWithoutAMatchIsKnownEmptyWithPlayersOn(t *testing.T) {
+	v := matchHost(view("lobbyish", phase.Ready, 5, 100, false, 1, 0))
+
+	if !v.knownEmpty() {
+		t.Error("a match host without a match is not known empty with players on it")
+	}
+	v.Stale = true
+	if v.knownEmpty() {
+		t.Error("a match host with a stale count is known empty")
+	}
+}

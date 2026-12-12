@@ -322,12 +322,70 @@ While it lives, the group's floor and its ceiling are both `replicas`, and
 Empty servers above the number are deleted. Occupied ones are retired:
 the proxies stop sending anyone there, the players stay until they leave, and
 the server goes once it is empty. A pin to 0 therefore admits nobody new
-without ending a running round. A group with `spec.update.maxStaleSeconds`
-also bounds these retirements: after that window the server is drained.
+without ending a running round, except on a match host, which keeps seating
+players by match id until its last match has ended (see
+[A group that hosts matches](#a-group-that-hosts-matches)). A group with
+`spec.update.maxStaleSeconds` also bounds these retirements: after that
+window the server is drained.
 A rolling update cannot surge above the pin, as at `maxReplicas`.
 
 `status.pinnedReplicas` and `status.pinnedUntil` show the pin on the group.
 `/cloud scale` creates exactly this object, owned by the group.
+
+## A group that hosts matches
+
+A group with `spec.matches` is sized by a second rule beside free slots. Each
+server has `perServer` match places, less the matches it runs or has been
+ordered, and the group keeps `spareMatches` of them free, one unless set:
+
+```text
+wanted = ceil((spareMatches - places) / perServer)       when places < spareMatches
+```
+
+The larger of the two `wanted` wins. Like `provisional`, `places` credits a
+server that is still starting. It credits nothing for a server whose door is
+closed, whose counts are stale or whose spec is outdated, or for one that
+refused three start orders in a row for lack of heap (`minFreeHeap`). A
+heap-exhausted server is still asked for a match, but last, and counts again
+once it accepts one.
+
+A start goes to a server on the current spec first and falls back to an
+outdated one only when no current server has room, so during a rolling update
+the group builds its free places on current servers. Two rollout rules hold
+those places back. While the group waits for its turn in a network
+changeover, it does not order them, as it does not build its cold start; its
+outdated servers keep taking matches meanwhile. At `maxReplicas` they do not
+count as a shortfall, so the rollout can still retire an outdated server to
+make room. A shortage that remains when the outdated servers' places are
+counted is demand, and the group answers it like a shortage of slots.
+
+A server is removed for lack of demand only once it has had neither a player
+nor a match for `scaleDownStabilizationSeconds`, and only if the others still
+leave `spareMatches` places. A lowered `maxReplicas` likewise waits for a
+server without a match, while a pin retires the occupied servers with the
+fewest matches first.
+
+A match host retired while it holds a match, whether a pin, a rolling update
+or `retire` retired it, stays `Ready` and registered with the proxies until
+its last match has ended.
+It is given no new match, and a connect by game passes over its matches, but a
+connect by match id still seats players there. It no longer counts toward the
+group's size, so whatever the group's rules want in its place is ordered at
+once: nothing for a server a pin retired as surplus, a new server after
+`retire` only if the floor or a spare rule asks for one.
+`spec.update.maxStaleSeconds`, counted from the retirement, ends its remaining
+matches and drains it. Without it, the wait lasts as long as the games'
+`maxSeconds`, and a game with `maxSeconds: 0` makes it unbounded: the host and
+a rolling update's `maxUnavailable` place then wait until something ends the
+match. Set one of the two. A lowered `maxReplicas` retires nothing:
+`maxSeconds` bounds each match, and the wait lasts until demand leaves a
+server without one. Once its last match has ended the host goes like
+any retired server: when its players have left.
+
+`WhenEmpty` reads "empty" as "no match" in such a group. A server with a live
+match counts as occupied for the PodDisruptionBudget, so the eviction API
+leaves it alone. After an operator restart, a match host counts as holding
+matches until it has reported them or 45 seconds have passed.
 
 ## Two things a boost is not
 

@@ -56,7 +56,8 @@ public sealed interface Target {
     /**
      * A match of that game, chosen by the operator. A candidate is
      * {@link MatchInfo.State#OPEN}, has a free seat, and runs on a server that
-     * is registered with the proxies and open to new players. The operator
+     * is registered with the proxies, open to new players, and neither
+     * retiring nor being deleted. The operator
      * asks up to three of them for a seat, those with the most players first
      * and ties to the lowest match number, and takes the first that grants
      * one. In the first 45 seconds after an operator restart it answers

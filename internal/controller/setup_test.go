@@ -44,6 +44,7 @@ import (
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/podspec"
 	"github.com/spawnery/spawnery/internal/testenv"
 )
@@ -168,6 +169,42 @@ func TestSetupAllThreadsTheStateNotifier(t *testing.T) {
 
 	if got := newServerReconciler(mgr, opts).State; got != StateNotifier(state) {
 		t.Errorf("ServerReconciler.State = %v, want the notifier from Options", got)
+	}
+}
+
+// A registry left unwired reads as "no match anywhere", and a match host would
+// be removed with its matches running.
+func TestSetupAllThreadsTheMatchRegistry(t *testing.T) {
+	start := time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)
+	clock := &testClock{now: start}
+
+	mgr, err := ctrl.NewManager(testenv.Config(t), manager.Options{
+		Scheme:         testenv.Scheme(t),
+		Metrics:        metricsserver.Options{BindAddress: "0"},
+		LeaderElection: false,
+	})
+	if err != nil {
+		t.Fatalf("new manager: %v", err)
+	}
+
+	matches := match.New(clock.Now)
+	opts := Options{
+		Agents:    agent.New(clock.Now, 5*time.Second),
+		Matches:   matches,
+		Clock:     clock.Now,
+		Registrar: NoopRegistrar{},
+		Bootstrapper: &Bootstrapper{
+			Client: mgr.GetClient(), Reader: mgr.GetAPIReader(),
+			CA: func() []byte { return []byte("test-ca") },
+		},
+		Proxies: &recordingFleet{},
+	}
+
+	if got := newServerGroupReconciler(mgr, opts).Matches; got != matches {
+		t.Errorf("ServerGroupReconciler.Matches = %p, want the registry from Options", got)
+	}
+	if got := newServerReconciler(mgr, opts).Matches; got != matches {
+		t.Errorf("ServerReconciler.Matches = %p, want the registry from Options", got)
 	}
 }
 

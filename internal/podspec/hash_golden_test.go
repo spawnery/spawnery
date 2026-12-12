@@ -154,6 +154,30 @@ in the commit message -- the release that carries it has to say it too.`,
 	}
 }
 
+func TestTheMatchSizingFieldsDoNotMoveThePodHash(t *testing.T) {
+	group := func(perServer, spare int32) *spawneryv1alpha1.ServerGroup {
+		g := goldenEphemeralServerGroup()
+		g.Spec.Matches = &spawneryv1alpha1.MatchesSpec{
+			PerServer:    perServer,
+			SpareMatches: ptr.To(spare),
+			Games:        []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 10}},
+		}
+		return g
+	}
+	hash := func(g *spawneryv1alpha1.ServerGroup) string {
+		t.Helper()
+		h, err := DesiredServerHash(goldenNetwork(), g, goldenConfigValues)
+		if err != nil {
+			t.Fatalf("DesiredServerHash: %v", err)
+		}
+		return h
+	}
+	before := hash(group(2, 1))
+	if after := hash(group(3, 4)); after != before {
+		t.Fatalf("DesiredServerHash = %q after perServer 2 to 3 and spareMatches 1 to 4, want %q: sizing a group must not roll it", after, before)
+	}
+}
+
 func TestTheEphemeralServerPodDigestHasNotMoved(t *testing.T) {
 	got, err := DesiredServerHash(goldenNetwork(), goldenEphemeralServerGroup(), goldenConfigValues)
 	if err != nil {

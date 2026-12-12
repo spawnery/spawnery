@@ -36,8 +36,13 @@ import (
 // Options are the knobs the operator binary passes to the controllers.
 type Options struct {
 	Agents *agent.Registry
-	// Matches is forgotten with Agents when a pod is gone; may be nil.
+	// Matches is what the group and server controllers read a match host's
+	// matches from, and is forgotten with Agents when a pod is gone; may be
+	// nil.
 	Matches *match.Registry
+	// MatchEnder ends a retiring match host's matches when its maxStaleSeconds
+	// runs out; may be nil.
+	MatchEnder MatchEnder
 	// Events receives a copy of each recorded event; nil means no feed.
 	Events cloudevent.Sink
 	// AllowPluginVolumes lets a group name a spec.extraPlugins claim. An
@@ -183,6 +188,8 @@ func newServerReconciler(mgr ctrl.Manager, opts Options) *ServerReconciler {
 		WorldSyncInterval:    opts.WorldSyncInterval,
 		State:                opts.State,
 		Lease:                opts.Lease,
+		Matches:              opts.Matches,
+		MatchEnder:           opts.MatchEnder,
 	}
 }
 
@@ -200,6 +207,7 @@ func newServerGroupReconciler(mgr ctrl.Manager, opts Options) *ServerGroupReconc
 		AllowMountVolumes:  opts.AllowMountVolumes,
 		ClaimReader:        mgr.GetAPIReader(),
 		Retention:          opts.Retention,
+		Matches:            opts.Matches,
 	}
 }
 

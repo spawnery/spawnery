@@ -52,6 +52,13 @@ that is already retiring **fails**, on purpose: the operator distinguishes "you
 retired it" from "somebody had already asked", and a caller that wants to treat
 the second as success can do that far more safely than one that was never told.
 
+On a server that holds a match when it is retired, the retirement waits for
+the matches. The server stays `Ready` and in the proxies' table until its last
+match has ended, or until the group's `spec.update.maxStaleSeconds` ends the
+rest and drains it, and then empties like any other. Meanwhile it is given no new match, and
+`Target.game(...)` passes over its open matches, but `Target.match(id)` still
+seats players in them.
+
 `unretire(server)` takes a retirement back while the server is still
 retiring: it takes joins again and is held, so nothing automatic removes it
 any more. It fails for a server that is already stopping or is not retiring.
@@ -344,6 +351,20 @@ group lists, with `REFUSED` at the game's `maxMatches`, past the bounds
 in all, and with `UNAVAILABLE` when no server can take a match now.
 `endMatch(id)` ends a match wherever it runs; it takes the id, not the name.
 
+The operator asks up to three servers of the group. Servers on the group's
+current spec come before outdated ones, and within each the fullest comes
+first, ties to the lowest server number, with a server that refused three
+start orders in a row for heap last. A retiring server or one being deleted
+is never asked. During a rolling update a start can therefore land on an
+outdated server when no current one has room. That server then stays until
+the match ends or the group's `spec.update.maxStaleSeconds` ends it.
+
+The group keeps `spec.matches.spareMatches` match places free, one unless set,
+and grows when they run out; it removes no server that runs a match for lack
+of demand.
+[Scaling on free slots](../guides/scaling-and-boosts.md#a-group-that-hosts-matches)
+has the rules.
+
 On the server, the plugin that runs the game registers with
 `hostGame(game, host)`. Until one does, the server is given no match of that
 game. Nor is it while another group owns the game, which `hostGame` does not
@@ -391,8 +412,8 @@ how a spectator or a returning player gets in. Asked again for a player who
 holds a seat in it but is not on its server, it keeps the seat waiting for them
 for five more minutes, or for the rest of its time if that is longer.
 `Target.game(name)` considers the game's `OPEN` matches with a free seat on a
-server that is registered with the proxies and open to new players. It asks
-up to three of them, those with the most players first and ties to the lowest
+server that is registered with the proxies, open to new players, and neither
+retiring nor being deleted. It asks up to three of them, those with the most players first and ties to the lowest
 match number, so rounds fill up one at a time. The operator starts no match for
 a connect: with no open match that has room, the answer is `UNAVAILABLE`, and
 starting one is your decision.
@@ -416,8 +437,7 @@ A connect to a match fails with:
 - `UNAVAILABLE` when the match's server is not on the network just now or a
   new pod has replaced the one that ran it, has no agent connected, does not
   answer within 2.5 seconds, is shutting down, or refuses for a reason the
-  operator does not know. A match host that is retiring or being replaced
-  answers `UNAVAILABLE` to anybody not already on it. For a game,
+  operator does not know. For a game,
   `UNAVAILABLE` also means that no match meets the conditions above, that none
   of the up to three the operator asked could seat the player, or that the
   operator restarted less than 45 seconds ago and a server of the game's group

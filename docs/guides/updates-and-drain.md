@@ -43,6 +43,16 @@ proxies are asked to move its players onto a fallback. There is no way back to
 So a group whose servers sit at `Retiring` with `PLAYERS` above zero is
 waiting, as configured, not stalled.
 
+A server whose group hosts matches does not enter `Retiring` while a match
+runs on it. It stays `Ready` and registered, is given no new match and no
+player by game, and enters `Retiring` once its last match has ended;
+`maxStaleSeconds` counts from the retirement and ends the matches that are
+left. Without it, a game with `maxSeconds: 0` keeps such a server, and the
+roll with it, waiting without bound. `WhenEmpty` does not allow
+`maxStaleSeconds`: there an outdated server with such a match is never
+retired, and the roll does not finish while the match runs. [Scaling on free
+slots](scaling-and-boosts.md#a-group-that-hosts-matches) has the rest.
+
 ## Bounding the wait
 
 If waiting for hours is not acceptable, say so. Nothing else will:
@@ -113,7 +123,9 @@ once. An occupied stale server stays `Ready` and joinable for as long as it
 has players; once it is empty it is replaced like any other. A server whose
 player count cannot be trusted counts as occupied. `maxStaleSeconds` cannot be
 combined with it, and a node drain still moves these servers, because the
-node is leaving either way.
+node is leaving either way. In a group that hosts matches, empty means no
+match: a stale server with a match stays, and one without is retired even with
+players on it, who stay until they leave.
 
 Such a group takes a network changeover place only for its first new server.
 Once that is Ready, `status.changeover` reads `Deferred`: the rest waits for
@@ -229,11 +241,15 @@ stale server or pod is gone. It holds its place for that whole window and is
 never paused halfway. A group that must change over but has not begun waits its turn;
 groups are admitted by stage, then by name (see [Stages](#stages) below).
 While it waits, nothing about it changes except the roll: its stale servers
-keep running and keep taking players, and only the cold start (for a proxy
-group, the surge pods) is withheld until it is admitted. Player demand is not
-withheld: a waiting group that still needs a new server to answer it builds
-one at the current generation like any other, and that server is a begun
-changeover holding a place of its own. That is a second way, besides the race
+keep running and keep taking players, and in a group that hosts matches they
+keep taking matches when no current server has room. Only the cold start (for
+a proxy group, the surge pods) is withheld until it is admitted, and with it,
+in a match group, the free places its stale servers no longer count. Player
+demand is not withheld, and neither is a real shortage of match places, one
+that remains when the stale servers' places are counted: a waiting group that
+still needs a new server to answer it builds one at the current generation
+like any other, and that server is a begun changeover holding a place of its
+own. That is a second way, besides the race
 below, that the network can end up over the cap by one group. A group whose changeover is
 failing (`BackingOff` or `Degraded`) holds no place, so one replacement that
 cannot start does not stall every other group. A group whose cold start the
@@ -270,6 +286,12 @@ budget stays exceeded by one group until whichever of the two finishes its
 changeover first, which takes minutes once a drain is part of it. The budget
 accepts that race instead of locking against it; it exists to prevent a
 sustained surge across the whole network.
+
+A match group at `maxReplicas` can slip in the same way: once admitted, it
+deletes an idle stale server to make room, and if the next pass refuses it
+again because another group has taken the place, the match places it is now
+short of are real demand, so it begins out of turn. This is read from the
+code and has not been seen happen.
 
 ### Stages
 

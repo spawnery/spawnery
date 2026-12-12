@@ -262,6 +262,11 @@ func (in *MatchesSpec) DeepCopyInto(out *MatchesSpec) {
 		x := (*in).DeepCopy()
 		*out = &x
 	}
+	if in.SpareMatches != nil {
+		in, out := &in.SpareMatches, &out.SpareMatches
+		*out = new(int32)
+		**out = **in
+	}
 	if in.Games != nil {
 		in, out := &in.Games, &out.Games
 		*out = make([]GameSpec, len(*in))
