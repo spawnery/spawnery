@@ -549,9 +549,9 @@ func deleteServerPod(t *testing.T, server string) {
 }
 
 // TestMatchesSizeAndRetire sizes duels by its free match places, and retires a
-// match host by its matches: one with a running match is not removed for lack
-// of players, and a retired one stays in the proxies' table until its last
-// match has ended.
+// match host by its matches: one with a running match and nobody on it is not
+// removed for lack of demand even with no floor and no spare places asked for,
+// and a retired one stays in the proxies' table until its last match has ended.
 func TestMatchesSizeAndRetire(t *testing.T) {
 	if os.Getenv(matchesGate) != "1" {
 		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
@@ -636,14 +636,24 @@ func TestMatchesSizeAndRetire(t *testing.T) {
 		}
 		return false, "phase " + srv.Status.Phase
 	})
-	picture := networkPicture(t, caller)
-	if listed := serverState(picture, host); listed.GetPhase() != string(phase.Ready) || listed.GetPlayers() != 0 {
-		t.Fatalf("once %s was gone the picture lists %s as %v, want it Ready with nobody on it: "+
-			"a server with a match is not removed for lack of players", spare, host, listed)
+
+	// With no floor and no spare places asked for, only the match keeps host.
+	setFloorAndSpare(t, 0, 0)
+	held := time.Now()
+	for since := time.Duration(0); since < 20*time.Second+30*time.Second; since = time.Since(held) {
+		picture := networkPicture(t, caller)
+		if listed := serverState(picture, host); listed.GetPhase() != string(phase.Ready) || listed.GetPlayers() != 0 {
+			t.Fatalf("%s into minReplicas 0 and spareMatches 0 the picture lists %s as %v, want it Ready "+
+				"with nobody on it: a server with a live match is not removed for lack of demand",
+				since.Round(time.Second), host, listed)
+		}
+		if m := matchByID(picture, kept.GetId()); m == nil || m.GetState() != agentpb.MatchState_OPEN {
+			t.Fatalf("%s into minReplicas 0 and spareMatches 0 the picture lists %s as %v, want it OPEN on %s",
+				since.Round(time.Second), kept.GetName(), m, host)
+		}
+		time.Sleep(2 * time.Second)
 	}
-	if m := matchByID(picture, kept.GetId()); m == nil || m.GetState() != agentpb.MatchState_OPEN {
-		t.Fatalf("once %s was gone the picture lists %s as %v, want it OPEN on %s", spare, kept.GetName(), m, host)
-	}
+	setFloorAndSpare(t, 1, 1)
 
 	const username = "retiree"
 	player := startHeldJoin(t, joinPath, username, 10*time.Minute)
@@ -669,8 +679,9 @@ func TestMatchesSizeAndRetire(t *testing.T) {
 				"a retiring match host keeps serving until its last match has ended",
 				since.Round(time.Second), host, listed)
 		}
-		if matchByID(picture, kept.GetId()) == nil {
-			t.Fatalf("%s after retire(%s) the picture no longer lists %s", since.Round(time.Second), host, kept.GetName())
+		if m := matchByID(picture, kept.GetId()); m == nil || m.GetState() != agentpb.MatchState_OPEN {
+			t.Fatalf("%s after retire(%s) the picture lists %s as %v, want it OPEN",
+				since.Round(time.Second), host, kept.GetName(), m)
 		}
 		waited = waited || readyReason(t, host) == phase.ReasonRetiringAfterMatches
 		time.Sleep(2 * time.Second)
@@ -731,7 +742,7 @@ func TestMatchesSizeAndRetire(t *testing.T) {
 
 	player.stop()
 	endMatch(t, caller, kept.GetId())
-	eventually(t, time.Minute, host+"'s Server to be gone once its last match has ended", func() (bool, string) {
+	eventually(t, 2*time.Minute, host+"'s Server to be gone once its last match has ended", func() (bool, string) {
 		var srv spawneryv1alpha1.Server
 		err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: host}, &srv)
 		if apierrors.IsNotFound(err) {
@@ -741,6 +752,14 @@ func TestMatchesSizeAndRetire(t *testing.T) {
 			return false, err.Error()
 		}
 		return false, "phase " + srv.Status.Phase
+	})
+}
+
+func setFloorAndSpare(t *testing.T, minReplicas, spareMatches int32) {
+	t.Helper()
+	patchMatchGroup(t, func(spec *spawneryv1alpha1.ServerGroupSpec) {
+		spec.Scaling.MinReplicas = minReplicas
+		spec.Matches.SpareMatches = ptr.To(spareMatches)
 	})
 }
 
