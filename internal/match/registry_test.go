@@ -520,6 +520,34 @@ func TestAnAcceptedOrderEndsTheExhaustion(t *testing.T) {
 	}
 }
 
+func TestOnlyAnAcceptedOrderResetsTheRefusals(t *testing.T) {
+	steps := map[string]func(r *Registry, m Match){
+		"Reserve": func(r *Registry, _ Match) {
+			if _, err := r.Reserve(ns, "uid-a", "arena-a", "tower", nil, 8, Limits{}); err != nil {
+				t.Fatalf("Reserve: %v", err)
+			}
+		},
+		"Report": func(r *Registry, m Match) {
+			r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported(m.ID, "skyduel", 1)}})
+		},
+		"Release": func(r *Registry, m Match) { r.Release(m.ID) },
+		"Revoke":  func(r *Registry, m Match) { r.Revoke(m.ID) },
+	}
+	for name, step := range steps {
+		t.Run(name, func(t *testing.T) {
+			r, _ := newTestRegistry()
+			m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+			refuseForHeap(r, "uid-a", HeapRefusalLimit)
+
+			step(r, m)
+
+			if !r.HeapExhausted("uid-a") {
+				t.Errorf("%s reset the refusals", name)
+			}
+		})
+	}
+}
+
 func TestAForgottenPodStartsWithNoRefusals(t *testing.T) {
 	r, _ := newTestRegistry()
 	refuseForHeap(r, "uid-a", HeapRefusalLimit)
