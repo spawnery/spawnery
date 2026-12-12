@@ -164,9 +164,10 @@ granted later, as it gives back a player's seats on other servers once they are
 seated. These cases are out of its reach:
 
 - An operator that restarts between the seat and the move forgets the seat it
-  asked for, which then waits 300 seconds for a player who never comes. A late
-  seat waits as long when the server's stream is renewed while the operator
-  waits, because the release can then arrive before the seat it gives back.
+  asked for, which then waits 300 seconds for a player who never comes.
+- A server whose stream is renewed while the operator waits may get the
+  release before the seat it gives back, and the late seat then waits 300
+  seconds. This is read from the code and has not been seen happen.
 - A server that retires between the seat and the move has left the proxies'
   table, so the move fails at the proxy and the seat waits 300 seconds too.
 - An agent older than the release ignores it. A late seat then waits 300
