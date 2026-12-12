@@ -25,10 +25,15 @@ import (
 
 // ScalingInputs is everything the sizing decision needs.
 //
-// PodHash only selects which stale server retires and whether the changeover
-// has begun; it never enters provisionalCapacity or readyFree. Capacity that
+// PodHash selects which stale server retires and whether the changeover has
+// begun; it never enters provisionalCapacity or readyFree. Capacity that
 // counted only current-spec servers would, on any spec edit, find nothing
 // running and order a full replacement set up to maxReplicas.
+//
+// Match places are the exception: placement starts no match on an outdated
+// server, so its places count nothing. A spec edit then orders only
+// ceil(spareMatches / perServer) servers, usually the one the cold start
+// brings anyway.
 type ScalingInputs struct {
 	Views []ServerView
 	// MinReplicas is read through floor(), never directly: a boost adds to it.
@@ -200,28 +205,29 @@ func provisionalCapacity(v ServerView, capacity int32) int32 {
 // provisionalPlaces is provisionalCapacity for match places. MatchesUnknown
 // stands where Slots == 0 does there: a host the operator has not heard from
 // since its own restart is credited, so a restart does not grow the group.
-func provisionalPlaces(v ServerView, perServer int32) int32 {
-	if !v.countsTowardSize() || v.JoinsClosed || v.HeapExhausted || v.SessionsGone {
+func provisionalPlaces(in ScalingInputs, v ServerView) int32 {
+	if !v.countsTowardSize() || v.JoinsClosed || v.HeapExhausted || v.SessionsGone || staleSpec(v, in.PodHash) {
 		return 0
 	}
 	if v.dropped() && !v.Stale {
 		return 0
 	}
 	if v.MatchesUnknown || (v.Phase != phase.Ready && !v.dropped()) {
-		return v.freePlaces(perServer)
+		return v.freePlaces(in.PerServer)
 	}
 	if v.Stale {
 		return 0
 	}
-	return v.freePlaces(perServer)
+	return v.freePlaces(in.PerServer)
 }
 
 // readyPlaces is readyContribution for match places.
-func readyPlaces(v ServerView, perServer int32) int32 {
-	if v.Phase != phase.Ready || v.Stale || !v.Registered || v.JoinsClosed || v.HeapExhausted || v.MatchesUnknown {
+func readyPlaces(in ScalingInputs, v ServerView) int32 {
+	if v.Phase != phase.Ready || v.Stale || !v.Registered || v.JoinsClosed || v.HeapExhausted || v.MatchesUnknown ||
+		staleSpec(v, in.PodHash) {
 		return 0
 	}
-	return v.freePlaces(perServer)
+	return v.freePlaces(in.PerServer)
 }
 
 // deletable is the candidate pool: what the cache shows, minus the servers
@@ -508,7 +514,7 @@ func decideSize(in ScalingInputs) SizeDecision {
 		places := in.PendingCreates * in.PerServer
 		for _, v := range in.Views {
 			if !in.PendingDeletes[v.Name] {
-				places += provisionalPlaces(v, in.PerServer)
+				places += provisionalPlaces(in, v)
 			}
 		}
 		if places < in.SpareMatches {
@@ -609,7 +615,7 @@ func decideSize(in ScalingInputs) SizeDecision {
 		var places int32
 		if in.PerServer > 0 {
 			for _, v := range pool {
-				places += readyPlaces(v, in.PerServer)
+				places += readyPlaces(in, v)
 			}
 		}
 		// During a changeover only stale servers are demand candidates; otherwise,
@@ -647,7 +653,7 @@ func decideSize(in ScalingInputs) SizeDecision {
 				if v.holdsMatches() || (v.MatchHost && v.WasRegistered && v.MatchlessFor < in.Stabilization) {
 					continue
 				}
-				if in.PerServer > 0 && places-readyPlaces(v, in.PerServer) < in.SpareMatches {
+				if in.PerServer > 0 && places-readyPlaces(in, v) < in.SpareMatches {
 					continue
 				}
 				// Each candidate on its own, so an infeasible head of the list does

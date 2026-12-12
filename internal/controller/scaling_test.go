@@ -2071,7 +2071,7 @@ func TestAnUnreportedMatchHostIsCreditedItsPlaces(t *testing.T) {
 func TestADroppedHostBackInStartingHasNoFreePlace(t *testing.T) {
 	lost := host("a", 0)
 	lost.Phase, lost.Registered, lost.ReadinessLosses, lost.Stale = phase.Starting, false, 1, true
-	if got := provisionalPlaces(lost, 2); got != 0 {
+	if got := provisionalPlaces(matchInputs(), lost); got != 0 {
 		t.Errorf("provisionalPlaces = %d, want 0: the proxies dropped a and its count is stale", got)
 	}
 	if got := DecideSize(matchInputs(lost)); got.Create != 1 {
@@ -2171,6 +2171,35 @@ func TestWhenEmptyRetiresAStaleMatchHostOnlyWithoutAMatch(t *testing.T) {
 
 	if got := DecideSize(inputs(host("playing", 1))); len(got.Retire) != 0 {
 		t.Errorf("Retire = %v, want none: the match on playing goes on", got.Retire)
+	}
+}
+
+func TestAnOutdatedHostHasNoFreePlace(t *testing.T) {
+	waiting := host("a", 2)
+	waiting.PodHash, waiting.Retire = "old", true
+	outdated := host("b", 2)
+	outdated.PodHash = "old"
+	full := host("c", 4)
+	full.PodHash = "current"
+	in := matchInputs(waiting, outdated, full)
+	in.PerServer, in.SpareMatches, in.MinReplicas = 4, 2, 2
+	in.PodHash, in.MaxUnavailable = "current", 1
+
+	if got := DecideSize(in); got.Create != 1 || got.Wanted != 1 {
+		t.Errorf("Create = %d, Wanted = %d; want 1 and 1: no match starts on b, and c is full",
+			got.Create, got.Wanted)
+	}
+}
+
+func TestPlacesOnAnOutdatedHostDoNotReplaceAnIdleCurrentOne(t *testing.T) {
+	outdated := host("old", 1)
+	outdated.PodHash = "old"
+	in := whenEmptyInputs(outdated, idleHost("idle", time.Hour), host("full", 2))
+	in.PerServer, in.SpareMatches, in.MaxPlayers = 2, 1, 120
+
+	if got := DecideSize(in); len(got.Delete) != 0 {
+		t.Errorf("Delete = %v, want none: without idle, the only free place is on old, "+
+			"where no match starts", got.Delete)
 	}
 }
 
