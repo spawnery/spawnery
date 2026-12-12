@@ -3456,3 +3456,37 @@ func TestAnUnreportedRetiringHostStaysRetiringAfterARestart(t *testing.T) {
 		t.Error("the pod of an unreported host was deleted inside the grace")
 	}
 }
+
+func TestAReadinessFlapKeepsTheRetirementClockOfAMatchHost(t *testing.T) {
+	f := newMatchHostFixture(t, 0)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch", "m1")
+	f.retire("lobby-m4tch")
+	f.reconcileAfter(0, uid, "lobby-m4tch", 3)
+	stamped := f.server("lobby-m4tch").Status.RetiringSince.DeepCopy()
+	if stamped == nil {
+		t.Fatal("retiringSince not stamped while the host waits for its match")
+	}
+
+	f.setPodRunning("lobby-m4tch", false)
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 3)
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Starting) {
+		t.Fatalf("phase = %q after the pod stopped running, want Starting", got)
+	}
+
+	f.reportMatches(uid, "lobby-m4tch")
+	f.setPodRunning("lobby-m4tch", true)
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 3)
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Ready) {
+		t.Fatalf("phase = %q once running again, want Ready", got)
+	}
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 3)
+	got := f.server("lobby-m4tch")
+	if got.Status.Phase != string(phase.Retiring) {
+		t.Fatalf("phase = %q with the match ended, want Retiring", got.Status.Phase)
+	}
+	if !got.Status.RetiringSince.Equal(stamped) {
+		t.Errorf("retiringSince = %v in Retiring, want the first stamp %v: a flap must not restart maxStaleSeconds",
+			got.Status.RetiringSince, stamped)
+	}
+}

@@ -408,13 +408,6 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	claimBinding := claim != nil && claim.Status.Phase != corev1.ClaimBound
 	in := r.collectInputs(srv, group, pod, podFound, nameStillHeld || nameConflict, claimBinding)
 	in.HoldsWorld = srv.Spec.Key != ""
-	matches := matchFacts{}
-	if podFound {
-		matches = readMatches(r.Matches, r.Agents, group, string(pod.UID), srv.Status.WasRegistered, podTerminal(pod))
-	}
-	in.HoldsMatches = matches.holds()
-	// Never from the grace rule: an unreported host in Retiring would return to Ready and leave again.
-	in.LiveMatch = matches.Live > 0
 	current := phase.Phase(srv.Status.Phase)
 	if current == "" {
 		current = phase.Pending
@@ -433,7 +426,7 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{RequeueAfter: leaseguard.DefaultInterval}, nil
 	}
 
-	if err := r.applyDecision(ctx, srv, group, pod, podFound, matches, current, decision); err != nil {
+	if err := r.applyDecision(ctx, srv, group, pod, podFound, in.HoldsMatches, current, decision); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -715,6 +708,10 @@ func (r *ServerReconciler) collectInputs(
 				in.PodReady = c.Status == corev1.ConditionTrue
 			}
 		}
+		matches := readMatches(r.Matches, r.Agents, group, string(pod.UID), srv.Status.WasRegistered, in.PodTerminal)
+		in.HoldsMatches = matches.holds()
+		// Never from the grace rule: an unreported host in Retiring would return to Ready and leave again.
+		in.LiveMatch = matches.Live > 0
 	}
 
 	snap := r.Agents.Lookup(podUID(pod, podFound))
@@ -887,7 +884,7 @@ func (r *ServerReconciler) applyDecision(
 	group *spawneryv1alpha1.ServerGroup,
 	pod *corev1.Pod,
 	podFound bool,
-	matches matchFacts,
+	holdsMatches bool,
 	current phase.Phase,
 	d phase.Decision,
 ) error {
@@ -949,7 +946,7 @@ func (r *ServerReconciler) applyDecision(
 		if current != phase.Ready || srv.Status.ReadySince == nil {
 			srv.Status.ReadySince = &now
 		}
-		if !srv.Spec.Retire || !matches.holds() {
+		if !srv.Spec.Retire {
 			srv.Status.RetiringSince = nil
 		} else if srv.Status.RetiringSince == nil && d.Reason == phase.ReasonRetiringAfterMatches {
 			srv.Status.RetiringSince = &now
@@ -998,7 +995,7 @@ func (r *ServerReconciler) applyDecision(
 	}
 
 	if podFound {
-		if err := r.syncOccupiedLabel(ctx, srv, pod, snap, matches.holds()); err != nil {
+		if err := r.syncOccupiedLabel(ctx, srv, pod, snap, holdsMatches); err != nil {
 			return err
 		}
 	}
