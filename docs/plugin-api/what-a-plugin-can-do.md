@@ -17,7 +17,11 @@ that group has room", and the group's `spec.routing.strategy` decides which
 server: Spread picks the one with the most free playable seats, Fill the
 fullest server below its playable slots. The operator makes the pick, which it
 can do better than you can: it compares every backend's occupancy without
-racing the mirror.
+racing the mirror. `Target.match(...)` and `Target.game(...)` send a player
+into a match, see [Sending a player into a match](#sending-a-player-into-a-match).
+They are the only way onto a server whose group hosts matches: a
+`Target.server` naming such a server, or a `Target.group` naming its group, is
+refused.
 
 **It returns a `CompletionStage` on both platforms**, including the proxy where
 it need not. Following the platform would make this synchronous on one side
@@ -352,8 +356,8 @@ AutoCloseable hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
 });
 ```
 
-Both callbacks run on the global region, which on Paper is the main thread. A
-match stays `STARTING` until the host calls `open()`, and the server ends one
+`onStart` and `onEnd` run on the global region, which on Paper is the main
+thread. A match stays `STARTING` until the host calls `open()`, and the server ends one
 that is still starting 60 seconds after it was ordered. It also ends every
 match once the game's `maxSeconds` have passed, an hour unless the group says
 otherwise. `running()` says the round has begun, and `end()` ends the match
@@ -368,13 +372,111 @@ example one the operator gave up on, gets neither. Closing the handle
 `hostGame` returned stops new matches of the game here; the ones already
 running keep their host.
 
+### Sending a player into a match
+
+```java
+api.connect(player.getUniqueId(), Target.game("skyduel"))
+   .thenAccept(r -> getLogger().info("seated in " + r.match() + " on " + r.target()));
+```
+
+A player gets into a match through a **seat**, the record that they belong to
+it. `connect` with `Target.match(id)` or `Target.game(name)` first asks the
+match's server for a seat, and orders the move only after the server has
+granted it, so nobody reaches the server ahead of their seat.
+`ConnectResult.match()` says which match. As with every `connect`, `ordered`
+does not mean the player has arrived.
+
+`Target.match(id)` joins that match while it is `OPEN` or `RUNNING`, which is
+how a spectator or a returning player gets in. `Target.game(name)` picks the
+game's `OPEN` match with a free seat and the most players, so rounds fill up
+one at a time. The operator starts no match for a connect: with no open match
+that has room, the answer is `UNAVAILABLE`, and starting one is your decision.
+
+A player already on the match's server is not moved. Their seat changes where
+they are: the host of the match they were in, if any, gets `onLeave`, then the
+new one gets `onJoin`. A player has at most one seat on a server, so a seat in
+another match there ends the first.
+
+A connect to a match fails with:
+
+- `NOT_FOUND` for a player who is not on the network, a match the operator does
+  not know or whose server no longer runs it, and a game no group lists. An
+  operator older than these two targets answers them `NOT_FOUND` as well.
+- `REFUSED` for a match named by id that is still starting, is full, or does
+  not take players just now, and for one whose server has closed its door with
+  `acceptJoins(false)`. A closed door gives no new seat.
+- `UNAVAILABLE` when the match's server is not on the network just now, has no
+  agent connected, does not answer within 2.5 seconds, or is shutting down. A
+  match host that is retiring or being replaced answers `UNAVAILABLE` to
+  anybody not already on it. For a game, `UNAVAILABLE` also means that no open
+  match has a free seat, or that none of the up to three the operator asked
+  could seat the player.
+
+### Who is in a match
+
+```java
+AutoCloseable hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
+    public void onStart(Match match) { buildArena(match); match.open(); }
+    public void onEnd(Match match) { tearDownArena(match); }
+    public void onJoin(Match match, UUID player) { putInArena(match, player); }
+    public void onLeave(Match match, UUID player) { takeOutOfArena(match, player); }
+});
+```
+
+`onJoin` comes once a seated player is on the server, after the platform's own
+join. `onLeave` comes when they quit, before other plugins process the quit,
+and when they are seated in another match on the same server. Both run on the
+player's region. Players still in a match when it ends get no `onLeave` and
+stay on the server without a seat, so send them on before you end it.
+
+`Match.players()` names the players of the match who are on the server now.
+`MatchInfo.players()`, in every agent's `matches()`, names every seat, also
+one granted to a player who has not arrived yet and one whose player
+disconnected inside the game's rejoin time. `matchOf(uuid)` on the server is
+the match a player there is in, empty for one without a seat or not on the
+server; it throws on a proxy.
+
+**A seat outlives a quit by the game's `rejoinSeconds`**, 60 unless the group
+says otherwise. A player whose client drops, or whom a leaving proxy hands to
+another one, comes back as a fresh login. Inside that time the seat still
+counts against the game's `maxPlayers`, the server lets the player in, and
+`onJoin` comes again. A player who reconnects through the proxy lands in its
+fallback groups like any login, so send them back with `Target.match(id)`. With
+`rejoinSeconds: 0` the seat goes with the quit. A seat granted to a player who
+never arrives expires after five minutes and counts against `maxPlayers` until
+then.
+
+A plugin that sends a seated player back into the configuration phase with
+`reenterConfiguration()` makes Paper fire a quit and then a join, so the host
+hears `onLeave` and `onJoin` for a player who never left. Under
+`rejoinSeconds: 0` that quit ends the seat, and the player is kicked at the
+door when they come back.
+
+### The door
+
+A server whose group hosts matches refuses the login of a player without a
+seat there. The refusal is the translatable message `spawnery.join.seat`, with
+the fallback text "This server is joined through a match." No permission
+bypasses it: staff who want to watch a match join it by id like anybody else,
+and the host plugin decides what they are. Another plugin on the server can
+still override it, by allowing the login again at a later priority of the
+pre-login event or by cancelling the kick at the join.
+
+The door comes first, and a player with a seat must then still pass the
+group's [join permission](../guides/join-permission.md). The proxies
+never send anybody to such a group on their own. They pass over it in
+`spec.routing.fallbackGroups`, at login and when they rescue a player, and in
+the groups a drain names.
+
+A second login of a player who is already on the server is let in. The first
+session quits before the second joins, so the host hears `onLeave` and then
+`onJoin`. Under `rejoinSeconds: 0` that quit ends the seat, and the second
+login is turned away.
+
 ## What is not here yet
 
-Nothing sends a player into a match. Send them to `MatchInfo.server()` with
-`connect` and `Target.server`, and seat them yourself; `MatchInfo.players()`
-stays empty until the operator does this. Nothing keeps the matches on one
-server apart either: they share its worlds, its chat, its tab list and its
-player limit, and the host plugin has to separate them.
+Nothing keeps the matches on one server apart: they share its worlds, its chat,
+its tab list and its player limit, and the host plugin has to separate them.
 
 Methods will be **added** to `SpawneryApi`, never changed: plugins consume this
 interface and do not implement it, so an addition breaks no caller.

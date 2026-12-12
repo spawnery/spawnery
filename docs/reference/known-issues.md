@@ -138,20 +138,34 @@ takes a game from the group (removing it or `spec.matches`, or an older group
 listing it) does not wait for the rollout: each server ends that game's
 matches at its next report, players or not.
 
-## Nothing sends a player into a match, and nothing keeps others out of one
+## A player whose match has ended stays on its server without a seat
 
-The operator places matches but seats nobody: there is no `connect` to a match
-or to a game, and `MatchState.players` is always empty. A plugin that starts a
-match has to send its players to the match's server itself, with
-`connect(player, Target.server(match.server()))`.
+A match ends when its host ends it, when `endMatch` is called or when its
+`maxSeconds` run out. Its players stay where they are, and nothing moves
+them. They get no `onLeave`, they no longer hold a seat, and the server they
+are on would turn away their login. A host plugin sends them on with
+`connect`, to another match or to a group without matches, before it ends the
+match or in `onEnd`. Otherwise they stay until they leave on their own.
 
-There is no admission per match either. Any player the group admits can reach a
-match host by its name, through `/server`, or as a fallback when a `ProxyGroup` lists its group,
-and the agent does not tell them from a match's players. `spec.joinPermission`
-admits or refuses a player for the whole group, never for one match.
-`acceptJoins(false)` does not stop a player who is sent to the server by name,
-and it takes the server out of match placement. The host plugin decides who may
-stay, and a match group does not belong in `fallbackGroups`.
+## A match host that is retiring or being replaced takes no new player
+
+A server that retires, because a rolling update replaces it, a pin holds its
+group lower or somebody ran `/cloud retire`, leaves the proxies' table at
+once. Its matches go on, and their players keep their seats, but nobody gets
+a new one: a connect by game passes over its matches, and a connect to one of
+them by id is `UNAVAILABLE` for any player not already on the server. That
+includes a player coming back inside the game's `rejoinSeconds`. A match there
+that still needs players gets none until it ends.
+
+## A seat granted after the operator gave up holds a place for five minutes
+
+The operator waits 2.5 seconds for a server to grant a seat. If the grant comes
+later, the operator has already answered `UNAVAILABLE` or tried the next match
+of the game, and has moved nobody to that server. The server keeps the seat
+anyway, as one granted to a player who has not arrived, and lets it expire
+after 300 seconds. Until then it counts against the game's `maxPlayers` and is
+listed in `MatchInfo.players()`, so a small match can read as full with nobody
+on it. The agent channel has no message that would give such a seat back.
 
 ## Matches on one server share its worlds, chat and players
 
