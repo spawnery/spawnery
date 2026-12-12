@@ -6,6 +6,7 @@ import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.pb.EndMatch
 import cloud.spawnery.agent.pb.MatchOutcome
 import cloud.spawnery.agent.pb.MatchState
+import cloud.spawnery.agent.pb.ReleaseSeat
 import cloud.spawnery.agent.pb.ReportedMatch
 import cloud.spawnery.agent.pb.SeatOutcome
 import cloud.spawnery.agent.pb.SeatPlayer
@@ -34,6 +35,7 @@ class MatchHostsTest {
     private var now = 1_000_000L
     private var freeHeap = 4L shl 30
     private var changes = 0
+    private var doorOpen = true
     private val warnings = mutableListOf<Pair<String, Throwable>>()
     private val heard = mutableListOf<String>()
 
@@ -49,6 +51,7 @@ class MatchHostsTest {
         onPlayer = { player, task -> playerTasks.addLast(player to task) },
         changed = { changes++ },
         warn = { message, error -> warnings += message to error },
+        acceptsJoins = { doorOpen },
     )
 
     private fun runGlobal() {
@@ -117,6 +120,9 @@ class MatchHostsTest {
 
     private fun seat(player: UUID, matchId: String = SKYDUEL_1, id: Long = 21): SeatPlayer =
         SeatPlayer.newBuilder().setId(id).setMatchId(matchId).setPlayerUuid(player.toString()).build()
+
+    private fun release(player: UUID, matchId: String = SKYDUEL_1): ReleaseSeat =
+        ReleaseSeat.newBuilder().setMatchId(matchId).setPlayerUuid(player.toString()).build()
 
     private fun openMatch(
         host: RecordingHost = RecordingHost(),
@@ -599,6 +605,168 @@ class MatchHostsTest {
         assertEquals(listOf("skyduel-1 join alice", "skyduel-1 leave alice"), heard)
         assertEquals(listOf(ALICE), match.info().players())
         assertTrue(hosts.admits(ALICE), "a repeated order took the away seat")
+    }
+
+    @Test
+    fun `asking again for an away seat renews it`() {
+        openMatch()
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        hosts.leaving(ALICE)
+
+        now += 59_000
+        assertTrue(hosts.seat(seat(ALICE, id = 22)).ok)
+        now += 2_000
+        hosts.tick()
+
+        assertTrue(hosts.admits(ALICE), "the seat lapsed with the rejoin time it was renewed inside")
+        assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
+
+        now += MatchSeats.PENDING_MILLIS - 2_000
+        hosts.tick()
+        assertFalse(hosts.admits(ALICE), "a renewed seat outlived the 300 seconds")
+        assertEquals(emptyList<String>(), seatedIn(SKYDUEL_1))
+    }
+
+    @Test
+    fun `asking again for a pending seat starts its 300 seconds again`() {
+        openMatch()
+        hosts.seat(seat(ALICE))
+
+        now += 200_000
+        assertTrue(hosts.seat(seat(ALICE, id = 22)).ok)
+        now += 299_999
+        hosts.tick()
+        assertTrue(hosts.admits(ALICE))
+
+        now += 1
+        hosts.tick()
+        assertFalse(hosts.admits(ALICE))
+    }
+
+    @Test
+    fun `asking again for a present seat leaves it present`() {
+        val match = openMatch()
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+
+        assertTrue(hosts.seat(seat(ALICE, id = 22)).ok)
+        now += MatchSeats.PENDING_MILLIS
+        hosts.tick()
+
+        assertSame(match, hosts.matchOf(ALICE))
+        assertEquals(listOf(ALICE), match.players())
+        assertEquals(listOf("skyduel-1 join alice"), heard)
+    }
+
+    @Test
+    fun `a released pending seat ends at once and its host hears nothing`() {
+        openMatch()
+        hosts.seat(seat(ALICE))
+        val before = changes
+
+        hosts.release(release(ALICE))
+
+        assertEquals(emptyList<String>(), seatedIn(SKYDUEL_1))
+        assertFalse(hosts.admits(ALICE))
+        assertFalse(hosts.holdsSeat(ALICE))
+        assertEquals(before + 1, changes)
+        assertNull(hosts.arrived(ALICE))
+        hosts.joined(ALICE)
+        assertEquals(emptyList<String>(), heard)
+    }
+
+    @Test
+    fun `a released away seat ends at once`() {
+        openMatch()
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        hosts.leaving(ALICE)
+        val before = changes
+
+        hosts.release(release(ALICE))
+
+        assertEquals(emptyList<String>(), seatedIn(SKYDUEL_1))
+        assertFalse(hosts.holdsSeat(ALICE))
+        assertEquals(before + 1, changes)
+        assertEquals(listOf("skyduel-1 join alice", "skyduel-1 leave alice"), heard)
+    }
+
+    @Test
+    fun `a released present seat stays while the player does and ends at their quit`() {
+        val match = openMatch()
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        val before = changes
+
+        hosts.release(release(ALICE))
+        now += MatchSeats.PENDING_MILLIS
+        hosts.tick()
+
+        assertSame(match, hosts.matchOf(ALICE))
+        assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
+        assertEquals(before, changes)
+
+        hosts.leaving(ALICE)
+
+        assertEquals(emptyList<String>(), seatedIn(SKYDUEL_1), "a released seat took the rejoin time")
+        assertFalse(hosts.admits(ALICE))
+        assertEquals(before + 1, changes)
+        assertEquals(listOf("skyduel-1 join alice", "skyduel-1 leave alice"), heard)
+    }
+
+    @Test
+    fun `a seat asked for again after its release keeps the rejoin time`() {
+        openMatch()
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+
+        hosts.release(release(ALICE))
+        assertTrue(hosts.seat(seat(ALICE, id = 22)).ok)
+        hosts.leaving(ALICE)
+
+        assertTrue(hosts.admits(ALICE))
+        assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
+    }
+
+    @Test
+    fun `a release for another match, an unknown player or no UUID changes nothing`() {
+        openMatch()
+        openMatch(game = "tower", matchId = TOWER_1)
+        hosts.seat(seat(ALICE))
+        val before = changes
+
+        hosts.release(release(ALICE, matchId = TOWER_1))
+        hosts.release(release(BOB))
+        hosts.release(release(ALICE).toBuilder().setPlayerUuid("alice").build())
+
+        assertTrue(hosts.admits(ALICE))
+        assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
+        assertEquals(before, changes)
+    }
+
+    @Test
+    fun `a closed door gives no new seat and keeps the seats it gave`() {
+        openMatch()
+        openMatch(game = "tower", matchId = TOWER_1)
+        hosts.seat(seat(ALICE))
+        doorOpen = false
+
+        val refused = hosts.seat(seat(BOB, id = 22))
+        assertFalse(refused.ok)
+        assertEquals(SeatOutcome.Refusal.NOT_JOINABLE, refused.refusal)
+        assertEquals(SeatOutcome.Refusal.NOT_JOINABLE, hosts.seat(seat(ALICE, matchId = TOWER_1, id = 23)).refusal)
+        assertTrue(hosts.seat(seat(ALICE, id = 24)).ok)
+        assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
+        assertFalse(hosts.admits(BOB))
+
+        doorOpen = true
+        assertTrue(hosts.seat(seat(BOB, id = 25)).ok)
     }
 
     @Test

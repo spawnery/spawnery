@@ -12,6 +12,7 @@ import cloud.spawnery.agent.pb.NetworkState
 import cloud.spawnery.agent.pb.StartMatch
 import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.ServerState as PbServerState
+import cloud.spawnery.agent.pb.ReleaseSeat
 import cloud.spawnery.agent.pb.ReportInterval
 import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.ServerMessage
@@ -201,6 +202,22 @@ class ServerRoleTest {
 
         assertEquals(Directive.None, role.onMessage(OperatorToServer.newBuilder().setSeatPlayer(order).build()))
         assertEquals(listOf(order), seated)
+    }
+
+    @Test
+    fun `a ReleaseSeat order reaches the release callback`() {
+        val released = mutableListOf<ReleaseSeat>()
+        val role = ServerRole(
+            ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents(),
+            releaseSeat = { released += it },
+        )
+        val order = ReleaseSeat.newBuilder()
+            .setMatchId("0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e01")
+            .setPlayerUuid("5c1f9a7e-0000-4000-8000-00000000a11c")
+            .build()
+
+        assertEquals(Directive.None, role.onMessage(OperatorToServer.newBuilder().setReleaseSeat(order).build()))
+        assertEquals(listOf(order), released)
     }
 
     @Test

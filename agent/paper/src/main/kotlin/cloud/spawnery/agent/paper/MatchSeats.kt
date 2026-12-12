@@ -11,7 +11,7 @@ import java.util.UUID
 internal class MatchSeats(private val clockMillis: () -> Long) {
     private enum class State { PENDING, PRESENT, AWAY }
 
-    private class Seat(val match: String, var state: State, var until: Long)
+    private class Seat(val match: String, var state: State, var until: Long, var released: Boolean = false)
 
     private val byPlayer = HashMap<UUID, Seat>()
     private val byMatch = HashMap<String, LinkedHashSet<UUID>>()
@@ -36,6 +36,25 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
         byMatch.getOrPut(match) { LinkedHashSet() } += player
     }
 
+    fun renew(player: UUID) {
+        val seat = byPlayer[player] ?: return
+        seat.released = false
+        if (seat.state != State.PRESENT) {
+            seat.state = State.PENDING
+            seat.until = maxOf(seat.until, clockMillis() + PENDING_MILLIS)
+        }
+    }
+
+    fun release(match: String, player: UUID): Boolean {
+        val seat = byPlayer[player]?.takeIf { it.match == match } ?: return false
+        if (seat.state == State.PRESENT) {
+            seat.released = true
+            return false
+        }
+        remove(player)
+        return true
+    }
+
     fun arrived(player: UUID): String? {
         val seat = waiting(player) ?: return null
         seat.state = State.PRESENT
@@ -45,7 +64,7 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
 
     fun left(player: UUID, rejoinMillis: Long): String? {
         val seat = byPlayer[player]?.takeIf { it.state == State.PRESENT } ?: return null
-        if (rejoinMillis > 0) {
+        if (rejoinMillis > 0 && !seat.released) {
             seat.state = State.AWAY
             seat.until = clockMillis() + rejoinMillis
         } else {

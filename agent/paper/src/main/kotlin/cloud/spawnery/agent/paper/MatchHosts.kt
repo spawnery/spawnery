@@ -8,6 +8,7 @@ import cloud.spawnery.agent.pb.EndMatch
 import cloud.spawnery.agent.pb.MatchOutcome
 import cloud.spawnery.agent.pb.MatchReport
 import cloud.spawnery.agent.pb.MatchState
+import cloud.spawnery.agent.pb.ReleaseSeat
 import cloud.spawnery.agent.pb.ReportedMatch
 import cloud.spawnery.agent.pb.SeatOutcome
 import cloud.spawnery.agent.pb.SeatPlayer
@@ -30,6 +31,8 @@ import java.util.UUID
  * @param onPlayer hands work to the player's region, and drops it for a
  *   player who is not on the server.
  * @param changed told after every change [report] would show.
+ * @param acceptsJoins false while this server's plugins have closed its door
+ *   with `acceptJoins(false)`; no new seat is given then.
  */
 class MatchHosts(
     private val games: Set<String>,
@@ -40,6 +43,7 @@ class MatchHosts(
     private val onPlayer: (UUID, Runnable) -> Unit,
     private val changed: () -> Unit,
     private val warn: (String, Throwable) -> Unit,
+    private val acceptsJoins: () -> Boolean = { true },
 ) : MatchHosting {
     private val lock = Any()
     private val hosts = mutableMapOf<String, Registration>()
@@ -71,6 +75,7 @@ class MatchHosts(
     fun seat(order: SeatPlayer): SeatOutcome {
         val player = parsePlayer(order.playerUuid)
             ?: return seatRefused(order.id, SeatOutcome.Refusal.REFUSAL_UNSPECIFIED, "\"${order.playerUuid}\" is not a UUID")
+        val doorOpen = acceptsJoins()
         var expired = false
         var granted = false
         var switch = false
@@ -85,7 +90,12 @@ class MatchHosts(
                     seatRefused(order.id, SeatOutcome.Refusal.SHUTTING_DOWN, "this server is shutting down")
                 match.state == MatchInfo.State.STARTING ->
                     seatRefused(order.id, SeatOutcome.Refusal.NOT_JOINABLE, "match ${match.name} is still starting")
-                held == order.matchId -> seated(order.id)
+                held == order.matchId -> {
+                    seats.renew(player)
+                    seated(order.id)
+                }
+                !doorOpen ->
+                    seatRefused(order.id, SeatOutcome.Refusal.NOT_JOINABLE, "this server has closed its door to new players")
                 seats.seated(order.matchId).size >= match.reported.maxPlayers ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "match ${match.name} has no free seat")
                 held == null && seats.total() >= MatchSeats.MAX_SEATS ->
@@ -107,6 +117,20 @@ class MatchHosts(
             }
         }
         return outcome
+    }
+
+    /**
+     * A seat waiting for its player, or away, ends now; its host heard
+     * `onLeave` at the quit already, or never heard `onJoin`. A present one
+     * ends at the player's quit, without the rejoin time.
+     */
+    fun release(order: ReleaseSeat) {
+        val player = parsePlayer(order.playerUuid) ?: return
+        val ended = synchronized(lock) {
+            val expired = seats.expire()
+            seats.release(order.matchId, player) || expired
+        }
+        if (ended) changed()
     }
 
     fun admits(player: UUID): Boolean = synchronized(lock) { seats.awaitedIn(player) != null }
@@ -131,7 +155,7 @@ class MatchHosts(
         val gone = synchronized(lock) {
             here -= player
             val match = seats.presentIn(player)?.let(live::get)
-            match != null && seats.left(player, match.rejoinMillis) != null && match.rejoinMillis == 0L
+            match != null && seats.left(player, match.rejoinMillis) != null && seats.of(player) == null
         }
         if (gone) changed()
         settle(player)

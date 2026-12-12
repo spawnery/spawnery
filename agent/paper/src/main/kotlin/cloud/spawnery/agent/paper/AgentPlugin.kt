@@ -89,6 +89,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         },
         changed = { matchMessages.report() },
         warn = { message, error -> logger.log(Level.WARNING, message, error) },
+        acceptsJoins = connector::acceptsJoins,
     )
     private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
 
@@ -98,6 +99,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         endMatch = matchMessages::end,
         reportMatches = matchMessages::report,
         seatPlayer = matchMessages::seat,
+        releaseSeat = matchHosts::release,
     )
 
     private fun execute(command: ExecuteCommand) {

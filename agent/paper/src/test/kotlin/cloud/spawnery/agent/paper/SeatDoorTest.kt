@@ -3,6 +3,7 @@ package cloud.spawnery.agent.paper
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.pb.MatchState
+import cloud.spawnery.agent.pb.ReleaseSeat
 import cloud.spawnery.agent.pb.ReportedMatch
 import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.StartMatch
@@ -53,6 +54,14 @@ class SeatDoorTest {
         seat(ALICE)
         now += MatchSeats.PENDING_MILLIS
         assertEquals(SeatDoor.refusal(), SeatDoor.turnsAway(hosts, ALICE, alreadyRefused = false), "a seat past its time let a login in")
+    }
+
+    @Test
+    fun `a login whose seat was given back is refused`() {
+        seat(ALICE)
+        hosts.release(ReleaseSeat.newBuilder().setMatchId(SKYDUEL_1).setPlayerUuid(ALICE.toString()).build())
+
+        assertEquals(SeatDoor.refusal(), SeatDoor.turnsAway(hosts, ALICE, alreadyRefused = false))
     }
 
     @Test

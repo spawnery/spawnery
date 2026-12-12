@@ -158,6 +158,19 @@ class CloudConnectorTest {
     }
 
     @Test
+    fun `the door reads as this server last set it`() {
+        val connector = connector()
+        assertTrue(connector.acceptsJoins(), "a server that never spoke about its door")
+
+        connector.acceptJoins(false)
+        assertEquals(false, connector.acceptsJoins())
+        connector.acceptJoins(true)
+        assertTrue(connector.acceptsJoins())
+        connector.endRound()
+        assertEquals(false, connector.acceptsJoins(), "a round that ended")
+    }
+
+    @Test
     fun `endRound closes the door and says the round is over`() {
         val connector = connector()
 

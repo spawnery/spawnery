@@ -263,6 +263,9 @@ class CloudConnector(
         private var latest: M? = null
         private var carried: Pair<M, CompletableFuture<Void>>? = null
 
+        val said: M?
+            @Synchronized get() = latest
+
         @Synchronized
         fun say(message: M): CompletionStage<Void> {
             // Remembered before sending: a failed send is still this server's intent.
@@ -311,6 +314,9 @@ class CloudConnector(
     /** Closing is not retiring: nobody is moved and it can be taken back. */
     fun acceptJoins(accept: Boolean): CompletionStage<Void> =
         door.say(AcceptJoinsRequest.newBuilder().setAccept(accept).build())
+
+    /** The door as this server last set it, whether or not the operator has heard it yet. */
+    fun acceptsJoins(): Boolean = door.said?.accept ?: true
 
     /**
      * A closed door and an ended round in one message: the operator ends the
