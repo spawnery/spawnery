@@ -2359,6 +2359,23 @@ func TestAMatchGroupWithoutAnOutdatedHostDecidesAsBefore(t *testing.T) {
 	}
 }
 
+func TestAHostWhosePodIsGoneCoversNoRemoval(t *testing.T) {
+	gone := host("g", 1)
+	gone.SessionsGone = true
+	in := matchInputs(host("f", 3), gone, idleHost("n100", time.Hour), idleHost("n101", time.Hour))
+	in.PerServer, in.SpareMatches, in.Stabilization = 3, 4, 0
+
+	if got := DecideSize(in); len(got.Delete) != 0 || got.Create != 0 {
+		t.Errorf("Delete = %v, Create = %d; want neither: g's places are not there, and n100's "+
+			"are needed", got.Delete, got.Create)
+	}
+
+	in.Views = slices.DeleteFunc(slices.Clone(in.Views), func(v ServerView) bool { return v.Name == "n100" })
+	if got := DecideSize(in); got.Create != 1 {
+		t.Errorf("Create = %d without n100, want 1: deleting it would only build it again", got.Create)
+	}
+}
+
 func TestMoreMatchesThanPerServerCountNoPlaces(t *testing.T) {
 	over := host("a", 5)
 	if got := over.freePlaces(2); got != 0 {

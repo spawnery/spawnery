@@ -135,7 +135,8 @@ type SizeDecision struct {
 	// Limited is true while maxReplicas is holding capacity back.
 	Limited bool
 	// ColdStartBlocked: Limited because the ceiling refused a changeover's cold
-	// start. Wanted is 0 then, as it is when nothing is short.
+	// start. Wanted can still be above 0 then: real demand, or in a match group
+	// the places the changeover asks for.
 	ColdStartBlocked bool
 	// ChangeoverWaiting is a cold start or a stale takedown withheld by the
 	// network's changeover budget or an earlier stage. Create can be above 0
@@ -241,7 +242,8 @@ func placesWanted(in ScalingInputs, withOutdated bool) int32 {
 
 // readyPlaces is readyContribution for match places.
 func readyPlaces(v ServerView, perServer int32) int32 {
-	if v.Phase != phase.Ready || v.Stale || !v.Registered || v.JoinsClosed || v.HeapExhausted || v.MatchesUnknown {
+	if v.Phase != phase.Ready || v.Stale || !v.Registered || v.JoinsClosed || v.HeapExhausted || v.MatchesUnknown ||
+		v.SessionsGone {
 		return 0
 	}
 	return v.freePlaces(perServer)
