@@ -287,6 +287,12 @@ changeover first, which takes minutes once a drain is part of it. The budget
 accepts that race instead of locking against it; it exists to prevent a
 sustained surge across the whole network.
 
+A match group at `maxReplicas` can slip in the same way: once admitted, it
+deletes an idle stale server to make room, and if the next pass refuses it
+again because another group has taken the place, the match places it is now
+short of are real demand, so it begins out of turn. This is read from the
+code and has not been seen happen.
+
 ### Stages
 
 The budget says how many groups change over at once; it says nothing about
