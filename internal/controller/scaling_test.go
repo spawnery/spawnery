@@ -2267,6 +2267,98 @@ func TestAWaitingMatchGroupStillAnswersAShortageOfPlaces(t *testing.T) {
 	}
 }
 
+func TestAStartingHostThePlacesRuleCountsIsNotRemoved(t *testing.T) {
+	coming := ServerView{Name: "y", Phase: phase.Starting, Slots: 120, EmptyFor: time.Second, MatchHost: true}
+	in := matchInputs(host("x", 2), coming)
+	in.Stabilization = 0
+
+	if got := DecideSize(in); len(got.Delete) != 0 || got.Create != 0 {
+		t.Errorf("Delete = %v, Create = %d; want neither: y brings the only free places, "+
+			"and deleting it would build it again", got.Delete, got.Create)
+	}
+}
+
+func TestAWaitingMatchGroupKeepsTheHostItsSparePlacesAreOn(t *testing.T) {
+	in := matchInputs(outdatedHost(idleHost("a", time.Hour)), outdatedHost(host("b", 2)))
+	in.PodHash, in.ChangeoverRefused = "new", true
+
+	got := DecideSize(in)
+	if len(got.Delete) != 0 || got.Create != 0 {
+		t.Errorf("Delete = %v, Create = %d; want neither: without a, the next pass would build "+
+			"a current server for a shortage and begin the changeover past its turn", got.Delete, got.Create)
+	}
+
+	in.WhenEmpty = true
+	if got := DecideSize(in); len(got.Delete) != 0 {
+		t.Errorf("Delete = %v under WhenEmpty, want none", got.Delete)
+	}
+}
+
+func TestARollingMatchGroupAtItsCeilingIsNotLimitedByItsChangeover(t *testing.T) {
+	retiring := outdatedHost(host("b", 1))
+	retiring.Retire = true
+	full := host("c", 2)
+	full.PodHash = "new"
+	in := matchInputs(retiring, full, outdatedHost(host("d", 1)), outdatedHost(host("e", 1)))
+	in.MaxReplicas, in.PodHash, in.MaxUnavailable = 3, "new", 1
+
+	if got := DecideSize(in); got.Limited {
+		t.Errorf("decision = %+v, want not Limited: d and e take the matches, and only the "+
+			"changeover asks for c's missing places", got)
+	}
+}
+
+// The expectations are what the rule before the outdated-host fixes decided.
+func TestAMatchGroupWithoutAnOutdatedHostDecidesAsBefore(t *testing.T) {
+	coming := func(empty time.Duration) ServerView {
+		return ServerView{Name: "y", Phase: phase.Starting, Slots: 120, EmptyFor: empty, MatchHost: true}
+	}
+	exhausted := idleHost("h", time.Hour)
+	exhausted.HeapExhausted = true
+	current := func(v ServerView) ServerView {
+		v.PodHash = "new"
+		return v
+	}
+	for _, tc := range []struct {
+		name          string
+		views         []ServerView
+		stabilization time.Duration
+		max           int32
+		create        int32
+		del           []string
+		wanted        int32
+		limited       bool
+	}{
+		{name: "starting host, stabilization 0", views: []ServerView{host("x", 2), coming(time.Second)}},
+		{name: "starting host stuck an hour", views: []ServerView{host("x", 2), coming(time.Hour)},
+			stabilization: 5 * time.Minute},
+		{name: "idle exhausted host beside a starting one",
+			views: []ServerView{host("x", 2), exhausted, coming(time.Minute)}, stabilization: 5 * time.Minute},
+		{name: "growth", views: []ServerView{host("x", 2)}, create: 1, wanted: 1},
+		{name: "removal that leaves the spare", views: []ServerView{host("x", 1), idleHost("i", time.Hour)},
+			stabilization: 5 * time.Minute, del: []string{"i"}},
+		{name: "removal held for places", views: []ServerView{host("x", 2), idleHost("i", time.Hour)},
+			stabilization: 5 * time.Minute},
+		{name: "at the ceiling", views: []ServerView{host("x", 2), host("y", 2)}, max: 2, wanted: 1, limited: true},
+		{name: "every host current", views: []ServerView{current(host("x", 1)), current(idleHost("i", time.Hour))},
+			stabilization: 5 * time.Minute, del: []string{"i"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := matchInputs(tc.views...)
+			in.Stabilization, in.PodHash = tc.stabilization, "new"
+			if tc.max > 0 {
+				in.MaxReplicas = tc.max
+			}
+			got := DecideSize(in)
+			if got.Create != tc.create || !slices.Equal(got.Delete, tc.del) || got.Wanted != tc.wanted ||
+				got.Limited != tc.limited || len(got.Retire) != 0 {
+				t.Errorf("decision = %+v, want Create %d, Delete %v, Wanted %d, Limited %t",
+					got, tc.create, tc.del, tc.wanted, tc.limited)
+			}
+		})
+	}
+}
+
 func TestMoreMatchesThanPerServerCountNoPlaces(t *testing.T) {
 	over := host("a", 5)
 	if got := over.freePlaces(2); got != 0 {

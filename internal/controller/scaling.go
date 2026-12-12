@@ -34,8 +34,8 @@ import (
 // server only when no current one has room, so the group builds current places
 // and counts nothing on outdated hosts. The places that costs are the
 // changeover's demand, not the group's: withheld while the changeover waits for
-// its turn, and never a shortfall that keeps the group from retiring or from
-// freeing room at its ceiling.
+// its turn, and never a shortfall, neither one that keeps the group from
+// retiring or from freeing room at its ceiling nor one it reports as Limited.
 type ScalingInputs struct {
 	Views []ServerView
 	// MinReplicas is read through floor(), never directly: a boost adds to it.
@@ -240,12 +240,11 @@ func placesWanted(in ScalingInputs, withOutdated bool) int32 {
 }
 
 // readyPlaces is readyContribution for match places.
-func readyPlaces(in ScalingInputs, v ServerView) int32 {
-	if v.Phase != phase.Ready || v.Stale || !v.Registered || v.JoinsClosed || v.HeapExhausted || v.MatchesUnknown ||
-		staleSpec(v, in.PodHash) {
+func readyPlaces(v ServerView, perServer int32) int32 {
+	if v.Phase != phase.Ready || v.Stale || !v.Registered || v.JoinsClosed || v.HeapExhausted || v.MatchesUnknown {
 		return 0
 	}
-	return v.freePlaces(in.PerServer)
+	return v.freePlaces(perServer)
 }
 
 // deletable is the candidate pool: what the cache shows, minus the servers
@@ -561,7 +560,9 @@ func decideSize(in ScalingInputs) SizeDecision {
 	// A cold start the ceiling refuses stalls the changeover, and ScalingLimited
 	// has to say so.
 	coldBlocked := cold && granted < 1
-	limited := wanted > granted || coldBlocked
+	// Only the group's own need limits it: an ordinary rolling group at its
+	// ceiling is not limited either, its slots counting outdated servers.
+	limited := need > granted || coldBlocked
 
 	if create > 0 {
 		if granted > 0 {
@@ -622,10 +623,15 @@ func decideSize(in ScalingInputs) SizeDecision {
 	if in.PendingCreates == 0 && alive > in.floor() {
 		pool := deletable(in)
 		free := readyFree(pool)
+		// The same switch as placesWanted's: a waiting group stands on its outdated
+		// hosts' places, and once it may change over they are no longer the group's.
+		placesCount := func(v ServerView) bool {
+			return in.PerServer > 0 && (in.ChangeoverRefused || !staleSpec(v, in.PodHash))
+		}
 		var places int32
-		if in.PerServer > 0 {
-			for _, v := range pool {
-				places += readyPlaces(in, v)
+		for _, v := range pool {
+			if placesCount(v) {
+				places += readyPlaces(v, in.PerServer)
 			}
 		}
 		// During a changeover only stale servers are demand candidates; otherwise,
@@ -663,7 +669,7 @@ func decideSize(in ScalingInputs) SizeDecision {
 				if v.holdsMatches() || (v.MatchHost && v.WasRegistered && v.MatchlessFor < in.Stabilization) {
 					continue
 				}
-				if own := readyPlaces(in, v); own > 0 && places-own < in.SpareMatches {
+				if placesCount(v) && places-readyPlaces(v, in.PerServer) < in.SpareMatches {
 					continue
 				}
 				// Each candidate on its own, so an infeasible head of the list does
