@@ -303,7 +303,9 @@ milestone). Groups with `software` start without one until a later plan.
 - Produces: Service `spawnery-depot.<release ns>.svc:8080`; labels
   `app.kubernetes.io/name: spawnery`, `app.kubernetes.io/component: depot`;
   ServiceAccounts `spawnery-depot` (bound to `system:auth-delegator` for
-  TokenReview) and `spawnery-prepare`; values
+  TokenReview, and a Role granting `get` on pods in the release namespace,
+  which the depot uses to bind a write to its key) and `spawnery-prepare`;
+  values
   `depot.storage` (`20Gi`), `depot.storageClassName` (`""`),
   `depot.image.{repository,tag,digest}`.
 
@@ -619,8 +621,10 @@ milestone). Groups with `software` start without one until a later plan.
   `proxyEnv` carries the operator's `HTTPS_PROXY`/`NO_PROXY` (§5.3) into the
   container unchanged; nil adds nothing.
   Name `rel.Ref.JobName()`, labels `app.kubernetes.io/name: spawnery`,
-  `app.kubernetes.io/component: prepare`, `spawnery.cloud/software-key`
-  annotation = `rel.Ref.Key()`; `backoffLimit: 2`; no TTL; pod
+  `app.kubernetes.io/component: prepare` on the Job and its pod template,
+  `spawnery.cloud/software-key` annotation = `rel.Ref.Key()` on the Job and
+  on the pod template (the depot refuses an upload whose pod lacks it or
+  names another key); `backoffLimit: 2`; no TTL; pod
   `restartPolicy: Never`, `automountServiceAccountToken: false`, projected
   token (audience `spawnery-depot`, 600 s) at
   `/var/run/spawnery/depot/token`, `emptyDir` work dir at `/work`, `/tmp`
