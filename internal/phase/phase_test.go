@@ -644,8 +644,8 @@ func TestNoPathBackFromDraining(t *testing.T) {
 }
 
 func TestNoPathBackFromRetiring(t *testing.T) {
-	// While the retirement stands, a green probe must not re-register a server
-	// the group has decided to remove.
+	// While the retirement stands and the server holds no match, a green probe
+	// must not re-register a server the group has decided to remove.
 	in := Inputs{
 		PodExists: true, PodRunning: true, PodReady: true, AgentReady: true,
 		PlayersOnline: 1, RetirementRequested: true,
@@ -1152,6 +1152,7 @@ func retiringMatchHost() Inputs {
 	in.WasRegistered = true
 	in.RetirementRequested = true
 	in.HoldsMatches = true
+	in.LiveMatch = true
 	return in
 }
 
@@ -1369,17 +1370,35 @@ func TestAReadinessLossOvertakesWaitingForMatches(t *testing.T) {
 	}
 }
 
-// The return registers whatever the round says, as a withdrawn retirement
-// does; the Ready rules deregister it again on the next pass.
-func TestARetiringMatchHostWhoseRoundEndedReturnsToReadyAsAWithdrawalDoes(t *testing.T) {
+func TestARetiringMatchHostWhoseRoundEndedReturnsToReadyUnregistered(t *testing.T) {
 	in := retiringMatchHost()
 	in.Registered = false
 	in.RoundEnded = true
 
-	got := decideWithoutMessage(Retiring, in)
+	want := Decision{Next: Ready, Reason: ReasonRetiringAfterMatches}
+	if got := decideWithoutMessage(Retiring, in); got != want {
+		t.Errorf("return: got %+v, want %+v", got, want)
+	}
+	if got := decideWithoutMessage(Ready, in); got != want {
+		t.Errorf("next pass: got %+v, want %+v", got, want)
+	}
+}
 
-	if want := (Decision{Next: Ready, Register: true, Reason: ReasonRetiringAfterMatches}); got != want {
-		t.Errorf("got %+v, want %+v", got, want)
+func TestAnUnreportedRetiringHostWaitsWhereItIs(t *testing.T) {
+	for _, players := range []int32{0, 3} {
+		in := retiringMatchHost()
+		in.Registered = false
+		in.LiveMatch = false
+		in.PlayersOnline = players
+
+		if got, want := decideWithoutMessage(Retiring, in), (Decision{Next: Retiring, Reason: ReasonRetiring}); got != want {
+			t.Errorf("players=%d, not reported: got %+v, want %+v", players, got, want)
+		}
+
+		in.LiveMatch = true
+		if got, want := decideWithoutMessage(Retiring, in), (Decision{Next: Ready, Register: true, Reason: ReasonRetiringAfterMatches}); got != want {
+			t.Errorf("players=%d, reported: got %+v, want %+v", players, got, want)
+		}
 	}
 }
 
@@ -1427,7 +1446,7 @@ func TestHoldsMatchesChangesNothingWithoutRetirement(t *testing.T) {
 			in.WasRegistered = true
 			mutate(&in)
 			with := in
-			with.HoldsMatches = true
+			with.HoldsMatches, with.LiveMatch = true, true
 
 			if got, want := Decide(current, with), Decide(current, in); got != want {
 				t.Errorf("%s, %s: with a match %+v, without %+v", current, name, got, want)

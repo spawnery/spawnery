@@ -213,6 +213,8 @@ type Inputs struct {
 	// hosts matches and has not reported them to this operator process while
 	// ReconnectGrace runs. Always false outside a group with spec.matches.
 	HoldsMatches bool
+	// LiveMatch: the registry knows of a live match on this server, an ordered one included.
+	LiveMatch bool
 }
 
 // Occupied reports whether the server must be treated as carrying players.
@@ -228,7 +230,7 @@ func (in Inputs) Occupied() bool {
 type Decision struct {
 	Next     Phase
 	Register bool
-	// Deregister is set on every exit from Ready.
+	// Deregister is set on every exit from Ready that leaves the server in the table.
 	Deregister bool
 	StartDrain bool
 	// EndMatches orders the end of every match on the server; the drain does
@@ -414,9 +416,9 @@ func Decide(current Phase, in Inputs) Decision {
 				Message: "stale deadline reached, moving players off",
 			}
 		}
-		if in.HoldsMatches && in.PodRunning && in.PodReady && in.AgentReady && in.AgentStreamDownFor < StreamDownGrace {
+		if in.HoldsMatches && in.LiveMatch && in.PodRunning && in.PodReady && in.AgentReady && in.AgentStreamDownFor < StreamDownGrace {
 			return Decision{
-				Next: Ready, Register: true,
+				Next: Ready, Register: !in.RoundEnded,
 				Reason: ReasonRetiringAfterMatches, Message: "holds a match, serving it until its last match has ended",
 			}
 		}
