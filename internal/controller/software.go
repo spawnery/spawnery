@@ -393,7 +393,11 @@ func pinMessage(ref software.Ref, got, pinned string) string {
 }
 
 func untestedMessage(t software.Type) string {
-	return "spawnery tests " + string(t) + " on " + software.TestedSummary(t) +
+	summary := software.TestedSummary(t)
+	if summary == "" {
+		return "spawnery tests no version of " + string(t) + "; this version is untested and nothing is guaranteed"
+	}
+	return "spawnery tests " + string(t) + " on " + summary +
 		"; this version is untested and nothing is guaranteed"
 }
 

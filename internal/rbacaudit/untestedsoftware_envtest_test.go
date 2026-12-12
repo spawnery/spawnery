@@ -94,6 +94,9 @@ func TestTheChartWarnsAboutUntestedSoftwareAndNeverRefuses(t *testing.T) {
 		}
 	}
 	message := func(typ software.Type) string {
+		if software.TestedSummary(typ) == "" {
+			return "spawnery tests no version of " + string(typ) + "; this version is untested and nothing is guaranteed"
+		}
 		return "spawnery tests " + string(typ) + " on " + software.TestedSummary(typ) +
 			"; this version is untested and nothing is guaranteed"
 	}
@@ -129,6 +132,9 @@ func TestTheChartWarnsAboutUntestedSoftwareAndNeverRefuses(t *testing.T) {
 	if got := create(serverGroup(spawneryv1alpha1.SoftwarePurpur, "9.9")); !contains(got, message(software.Purpur)) {
 		t.Errorf("warnings for purpur 9.9 = %q, want one containing %q", got, message(software.Purpur))
 	}
+	if got := create(serverGroup(spawneryv1alpha1.SoftwareFolia, "9.9")); !contains(got, message(software.Folia)) {
+		t.Errorf("warnings for folia 9.9 = %q, want one containing %q", got, message(software.Folia))
+	}
 	if got := create(proxyGroup("9.9.9")); !contains(got, message(software.Velocity)) {
 		t.Errorf("warnings for velocity 9.9.9 = %q, want one containing %q", got, message(software.Velocity))
 	}
@@ -154,6 +160,35 @@ func TestTheChartWarnsAboutUntestedSoftwareAndNeverRefuses(t *testing.T) {
 	}
 	if got := warnings.take(); !contains(got, message(software.Paper)) {
 		t.Errorf("warnings for an update to paper 9.9 = %q, want one containing %q", got, message(software.Paper))
+	}
+
+	if err := c.Get(ctx, client.ObjectKeyFromObject(tested), tested); err != nil {
+		t.Fatalf("get the tested group: %v", err)
+	}
+	tested.Spec.Software.Version = "9.9"
+	if err := c.Update(ctx, tested); err != nil {
+		t.Fatalf("move the group to an untested version: %v", err)
+	}
+	tested.Labels = map[string]string{"example.com/team": "lobby"}
+	warnings.take()
+	if err := warned.Update(ctx, tested, client.DryRunAll); err != nil {
+		t.Fatalf("a label-only update was refused: %v", err)
+	}
+	if got := warnings.take(); contains(got, "untested") {
+		t.Errorf("a label-only update of an untested group drew a warning: %q", got)
+	}
+
+	edge := proxyGroup("4.3.2-SNAPSHOT")
+	if err := c.Create(ctx, edge); err != nil {
+		t.Fatalf("create the tested proxy group: %v", err)
+	}
+	edge.Spec.Software.Version = "9.9.9"
+	warnings.take()
+	if err := warned.Update(ctx, edge, client.DryRunAll); err != nil {
+		t.Fatalf("moving a proxy group to an untested version was refused: %v", err)
+	}
+	if got := warnings.take(); !contains(got, message(software.Velocity)) {
+		t.Errorf("warnings for a proxy group update to velocity 9.9.9 = %q, want one containing %q", got, message(software.Velocity))
 	}
 
 	image := serverGroup(spawneryv1alpha1.SoftwarePaper, "26.3")

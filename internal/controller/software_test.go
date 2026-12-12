@@ -647,8 +647,7 @@ func TestAnUntestedVersionWarnsOnce(t *testing.T) {
 
 	g := sf.groupNamed(t, "lobby")
 	c := meta.FindStatusCondition(g.Status.Conditions, spawneryv1alpha1.ConditionSoftwareTested)
-	want := "spawnery tests folia on " + software.TestedSummary(software.Folia) +
-		"; this version is untested and nothing is guaranteed"
+	want := "spawnery tests no version of folia; this version is untested and nothing is guaranteed"
 	if c == nil || c.Status != metav1.ConditionFalse || c.Reason != spawneryv1alpha1.ReasonUntested || c.Message != want {
 		t.Errorf("SoftwareTested = %+v, want False/Untested %q", c, want)
 	}
@@ -657,6 +656,14 @@ func TestAnUntestedVersionWarnsOnce(t *testing.T) {
 	}
 	if n := scalingEvents(sf.rec, spawneryv1alpha1.EventUntestedSoftware); n != 1 {
 		t.Errorf("UntestedSoftware events = %d over two passes, want 1", n)
+	}
+}
+
+func TestTheUntestedMessageNamesTheTestedVersions(t *testing.T) {
+	want := "spawnery tests paper on " + software.TestedSummary(software.Paper) +
+		"; this version is untested and nothing is guaranteed"
+	if got := untestedMessage(software.Paper); got != want || software.TestedSummary(software.Paper) == "" {
+		t.Errorf("untestedMessage(paper) = %q, want %q", got, want)
 	}
 }
 

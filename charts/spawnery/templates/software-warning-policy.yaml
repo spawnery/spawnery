@@ -15,13 +15,18 @@ spec:
         apiVersions: ["v1alpha1"]
         operations: ["CREATE", "UPDATE"]
         resources: ["servergroups", "proxygroups"]
+  matchConditions:
+    - name: software-changed
+      expression: >-
+        request.operation == 'CREATE' || oldObject.spec.?software != object.spec.?software
   validations:
     - expression: >-
         !has(object.spec.software) ||
         ['paper 26.3', 'paper 1.21.11', 'purpur 26.3', 'purpur 1.21.11', 'canvas 26.3', 'velocity 4.3.2-SNAPSHOT'].exists(p, p == object.spec.software.type + ' ' + object.spec.software.version)
       messageExpression: >-
-        'spawnery tests ' + object.spec.software.type + ' on ' +
-        {'paper': '26.3, 1.21.11', 'purpur': '26.3, 1.21.11', 'canvas': '26.3', 'velocity': '4.3.2-SNAPSHOT'}[?object.spec.software.type].orValue('') +
+        {'paper': '26.3, 1.21.11', 'purpur': '26.3, 1.21.11', 'canvas': '26.3', 'velocity': '4.3.2-SNAPSHOT'}[?object.spec.software.type].optMap(s,
+        'spawnery tests ' + object.spec.software.type + ' on ' + s).orValue(
+        'spawnery tests no version of ' + object.spec.software.type) +
         '; this version is untested and nothing is guaranteed'
       message: this software version is untested and nothing is guaranteed
 ---

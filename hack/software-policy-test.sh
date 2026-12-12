@@ -87,6 +87,15 @@ if binding["spec"]["policyName"] != policy["metadata"]["name"]:
     print("binding names another policy")
     sys.exit(1)
 
+conditions = spec.get("matchConditions", [])
+if len(conditions) != 1:
+    print(f"want one matchCondition, got {len(conditions)}")
+    sys.exit(1)
+condition = " ".join(conditions[0]["expression"].split())
+if condition != "request.operation == 'CREATE' || oldObject.spec.?software != object.spec.?software":
+    print(f"matchCondition is {condition}")
+    sys.exit(1)
+
 validations = spec["validations"]
 if len(validations) != 1:
     print(f"want one validation, got {len(validations)}")
@@ -112,6 +121,9 @@ for t in dict.fromkeys(p["type"] for p in tested):
     if f"'{t}': '{versions}'" not in message:
         print(f"message does not summarise {t} as '{versions}': {message}")
         sys.exit(1)
+if "'spawnery tests no version of ' + object.spec.software.type" not in message:
+    print(f"message has no wording for a type without tested versions: {message}")
+    sys.exit(1)
 if not message.endswith("'; this version is untested and nothing is guaranteed'"):
     print(f"message ends unexpectedly: {message}")
     sys.exit(1)
