@@ -45,6 +45,7 @@ all_images=(
 	"canvas-image:result-canvas"
 	"velocity-image:result-velocity"
 	"worldsync-image:result-worldsync"
+	"depot-image:result-depot"
 	"operator-image:result-operator"
 )
 

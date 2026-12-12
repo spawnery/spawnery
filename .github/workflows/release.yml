@@ -88,6 +88,7 @@ jobs:
           echo "  velocity  ${velocity_tag}"
           echo "  operator  ${operator_tag}"
           echo "  worldsync $(nix eval --raw .#worldsync-image.imageTag)"
+          echo "  depot     $(nix eval --raw .#depot-image.imageTag)"
           echo "  chart     ${chart}"
           for pair in "purpur:${purpur_tag}" "canvas:${canvas_tag}" "velocity:${velocity_tag}"; do
             case "${pair#*:}" in
@@ -178,7 +179,7 @@ jobs:
           fi
           published=0
           operator_published=false
-          for image in purpur-image canvas-image velocity-image worldsync-image operator-image; do
+          for image in purpur-image canvas-image velocity-image worldsync-image depot-image operator-image; do
             status=0
             nix develop -c env DRY_RUN="$dry_run" WRITE_DIGEST=1 \
               ./hack/publish.sh "$image" || status=$?

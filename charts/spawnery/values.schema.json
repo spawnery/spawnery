@@ -166,6 +166,24 @@
         }
       }
     },
+    "depot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string", "description": "Empty means the chart's appVersion." },
+            "digest": { "type": "string", "pattern": "^$|^[a-z0-9]+:[a-f0-9]{32,}$" }
+          }
+        },
+        "storage": { "type": "string", "minLength": 1, "description": "The size of the claim holding the builds." },
+        "storageClassName": { "type": "string", "description": "Empty means the cluster's default class." },
+        "resources": { "type": "object" }
+      }
+    },
     "worldSync": {
       "type": "object",
       "additionalProperties": false,

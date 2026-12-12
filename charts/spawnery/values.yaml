@@ -85,6 +85,27 @@ operator:
 #         - velocity-forwarding-secret
 networkNamespaces: []
 
+# The depot holds prepared server builds (Paper and the like) in a claim of
+# its own, so a group's pods fetch them in-cluster instead of from the
+# vendor. Always installed.
+depot:
+  image:
+    repository: ghcr.io/spawnery/spawnery-depot
+    # Empty: the chart's appVersion.
+    tag: ""
+    digest: ""
+  # The claim is ReadWriteOnce, so the Deployment replaces its pod rather
+  # than rolling.
+  storage: 20Gi
+  # Empty: the cluster's default class.
+  storageClassName: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
 # Worlds of groups with spec.storage.backend ObjectStore
 # (docs/guides/object-store-worlds.md). Off by default.
 worldSync:

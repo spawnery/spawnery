@@ -205,6 +205,17 @@
             ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
           };
 
+          spawnery-depot = pkgs.buildGoModule {
+            pname = "spawnery-depot";
+            # Ships with the operator: the two agree on the retain call.
+            version = operatorVersion;
+            src = ./.;
+            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            subPackages = [ "cmd/spawnery-depot" ];
+            env.CGO_ENABLED = 0;
+            ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
+          };
+
           mermaid-js = pkgs.callPackage ./nix/mermaid.nix { };
 
           docs-fonts = pkgs.callPackage ./nix/fonts.nix { };
@@ -225,7 +236,7 @@
           canvas-jar = canvas.canvasJar;
           velocity-jar = velocity.jar;
 
-          inherit spawnery-slp spawnery-stubop spawnery-join luckperms-standin spawnery-config agents spawnery-operator spawnery-worldsync mermaid-js docs-fonts agent-api-javadoc docs-site;
+          inherit spawnery-slp spawnery-stubop spawnery-join luckperms-standin spawnery-config agents spawnery-operator spawnery-worldsync spawnery-depot mermaid-js docs-fonts agent-api-javadoc docs-site;
         } // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           # buildLayeredImage does not cross-compile but labels its output amd64,
           # so the images exist only where that label is true.
@@ -244,6 +255,10 @@
 
           worldsync-image = pkgs.callPackage ./nix/worldsync-image.nix {
             inherit spawnery-worldsync operatorVersion oci-common;
+          };
+
+          depot-image = pkgs.callPackage ./nix/depot-image.nix {
+            inherit spawnery-depot operatorVersion oci-common;
           };
 
           operator-image = pkgs.callPackage ./nix/operator-image.nix {

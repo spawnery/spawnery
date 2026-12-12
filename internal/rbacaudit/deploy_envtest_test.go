@@ -136,6 +136,8 @@ func TestTheSelectorsCarryOnlyTheFrozenPair(t *testing.T) {
 var renderedObjectKeys = []string{
 	"ClusterRole/spawnery-operator",
 	"ClusterRoleBinding/spawnery-operator",
+	// The depot's own objects are audited by TestTheDepotMayReviewTokensAndReadPodsOnly.
+	"ClusterRoleBinding/" + depotClusterRoleBinding,
 	"CustomResourceDefinition/networks.spawnery.cloud",
 	"CustomResourceDefinition/proxygroups.spawnery.cloud",
 	// Audited like the other CRDs: its grants are rows in required.go.
@@ -143,16 +145,51 @@ var renderedObjectKeys = []string{
 	"CustomResourceDefinition/servergroups.spawnery.cloud",
 	"CustomResourceDefinition/servers.spawnery.cloud",
 	"Deployment/spawnery-operator",
+	"Deployment/spawnery-depot",
 	"NetworkPolicy/spawnery-operator-agent",
+	"NetworkPolicy/spawnery-depot",
+	"PersistentVolumeClaim/spawnery-depot",
 	"PodDisruptionBudget/spawnery-operator",
 	"Role/spawnery-operator",
+	"Role/spawnery-depot",
 	"RoleBinding/spawnery-operator",
+	"RoleBinding/spawnery-depot",
 	"Service/spawnery-operator",
 	"Service/spawnery-operator-metrics",
+	"Service/spawnery-depot",
 	"ServiceAccount/spawnery-operator",
+	"ServiceAccount/spawnery-depot",
+	"ServiceAccount/spawnery-prepare",
 	// Audited by TestTheOperatorMayDeleteOnlyAnOnDemandWorld.
 	"ValidatingAdmissionPolicy/spawnery-world-deletion",
 	"ValidatingAdmissionPolicyBinding/spawnery-world-deletion",
+}
+
+const depotClusterRoleBinding = "spawnery-depot-" + renderNamespace + "-auth-delegator"
+
+func TestTheDepotMayReviewTokensAndReadPodsOnly(t *testing.T) {
+	var crb rbacv1.ClusterRoleBinding
+	renderedManifest(t, "ClusterRoleBinding/"+depotClusterRoleBinding, &crb)
+	if crb.RoleRef.Kind != "ClusterRole" || crb.RoleRef.Name != "system:auth-delegator" {
+		t.Errorf("the depot's ClusterRoleBinding grants %s/%s, want system:auth-delegator", crb.RoleRef.Kind, crb.RoleRef.Name)
+	}
+	wantSubject := []rbacv1.Subject{{Kind: "ServiceAccount", Name: "spawnery-depot", Namespace: renderNamespace}}
+	if !reflect.DeepEqual(crb.Subjects, wantSubject) {
+		t.Errorf("the depot's ClusterRoleBinding subjects = %v, want %v", crb.Subjects, wantSubject)
+	}
+
+	var role rbacv1.Role
+	renderedManifest(t, "Role/spawnery-depot", &role)
+	wantRules := []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}}}
+	if !reflect.DeepEqual(role.Rules, wantRules) {
+		t.Errorf("the depot's Role = %v, want %v", role.Rules, wantRules)
+	}
+
+	var binding rbacv1.RoleBinding
+	renderedManifest(t, "RoleBinding/spawnery-depot", &binding)
+	if binding.RoleRef.Kind != "Role" || binding.RoleRef.Name != "spawnery-depot" || !reflect.DeepEqual(binding.Subjects, wantSubject) {
+		t.Errorf("the depot's RoleBinding = %v %v, want Role/spawnery-depot for %v", binding.RoleRef, binding.Subjects, wantSubject)
+	}
 }
 
 // Default values, as renderChart uses; only the NetworkPolicy is conditional
@@ -1164,6 +1201,14 @@ var chartNamespacedObjects = []string{
 	"Service/spawnery-operator-metrics",
 	"ServiceAccount/spawnery-operator",
 	"ServiceMonitor/spawnery-operator",
+	"Deployment/spawnery-depot",
+	"NetworkPolicy/spawnery-depot",
+	"PersistentVolumeClaim/spawnery-depot",
+	"Role/spawnery-depot",
+	"RoleBinding/spawnery-depot",
+	"Service/spawnery-depot",
+	"ServiceAccount/spawnery-depot",
+	"ServiceAccount/spawnery-prepare",
 }
 
 // Helm resolves a typo like `{{ .Release.Namspace }}` to "", so lint and
