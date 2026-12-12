@@ -16,23 +16,41 @@ limitations under the License.
 
 package cloud.spawnery.agent.paper
 
+import cloud.spawnery.agent.Feed
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A LinkageError is a server API missing on a Paper older than the one the
- * agent is compiled against; an exception is a bug and propagates.
+ * agent is compiled against; an exception, or a static initializer that
+ * failed, is a bug and propagates.
  */
 class Features(private val log: (String) -> Unit) {
     private val disabled = ConcurrentHashMap.newKeySet<String>()
 
-    fun guard(name: String, block: () -> Unit) {
+    fun guard(name: String, onDisabled: () -> Unit = {}, block: () -> Unit) {
         if (name in disabled) return
         try {
             block()
+        } catch (e: ExceptionInInitializerError) {
+            throw e
         } catch (e: LinkageError) {
             if (disabled.add(name)) {
                 log("spawnery: $name is unavailable on this server version ($e)")
+                onDisabled()
             }
         }
     }
+}
+
+/**
+ * One timer pass of the chat feed; returns the interest to report. Plugin
+ * subscribers count even once chat delivery is disabled.
+ */
+fun tickChatFeed(features: Features, feed: Feed, subscribers: Int): Boolean {
+    var wanted = subscribers > 0
+    features.guard("the cloud event chat", feed::stopDelivering) {
+        feed.tick()
+        wanted = feed.wanted(subscribers)
+    }
+    return wanted
 }

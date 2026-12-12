@@ -118,7 +118,9 @@ class AgentPlugin : JavaPlugin(), Listener {
         snapshotSeq = sync.nextSequence() - 1
         val millis = WorldSync.parseInterval(System.getenv(WorldSync.ENV_INTERVAL)) ?: DEFAULT_SNAPSHOT_MILLIS
         val ticks = millis / 50
-        server.globalRegionScheduler.runAtFixedRate(this, { snapshot(sync) }, ticks, ticks)
+        server.globalRegionScheduler.runAtFixedRate(this, {
+            features.guard(WORLD_SNAPSHOTS) { snapshot(sync) }
+        }, ticks, ticks)
     }
 
     private val regionWrites by lazy {
@@ -192,7 +194,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         when (val env = Environment.from(System::getenv, Path.of(AGENT_DIR))) {
             is Environment.Dormant -> {
                 logger.info("spawnery agent dormant: ${env.reason}")
-                features.guard("world snapshots", ::startSnapshots)
+                features.guard(WORLD_SNAPSHOTS) { startSnapshots() }
                 return
             }
 
@@ -214,14 +216,16 @@ class AgentPlugin : JavaPlugin(), Listener {
                         "spawnery API installed for network ${self.network()} group ${self.group()}",
                     )
                 }
-                features.guard("the /cloud command") {
+                features.guard(CLOUD_COMMAND) {
                     // Paper accepts a Brigadier node only inside the COMMANDS
                     // lifecycle event; a direct call from onEnable throws.
                     lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
-                        event.registrar().register(
-                            cloudCommand(api, PaperSource, feedLevels, mirror::feedFormat).build(),
-                            "Spawnery cloud commands",
-                        )
+                        features.guard(CLOUD_COMMAND) {
+                            event.registrar().register(
+                                cloudCommand(api, PaperSource, feedLevels, mirror::feedFormat).build(),
+                                "Spawnery cloud commands",
+                            )
+                        }
                     }
                 }
                 features.guard("LuckPerms contexts") {
@@ -270,14 +274,11 @@ class AgentPlugin : JavaPlugin(), Listener {
                 // sampled on the global region thread.
                 server.globalRegionScheduler.runAtFixedRate(this, {
                     state.sample(Bukkit.getOnlinePlayers().size, Bukkit.getMaxPlayers())
-                    features.guard("the login gate", ::updateLoginGate)
+                    features.guard("the login gate") { updateLoginGate() }
                     tickSampler.sample()
-                    features.guard("the cloud event feed") {
-                        // Recomputed every tick rather than subscribing to joins,
-                        // leaves and permission changes separately.
-                        feed.tick()
-                        reportInterest(feed.wanted(events.size()))
-                    }
+                    // Recomputed every tick rather than subscribing to joins,
+                    // leaves and permission changes separately.
+                    reportInterest(tickChatFeed(features, feed, events.size()))
                 }, 1L, SAMPLE_TICKS)
 
                 // The timer's first run comes after onEnable returns, and the
@@ -287,7 +288,7 @@ class AgentPlugin : JavaPlugin(), Listener {
 
                 session.start()
                 logger.info("spawnery agent connecting to ${env.endpoint}")
-                features.guard("world snapshots", ::startSnapshots)
+                features.guard(WORLD_SNAPSHOTS) { startSnapshots() }
             }
         }
     }
@@ -349,6 +350,9 @@ class AgentPlugin : JavaPlugin(), Listener {
         const val SAMPLE_TICKS = 20L
 
         const val SNAPSHOT_WAIT_MILLIS = 60 * 1000L
+
+        const val WORLD_SNAPSHOTS = "world snapshots"
+        const val CLOUD_COMMAND = "the /cloud command"
         const val DEFAULT_SNAPSHOT_MILLIS = 5 * 60 * 1000L
     }
 }

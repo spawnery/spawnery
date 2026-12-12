@@ -68,4 +68,28 @@ class FeaturesTest {
             features.guard("cloud events") { throw IllegalStateException("a bug") }
         }
     }
+
+    @Test
+    fun `a failed static initializer is a bug, not a missing API, and propagates`() {
+        assertThrows<ExceptionInInitializerError> {
+            features.guard("cloud events") { throw ExceptionInInitializerError("a bug") }
+        }
+        var ran = false
+        features.guard("cloud events") { ran = true }
+
+        assertEquals(emptyList<String>(), lines)
+        assertEquals(true, ran, "a bug disabled the feature as if its API were missing")
+    }
+
+    @Test
+    fun `disabling a feature runs its cleanup once`() {
+        var cleanups = 0
+        repeat(2) {
+            features.guard("the cloud event chat", onDisabled = { cleanups++ }) {
+                throw NoSuchMethodError("net.kyori.adventure.text.Component.text")
+            }
+        }
+
+        assertEquals(1, cleanups)
+    }
 }
