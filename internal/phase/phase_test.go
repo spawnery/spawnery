@@ -1146,3 +1146,292 @@ func TestAFinishedServerStillRunningMovesItsPlayersBeforeItGoes(t *testing.T) {
 		t.Errorf("Decide(Finished, empty) = %+v, want Terminating", got)
 	}
 }
+
+func retiringMatchHost() Inputs {
+	in := healthyReady()
+	in.WasRegistered = true
+	in.RetirementRequested = true
+	in.HoldsMatches = true
+	return in
+}
+
+func decideWithoutMessage(current Phase, in Inputs) Decision {
+	got := Decide(current, in)
+	got.Message = ""
+	return got
+}
+
+func TestARetiringMatchHostWithAMatchStaysReadyAndRegistered(t *testing.T) {
+	for _, players := range []int32{0, 4} {
+		in := retiringMatchHost()
+		in.PlayersOnline = players
+
+		got := decideWithoutMessage(Ready, in)
+
+		want := Decision{Next: Ready, Reason: ReasonRetiringAfterMatches}
+		if got != want {
+			t.Errorf("players=%d: got %+v, want %+v", players, got, want)
+		}
+	}
+	if msg := Decide(Ready, retiringMatchHost()).Message; msg != "retiring once its last match has ended" {
+		t.Errorf("Message = %q", msg)
+	}
+}
+
+func TestARetiringMatchHostRetiresOnceItsLastMatchEnded(t *testing.T) {
+	in := retiringMatchHost()
+	in.HoldsMatches = false
+	in.PlayersOnline = 2
+
+	got := decideWithoutMessage(Ready, in)
+
+	if want := (Decision{Next: Retiring, Deregister: true, Reason: ReasonRetiring}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestEndRoundStillDeregistersARetiringMatchHost(t *testing.T) {
+	in := retiringMatchHost()
+	in.RoundEnded = true
+
+	if got, want := decideWithoutMessage(Ready, in), (Decision{Next: Ready, Deregister: true, Reason: ReasonRoundFinished}); got != want {
+		t.Errorf("registered: got %+v, want %+v", got, want)
+	}
+
+	in.Registered = false
+	if got, want := decideWithoutMessage(Ready, in), (Decision{Next: Ready, Reason: ReasonRetiringAfterMatches}); got != want {
+		t.Errorf("already out of the table: got %+v, want %+v", got, want)
+	}
+}
+
+func TestARetiringMatchHostOutOfTheTableIsRegisteredAgain(t *testing.T) {
+	in := retiringMatchHost()
+	in.Registered = false
+
+	got := decideWithoutMessage(Ready, in)
+
+	if want := (Decision{Next: Ready, Register: true, Reason: ReasonJoinsOpen}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestMaxStaleEndsTheMatchesOfAReadyRetiringHost(t *testing.T) {
+	for _, registered := range []bool{true, false} {
+		in := retiringMatchHost()
+		in.Registered = registered
+		in.MaxStaleReached = true
+
+		got := decideWithoutMessage(Ready, in)
+
+		want := Decision{
+			Next: Draining, Deregister: registered, StartDrain: true, EndMatches: true,
+			Reason: ReasonMaxStaleElapsed,
+		}
+		if got != want {
+			t.Errorf("registered=%v: got %+v, want %+v", registered, got, want)
+		}
+	}
+}
+
+func TestMaxStaleWithoutAMatchRetiresAsBefore(t *testing.T) {
+	in := retiringMatchHost()
+	in.HoldsMatches = false
+	in.MaxStaleReached = true
+
+	got := decideWithoutMessage(Ready, in)
+
+	if want := (Decision{Next: Retiring, Deregister: true, Reason: ReasonRetiring}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestARetiringServerWithAMatchReturnsToReady(t *testing.T) {
+	for _, players := range []int32{0, 3} {
+		in := retiringMatchHost()
+		in.Registered = false
+		in.PlayersOnline = players
+
+		got := decideWithoutMessage(Retiring, in)
+
+		want := Decision{Next: Ready, Register: true, Reason: ReasonRetiringAfterMatches}
+		if got != want {
+			t.Errorf("players=%d: got %+v, want %+v", players, got, want)
+		}
+	}
+}
+
+func TestARetiringServerWithAMatchAndNobodyOnIsNotDeleted(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Inputs)
+	}{
+		{"the probe is red", func(in *Inputs) { in.PodReady = false }},
+		{"the agent is not ready", func(in *Inputs) { in.AgentReady = false }},
+		{"the stream is down past its grace", func(in *Inputs) {
+			in.AgentConnected = false
+			in.AgentStreamDownFor = StreamDownGrace
+		}},
+	} {
+		in := retiringMatchHost()
+		in.Registered = false
+		tc.mutate(&in)
+
+		got := decideWithoutMessage(Retiring, in)
+
+		if want := (Decision{Next: Retiring, Reason: ReasonRetiring}); got != want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, want)
+		}
+	}
+}
+
+func TestMaxStaleInRetiringEndsTheMatches(t *testing.T) {
+	in := retiringMatchHost()
+	in.Registered = false
+	in.MaxStaleReached = true
+
+	got := decideWithoutMessage(Retiring, in)
+
+	if want := (Decision{Next: Draining, StartDrain: true, EndMatches: true, Reason: ReasonMaxStaleElapsed}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestADeletionStillDrainsAMatchHost(t *testing.T) {
+	for _, tc := range []struct {
+		current    Phase
+		registered bool
+		want       Decision
+	}{
+		{Ready, true, Decision{Next: Draining, Deregister: true, StartDrain: true, Reason: ReasonDeletionRequested}},
+		{Retiring, false, Decision{Next: Draining, StartDrain: true, Reason: ReasonDeletionRequested}},
+	} {
+		for _, maxStale := range []bool{false, true} {
+			in := retiringMatchHost()
+			in.Registered = tc.registered
+			in.DeletionRequested = true
+			in.MaxStaleReached = maxStale
+
+			if got := decideWithoutMessage(tc.current, in); got != tc.want {
+				t.Errorf("%s maxStale=%v: got %+v, want %+v", tc.current, maxStale, got, tc.want)
+			}
+		}
+	}
+}
+
+func TestAForceStopStillKillsAMatchHost(t *testing.T) {
+	for _, current := range []Phase{Ready, Retiring} {
+		in := retiringMatchHost()
+		in.MaxStaleReached = true
+		in.ForceStopRequested = true
+
+		got := decideWithoutMessage(current, in)
+
+		if want := (Decision{Next: Terminating, Deregister: true, DeletePod: true, Reason: ReasonForceStopped}); got != want {
+			t.Errorf("%s: got %+v, want %+v", current, got, want)
+		}
+	}
+}
+
+func TestALostOrStoppedPodIsNotWaitedForByItsMatches(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		current Phase
+		mutate  func(*Inputs)
+		want    Decision
+	}{
+		{"ready, pod lost", Ready, func(in *Inputs) { in.PodLost = true },
+			Decision{Next: Terminating, Deregister: true, DeletePod: true, Reason: ReasonPodLost}},
+		{"ready, pod terminal", Ready, func(in *Inputs) { in.PodTerminal = true },
+			Decision{Next: Failed, Deregister: true, Reason: ReasonPodTerminal}},
+		{"retiring, pod lost", Retiring, func(in *Inputs) { in.PodLost = true },
+			Decision{Next: Terminating, DeletePod: true, Reason: ReasonPodLost}},
+		{"retiring, pod terminal", Retiring, func(in *Inputs) { in.PodTerminal = true },
+			Decision{Next: Terminating, DeletePod: true, Reason: ReasonPodTerminal}},
+	} {
+		in := retiringMatchHost()
+		tc.mutate(&in)
+
+		if got := decideWithoutMessage(tc.current, in); got != tc.want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestAReadinessLossOvertakesWaitingForMatches(t *testing.T) {
+	in := retiringMatchHost()
+	in.PodReady = false
+
+	got := decideWithoutMessage(Ready, in)
+
+	want := Decision{Next: Starting, Deregister: true, CountReadinessLoss: true, Reason: ReasonReadinessLost}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// The return registers whatever the round says, as a withdrawn retirement
+// does; the Ready rules deregister it again on the next pass.
+func TestARetiringMatchHostWhoseRoundEndedReturnsToReadyAsAWithdrawalDoes(t *testing.T) {
+	in := retiringMatchHost()
+	in.Registered = false
+	in.RoundEnded = true
+
+	got := decideWithoutMessage(Retiring, in)
+
+	if want := (Decision{Next: Ready, Register: true, Reason: ReasonRetiringAfterMatches}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestDrainingDoesNotWaitForMatches(t *testing.T) {
+	in := retiringMatchHost()
+	in.Registered = false
+
+	got := decideWithoutMessage(Draining, in)
+
+	if want := (Decision{Next: Terminating, DeletePod: true, Reason: ReasonDrained}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+// Retiring is left out: there a withdrawn retirement must not delete a
+// server that holds a match, which is the input's purpose.
+func TestHoldsMatchesChangesNothingWithoutRetirement(t *testing.T) {
+	variants := map[string]func(*Inputs){
+		"healthy":            func(*Inputs) {},
+		"with players":       func(in *Inputs) { in.PlayersOnline = 3 },
+		"unregistered":       func(in *Inputs) { in.Registered = false },
+		"round ended":        func(in *Inputs) { in.RoundEnded = true },
+		"round ended, out":   func(in *Inputs) { in.RoundEnded, in.Registered = true, false },
+		"probe red":          func(in *Inputs) { in.PodReady = false },
+		"agent silent":       func(in *Inputs) { in.AgentSilent = true },
+		"stream down":        func(in *Inputs) { in.AgentConnected, in.AgentStreamDownFor = false, StreamDownGrace },
+		"pod lost":           func(in *Inputs) { in.PodLost = true },
+		"pod terminal":       func(in *Inputs) { in.PodTerminal = true },
+		"deletion requested": func(in *Inputs) { in.DeletionRequested = true },
+		"max stale reached":  func(in *Inputs) { in.MaxStaleReached = true },
+		"drain deadline":     func(in *Inputs) { in.PlayersOnline, in.DrainDeadlineReached = 2, true },
+		"startup deadline":   func(in *Inputs) { in.StartupDeadlineReached = true },
+		"flapping":           func(in *Inputs) { in.ReadinessLosses = MaxReadinessLosses },
+		"failed retention":   func(in *Inputs) { in.FailedRetentionElapsed = true },
+		"finished retention": func(in *Inputs) { in.FinishedRetentionElapsed = true },
+		"force stop":         func(in *Inputs) { in.ForceStopRequested = true },
+		"no pod":             func(in *Inputs) { *in = Inputs{} },
+	}
+	for _, current := range declaredPhases(t) {
+		if current == Retiring {
+			continue
+		}
+		for name, mutate := range variants {
+			in := healthyReady()
+			in.WasRegistered = true
+			mutate(&in)
+			with := in
+			with.HoldsMatches = true
+
+			if got, want := Decide(current, with), Decide(current, in); got != want {
+				t.Errorf("%s, %s: with a match %+v, without %+v", current, name, got, want)
+			}
+		}
+	}
+}

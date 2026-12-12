@@ -114,6 +114,7 @@ const (
 	// once the pod stops.
 	ReasonRoundFinished            = "RoundFinished"
 	ReasonFinishedRetentionElapsed = "FinishedRetentionElapsed"
+	ReasonRetiringAfterMatches     = "RetiringAfterMatches"
 )
 
 type Inputs struct {
@@ -207,6 +208,11 @@ type Inputs struct {
 	// MaxStaleReached is measured from status.retiringSince, not from the
 	// group's generation change.
 	MaxStaleReached bool
+
+	// HoldsMatches: the server has a live match, an ordered one included, or
+	// hosts matches and has not reported them to this operator process while
+	// ReconnectGrace runs. Always false outside a group with spec.matches.
+	HoldsMatches bool
 }
 
 // Occupied reports whether the server must be treated as carrying players.
@@ -223,8 +229,11 @@ type Decision struct {
 	Next     Phase
 	Register bool
 	// Deregister is set on every exit from Ready.
-	Deregister           bool
-	StartDrain           bool
+	Deregister bool
+	StartDrain bool
+	// EndMatches orders the end of every match on the server; the drain does
+	// not wait for the ends.
+	EndMatches           bool
 	CountReadinessLoss   bool
 	ResetReadinessLosses bool
 	// DeletePod means no players are at risk, or an administrator accepted the
@@ -374,7 +383,7 @@ func Decide(current Phase, in Inputs) Decision {
 		}
 		// Before the escalations below: an empty retiring server needs neither a
 		// drain nor a deadline.
-		if !in.Occupied() {
+		if !in.Occupied() && !in.HoldsMatches {
 			return Decision{
 				Next: Terminating, DeletePod: true,
 				Reason: ReasonDrained, Message: "no players left",
@@ -400,9 +409,15 @@ func Decide(current Phase, in Inputs) Decision {
 		}
 		if in.MaxStaleReached {
 			return Decision{
-				Next: Draining, StartDrain: true,
+				Next: Draining, StartDrain: true, EndMatches: in.HoldsMatches,
 				Reason:  ReasonMaxStaleElapsed,
 				Message: "stale deadline reached, moving players off",
+			}
+		}
+		if in.HoldsMatches && in.PodRunning && in.PodReady && in.AgentReady && in.AgentStreamDownFor < StreamDownGrace {
+			return Decision{
+				Next: Ready, Register: true,
+				Reason: ReasonRetiringAfterMatches, Message: "holds a match, serving it until its last match has ended",
 			}
 		}
 		// No Deregister: entering Retiring did that once.
@@ -551,7 +566,14 @@ func Decide(current Phase, in Inputs) Decision {
 		}
 		// After the readiness check: letting retirement overtake a readiness loss
 		// would swallow the loss the flap counter needs.
-		if in.RetirementRequested {
+		if in.RetirementRequested && in.HoldsMatches && in.MaxStaleReached {
+			return Decision{
+				Next: Draining, Deregister: in.Registered, StartDrain: true, EndMatches: true,
+				Reason:  ReasonMaxStaleElapsed,
+				Message: "stale deadline reached, ending its matches and moving players off",
+			}
+		}
+		if in.RetirementRequested && !in.HoldsMatches {
 			return Decision{
 				Next: Retiring, Deregister: true,
 				Reason: ReasonRetiring, Message: "retiring for a rolling update",
@@ -572,10 +594,14 @@ func Decide(current Phase, in Inputs) Decision {
 				Reason: ReasonJoinsOpen, Message: "the server is reachable",
 			}
 		}
+		reason, message := ReasonReadyGatePassed, "serving players"
+		if in.RetirementRequested {
+			reason, message = ReasonRetiringAfterMatches, "retiring once its last match has ended"
+		}
 		return Decision{
 			Next:                 Ready,
 			ResetReadinessLosses: in.ReadinessLosses > 0 && in.ReadyFor >= FlapResetWindow,
-			Reason:               ReasonReadyGatePassed, Message: "serving players",
+			Reason:               reason, Message: message,
 		}
 	}
 }
