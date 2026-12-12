@@ -1,0 +1,84 @@
+# The manifest of the software phase of hack/e2e.sh: a proxy and a server
+# group that name their software instead of an image, so both run the generic
+# images hack/e2e.sh loads and fetch their build from the depot. The builds
+# and digests are internal/software/tested.json's; the test fails when the two
+# drift apart. Its own namespace, so nothing of e2e.yaml's churning groups
+# shares a Network with it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minecraft-software
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: velocity-forwarding-secret
+  namespace: minecraft-software
+stringData:
+  secret: e2e-forwarding-secret
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: Network
+metadata:
+  name: software
+  namespace: minecraft-software
+spec:
+  forwardingSecretRef:
+    name: velocity-forwarding-secret
+  defaults:
+    # Below one CPU: every kind node reports all of the host's CPUs, and the
+    # proxy, the server and a preparation Job have to fit beside each other.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 2Gi
+      limits:
+        memory: 2Gi
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: gateway
+  namespace: minecraft-software
+spec:
+  networkRef:
+    name: software
+  replicas: 1
+  software:
+    type: velocity
+    version: 4.3.2-SNAPSHOT
+    build: "59"
+    sha256: 6622980619aead6af068aa92cc4d0b2078c1e1e58720d17afde213149397c9df
+  resources:
+    requests:
+      cpu: 100m
+      memory: 1Gi
+    limits:
+      memory: 1Gi
+  expose:
+    type: ClusterIP
+    clusterIP:
+      address: mc.e2e.test
+  routing:
+    fallbackGroups:
+      - lobby
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: lobby
+  namespace: minecraft-software
+spec:
+  networkRef:
+    name: software
+  type: Ephemeral
+  software:
+    type: purpur
+    version: "26.3"
+    build: "2661"
+    sha256: 2497b774580107ff0b9bc14fed86e87282162f9971fdaa3dd6836304b03dbcc5
+  maxPlayers: 20
+  scaling:
+    minReplicas: 1
+    maxReplicas: 1
+    spareSlots: 0
