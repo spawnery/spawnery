@@ -142,6 +142,12 @@ func SetupAll(mgr ctrl.Manager, opts Options) error {
 		return fmt.Errorf("add orphan sweep: %w", err)
 	}
 
+	if r := newRetainer(mgr, opts); r != nil {
+		if err := mgr.Add(r); err != nil {
+			return fmt.Errorf("add retainer: %w", err)
+		}
+	}
+
 	return nil
 }
 
@@ -215,6 +221,15 @@ func newSoftwareResolver(mgr ctrl.Manager, opts Options, recorder events.EventRe
 		Refresh:           opts.SoftwareRefresh,
 		Clock:             opts.Clock,
 	}
+}
+
+// newRetainer is nil unless the depot can be told what is in use.
+func newRetainer(mgr ctrl.Manager, opts Options) *Retainer {
+	d, ok := opts.Depot.(DepotRetainer)
+	if !ok {
+		return nil
+	}
+	return &Retainer{Client: mgr.GetClient(), Depot: d, Interval: DefaultRetainInterval}
 }
 
 func newServerGroupReconciler(mgr ctrl.Manager, opts Options) *ServerGroupReconciler {

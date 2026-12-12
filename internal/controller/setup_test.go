@@ -725,3 +725,31 @@ func TestWatchedObjectsAreWhatTheControllersWatch(t *testing.T) {
 		t.Errorf("the controllers asked for informers %v, WatchedObjects names %v", got, want)
 	}
 }
+
+type readerAndRetainer struct {
+	*fakeDepot
+	*recordingRetainer
+}
+
+func TestSetupAllRetainsBuildsOnlyWithADepotThatCan(t *testing.T) {
+	mgr, err := ctrl.NewManager(testenv.Config(t), manager.Options{
+		Scheme:         testenv.Scheme(t),
+		Metrics:        metricsserver.Options{BindAddress: "0"},
+		LeaderElection: false,
+	})
+	if err != nil {
+		t.Fatalf("new manager: %v", err)
+	}
+
+	if r := newRetainer(mgr, Options{}); r != nil {
+		t.Errorf("retainer without a depot = %+v, want nil", r)
+	}
+	if r := newRetainer(mgr, Options{Depot: &fakeDepot{}}); r != nil {
+		t.Errorf("retainer for a depot that cannot retain = %+v, want nil", r)
+	}
+	d := &readerAndRetainer{&fakeDepot{}, &recordingRetainer{}}
+	r := newRetainer(mgr, Options{Depot: d})
+	if r == nil || r.Depot != DepotRetainer(d) || r.Client == nil || r.Interval != 10*time.Minute {
+		t.Errorf("retainer = %+v, want the depot, the manager's client and a 10 m interval", r)
+	}
+}
