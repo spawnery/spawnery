@@ -324,8 +324,9 @@ the proxies stop sending anyone there, the players stay until they leave, and
 the server goes once it is empty. A pin to 0 therefore admits nobody new
 without ending a running round, except on a match host, which keeps seating
 players by match id until its last match has ended (see
-[A group that hosts matches](#a-group-that-hosts-matches)). A group with `spec.update.maxStaleSeconds`
-also bounds these retirements: after that window the server is drained.
+[A group that hosts matches](#a-group-that-hosts-matches)). A group with
+`spec.update.maxStaleSeconds` also bounds these retirements: after that
+window the server is drained.
 A rolling update cannot surge above the pin, as at `maxReplicas`.
 
 `status.pinnedReplicas` and `status.pinnedUntil` show the pin on the group.
@@ -353,16 +354,21 @@ leave `spareMatches` places. A lowered `maxReplicas` likewise waits for a
 server without a match, while a pin retires the occupied servers with the
 fewest matches first.
 
-A retired match host, whether a pin, a rolling update or `retire` retired it,
-stays `Ready` and registered with the proxies until its last match has ended.
+A match host retired while it holds a match, whether a pin, a rolling update
+or `retire` retired it, stays `Ready` and registered with the proxies until
+its last match has ended.
 It is given no new match, and a connect by game passes over its matches, but a
 connect by match id still seats players there. It no longer counts toward the
 group's size, so whatever the group's rules want in its place is ordered at
 once: nothing for a server a pin retired as surplus, a new server after
 `retire` only if the floor or a spare rule asks for one.
 `spec.update.maxStaleSeconds`, counted from the retirement, ends its remaining
-matches and drains it. Once its last match has ended it goes like any retired
-server: when its players have left.
+matches and drains it. Without it, the wait lasts as long as the games'
+`maxSeconds`, and a game with `maxSeconds: 0` makes it unbounded: the host and
+a rolling update's `maxUnavailable` place then wait until something ends the
+match. Set one of the two. A lowered `maxReplicas` retires nothing, so only
+`maxSeconds` bounds its wait. Once its last match has ended the host goes like
+any retired server: when its players have left.
 
 `WhenEmpty` reads "empty" as "no match" in such a group. A server with a live
 match counts as occupied for the PodDisruptionBudget, so the eviction API

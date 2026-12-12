@@ -149,8 +149,9 @@ type MatchesSpec struct {
 	// could take a match now. A server whose last three orders were refused
 	// for heap has none. 0 keeps none, and the group then grows by its slots
 	// and minReplicas only. Either way the group removes no server that runs
-	// a match, and a retired one stays Ready and registered until its last
-	// match has ended.
+	// a match for lack of demand, and one retired while it holds a match
+	// stays Ready and registered until its last match has ended or
+	// spec.update.maxStaleSeconds ends them.
 	// +kubebuilder:default=1
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=1024
@@ -194,7 +195,9 @@ type GameSpec struct {
 	MaxMatches *int32 `json:"maxMatches,omitempty"`
 
 	// MaxSeconds is how long a match may live, counted from when it was
-	// ordered, before its server ends it. 0 means no limit.
+	// ordered, before its server ends it. 0 means no limit. A server retired
+	// or outdated while it runs such a match then waits for it without bound
+	// unless the group sets spec.update.maxStaleSeconds.
 	// +kubebuilder:default=3600
 	// +kubebuilder:validation:Minimum=0
 	// +optional

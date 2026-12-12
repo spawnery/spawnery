@@ -47,8 +47,9 @@ A server whose group hosts matches does not enter `Retiring` while a match
 runs on it. It stays `Ready` and registered, is given no new match and no
 player by game, and enters `Retiring` once its last match has ended;
 `maxStaleSeconds` counts from the retirement and ends the matches that are
-left. [Scaling on free slots](scaling-and-boosts.md#a-group-that-hosts-matches)
-has the rest.
+left. Without it, a game with `maxSeconds: 0` keeps such a server, and the
+roll with it, waiting without bound. [Scaling on free
+slots](scaling-and-boosts.md#a-group-that-hosts-matches) has the rest.
 
 ## Bounding the wait
 

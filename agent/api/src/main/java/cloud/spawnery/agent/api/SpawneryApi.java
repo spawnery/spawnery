@@ -190,14 +190,15 @@ public interface SpawneryApi {
     /**
      * Asks that one server stop taking joins and empty out.
      *
-     * <p>Retiring is not stopping. The server takes no further joins, the
-     * players on it finish in their own time, and nobody is moved or
-     * disconnected. Emptied, it is taken down by the same rules that take down
-     * any server its group no longer needs.
+     * <p>Retiring is not stopping. The server takes no further joins, except
+     * into a match it still runs (below), the players on it finish in their
+     * own time, and nobody is moved or disconnected. Emptied, it is taken down
+     * by the same rules that take down any server its group no longer needs.
      *
-     * <p>A server whose group hosts matches stays registered until its last
-     * match has ended, takes no new match, and its matches are joined by id
-     * only.
+     * <p>A server that holds a match when it is retired stays registered until
+     * its last match has ended, unless its group's
+     * {@code spec.update.maxStaleSeconds} ends the matches first. Meanwhile it
+     * takes no new match, and its matches are joined by id only.
      *
      * <p>The stage completes with no value. It fails when the operator
      * refuses, and <b>asking for a server that is already retiring is a

@@ -63,6 +63,20 @@ is for the operator to count players some other way, and there isn't one: the
 process running the game is the only thing that knows. The design instead
 limits the lie's blast radius to the liar.
 
+In a group with `spec.matches` the server's report of its matches, and its
+refusals of start orders for heap, are claims of the same kind, and they
+decide whether the operator may remove or retire it. A server that always
+reports a match is never removed for lack of demand, and it holds a
+retirement, with a rolling update's `maxUnavailable` place, until
+`spec.update.maxStaleSeconds` ends its matches and drains it. One that always
+refuses for heap counts no free match places, so the group grows toward
+`maxReplicas`, or toward a pin. That is the reach a false player count already
+has. One combination is new: a backend can `startMatch` onto honest servers
+and then `retire` them. Each retired server stays until its matches end and
+is replaced at once, so the pods beyond `maxReplicas` are bounded only by the
+games' `maxMatches` and `maxSeconds` and by `maxStaleSeconds`. Each of these
+is a number the administrator sets.
+
 **It can stop talking.** A silent agent loses readiness and its server stops
 taking joins. That is a denial of service against itself.
 

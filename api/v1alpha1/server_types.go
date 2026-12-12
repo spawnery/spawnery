@@ -73,9 +73,10 @@ type ServerSpec struct {
 	// players being moved. The ServerGroup controller sets it during a rolling
 	// update, and an administrator through the agent endpoint's retire
 	// request. A server counts against spec.update.maxUnavailable while this
-	// is true. A server whose group hosts matches stays registered until its
-	// last match has ended, takes no new match, and its matches are joined by
-	// id only.
+	// is true. A server that holds a match when it is retired stays registered
+	// until its last match has ended, unless its group's
+	// spec.update.maxStaleSeconds ends the matches first. Meanwhile it takes
+	// no new match, and its matches are joined by id only.
 	// +optional
 	Retire bool `json:"retire,omitempty"`
 
