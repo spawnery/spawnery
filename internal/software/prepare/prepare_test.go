@@ -18,6 +18,7 @@ package prepare
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
@@ -29,8 +30,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/spawnery/spawnery/internal/depot"
 	"github.com/spawnery/spawnery/internal/software"
@@ -146,6 +150,27 @@ func TestDownloadFailsOnAnHTTPError(t *testing.T) {
 	}
 }
 
+func TestDownloadStopsAfterTenRedirects(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		http.Redirect(w, r, "/again", http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	allowPlainHTTP = true
+	t.Cleanup(func() { allowPlainHTTP = false })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	_, err := Download(ctx, software.Release{URL: srv.URL + "/jar"}, "", filepath.Join(t.TempDir(), "server.jar"))
+	if err == nil || !strings.Contains(err.Error(), "10 redirects") {
+		t.Errorf("err = %v, want one naming the 10 redirects", err)
+	}
+	if n := hits.Load(); n != 10 {
+		t.Errorf("upstream was asked %d times, want 10, as net/http's own limit does", n)
+	}
+}
+
 func fakeJava(t *testing.T, exit int) (java, log string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -159,6 +184,7 @@ func fakeJava(t *testing.T, exit int) (java, log string) {
 }
 
 func TestPatchRunsPaperclipPatchOnlyInTheWorkDir(t *testing.T) {
+	clearProxyEnv(t)
 	java, log := fakeJava(t, 0)
 	work := t.TempDir()
 	jar := filepath.Join(t.TempDir(), "server.jar")
@@ -175,6 +201,79 @@ func TestPatchRunsPaperclipPatchOnlyInTheWorkDir(t *testing.T) {
 	want := wd + "\n-Dpaperclip.patchonly=true\n-DbundlerRepoDir=.\n-jar\n" + jar + "\n"
 	if string(got) != want {
 		t.Errorf("java saw\n%s\nwant\n%s", got, want)
+	}
+}
+
+func clearProxyEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"} {
+		t.Setenv(name, "")
+		t.Setenv(strings.ToLower(name), "")
+	}
+}
+
+func TestPatchHandsTheProxyToJava(t *testing.T) {
+	clearProxyEnv(t)
+	t.Setenv("HTTPS_PROXY", "http://proxy.corp.example:3128")
+	t.Setenv("HTTP_PROXY", "http://proxy.corp.example:3128")
+	t.Setenv("NO_PROXY", "localhost, .svc,.cluster.local,10.0.0.0/8,")
+	java, log := fakeJava(t, 0)
+	work := t.TempDir()
+	jar := filepath.Join(t.TempDir(), "server.jar")
+
+	if err := Patch(t.Context(), java, jar, work); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wd, _ := filepath.EvalSymlinks(work)
+	want := wd + "\n" +
+		"-Dhttps.proxyHost=proxy.corp.example\n-Dhttps.proxyPort=3128\n" +
+		"-Dhttp.proxyHost=proxy.corp.example\n-Dhttp.proxyPort=3128\n" +
+		"-Dhttp.nonProxyHosts=localhost|*.svc|*.cluster.local|10.0.0.0/8\n" +
+		"-Dpaperclip.patchonly=true\n-DbundlerRepoDir=.\n-jar\n" + jar + "\n"
+	if string(got) != want {
+		t.Errorf("java saw\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestJavaProxyFlags(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env  map[string]string
+		want []string
+	}{
+		"nothing set": {nil, nil},
+		"no_proxy alone": {
+			map[string]string{"NO_PROXY": "localhost"}, nil,
+		},
+		"no port, http": {
+			map[string]string{"HTTPS_PROXY": "http://proxy"},
+			[]string{"-Dhttps.proxyHost=proxy", "-Dhttps.proxyPort=80"},
+		},
+		"no port, https": {
+			map[string]string{"HTTPS_PROXY": "https://proxy"},
+			[]string{"-Dhttps.proxyHost=proxy", "-Dhttps.proxyPort=443"},
+		},
+		"no scheme": {
+			map[string]string{"HTTPS_PROXY": "proxy:8080"},
+			[]string{"-Dhttps.proxyHost=proxy", "-Dhttps.proxyPort=8080"},
+		},
+		"credentials are not a host": {
+			map[string]string{"HTTPS_PROXY": "http://user:secret@proxy:3128"},
+			[]string{"-Dhttps.proxyHost=proxy", "-Dhttps.proxyPort=3128"},
+		},
+		"lower case": {
+			map[string]string{"http_proxy": "http://proxy:3128", "no_proxy": ".svc"},
+			[]string{"-Dhttp.proxyHost=proxy", "-Dhttp.proxyPort=3128", "-Dhttp.nonProxyHosts=*.svc"},
+		},
+	} {
+		got := javaProxyFlags(func(k string) string { return tc.env[k] })
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: flags = %q, want %q", name, got, tc.want)
+		}
 	}
 }
 

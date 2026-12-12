@@ -225,7 +225,10 @@ do.
 
 The download hosts are the ones upstream named on 2026-12-12; the Job follows
 whatever URL the lookup returns. Behind a proxy, set the chart's `httpsProxy`
-and `noProxy`; they reach the operator and every Job.
+and `noProxy`; they reach the operator and every Job, and the Job hands them
+to the bundler as Java's `https.proxyHost`, `https.proxyPort` and
+`http.nonProxyHosts`. Java matches `noProxy` entries by host name only, so a
+CIDR there does not keep the bundler off the proxy.
 
 **Clusters without internet access are not supported yet.** There is no way
 to load a build into the depot by hand. Keep such clusters on `spec.image`

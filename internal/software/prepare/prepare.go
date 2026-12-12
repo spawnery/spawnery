@@ -44,6 +44,9 @@ var allowPlainHTTP bool
 
 var hexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// maxRedirects is net/http's own limit, which a CheckRedirect replaces.
+const maxRedirects = 10
+
 func Download(ctx context.Context, rel software.Release, pinnedSHA256 string, dest string) (string, error) {
 	u, err := url.Parse(rel.URL)
 	if err != nil {
@@ -64,7 +67,10 @@ func Download(ctx context.Context, rel software.Release, pinnedSHA256 string, de
 	}
 	client := &http.Client{
 		Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 30 * time.Second},
-		CheckRedirect: func(r *http.Request, _ []*http.Request) error {
+		CheckRedirect: func(r *http.Request, via []*http.Request) error {
+			if len(via) >= maxRedirects {
+				return fmt.Errorf("download %s: stopped after %d redirects", rel.URL, maxRedirects)
+			}
 			return checkScheme(r.URL)
 		},
 	}
@@ -124,7 +130,8 @@ func Patch(ctx context.Context, java, jar, workDir string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, java, "-Dpaperclip.patchonly=true", "-DbundlerRepoDir=.", "-jar", abs)
+	args := append(javaProxyFlags(os.Getenv), "-Dpaperclip.patchonly=true", "-DbundlerRepoDir=.", "-jar", abs)
+	cmd := exec.CommandContext(ctx, java, args...)
 	cmd.Dir = workDir
 	cmd.Stdout = os.Stderr
 	cmd.Stderr = os.Stderr
@@ -132,6 +139,62 @@ func Patch(ctx context.Context, java, jar, workDir string) error {
 		return fmt.Errorf("patch %s: %w", filepath.Base(jar), err)
 	}
 	return nil
+}
+
+// javaProxyFlags carries the proxy variables Go honours into the system
+// properties the JDK reads; java ignores the environment.
+func javaProxyFlags(getenv func(string) string) []string {
+	env := func(name string) string {
+		if v := getenv(name); v != "" {
+			return v
+		}
+		return getenv(strings.ToLower(name))
+	}
+	var flags []string
+	for _, p := range []struct{ variable, prefix string }{
+		{"HTTPS_PROXY", "https"},
+		{"HTTP_PROXY", "http"},
+	} {
+		if host, port, ok := proxyHostPort(env(p.variable)); ok {
+			flags = append(flags, "-D"+p.prefix+".proxyHost="+host, "-D"+p.prefix+".proxyPort="+port)
+		}
+	}
+	var hosts []string
+	for _, h := range strings.Split(env("NO_PROXY"), ",") {
+		h = strings.TrimSpace(h)
+		if h == "" {
+			continue
+		}
+		if strings.HasPrefix(h, ".") {
+			h = "*" + h
+		}
+		hosts = append(hosts, h)
+	}
+	if len(flags) > 0 && len(hosts) > 0 {
+		flags = append(flags, "-Dhttp.nonProxyHosts="+strings.Join(hosts, "|"))
+	}
+	return flags
+}
+
+func proxyHostPort(raw string) (string, string, bool) {
+	if raw == "" {
+		return "", "", false
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return "", "", false
+	}
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	return u.Hostname(), port, true
 }
 
 var servedTree = []string{"versions", "libraries", "cache", "launch.classpath", "launch.main", depot.ManifestName}
