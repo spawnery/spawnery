@@ -85,10 +85,11 @@ Any build of a listed version counts as tested. `folia` is accepted but has no
 tested version.
 
 Everything else from 1.21 on is untested. `kubectl apply` prints a warning,
-from a ValidatingAdmissionPolicy the chart installs:
+from a ValidatingAdmissionPolicy the chart installs. For a `folia 26.3` group
+in the end-to-end run it read:
 
 ```
-Warning: spawnery tests no version of folia; this version is untested and nothing is guaranteed
+Warning: Validation failed for ValidatingAdmissionPolicy 'spawnery-untested-software' with binding 'spawnery-untested-software': spawnery tests no version of folia; this version is untested and nothing is guaranteed
 ```
 
 After the apply, `status.software.tested` is `false`, the `SoftwareTested`
@@ -157,8 +158,11 @@ one in each group's status and the one each running pod fetched. A build out
 of that set for 7 days is deleted.
 
 **The depot speaks plain HTTP inside the cluster.** Reading is unauthenticated
-and limited by NetworkPolicy to pods spawnery created; the content is public
-upstream software. Integrity comes from the pod: its init container
+and the content is public upstream software. The chart's NetworkPolicy admits
+only pods carrying spawnery's managed-by label (its game and proxy pods), the
+operator and the preparation pods, and it exists only with
+`networkPolicy.enabled` (the default) and protects only where the CNI enforces
+NetworkPolicy. Integrity comes from the pod: its init container
 `fetch-software` checks the manifest against `status.software.treeDigest` and
 every file against the manifest, then copies the build into an `emptyDir` at
 `/opt/server`. Only preparation Jobs may write, each with a pod-bound token
@@ -188,7 +192,9 @@ Groups naming the same build share it. The Job runs `images.server` and:
 It requests 500m CPU and 768Mi of memory, with a 1536Mi limit. Preparing
 purpur 26.3 build 2661 peaked at 716 MiB of container memory over six runs
 (measured on the development VM, 2026-12-12). The JVM sizes its heap from the
-limit, so a limit below about 1Gi fails. A failed Job is kept for its logs:
+limit: under a 640Mi limit the same preparation failed with
+`java.lang.OutOfMemoryError: Java heap space`, while 1Gi passed. A failed Job
+is kept for its logs:
 
 ```bash
 kubectl -n spawnery-system logs job/<name>
@@ -204,10 +210,22 @@ build the release never saw, so a `software` group starts without one.
 
 ## Internet access
 
-The operator asks `api.papermc.io`, `api.purpurmc.org` and Canvas's Jenkins
-for builds, and each preparation Job downloads from there and from Mojang.
-Game pods never do. Behind a proxy, set the chart's `httpsProxy` and
-`noProxy`; they reach the operator and every Job.
+Two kinds of pod reach the internet, over HTTPS. Game and proxy pods never
+do.
+
+| Who | Host | For |
+|---|---|---|
+| Operator | `fill.papermc.io` | Build lookups for `paper`, `folia`, `velocity` |
+| Operator | `api.purpurmc.org` | Build lookups for `purpur` |
+| Operator | `canvasmc.io` | Build lookups for `canvas` |
+| Preparation Job | `fill-data.papermc.io` | The `paper`, `folia` and `velocity` jars |
+| Preparation Job | `api.purpurmc.org` | The `purpur` jar |
+| Preparation Job | `jenkins.canvasmc.io` | The `canvas` jar, at the `downloadUrl` the Canvas API names |
+| Preparation Job | `piston-data.mojang.com` | Mojang's server jar, fetched by the bundler for every type but `velocity` |
+
+The download hosts are the ones upstream named on 2026-12-12; the Job follows
+whatever URL the lookup returns. Behind a proxy, set the chart's `httpsProxy`
+and `noProxy`; they reach the operator and every Job.
 
 **Clusters without internet access are not supported yet.** There is no way
 to load a build into the depot by hand. Keep such clusters on `spec.image`
