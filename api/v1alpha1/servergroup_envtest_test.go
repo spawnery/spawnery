@@ -1344,6 +1344,63 @@ func TestRejoinSecondsIsBounded(t *testing.T) {
 	}
 }
 
+func TestSpareMatchesDefaultsToOne(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	for name, spare := range map[string]*int32{"unset": nil, "zero": ptr.To[int32](0)} {
+		g := matchesGroup(ns, "spare-default-"+name)
+		g.Spec.Matches.SpareMatches = spare
+		if err := c.Create(ctx, g); err != nil {
+			t.Fatalf("%s: create: %v", name, err)
+		}
+		var got spawneryv1alpha1.ServerGroup
+		if err := c.Get(ctx, client.ObjectKeyFromObject(g), &got); err != nil {
+			t.Fatal(err)
+		}
+		want := int32(1)
+		if spare != nil {
+			want = *spare
+		}
+		if stored := ptr.Deref(got.Spec.Matches.SpareMatches, -1); stored != want {
+			t.Fatalf("%s: spareMatches = %d, want %d", name, stored, want)
+		}
+		if places := got.Spec.Matches.SpareMatchPlaces(); places != want {
+			t.Fatalf("%s: spare match places = %d, want %d", name, places, want)
+		}
+	}
+	if places := (&spawneryv1alpha1.MatchesSpec{}).SpareMatchPlaces(); places != 1 {
+		t.Fatalf("spare match places without spareMatches = %d, want 1", places)
+	}
+}
+
+func TestSpareMatchesIsBounded(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	for name, tc := range map[string]struct {
+		spare int32
+		ok    bool
+	}{
+		"negative": {-1, false},
+		"maximum":  {1024, true},
+		"too-many": {1025, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := matchesGroup(ns, "spare-"+name)
+			g.Spec.Matches.SpareMatches = ptr.To(tc.spare)
+			err := c.Create(ctx, g)
+			if tc.ok && err != nil {
+				t.Fatalf("create = %v, want %d accepted", err, tc.spare)
+			}
+			const field = "spec.matches.spareMatches:"
+			if !tc.ok && (err == nil || !strings.Contains(err.Error(), field)) {
+				t.Fatalf("create = %v, want a refusal of %d", err, tc.spare)
+			}
+		})
+	}
+}
+
 func TestOnlyAnEphemeralGroupWithMatchesHostsThem(t *testing.T) {
 	g := &spawneryv1alpha1.ServerGroup{Spec: spawneryv1alpha1.ServerGroupSpec{Type: spawneryv1alpha1.ServerGroupEphemeral}}
 	if g.HostsMatches() {

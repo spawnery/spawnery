@@ -142,6 +142,16 @@ type MatchesSpec struct {
 	// +optional
 	MinFreeHeap *resource.Quantity `json:"minFreeHeap,omitempty"`
 
+	// SpareMatches is the free match places the group keeps on servers that
+	// could take a match now. A server whose last three orders were refused
+	// for heap has none. 0 keeps none, and the group then grows by its slots
+	// and minReplicas only.
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1024
+	// +optional
+	SpareMatches *int32 `json:"spareMatches,omitempty"`
+
 	// Games is what this group may host. A game belongs to one group of a
 	// network: when two list it, the older keeps it, and the younger carries
 	// the GameConflict condition and hosts no match of it. A group being
@@ -196,6 +206,14 @@ type GameSpec struct {
 	// +kubebuilder:validation:Maximum=3600
 	// +optional
 	RejoinSeconds *int32 `json:"rejoinSeconds,omitempty"`
+}
+
+// SpareMatchPlaces is SpareMatches with its default applied.
+func (m *MatchesSpec) SpareMatchPlaces() int32 {
+	if m.SpareMatches == nil {
+		return 1
+	}
+	return *m.SpareMatches
 }
 
 // LifetimeSeconds is MaxSeconds with its default applied; 0 means no limit.

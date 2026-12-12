@@ -4018,6 +4018,17 @@ spec:
                     maximum: 256
                     minimum: 1
                     type: integer
+                  spareMatches:
+                    default: 1
+                    description: |-
+                      SpareMatches is the free match places the group keeps on servers that
+                      could take a match now. A server whose last three orders were refused
+                      for heap has none. 0 keeps none, and the group then grows by its slots
+                      and minReplicas only.
+                    format: int32
+                    maximum: 1024
+                    minimum: 0
+                    type: integer
                 required:
                 - games
                 - perServer
