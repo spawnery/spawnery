@@ -94,6 +94,7 @@ type ProxyGroupReconciler struct {
 	Bootstrap *Bootstrapper
 	// AgentEndpoint is the address the in-game agent dials.
 	AgentEndpoint string
+	DepotEndpoint string
 	// OperatorNamespace is where the operator runs; the group's egress
 	// policy names it so a proxy may dial the agent port.
 	OperatorNamespace string
@@ -562,6 +563,10 @@ func (r *ProxyGroupReconciler) reconcileReplicas(
 		return err
 	}
 	wantHash, err := podspec.DesiredProxyHash(network, group, r.AgentEndpoint, configValues)
+	if errors.Is(err, podspec.ErrSoftwareUnresolved) {
+		log.FromContext(ctx).Info("no proxy pods yet: the group's software is not resolved", "group", group.Name)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -613,6 +618,7 @@ func (r *ProxyGroupReconciler) reconcileReplicas(
 		if err != nil {
 			return err
 		}
+		podspec.WithDepot(pod, r.DepotEndpoint)
 		if err := r.Create(ctx, pod); err != nil && !apierrors.IsAlreadyExists(err) {
 			return err
 		}

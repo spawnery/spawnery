@@ -956,6 +956,61 @@ func TestTheServerPodHasNoStartupCacheByDefault(t *testing.T) {
 	}
 }
 
+func (f *fixture) withSoftware(status *spawneryv1alpha1.SoftwareStatus) {
+	f.t.Helper()
+	f.group.Spec.Image = ""
+	f.group.Spec.Software = &spawneryv1alpha1.SoftwareSpec{
+		Type: spawneryv1alpha1.SoftwarePurpur, Version: "26.3", Build: "2661",
+	}
+	if err := f.c.Update(f.ctx, f.group); err != nil {
+		f.t.Fatal(err)
+	}
+	if status == nil {
+		return
+	}
+	f.group.Status.Software = status
+	if err := f.c.Status().Update(f.ctx, f.group); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestAServerPodFetchesItsSoftwareFromTheDepot(t *testing.T) {
+	f := newFixture(t)
+	f.reconc.DepotEndpoint = "http://spawnery-depot.spawnery-system.svc:8080"
+	f.withSoftware(&spawneryv1alpha1.SoftwareStatus{
+		Type: spawneryv1alpha1.SoftwarePurpur, Version: "26.3", Build: "2661",
+		TreeDigest: "1111111111111111111111111111111111111111111111111111111111111111",
+		Image:      "ghcr.io/spawnery/server:0.30.0",
+	})
+	f.createServer("lobby-sw1")
+	f.reconcile("lobby-sw1")
+
+	pod, ok := f.pod("lobby-sw1")
+	if !ok {
+		t.Fatal("no pod created")
+	}
+	if len(pod.Spec.InitContainers) != 1 || pod.Spec.InitContainers[0].Name != podspec.FetchContainerName {
+		t.Fatalf("init containers = %+v, want %s", pod.Spec.InitContainers, podspec.FetchContainerName)
+	}
+	env := pod.Spec.InitContainers[0].Env
+	if len(env) != 1 || env[0].Name != podspec.EnvDepotEndpoint ||
+		env[0].Value != "http://spawnery-depot.spawnery-system.svc:8080" {
+		t.Errorf("fetch env = %v, want only %s=http://spawnery-depot.spawnery-system.svc:8080",
+			env, podspec.EnvDepotEndpoint)
+	}
+}
+
+func TestAServerOfAnUnresolvedSoftwareGroupWaitsWithoutAnError(t *testing.T) {
+	f := newFixture(t)
+	f.createServer("lobby-sw2")
+	f.withSoftware(nil)
+	f.reconcile("lobby-sw2")
+
+	if _, ok := f.pod("lobby-sw2"); ok {
+		t.Error("a pod was created before the group's software was resolved")
+	}
+}
+
 func TestReconcileIsIdempotent(t *testing.T) {
 	f := newFixture(t)
 	f.createServer("lobby-x7k2")

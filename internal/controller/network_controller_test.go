@@ -631,13 +631,24 @@ func TestTheOperatorNamespaceReachesTheEgressRule(t *testing.T) {
 	if err := f.c.Get(f.ctx, policyKey(f, "production"), &policy); err != nil {
 		t.Fatalf("get the network policy: %v", err)
 	}
-	last := policy.Spec.Egress[len(policy.Spec.Egress)-1]
-	if last.To[0].NamespaceSelector == nil {
-		t.Fatalf("the operator egress rule has no namespace selector: %+v", last.To[0])
+	// The operator's and the depot's peers; DNS names kube-system without a podSelector.
+	var named int
+	for _, rule := range policy.Spec.Egress {
+		for _, peer := range rule.To {
+			if peer.PodSelector == nil {
+				continue
+			}
+			named++
+			if peer.NamespaceSelector == nil {
+				t.Fatalf("an egress peer for %v has no namespace selector", peer.PodSelector.MatchLabels)
+			}
+			if got := peer.NamespaceSelector.MatchLabels[podspec.NamespaceNameLabel]; got != "spawnery-elsewhere" {
+				t.Errorf("egress to %v names namespace %q, want spawnery-elsewhere", peer.PodSelector.MatchLabels, got)
+			}
+		}
 	}
-	got := last.To[0].NamespaceSelector.MatchLabels[podspec.NamespaceNameLabel]
-	if got != "spawnery-elsewhere" {
-		t.Errorf("egress names namespace %q, want spawnery-elsewhere", got)
+	if named != 2 {
+		t.Errorf("%d egress peers select pods, want two (operator, depot)", named)
 	}
 }
 

@@ -256,6 +256,64 @@ func TestProxyGroupCreatesItsPodsAndService(t *testing.T) {
 	}
 }
 
+func (f *fixture) createSoftwareProxyGroup(name string, status *spawneryv1alpha1.SoftwareStatus) {
+	f.t.Helper()
+	group := f.createProxyGroup(name, func(g *spawneryv1alpha1.ProxyGroup) {
+		g.Spec.Image = ""
+		g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{
+			Type: spawneryv1alpha1.SoftwareVelocity, Version: "3.5.0-SNAPSHOT", Build: "512",
+		}
+	})
+	if status == nil {
+		return
+	}
+	group.Status.Software = status
+	if err := f.c.Status().Update(f.ctx, group); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestAProxyPodFetchesItsSoftwareFromTheDepot(t *testing.T) {
+	f := newFixture(t)
+	r := proxyGroupReconciler(f)
+	r.DepotEndpoint = "http://spawnery-depot.spawnery-system.svc:8080"
+	f.createSoftwareProxyGroup("gateway", &spawneryv1alpha1.SoftwareStatus{
+		Type: spawneryv1alpha1.SoftwareVelocity, Version: "3.5.0-SNAPSHOT", Build: "512",
+		TreeDigest: "1111111111111111111111111111111111111111111111111111111111111111",
+		Image:      "ghcr.io/spawnery/proxy:0.30.0",
+	})
+
+	f.reconcileProxyGroup(r, "gateway")
+
+	pods := f.proxyPods("gateway")
+	if len(pods) != 2 {
+		t.Fatalf("proxy pods = %d, want the group's 2 replicas", len(pods))
+	}
+	for _, pod := range pods {
+		if len(pod.Spec.InitContainers) != 1 || pod.Spec.InitContainers[0].Name != podspec.FetchContainerName {
+			t.Fatalf("%s: init containers = %+v, want %s", pod.Name, pod.Spec.InitContainers, podspec.FetchContainerName)
+		}
+		env := pod.Spec.InitContainers[0].Env
+		if len(env) != 1 || env[0].Name != podspec.EnvDepotEndpoint ||
+			env[0].Value != "http://spawnery-depot.spawnery-system.svc:8080" {
+			t.Errorf("%s: fetch env = %v, want only %s=http://spawnery-depot.spawnery-system.svc:8080",
+				pod.Name, env, podspec.EnvDepotEndpoint)
+		}
+	}
+}
+
+func TestAnUnresolvedSoftwareProxyGroupWaitsWithoutAnError(t *testing.T) {
+	f := newFixture(t)
+	r := proxyGroupReconciler(f)
+	f.createSoftwareProxyGroup("gateway", nil)
+
+	f.reconcileProxyGroup(r, "gateway")
+
+	if pods := f.proxyPods("gateway"); len(pods) != 0 {
+		t.Errorf("proxy pods = %d before the group's software was resolved, want none", len(pods))
+	}
+}
+
 // The operator may not read Nodes, so a running proxy pod's hostIP is the NodePort address.
 func TestProxyGroupAddressComesFromAReadyPodsHostIP(t *testing.T) {
 	f := newFixture(t)

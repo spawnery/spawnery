@@ -134,7 +134,10 @@ A mount may not land on the paths the operator uses itself. `/var/run/spawnery`
 and `/etc/spawnery` are refused along with anything nested inside them or above
 them: a mount at `/var/run/spawnery/token` would shadow the agent's own
 credentials, and the server would fail to authenticate with nothing naming the
-mount. `/data` and `/tmp` are refused only as exact matches, since mounting inside
+mount. `/opt/server` is refused the same way, at it, inside it and above it,
+because a group with `software` gets its server build there from the depot,
+checked file by file, and a mount would shadow part of it. The refusal applies
+to every group, whether or not it sets `software`. `/data` and `/tmp` are refused only as exact matches, since mounting inside
 `/data` is the ordinary way to add files and is why the example above works.
 `/data/plugins` is refused; that is what `extraPlugins` is for.
 

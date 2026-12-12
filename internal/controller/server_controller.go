@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -120,6 +121,7 @@ type ServerReconciler struct {
 	// AgentEndpoint is the address the in-game agent dials, e.g.
 	// "spawnery-operator.spawnery-system.svc:9443".
 	AgentEndpoint string
+	DepotEndpoint string
 	AOTCache      bool
 	WorldSync     bool
 	// WorldSyncInterval is how often a member of an ObjectStore group asks for a snapshot.
@@ -347,14 +349,19 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	if createPod {
 		built, err := podspec.BuildServerPod(network, group, srv, r.AgentEndpoint)
+		if errors.Is(err, podspec.ErrSoftwareUnresolved) {
+			logger.Info("no pod yet: the group's software is not resolved", "group", group.Name)
+			return ctrl.Result{RequeueAfter: ResyncInterval}, nil
+		}
 		if err != nil {
 			return ctrl.Result{}, err
 		}
-		// After BuildServerPod, so DesiredServerHash leaves it out: turning the
-		// flag on must not restart every world.
+		// After BuildServerPod, so DesiredServerHash leaves them out: turning the
+		// flag on, or moving the depot, must not restart every world.
 		if r.AOTCache {
 			podspec.WithAOTCache(built)
 		}
+		podspec.WithDepot(built, r.DepotEndpoint)
 		if r.WorldSync && group.UsesObjectStore() {
 			podspec.WithWorldSyncInterval(built, r.WorldSyncInterval)
 		}

@@ -40,6 +40,10 @@ const goldenServerDigest = "85fe4733710a4013"
 // of a claim, restartPolicy Never instead of Always.
 const goldenEphemeralServerDigest = "1918d30a757abb1d"
 
+// goldenSoftwareServerDigest covers a group whose build comes from the depot
+// (software purpur 26.3 2661): the fetch init container and its volume.
+const goldenSoftwareServerDigest = "99abd8e9e0f5fc1a"
+
 const goldenAgentEndpoint = "spawnery-operator.spawnery-system.svc:9443"
 
 // goldenConfigValues is a literal, so these tests measure the pod render alone.
@@ -113,6 +117,38 @@ func goldenEphemeralServerGroup() *spawneryv1alpha1.ServerGroup {
 	}
 }
 
+func goldenSoftwareServerGroup() *spawneryv1alpha1.ServerGroup {
+	return &spawneryv1alpha1.ServerGroup{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "golden-software-server-group",
+			Namespace: "golden-namespace",
+			UID:       "00000000-0000-4000-8000-000000000005",
+		},
+		Spec: spawneryv1alpha1.ServerGroupSpec{
+			NetworkRef: spawneryv1alpha1.ObjectRef{Name: "golden-network"},
+			Type:       spawneryv1alpha1.ServerGroupPersistent,
+			Software: &spawneryv1alpha1.SoftwareSpec{
+				Type:    spawneryv1alpha1.SoftwarePurpur,
+				Version: "26.3",
+				Build:   "2661",
+			},
+			MaxPlayers: 20,
+			Replicas:   ptr.To(int32(1)),
+			Storage:    &spawneryv1alpha1.StorageSpec{Size: resource.MustParse("1Gi")},
+		},
+		Status: spawneryv1alpha1.ServerGroupStatus{
+			Software: &spawneryv1alpha1.SoftwareStatus{
+				Type:       spawneryv1alpha1.SoftwarePurpur,
+				Version:    "26.3",
+				Build:      "2661",
+				SHA256:     "2222222222222222222222222222222222222222222222222222222222222222",
+				TreeDigest: "3333333333333333333333333333333333333333333333333333333333333333",
+				Image:      "ghcr.io/spawnery/server:golden",
+			},
+		},
+	}
+}
+
 func TestTheProxyPodDigestHasNotMoved(t *testing.T) {
 	got, err := DesiredProxyHash(goldenNetwork(), goldenProxyGroup(), goldenAgentEndpoint, goldenConfigValues)
 	if err != nil {
@@ -173,5 +209,24 @@ If that is what the change is for, update goldenEphemeralServerDigest to %[1]q
 and say so in the commit message -- the release that carries it has to say it
 too.`,
 			got, goldenEphemeralServerDigest)
+	}
+}
+
+func TestTheSoftwareServerPodDigestHasNotMoved(t *testing.T) {
+	got, err := DesiredServerHash(goldenNetwork(), goldenSoftwareServerGroup(), goldenConfigValues)
+	if err != nil {
+		t.Fatalf("DesiredServerHash: %v", err)
+	}
+	if got != goldenSoftwareServerDigest {
+		t.Errorf(`DesiredServerHash = %q, want the pinned %q.
+
+Something in the render of a pod whose build comes from the depot moved: the
+fetch init container, the software volume, or anything the other fixtures
+share. Every ServerGroup with spec.software rolls on the next operator upgrade.
+
+If that is what the change is for, update goldenSoftwareServerDigest to %[1]q
+and say so in the commit message -- the release that carries it has to say it
+too.`,
+			got, goldenSoftwareServerDigest)
 	}
 }

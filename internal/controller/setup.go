@@ -66,6 +66,9 @@ type Options struct {
 	// namespace before the first pod is created there. Required.
 	Bootstrapper  *Bootstrapper
 	AgentEndpoint string
+	// DepotEndpoint is the depot's base URL, which the fetch-software init
+	// container reads.
+	DepotEndpoint string
 	// OperatorNamespace is where the operator runs, for the NetworkPolicy's
 	// egress rule; it must agree with AgentEndpoint.
 	OperatorNamespace string
@@ -174,6 +177,7 @@ func newServerReconciler(mgr ctrl.Manager, opts Options) *ServerReconciler {
 		Registrar:            opts.Registrar,
 		Bootstrap:            opts.Bootstrapper,
 		AgentEndpoint:        opts.AgentEndpoint,
+		DepotEndpoint:        opts.DepotEndpoint,
 		AOTCache:             opts.AOTCache,
 		WorldSync:            opts.WorldSync,
 		WorldSyncInterval:    opts.WorldSyncInterval,
@@ -207,6 +211,7 @@ func newProxyGroupReconciler(mgr ctrl.Manager, opts Options) *ProxyGroupReconcil
 		Agents:             opts.Agents,
 		Bootstrap:          opts.Bootstrapper,
 		AgentEndpoint:      opts.AgentEndpoint,
+		DepotEndpoint:      opts.DepotEndpoint,
 		OperatorNamespace:  opts.OperatorNamespace,
 		Proxies:            opts.Proxies,
 		Clock:              opts.Clock,

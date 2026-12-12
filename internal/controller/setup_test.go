@@ -207,6 +207,27 @@ func TestSetupAllThreadsTheLease(t *testing.T) {
 	}
 }
 
+func TestSetupAllThreadsTheDepotEndpoint(t *testing.T) {
+	clock := &testClock{now: time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)}
+	mgr, err := ctrl.NewManager(testenv.Config(t), manager.Options{
+		Scheme:         testenv.Scheme(t),
+		Metrics:        metricsserver.Options{BindAddress: "0"},
+		LeaderElection: false,
+	})
+	if err != nil {
+		t.Fatalf("new manager: %v", err)
+	}
+	const depot = "http://spawnery-depot.spawnery-system.svc:8080"
+	opts := Options{Agents: agent.New(clock.Now, 5*time.Second), Clock: clock.Now, DepotEndpoint: depot}
+
+	if got := newServerReconciler(mgr, opts).DepotEndpoint; got != depot {
+		t.Errorf("ServerReconciler.DepotEndpoint = %q, want %q", got, depot)
+	}
+	if got := newProxyGroupReconciler(mgr, opts).DepotEndpoint; got != depot {
+		t.Errorf("ProxyGroupReconciler.DepotEndpoint = %q, want %q", got, depot)
+	}
+}
+
 // An empty OperatorNamespace renders a legal selector that matches no
 // namespace, silently cutting every agent off from the operator.
 func TestSetupAllThreadsTheOperatorNamespace(t *testing.T) {
@@ -253,7 +274,8 @@ func TestSetupAllThreadsTheOperatorNamespace(t *testing.T) {
 	var operatorPeer *networkingv1.NetworkPolicyPeer
 	for i := range policy.Spec.Egress {
 		for j := range policy.Spec.Egress[i].To {
-			if policy.Spec.Egress[i].To[j].PodSelector != nil {
+			if sel := policy.Spec.Egress[i].To[j].PodSelector; sel != nil &&
+				sel.MatchLabels["app.kubernetes.io/component"] == "operator" {
 				operatorPeer = &policy.Spec.Egress[i].To[j]
 			}
 		}
