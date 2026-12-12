@@ -163,6 +163,9 @@ var renderedObjectKeys = []string{
 	// Audited by TestTheOperatorMayDeleteOnlyAnOnDemandWorld.
 	"ValidatingAdmissionPolicy/spawnery-world-deletion",
 	"ValidatingAdmissionPolicyBinding/spawnery-world-deletion",
+	// Audited by TestTheChartWarnsAboutUntestedSoftwareAndNeverRefuses.
+	"ValidatingAdmissionPolicy/spawnery-untested-software",
+	"ValidatingAdmissionPolicyBinding/spawnery-untested-software",
 }
 
 const depotClusterRoleBinding = "spawnery-depot-" + renderNamespace + "-auth-delegator"
