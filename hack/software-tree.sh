@@ -2,6 +2,9 @@
 # A server tree as the prepare Job leaves it on the depot, for the tests that
 # mount one at /opt/server: spawnery-software prepare, run inside the generic
 # server image, for a build pinned in internal/software/tested.json.
+# SOFTWARE_LIST names another list in that shape; an entry with a url is
+# prepared as the operator does, checked against the digests the upstream
+# publishes rather than a pin (hack/software-latest prints such a list).
 #
 # Usage: IMAGE=<server image> hack/software-tree.sh prepare <type> <version> <build> <dir>
 #        IMAGE=<server image> hack/software-tree.sh remove <dir>
@@ -27,15 +30,25 @@ upstream_url() {
 }
 
 prepare() {
-	local type="$1" version="$2" build="$3" dir="$4" sha url
-	sha="$(jq -r --arg t "$type" --arg v "$version" --arg b "$build" \
-		'.[] | select(.type == $t and .version == $v and .build == $b) | .sha256' \
-		"$root/internal/software/tested.json")"
-	if [ -z "$sha" ]; then
-		echo "$type $version build $build is not pinned in internal/software/tested.json" >&2
+	local type="$1" version="$2" build="$3" dir="$4" entry sha url md5
+	local list="${SOFTWARE_LIST:-$root/internal/software/tested.json}"
+	entry="$(jq -c --arg t "$type" --arg v "$version" --arg b "$build" \
+		'first(.[] | select(.type == $t and .version == $v and .build == $b)) // empty' "$list")"
+	if [ -z "$entry" ]; then
+		echo "$type $version build $build is not listed in $list" >&2
 		exit 1
 	fi
-	url="$(upstream_url "$type" "$version" "$build" "$sha")"
+	sha="$(jq -r '.sha256 // ""' <<<"$entry")"
+	url="$(jq -r '.url // ""' <<<"$entry")"
+	md5="$(jq -r '.md5 // ""' <<<"$entry")"
+	local digests=()
+	if [ -n "$url" ]; then
+		[ -z "$sha" ] || digests+=(--sha256 "$sha")
+		[ -z "$md5" ] || digests+=(--md5 "$md5")
+	else
+		url="$(upstream_url "$type" "$version" "$build" "$sha")"
+		digests=(--pin "$sha")
+	fi
 	mkdir -p "$dir"
 	# The container writes the tree as uid 10001.
 	chmod 777 "$dir"
@@ -45,7 +58,7 @@ prepare() {
 		-v "$dir:/out" \
 		--entrypoint /usr/local/bin/spawnery-software \
 		"$IMAGE" prepare --type "$type" --version "$version" --build "$build" \
-		--url "$url" --pin "$sha" --out /out/tree
+		--url "$url" "${digests[@]}" --out /out/tree
 }
 
 # The tree belongs to uid 10001, which the host user may not delete from;

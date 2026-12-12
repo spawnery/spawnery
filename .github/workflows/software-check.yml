@@ -1,0 +1,146 @@
+name: Software check
+
+# A new upstream build reaches servers through the depot without a release, so
+# this does not bump anything: it starts the newest build of every tested pair
+# and reports the one that does not start.
+on:
+  schedule:
+    # Mondays, after the nightly at 03:17, off the hour.
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: software-check
+  cancel-in-progress: false
+
+jobs:
+  pairs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.pairs.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: The tested pairs
+        id: pairs
+        run: |
+          echo "matrix=$(jq -c '{include: map({type, version})}' internal/software/tested.json)" >>"$GITHUB_OUTPUT"
+
+  check:
+    needs: pairs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.pairs.outputs.matrix) }}
+    env:
+      TYPE: ${{ matrix.type }}
+      VERSION: ${{ matrix.version }}
+      ISSUE_LABEL: upstream-build-fails
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            # The default ten lines end inside Gradle's eight-line "Try:" block,
+            # before the failing test's name.
+            log-lines = 40
+
+      # Nix does not retry an HTTP 416 from cache.nixos.org; a fresh invocation
+      # fetches the path again from its start.
+      - name: Fetch the dev shell
+        run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
+
+      # The operator's own resolution, so Fill's STABLE/BETA choice, Purpur's
+      # SUCCESS and Canvas's stable channel are decided in one place.
+      - name: Resolve the newest build
+        id: latest
+        run: |
+          set -euo pipefail
+          list="$RUNNER_TEMP/latest.json"
+          nix develop -c go run ./hack/software-latest "$TYPE" "$VERSION" >"$list"
+          cat "$list"
+          {
+            echo "list=$list"
+            echo "build=$(jq -r '.[0].build' "$list")"
+          } >>"$GITHUB_OUTPUT"
+
+      # One log for all targets: a failing target is the last thing in it.
+      # Canvas has no generic agent test; its phases need its own image.
+      - name: Start the build and run the agent against it
+        id: test
+        env:
+          SOFTWARE_LIST: ${{ steps.latest.outputs.list }}
+          GENERIC_PAIR: ${{ matrix.type }} ${{ matrix.version }} ${{ steps.latest.outputs.build }}
+        run: |
+          set -euo pipefail
+          case "$TYPE" in
+            velocity) targets=(proxy-image-test) ;;
+            canvas) targets=(server-image-test) ;;
+            *) targets=(server-image-test generic-agent-test) ;;
+          esac
+          for target in "${targets[@]}"; do
+            echo "$target" >"$RUNNER_TEMP/target"
+            nix develop -c make "$target" 2>&1 | tee -a "$RUNNER_TEMP/check.log"
+          done
+
+      # The app token serves only the issue; the job's own token stays read-only.
+      - name: App token
+        id: token
+        if: ${{ !cancelled() && steps.test.outcome == 'failure' }}
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.PIN_BOT_APP_ID }}
+          private-key: ${{ secrets.PIN_BOT_PRIVATE_KEY }}
+
+      # One issue per build: a second week on the same build comments on it.
+      - name: Open or update the issue
+        if: ${{ !cancelled() && steps.test.outcome == 'failure' }}
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BUILD: ${{ steps.latest.outputs.build }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title="Upstream build fails: $TYPE $VERSION $BUILD"
+          pinned="$(jq -r --arg t "$TYPE" --arg v "$VERSION" '.[] | select(.type == $t and .version == $v) | .build' internal/software/tested.json)"
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "The weekly check ([run]($RUN_URL)) found that the newest build of $TYPE $VERSION does not pass \`make $(cat "$RUNNER_TEMP/target")\`."
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Newest build | $BUILD |"
+            echo "| Build CI tests | $pinned |"
+            echo
+            echo "Nothing was changed: servers asking for \`latest\` get this build until upstream replaces it. Closing this issue says the cause is fixed."
+            echo
+            echo "Last 100 lines of the output:"
+            echo
+            echo '````'
+            tail -n 100 "$RUNNER_TEMP/check.log" | cut -c1-400
+            echo '````'
+          } >"$body"
+
+          # gh issue create refuses a label that does not exist yet.
+          gh label create "$ISSUE_LABEL" --repo "$GITHUB_REPOSITORY" \
+            --color b60205 \
+            --description "The newest upstream build of a tested pair fails the generic image tests." \
+            2>/dev/null || true
+
+          existing="$(gh issue list --repo "$GITHUB_REPOSITORY" \
+            --label "$ISSUE_LABEL" --state open --limit 200 --json number,title |
+            jq -r --arg t "$title" 'map(select(.title == $t)) | .[0].number // empty')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "$title" --label "$ISSUE_LABEL" --body-file "$body"
+          fi

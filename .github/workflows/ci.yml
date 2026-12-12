@@ -151,6 +151,24 @@ jobs:
           nix build .#canvas-image --no-link
           nix build .#velocity-image --no-link
 
+      # The generic images carry no server software: each pinned build in
+      # internal/software/tested.json is prepared as the depot holds it and
+      # started from a read-only mount with no network.
+      - name: Start every pinned build in the generic images
+        if: steps.changed.outputs.build == 'true'
+        run: nix develop -c make server-image-test proxy-image-test
+
+      # Both Purpur lines: 1.21.x and 26.x differ in what the agent plugin
+      # hooks into. The Velocity build is the pinned one.
+      - name: The agent against the generic images
+        if: steps.changed.outputs.build == 'true'
+        run: |
+          set -euo pipefail
+          jq -r '.[] | select(.type == "purpur") | "\(.type) \(.version) \(.build)"' internal/software/tested.json |
+            while read -r pair; do
+              nix develop -c make generic-agent-test GENERIC_PAIR="$pair"
+            done
+
   deps:
     runs-on: ubuntu-latest
     timeout-minutes: 20

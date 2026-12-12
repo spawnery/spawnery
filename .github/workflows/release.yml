@@ -75,24 +75,28 @@ jobs:
           fi
           tag="${GITHUB_REF_NAME#v}"
           echo "tag                       ${GITHUB_REF_NAME} (${tag})"
-          echo "flake.nix imageVersion    ${agent}   (purpur, canvas, velocity)"
+          echo "flake.nix imageVersion    ${agent}   (purpur, canvas, velocity, server, proxy)"
           echo "flake.nix operatorVersion ${operator}   (operator)"
           echo "Chart.yaml version        ${chart}   (chart)"
           echo "what this tag publishes:"
           purpur_tag="$(nix eval --raw .#purpur-image.imageTag)"
           canvas_tag="$(nix eval --raw .#canvas-image.imageTag)"
           velocity_tag="$(nix eval --raw .#velocity-image.imageTag)"
+          server_tag="$(nix eval --raw .#server-image.imageTag)"
+          proxy_tag="$(nix eval --raw .#proxy-image.imageTag)"
           operator_tag="$(nix eval --raw .#operator-image.imageTag)"
           echo "  purpur    ${purpur_tag}"
           echo "  canvas    ${canvas_tag}"
           echo "  velocity  ${velocity_tag}"
+          echo "  server    ${server_tag}"
+          echo "  proxy     ${proxy_tag}"
           echo "  operator  ${operator_tag}"
           echo "  worldsync $(nix eval --raw .#worldsync-image.imageTag)"
           echo "  depot     $(nix eval --raw .#depot-image.imageTag)"
           echo "  chart     ${chart}"
-          for pair in "purpur:${purpur_tag}" "canvas:${canvas_tag}" "velocity:${velocity_tag}"; do
+          for pair in "purpur:${purpur_tag}" "canvas:${canvas_tag}" "velocity:${velocity_tag}" "server:${server_tag}" "proxy:${proxy_tag}"; do
             case "${pair#*:}" in
-              *-"${agent}") ;;
+              *-"${agent}" | "${agent}") ;;
               *)
                 echo >&2
                 echo "the ${pair%%:*} image is tagged ${pair#*:}, which does not end in the" >&2
@@ -179,7 +183,7 @@ jobs:
           fi
           published=0
           operator_published=false
-          for image in purpur-image canvas-image velocity-image worldsync-image depot-image operator-image; do
+          for image in purpur-image canvas-image velocity-image server-image proxy-image worldsync-image depot-image operator-image; do
             status=0
             nix develop -c env DRY_RUN="$dry_run" WRITE_DIGEST=1 \
               ./hack/publish.sh "$image" || status=$?

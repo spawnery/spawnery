@@ -8,6 +8,7 @@
 # Usage: IMAGE=<server or proxy image> hack/generic-image-test.sh server|proxy
 # The proxy test prepares in PREPARE_IMAGE, the server image: that is where
 # the Job runs. ONLY="purpur 26.3" (an ERE over "type version") narrows the run.
+# SOFTWARE_LIST=<file> tests the builds of that list instead (hack/software-tree.sh).
 set -euo pipefail
 
 KIND="${1:?usage: hack/generic-image-test.sh server|proxy}"
@@ -67,7 +68,7 @@ check_no_download() {
 	fi
 }
 
-tested="$root/internal/software/tested.json"
+tested="${SOFTWARE_LIST:-$root/internal/software/tested.json}"
 count=0
 while IFS=$'\t' read -r type version build; do
 	if ! grep -qE "$ONLY" <<<"$type $version"; then
@@ -168,7 +169,7 @@ while IFS=$'\t' read -r type version build; do
 done < <(jq -r ".[] | select($select) | [.type, .version, .build] | @tsv" "$tested")
 
 if [ "$count" -eq 0 ]; then
-	echo "no pinned build matches ONLY=$ONLY" >&2
+	echo "no build in $tested matches ONLY=$ONLY" >&2
 	exit 1
 fi
 echo "generic-image-test ($KIND): ok"

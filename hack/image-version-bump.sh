@@ -3,7 +3,7 @@
 # tags and spawnery-api coordinates in the files hack/image-tag-pins-agree.sh
 # checks along with it, plus the e2e manifests that hack/e2e-{ondemand,worldsync}.sh
 # check themselves (the lint cannot: they pin a Velocity tag that must not
-# exist). pin-bump.yml runs it after a Paper, Purpur or Canvas pin moved.
+# exist). Run it by hand after a Paper, Purpur or Canvas pin moved.
 #
 # An imageVersion no v* tag names yet already belongs to the coming release
 # and stays. Otherwise it joins a release another bump has already numbered

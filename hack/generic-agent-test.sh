@@ -6,6 +6,8 @@
 # Usage: IMAGE=<generic server image> VELOCITY_IMAGE=<generic proxy image> \
 #   GENERIC_PAIR="purpur 1.21.11 2568" STUBOP=... VOICEPROBE=... LPSTANDIN=... \
 #   hack/generic-agent-test.sh
+# With SOFTWARE_LIST=<file> the server build is taken from that list
+# (hack/software-tree.sh); the Velocity build stays the pinned one.
 set -euo pipefail
 
 CONTAINER="${CONTAINER:-docker}"
@@ -42,7 +44,7 @@ trap cleanup EXIT INT TERM
 echo "preparing $type $version build $build..."
 software_tree prepare "$type" "$version" "$build" "$WORK/server"
 echo "preparing velocity $velocity_version build $velocity_build..."
-software_tree prepare velocity "$velocity_version" "$velocity_build" "$WORK/velocity"
+SOFTWARE_LIST='' software_tree prepare velocity "$velocity_version" "$velocity_build" "$WORK/velocity"
 
 CONTAINER="$CONTAINER" IMAGE="$IMAGE" VELOCITY_IMAGE="$VELOCITY_IMAGE" \
 	SOFTWARE_DIR="$WORK/server/tree" VELOCITY_SOFTWARE_DIR="$WORK/velocity/tree" \
