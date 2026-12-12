@@ -222,7 +222,7 @@ func TestMatchesSeatAndDoor(t *testing.T) {
 	waitOpen(t, caller, m)
 	if log, err := serverLog(t, m.GetServer()); err != nil || !strings.Contains(log,
 		"a login without a seat is refused") {
-		t.Fatalf("%s, which runs %s, never said it refuses a login without a seat (log: %v), "+
+		t.Fatalf("%s, which runs %s, never said it refuses a login without a seat (read error: %v), "+
 			"so nothing here would tell a seat from an open door", m.GetServer(), m.GetName(), err)
 	}
 
@@ -284,6 +284,16 @@ func TestMatchesSeatAndDoor(t *testing.T) {
 		}
 		return strings.Contains(log, left), "not logged"
 	})
+	listed := matchByID(networkPicture(t, caller), m.GetId())
+	if looked := time.Since(quit); looked >= matchesRejoin {
+		t.Fatalf("the first look at %s after %s's onLeave came %s after the client went, past "+
+			"skyduel's rejoinSeconds of %s, so it cannot show the seat outliving the quit",
+			m.GetName(), username, looked.Round(100*time.Millisecond), matchesRejoin)
+	}
+	if listed == nil || !slices.Contains(listed.GetPlayers(), uuid) {
+		t.Fatalf("%s no longer lists %s right after onLeave (listed: %v): a seat outlives a quit "+
+			"by the game's rejoinSeconds of %s", m.GetName(), username, listed, matchesRejoin)
+	}
 	eventually(t, matchesRejoin+30*time.Second, m.GetName()+" to stop listing "+username, func() (bool, string) {
 		listed := matchByID(networkPicture(t, caller), m.GetId())
 		if listed == nil {
@@ -505,11 +515,10 @@ func serverLog(t *testing.T, server string) (string, error) {
 	return readPodLog(testNamespace, srv.Status.PodName, &corev1.PodLogOptions{Container: podspec.ContainerName})
 }
 
-// doorRefusals are the lines in which a server's door turned username away.
 func doorRefusals(t *testing.T, server, username string) []string {
 	t.Helper()
 	log, _ := serverLog(t, server)
-	return linesContaining(log, "refused '"+username+"'")
+	return linesContaining(log, "refused '"+username+"': no seat in a match")
 }
 
 func deleteServerPod(t *testing.T, server string) {
