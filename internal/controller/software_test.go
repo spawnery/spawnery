@@ -102,15 +102,23 @@ type fakeDepot struct {
 	manifests map[string]depot.Manifest
 	err       error
 	calls     map[string]int
+	// slow runs inside every read, as a depot that answers late would.
+	slow func(ctx context.Context)
 }
 
-func (d *fakeDepot) Manifest(_ context.Context, key string) (depot.Manifest, bool, error) {
+func (d *fakeDepot) Manifest(ctx context.Context, key string) (depot.Manifest, bool, error) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	if d.calls == nil {
 		d.calls = map[string]int{}
 	}
 	d.calls[key]++
+	slow := d.slow
+	d.mu.Unlock()
+	if slow != nil {
+		slow(ctx)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.err != nil {
 		return depot.Manifest{}, false, d.err
 	}
@@ -896,6 +904,51 @@ func TestADepotThatCannotBeReadKeepsAReadyGroupReady(t *testing.T) {
 	sf.reconcileNamed(t, "lobby")
 	if n := sf.depot.callsFor(key); n != 2 {
 		t.Errorf("depot reads of %s = %d once the error window passed, want 2", key, n)
+	}
+}
+
+// The error window starts when the failed read returns, or a read that takes
+// as long as the window would never be believed.
+func TestASlowFailingDepotIsNotAskedAgainInsideTheWindow(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	sf.resolved(t)
+	key := purpur2661.Key()
+
+	sf.depot.fail(errors.New("context deadline exceeded"))
+	// The depot client's own timeout in cmd/spawnery-operator.
+	sf.depot.slow = func(context.Context) { sf.clock.Advance(10 * time.Second) }
+	sf.clock.Advance(depotRecheck)
+	sf.reconcileNamed(t, "lobby")
+	if n := sf.depot.callsFor(key); n != 1 {
+		t.Fatalf("depot reads of %s = %d in one pass, want 1", key, n)
+	}
+
+	sf.clock.Advance(preparingRequeue / 2)
+	sf.reconcileNamed(t, "lobby")
+	if n := sf.depot.callsFor(key); n != 1 {
+		t.Errorf("depot reads of %s = %d inside the error window after a slow failure, want still 1", key, n)
+	}
+}
+
+func TestADepotReadIsCutOffAtItsOwnTimeout(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	var left time.Duration
+	cancelled := false
+	sf.depot.slow = func(ctx context.Context) {
+		if deadline, ok := ctx.Deadline(); ok {
+			left = time.Until(deadline)
+		}
+		select {
+		case <-ctx.Done():
+			cancelled = true
+		case <-time.After(3 * depotReadTimeout):
+		}
+	}
+
+	_, _, _ = sf.resolver.manifest(sf.ctx, purpur2661.Key())
+
+	if !cancelled || left <= 0 || left > depotReadTimeout {
+		t.Errorf("the read had %s left and was cancelled = %v, want it cut off within %s", left, cancelled, depotReadTimeout)
 	}
 }
 

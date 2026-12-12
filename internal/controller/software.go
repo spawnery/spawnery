@@ -53,6 +53,10 @@ const (
 	// A build found in the depot is believed this long, which spares the depot
 	// a GET per group on every 5 s resync.
 	depotRecheck = 30 * time.Second
+	// A manifest is a small JSON GET inside the cluster; the worker waits on
+	// it, so a depot that does not answer must cost little. A failed read is
+	// believed for preparingRequeue, which must not be shorter than this.
+	depotReadTimeout = 2 * time.Second
 )
 
 type DepotReader interface {
@@ -300,13 +304,18 @@ func (s *SoftwareResolver) manifest(ctx context.Context, key string) (depot.Mani
 	case ok && cached.err == nil && now.Sub(cached.at) < depotRecheck:
 		return cached.m, true, nil
 	}
-	m, found, err := s.Depot.Manifest(ctx, key)
+	readCtx, cancel := context.WithTimeout(ctx, depotReadTimeout)
+	defer cancel()
+	m, found, err := s.Depot.Manifest(readCtx, key)
+	// Stamped when the read returns: a read that took the whole window would
+	// otherwise be stale before it is stored.
+	answered := s.Clock()
 	s.mu.Lock()
 	if s.depotReads == nil {
 		s.depotReads = map[string]depotResult{}
 	}
 	if found || err != nil {
-		s.depotReads[key] = depotResult{m: m, err: err, at: now}
+		s.depotReads[key] = depotResult{m: m, err: err, at: answered}
 	} else {
 		delete(s.depotReads, key)
 	}
