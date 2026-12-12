@@ -435,8 +435,8 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 					"a ScaleBoost pins the group to %d server(s); %s %s for %d more",
 					boosts.Pin.Replicas, spare, asks, decision.Wanted)
 			case decision.ColdStartBlocked:
-				// Wanted and Create are both 0 here, so the shortfall message would say
-				// nothing is needed.
+				// Ahead of the shortfall: Wanted can be 0 here, or only the places the
+				// changeover asks for, which the shortfall message would call demand.
 				limited.Message = fmt.Sprintf(
 					"changeover cannot begin: the group is already at maxReplicas %d; raise it by at least 1 to start the new generation",
 					group.Spec.Scaling.MaxReplicas)

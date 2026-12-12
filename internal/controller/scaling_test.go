@@ -2071,7 +2071,7 @@ func TestAnUnreportedMatchHostIsCreditedItsPlaces(t *testing.T) {
 func TestADroppedHostBackInStartingHasNoFreePlace(t *testing.T) {
 	lost := host("a", 0)
 	lost.Phase, lost.Registered, lost.ReadinessLosses, lost.Stale = phase.Starting, false, 1, true
-	if got := provisionalPlaces(matchInputs(), lost); got != 0 {
+	if got := provisionalPlaces(lost, 2); got != 0 {
 		t.Errorf("provisionalPlaces = %d, want 0: the proxies dropped a and its count is stale", got)
 	}
 	if got := DecideSize(matchInputs(lost)); got.Create != 1 {
@@ -2200,6 +2200,70 @@ func TestPlacesOnAnOutdatedHostDoNotReplaceAnIdleCurrentOne(t *testing.T) {
 	if got := DecideSize(in); len(got.Delete) != 0 {
 		t.Errorf("Delete = %v, want none: without idle, the only free place is on old, "+
 			"where no match starts", got.Delete)
+	}
+}
+
+func outdatedHost(v ServerView) ServerView {
+	v.PodHash = "old"
+	return v
+}
+
+func TestAMatchGroupAtItsCeilingFreesRoomForItsChangeover(t *testing.T) {
+	in := matchInputs(outdatedHost(idleHost("a", time.Hour)), outdatedHost(host("b", 1)), outdatedHost(host("c", 2)))
+	in.MaxReplicas, in.PodHash, in.MaxUnavailable = 3, "new", 1
+
+	if got := DecideSize(in); !slices.Equal(got.Delete, []string{"a"}) {
+		t.Errorf("decision = %+v, want a deleted: only the changeover asks for places, "+
+			"and the cold start needs the room", got)
+	}
+
+	in.Views = in.Views[1:]
+	if got := DecideSize(in); got.Create != 1 {
+		t.Errorf("Create = %d with a gone, want 1: the cold start", got.Create)
+	}
+}
+
+func TestAMatchGroupAtItsCeilingRetiresWhileItsCurrentHostIsFull(t *testing.T) {
+	full := host("c", 2)
+	full.PodHash = "new"
+	in := matchInputs(outdatedHost(host("b", 1)), full, outdatedHost(host("d", 1)))
+	in.MaxReplicas, in.PodHash, in.MaxUnavailable = 3, "new", 1
+
+	if got := DecideSize(in); !slices.Equal(got.Retire, []string{"b"}) {
+		t.Errorf("decision = %+v, want b retired: b and d still take matches, so only the "+
+			"changeover asks for c's missing places", got)
+	}
+
+	in.Views[0].Retire = true
+	if got := DecideSize(in); got.Create != 1 {
+		t.Errorf("Create = %d once b is retiring, want 1", got.Create)
+	}
+}
+
+func TestAWaitingMatchGroupDoesNotBeginThroughItsPlaces(t *testing.T) {
+	in := matchInputs(outdatedHost(host("a", 1)), outdatedHost(host("b", 1)))
+	in.PodHash, in.ChangeoverRefused = "new", true
+
+	got := DecideSize(in)
+	if got.Create != 0 || !got.ChangeoverWaiting {
+		t.Errorf("Create = %d, ChangeoverWaiting = %t; want 0 and true: a and b have room, "+
+			"and starts fall back to them while the group waits", got.Create, got.ChangeoverWaiting)
+	}
+
+	in.ChangeoverRefused = false
+	if got := DecideSize(in); got.Create != 1 || got.ChangeoverWaiting {
+		t.Errorf("Create = %d, ChangeoverWaiting = %t once admitted; want the cold start", got.Create, got.ChangeoverWaiting)
+	}
+}
+
+func TestAWaitingMatchGroupStillAnswersAShortageOfPlaces(t *testing.T) {
+	in := matchInputs(outdatedHost(host("a", 2)), outdatedHost(host("b", 2)))
+	in.PodHash, in.ChangeoverRefused = "new", true
+
+	got := DecideSize(in)
+	if got.Create != 1 || !got.ChangeoverWaiting || got.Limited || got.ColdStartBlocked {
+		t.Errorf("decision = %+v; want Create 1 while waiting, as for a shortage of slots: "+
+			"no place is free on any host", got)
 	}
 }
 
