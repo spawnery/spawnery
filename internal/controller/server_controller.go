@@ -977,9 +977,8 @@ func (r *ServerReconciler) applyDecision(
 	snap := r.Agents.Lookup(podUID(pod, podFound))
 	r.mirrorPlayerCount(srv, snap, group.Spec.MaxPlayers, group.Spec.PlayableSlots, now)
 	r.checkHeap(srv, snap)
-	if snap.ServerVersion != "" {
-		srv.Status.ServerVersion = snap.ServerVersion
-	}
+	// Before the PodUID write below, which it compares against.
+	mirrorServerVersion(srv, podUID(pod, podFound), snap)
 
 	// Written wherever the pod is seen; see ServerStatus.PodUID.
 	if podFound {
@@ -1052,6 +1051,17 @@ func (r *ServerReconciler) mirrorPlayerCount(
 	srv.Status.Slots = slots
 	srv.Status.PlayableSlots = playable
 	srv.Status.PlayersUpdatedAt = &now
+}
+
+// mirrorServerVersion keeps status.serverVersion with the pod that reported
+// it; podUID is empty when no pod was seen.
+func mirrorServerVersion(srv *spawneryv1alpha1.Server, podUID string, snap agent.Snapshot) {
+	if podUID != "" && podUID != srv.Status.PodUID {
+		srv.Status.ServerVersion = ""
+	}
+	if snap.ServerVersion != "" {
+		srv.Status.ServerVersion = snap.ServerVersion
+	}
 }
 
 // syncOccupiedLabel keeps the label the group's PodDisruptionBudget selects on

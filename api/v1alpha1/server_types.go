@@ -128,8 +128,11 @@ type ServerStatus struct {
 	Address string `json:"address,omitempty"`
 
 	// ServerVersion is the version string the server's agent reported, as the
-	// server software itself prints it. Kept when the operator restarts.
+	// server software itself prints it, cut to 256 bytes. Kept when the
+	// operator restarts; cleared when the server gets a new pod, until that
+	// pod's agent reports.
 	// +optional
+	// +kubebuilder:validation:MaxLength=256
 	ServerVersion string `json:"serverVersion,omitempty"`
 
 	// Players is the last reported player count, throttled to protect etcd.

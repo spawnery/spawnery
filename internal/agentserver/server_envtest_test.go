@@ -22,6 +22,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -339,6 +340,23 @@ func TestTheHellosServerVersionReachesTheRegistry(t *testing.T) {
 	})
 
 	waitFor(t, func() bool { return f.agents.Lookup(string(pod.UID)).ServerVersion == version })
+}
+
+func TestAnOversizedServerVersionIsCutBeforeTheRegistry(t *testing.T) {
+	f := newServerFixture(t)
+	pod := f.pod("lobby-abcd")
+	stream, closeConn := dialAgent(t, f.ctx, f.addr, f.ca, f.token(podspec.ServerServiceAccountName, []string{podspec.AgentTokenAudience}, pod))
+	defer closeConn()
+
+	long := strings.Repeat("v", 64*1024)
+	mustSend(t, stream, &agentpb.ServerMessage{
+		Message: &agentpb.ServerMessage_Hello{Hello: &agentpb.Hello{Version: "0.1.0", ServerVersion: long}},
+	})
+
+	waitFor(t, func() bool { return f.agents.Lookup(string(pod.UID)).ServerVersion != "" })
+	if got := len(f.agents.Lookup(string(pod.UID)).ServerVersion); got != agentserver.ServerVersionMaxLength {
+		t.Errorf("the registry holds a %d-byte version, want it cut to %d", got, agentserver.ServerVersionMaxLength)
+	}
 }
 
 func TestOperatorSendsIntervalAndDeadlineOnConnect(t *testing.T) {

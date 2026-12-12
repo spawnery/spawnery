@@ -1092,6 +1092,34 @@ func TestTheServerStatusCarriesTheReportedVersion(t *testing.T) {
 	}
 }
 
+// Reconcile writes status.podUID right after; the test does it by hand.
+func TestTheServerVersionGoesWithThePodThatReportedIt(t *testing.T) {
+	srv := &spawneryv1alpha1.Server{}
+	srv.Status.PodUID = "pod-a"
+	srv.Status.ServerVersion = "26.3-2661-86a804a (MC: 26.3)"
+
+	mirrorServerVersion(srv, "pod-a", agent.Snapshot{})
+	if got := srv.Status.ServerVersion; got != "26.3-2661-86a804a (MC: 26.3)" {
+		t.Errorf("status.serverVersion = %q for the same pod with nothing reported, want it kept", got)
+	}
+
+	mirrorServerVersion(srv, "pod-b", agent.Snapshot{Known: true})
+	srv.Status.PodUID = "pod-b"
+	if got := srv.Status.ServerVersion; got != "" {
+		t.Errorf("status.serverVersion = %q on a new pod that has said nothing, want the old pod's cleared", got)
+	}
+
+	mirrorServerVersion(srv, "pod-b", agent.Snapshot{Known: true, ServerVersion: "1.21.11-2568-f57bd86 (MC: 1.21.11)"})
+	if got := srv.Status.ServerVersion; got != "1.21.11-2568-f57bd86 (MC: 1.21.11)" {
+		t.Errorf("status.serverVersion = %q, want the new pod's", got)
+	}
+
+	mirrorServerVersion(srv, "", agent.Snapshot{})
+	if got := srv.Status.ServerVersion; got != "1.21.11-2568-f57bd86 (MC: 1.21.11)" {
+		t.Errorf("status.serverVersion = %q with no pod seen, want the last one kept", got)
+	}
+}
+
 func TestReadinessLossDeregistersImmediately(t *testing.T) {
 	f := newFixture(t)
 	bringUpReady(t, f, "lobby-x7k2")
