@@ -46,11 +46,16 @@ func readMatches(
 	if !group.HostsMatches() || matches == nil || podUID == "" || gone {
 		return matchFacts{}
 	}
-	serving := agents.ServingFor()
+	var serving time.Duration
+	inGrace := false
+	if agents != nil {
+		serving = agents.ServingFor()
+		inGrace = serving < phase.ReconnectGrace
+	}
 	f := matchFacts{
 		Live: int32(matches.OnPod(podUID)),
 		// The restart gate of agentserver's awaitingReports; the two must agree.
-		Unknown:       wasRegistered && !matches.Reported(podUID) && serving < phase.ReconnectGrace,
+		Unknown:       wasRegistered && !matches.Reported(podUID) && inGrace,
 		HeapExhausted: matches.HeapExhausted(podUID),
 	}
 	if f.holds() {
@@ -58,7 +63,7 @@ func readMatches(
 	}
 	if idle, ok := matches.IdleFor(podUID); ok {
 		f.IdleFor = idle
-	} else if wasRegistered && serving >= phase.ReconnectGrace {
+	} else if wasRegistered && agents != nil && !inGrace {
 		// Never reported: known matchless only since the grace ended.
 		f.IdleFor = serving - phase.ReconnectGrace
 	}

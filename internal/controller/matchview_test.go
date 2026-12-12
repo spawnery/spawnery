@@ -142,6 +142,19 @@ func TestReadMatchesCarriesTheRegistrysFacts(t *testing.T) {
 	}
 }
 
+func TestReadMatchesWithoutAnAgentRegistryKnowsNothingUnknown(t *testing.T) {
+	f := newMatchViewFixture()
+
+	if got := readMatches(f.matches, nil, f.group, "pod-1", true, false); got != (matchFacts{}) {
+		t.Errorf("readMatches = %+v without an agent registry, want nothing unknown and nothing held", got)
+	}
+
+	f.reportMatch("pod-1")
+	if got := readMatches(f.matches, nil, f.group, "pod-1", true, false); got.Live != 1 || got.Unknown {
+		t.Errorf("readMatches = %+v with one reported match and no agent registry, want Live 1", got)
+	}
+}
+
 func TestReadMatchesWithoutARegistryIsZero(t *testing.T) {
 	f := newMatchViewFixture()
 
