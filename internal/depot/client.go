@@ -179,7 +179,8 @@ func (c *Client) Retain(ctx context.Context, keys []string) error {
 	return nil
 }
 
-// Fetch empties dest once the manifest checks out; if a later step fails, dest stays empty.
+// Fetch empties dest once the manifest checks out. It then leaves dest
+// holding exactly the manifest's files, or, after any failure, nothing.
 func (c *Client) Fetch(ctx context.Context, key, treeDigest, dest string) error {
 	raw, ok, err := c.manifestBytes(ctx, key)
 	if err != nil {
@@ -205,10 +206,16 @@ func (c *Client) Fetch(ctx context.Context, key, treeDigest, dest string) error 
 	if err := m.validate(); err != nil {
 		return err
 	}
-
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}
+	if err := c.install(ctx, key, m, dest); err != nil {
+		return errors.Join(err, emptyDir(dest))
+	}
+	return nil
+}
+
+func (c *Client) install(ctx context.Context, key string, m Manifest, dest string) error {
 	// dest may be a mount point, so the tree is staged inside it rather than renamed onto it.
 	if err := emptyDir(dest); err != nil {
 		return err
@@ -227,10 +234,10 @@ func (c *Client) Fetch(ctx context.Context, key, treeDigest, dest string) error 
 	}
 	for _, de := range des {
 		if err := os.Rename(filepath.Join(work, de.Name()), filepath.Join(dest, de.Name())); err != nil {
-			return errors.Join(err, emptyDir(dest))
+			return err
 		}
 	}
-	return os.WriteFile(filepath.Join(dest, ManifestName), raw, 0o644)
+	return nil
 }
 
 func (c *Client) receiveTree(ctx context.Context, key string, m Manifest, dir string) error {

@@ -17,6 +17,7 @@ limitations under the License.
 package depot
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,8 @@ import (
 	"strings"
 
 	authnv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/spawnery/spawnery/internal/grpcauth"
@@ -37,14 +40,30 @@ const (
 	treeName = "tree.tar"
 
 	maxRetainBody = 1 << 20
+
+	DefaultMaxUploadBytes = 2 << 30
+
+	ComponentLabel        = "app.kubernetes.io/component"
+	PrepareComponent      = "prepare"
+	SoftwareKeyAnnotation = "spawnery.cloud/software-key"
 )
+
+// PodGetter reports a missing pod as a NotFound error.
+type PodGetter interface {
+	Pod(ctx context.Context, namespace, name string) (*corev1.Pod, error)
+}
 
 type Server struct {
 	Store     *Store
 	Reviews   grpcauth.TokenReviewer
+	Pods      PodGetter
 	Namespace string
 	Audience  string
+	// MaxUploadBytes caps a PUT body; 0 means DefaultMaxUploadBytes.
+	MaxUploadBytes int64
 }
+
+type caller struct{ podName, podUID string }
 
 type retainRequest struct {
 	Keys []string `json:"keys"`
@@ -114,11 +133,28 @@ func (s *Server) found(w http.ResponseWriter, ok bool, err error) bool {
 }
 
 func (s *Server) put(w http.ResponseWriter, r *http.Request, key string) {
-	if !s.authorize(w, r, PrepareServiceAccount) {
+	c, ok := s.authorize(w, r, PrepareServiceAccount)
+	if !ok {
 		return
 	}
-	m, err := s.Store.Put(key, r.Body)
+	if _, err := parseKey(key); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if code, err := s.checkWriter(r.Context(), c, key); err != nil {
+		http.Error(w, err.Error(), code)
+		return
+	}
+	limit := s.MaxUploadBytes
+	if limit <= 0 {
+		limit = DefaultMaxUploadBytes
+	}
+	m, err := s.Store.Put(key, http.MaxBytesReader(w, r.Body, limit))
+	var tooLarge *http.MaxBytesError
 	switch {
+	case errors.As(err, &tooLarge):
+		http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+		return
 	case errors.Is(err, ErrInvalidKey), errors.Is(err, ErrInvalidTree):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -140,7 +176,7 @@ func (s *Server) retain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !s.authorize(w, r, OperatorServiceAccount) {
+	if _, ok := s.authorize(w, r, OperatorServiceAccount); !ok {
 		return
 	}
 	var req retainRequest
@@ -159,45 +195,70 @@ func (s *Server) retain(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) authorize(w http.ResponseWriter, r *http.Request, account string) bool {
-	code, err := s.review(r, account)
+func (s *Server) authorize(w http.ResponseWriter, r *http.Request, account string) (caller, bool) {
+	c, code, err := s.review(r, account)
 	if err == nil {
-		return true
+		return c, true
 	}
 	if code == http.StatusUnauthorized {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 	}
 	http.Error(w, err.Error(), code)
-	return false
+	return caller{}, false
+}
+
+// checkWriter binds a write to the one build the operator made the writer's pod for.
+func (s *Server) checkWriter(ctx context.Context, c caller, key string) (int, error) {
+	if s.Pods == nil {
+		return http.StatusInternalServerError, errors.New("depot has no pod lookup")
+	}
+	pod, err := s.Pods.Pod(ctx, s.Namespace, c.podName)
+	if apierrors.IsNotFound(err) || (err == nil && pod == nil) {
+		return http.StatusForbidden, fmt.Errorf("pod %s/%s does not exist", s.Namespace, c.podName)
+	}
+	if err != nil {
+		return http.StatusServiceUnavailable, fmt.Errorf("look up pod %s/%s: %w", s.Namespace, c.podName, err)
+	}
+	if string(pod.UID) != c.podUID {
+		return http.StatusForbidden, fmt.Errorf("pod %s/%s is not the pod the token was issued to", s.Namespace, c.podName)
+	}
+	if pod.Labels[ComponentLabel] != PrepareComponent {
+		return http.StatusForbidden, fmt.Errorf("pod %s/%s is not a preparation pod", s.Namespace, c.podName)
+	}
+	if got := pod.Annotations[SoftwareKeyAnnotation]; got != key {
+		return http.StatusForbidden, fmt.Errorf("pod %s/%s prepares %q, not %q", s.Namespace, c.podName, got, key)
+	}
+	return 0, nil
 }
 
 // review follows grpcauth.Authenticator.reviewToken, then insists on one
 // ServiceAccount in the depot's own namespace.
-func (s *Server) review(r *http.Request, account string) (int, error) {
+func (s *Server) review(r *http.Request, account string) (caller, int, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || token == "" {
-		return http.StatusUnauthorized, errors.New("no bearer token")
+		return caller{}, http.StatusUnauthorized, errors.New("no bearer token")
 	}
 	review, err := s.Reviews.Create(r.Context(), &authnv1.TokenReview{
 		Spec: authnv1.TokenReviewSpec{Token: token, Audiences: []string{s.Audience}},
 	}, metav1.CreateOptions{})
 	if err != nil {
-		return http.StatusServiceUnavailable, fmt.Errorf("token review unavailable: %w", err)
+		return caller{}, http.StatusServiceUnavailable, fmt.Errorf("token review unavailable: %w", err)
 	}
 	if !review.Status.Authenticated {
-		return http.StatusUnauthorized, errors.New("token not authenticated")
+		return caller{}, http.StatusUnauthorized, errors.New("token not authenticated")
 	}
 	if !slices.Contains(review.Status.Audiences, s.Audience) {
-		return http.StatusUnauthorized, fmt.Errorf("token not authenticated for audience %q", s.Audience)
+		return caller{}, http.StatusUnauthorized, fmt.Errorf("token not authenticated for audience %q", s.Audience)
 	}
 	user := review.Status.User
 	if want := "system:serviceaccount:" + s.Namespace + ":" + account; user.Username != want {
-		return http.StatusForbidden, fmt.Errorf("%q may not do this, %q may", user.Username, want)
+		return caller{}, http.StatusForbidden, fmt.Errorf("%q may not do this, %q may", user.Username, want)
 	}
-	if firstExtra(user.Extra, claimPodName) == "" || firstExtra(user.Extra, claimPodUID) == "" {
-		return http.StatusForbidden, errors.New("token is not bound to a pod")
+	c := caller{podName: firstExtra(user.Extra, claimPodName), podUID: firstExtra(user.Extra, claimPodUID)}
+	if c.podName == "" || c.podUID == "" {
+		return caller{}, http.StatusForbidden, errors.New("token is not bound to a pod")
 	}
-	return 0, nil
+	return c, 0, nil
 }
 
 func firstExtra(extra map[string]authnv1.ExtraValue, key string) string {

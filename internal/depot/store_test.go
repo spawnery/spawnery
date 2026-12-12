@@ -456,3 +456,81 @@ func TestGarbageKeepsWhatWasRetainedWithinTheGrace(t *testing.T) {
 		}
 	})
 }
+
+func TestPutRefusesMoreFilesThanTheCap(t *testing.T) {
+	files := map[string]string{"a.jar": "a", "b.jar": "b", "c.jar": "c"}
+	s, _ := newStore(t)
+	s.MaxFiles = 2
+	_, err := s.Put(testKey, bytes.NewReader(buildTar(t, testKey, files)))
+	if !errors.Is(err, ErrInvalidTree) || !strings.Contains(err.Error(), "more than 2 files") {
+		t.Fatalf("Put of 3 files under a cap of 2: err = %v, want a refusal for the count", err)
+	}
+	assertNothingVisible(t, s, testKey)
+	s.MaxFiles = 3
+	if _, err := s.Put(testKey, bytes.NewReader(buildTar(t, testKey, files))); err != nil {
+		t.Errorf("Put of 3 files under a cap of 3: %v", err)
+	}
+}
+
+func TestInitClearsWhatAKilledDepotLeftInTmp(t *testing.T) {
+	s, _ := newStore(t)
+	if _, err := s.Put(testKey, bytes.NewReader(buildTar(t, testKey, sampleFiles))); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"put-123/tree/libraries", "gc-456/build"} {
+		if err := os.MkdirAll(filepath.Join(s.Root, ".tmp", d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if des, err := os.ReadDir(filepath.Join(s.Root, ".tmp")); err != nil || len(des) != 0 {
+		t.Errorf(".tmp holds %d entries (err %v) after Init, want none", len(des), err)
+	}
+	if _, ok, err := s.Manifest(testKey); err != nil || !ok {
+		t.Errorf("Init lost a published build: found %v, err %v", ok, err)
+	}
+	fresh := &Store{Root: filepath.Join(t.TempDir(), "new")}
+	if err := fresh.Init(); err != nil {
+		t.Errorf("Init on an empty volume: %v", err)
+	}
+}
+
+func TestConcurrentPutsOfOneKeyLeaveOneTree(t *testing.T) {
+	s, _ := newStore(t)
+	b := buildTar(t, testKey, sampleFiles)
+	const n = 8
+	errs := make(chan error, n)
+	start := make(chan struct{})
+	for range n {
+		go func() {
+			<-start
+			_, err := s.Put(testKey, bytes.NewReader(b))
+			errs <- err
+		}()
+	}
+	close(start)
+	won := 0
+	for range n {
+		switch err := <-errs; {
+		case err == nil:
+			won++
+		case !errors.Is(err, ErrExists):
+			t.Errorf("a losing Put: %v, want ErrExists", err)
+		}
+	}
+	if won != 1 {
+		t.Errorf("%d Puts succeeded, want exactly 1", won)
+	}
+	var buf bytes.Buffer
+	if err := s.WriteTree(testKey, &buf); err != nil {
+		t.Fatalf("WriteTree after the race: %v", err)
+	}
+	if des, err := os.ReadDir(filepath.Join(s.Root, ".tmp")); err != nil || len(des) != 0 {
+		t.Errorf(".tmp holds %d entries (err %v) after the race", len(des), err)
+	}
+	if got := listTree(t, filepath.Join(s.Root, "builds", "paper", "1.21.4", "232", "tree")); len(got) != len(sampleFiles) {
+		t.Errorf("the tree holds %v, want the %d sample files", got, len(sampleFiles))
+	}
+}

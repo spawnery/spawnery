@@ -39,16 +39,36 @@ const (
 	treeDir      = "tree"
 	retainedName = "retained"
 
-	// A paperclip tree lists a few hundred files; this is far above any real manifest.
+	// A paperclip tree lists a few hundred files; these are far above any real build.
 	maxManifestSize = 16 << 20
+	DefaultMaxFiles = 20000
 )
 
 type Store struct {
 	Root  string
 	Clock func() time.Time
+	// MaxFiles caps the files one upload may carry; 0 means DefaultMaxFiles.
+	MaxFiles int
 
 	// Reads take no lock: a build appears and vanishes by one rename.
 	mu sync.Mutex
+}
+
+// Init must run before the store serves: no Put or collection is in flight
+// then, so whatever .tmp holds was left by a depot that was killed.
+func (s *Store) Init() error {
+	tmp := filepath.Join(s.Root, tmpDir)
+	if err := os.RemoveAll(tmp); err != nil {
+		return err
+	}
+	return os.MkdirAll(tmp, 0o755)
+}
+
+func (s *Store) maxFiles() int {
+	if s.MaxFiles <= 0 {
+		return DefaultMaxFiles
+	}
+	return s.MaxFiles
 }
 
 func (s *Store) now() time.Time {
@@ -96,7 +116,7 @@ func (s *Store) Put(key string, tarStream io.Reader) (Manifest, error) {
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 
-	m, err := receivePut(tarStream, filepath.Join(work, treeDir))
+	m, err := receivePut(tarStream, filepath.Join(work, treeDir), s.maxFiles())
 	if err != nil {
 		return Manifest{}, err
 	}
@@ -132,7 +152,7 @@ func (s *Store) Put(key string, tarStream io.Reader) (Manifest, error) {
 	return m, nil
 }
 
-func receivePut(r io.Reader, tree string) (Manifest, error) {
+func receivePut(r io.Reader, tree string, maxFiles int) (Manifest, error) {
 	if err := os.Mkdir(tree, 0o755); err != nil {
 		return Manifest{}, err
 	}
@@ -158,9 +178,12 @@ func receivePut(r io.Reader, tree string) (Manifest, error) {
 				return Manifest{}, fmt.Errorf("%w: %s is %d bytes", ErrInvalidTree, ManifestName, h.Size)
 			}
 			if raw, err = io.ReadAll(tr); err != nil {
-				return Manifest{}, fmt.Errorf("%w: %v", ErrInvalidTree, err)
+				return Manifest{}, fmt.Errorf("%w: %w", ErrInvalidTree, err)
 			}
 			continue
+		}
+		if len(got) >= maxFiles {
+			return Manifest{}, fmt.Errorf("%w: more than %d files", ErrInvalidTree, maxFiles)
 		}
 		if _, dup := got[name]; dup {
 			return Manifest{}, fmt.Errorf("%w: %s twice", ErrInvalidTree, name)
@@ -204,7 +227,7 @@ func nextEntry(tr *tar.Reader) (*tar.Header, string, error) {
 		return nil, "", io.EOF
 	}
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: %v", ErrInvalidTree, err)
+		return nil, "", fmt.Errorf("%w: %w", ErrInvalidTree, err)
 	}
 	name := h.Name
 	switch h.Typeflag {

@@ -29,7 +29,11 @@ import (
 	"testing"
 
 	authnv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 const testNamespace = "spawnery-system"
@@ -37,7 +41,8 @@ const testNamespace = "spawnery-system"
 type token struct {
 	username  string
 	audiences []string
-	podBound  bool
+	podName   string
+	podUID    string
 }
 
 type fakeReviewer struct {
@@ -53,30 +58,76 @@ func (f *fakeReviewer) Create(_ context.Context, tr *authnv1.TokenReview, _ meta
 	if !ok {
 		return &authnv1.TokenReview{Status: authnv1.TokenReviewStatus{Error: "invalid bearer token"}}, nil
 	}
-	user := authnv1.UserInfo{Username: tok.username}
-	if tok.podBound {
-		user.Extra = map[string]authnv1.ExtraValue{
-			"authentication.kubernetes.io/pod-name": {"some-pod"},
-			"authentication.kubernetes.io/pod-uid":  {"0f6c2b8e-1d2a-4c5e-9b7a-3e4f5a6b7c8d"},
-		}
+	user := authnv1.UserInfo{Username: tok.username, Extra: map[string]authnv1.ExtraValue{}}
+	if tok.podName != "" {
+		user.Extra["authentication.kubernetes.io/pod-name"] = authnv1.ExtraValue{tok.podName}
+	}
+	if tok.podUID != "" {
+		user.Extra["authentication.kubernetes.io/pod-uid"] = authnv1.ExtraValue{tok.podUID}
 	}
 	return &authnv1.TokenReview{Status: authnv1.TokenReviewStatus{
 		Authenticated: true, User: user, Audiences: tok.audiences,
 	}}, nil
 }
 
+type fakePods struct {
+	pods map[string]*corev1.Pod
+	fail bool
+}
+
+func (f *fakePods) Pod(_ context.Context, namespace, name string) (*corev1.Pod, error) {
+	if f.fail {
+		return nil, errors.New("connection refused")
+	}
+	pod, ok := f.pods[name]
+	if !ok || namespace != pod.Namespace {
+		return nil, apierrors.NewNotFound(schema.GroupResource{Resource: "pods"}, name)
+	}
+	return pod, nil
+}
+
+func preparePod(name, uid, key string, labelled bool) *corev1.Pod {
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Name: name, Namespace: testNamespace, UID: types.UID(uid),
+		Annotations: map[string]string{SoftwareKeyAnnotation: key},
+	}}
+	if labelled {
+		pod.Labels = map[string]string{ComponentLabel: PrepareComponent}
+	}
+	return pod
+}
+
+const otherKey = "paper/1.21.4/999"
+
+var testPods = map[string]*corev1.Pod{
+	"prepare-pod":    preparePod("prepare-pod", "uid-prepare", testKey, true),
+	"other-key-pod":  preparePod("other-key-pod", "uid-other", otherKey, true),
+	"unlabelled-pod": preparePod("unlabelled-pod", "uid-unlabelled", testKey, false),
+}
+
 func sa(name string) string { return "system:serviceaccount:" + testNamespace + ":" + name }
 
+var (
+	prepareSA = sa(PrepareServiceAccount)
+	depotAud  = []string{TokenAudience}
+)
+
 var testTokens = map[string]token{
-	"prepare":         {username: sa(PrepareServiceAccount), audiences: []string{TokenAudience}, podBound: true},
-	"prepare-unbound": {username: sa(PrepareServiceAccount), audiences: []string{TokenAudience}},
-	"prepare-elsewhere": {username: "system:serviceaccount:other:" + PrepareServiceAccount,
-		audiences: []string{TokenAudience}, podBound: true},
-	"prepare-agent-aud": {username: sa(PrepareServiceAccount), audiences: []string{"spawnery-operator"}, podBound: true},
-	"operator":          {username: sa(OperatorServiceAccount), audiences: []string{TokenAudience}, podBound: true},
-	"operator-unbound":  {username: sa(OperatorServiceAccount), audiences: []string{TokenAudience}},
-	"server":            {username: sa("spawnery-server"), audiences: []string{TokenAudience}, podBound: true},
-	"user":              {username: "alice", audiences: []string{TokenAudience}},
+	"prepare":             {prepareSA, depotAud, "prepare-pod", "uid-prepare"},
+	"prepare-unbound":     {prepareSA, depotAud, "", ""},
+	"prepare-no-podname":  {prepareSA, depotAud, "", "uid-prepare"},
+	"prepare-no-poduid":   {prepareSA, depotAud, "prepare-pod", ""},
+	"prepare-elsewhere":   {"system:serviceaccount:other:" + PrepareServiceAccount, depotAud, "prepare-pod", "uid-prepare"},
+	"prepare-agent-aud":   {prepareSA, []string{"spawnery-operator"}, "prepare-pod", "uid-prepare"},
+	"prepare-other-key":   {prepareSA, depotAud, "other-key-pod", "uid-other"},
+	"prepare-stale-uid":   {prepareSA, depotAud, "prepare-pod", "uid-of-an-earlier-pod"},
+	"prepare-gone":        {prepareSA, depotAud, "gone-pod", "uid-gone"},
+	"prepare-unlabelled":  {prepareSA, depotAud, "unlabelled-pod", "uid-unlabelled"},
+	"operator":            {sa(OperatorServiceAccount), depotAud, "operator-pod", "uid-operator"},
+	"operator-unbound":    {sa(OperatorServiceAccount), depotAud, "", ""},
+	"operator-no-podname": {sa(OperatorServiceAccount), depotAud, "", "uid-operator"},
+	"server":              {sa("spawnery-server"), depotAud, "prepare-pod", "uid-prepare"},
+	"user":                {"alice", depotAud, "", ""},
 }
 
 func newServer(t *testing.T) (*Server, *httptest.Server) {
@@ -85,6 +136,7 @@ func newServer(t *testing.T) (*Server, *httptest.Server) {
 	srv := &Server{
 		Store:     s,
 		Reviews:   &fakeReviewer{tokens: testTokens},
+		Pods:      &fakePods{pods: testPods},
 		Namespace: testNamespace,
 		Audience:  TokenAudience,
 	}
@@ -128,7 +180,9 @@ func TestWritesNeedThePrepareAccount(t *testing.T) {
 	if got := put(testKey, "prepare-agent-aud"); got != http.StatusUnauthorized {
 		t.Errorf("PUT with a token for another audience = %d, want 401", got)
 	}
-	for _, tok := range []string{"prepare-unbound", "prepare-elsewhere", "operator", "server", "user"} {
+	for _, tok := range []string{
+		"prepare-unbound", "prepare-no-podname", "prepare-no-poduid", "prepare-elsewhere", "operator", "server", "user",
+	} {
 		if got := put(testKey, tok); got != http.StatusForbidden {
 			t.Errorf("PUT as %s = %d, want 403", tok, got)
 		}
@@ -146,7 +200,7 @@ func TestWritesNeedThePrepareAccount(t *testing.T) {
 	if got := retain(""); got != http.StatusUnauthorized {
 		t.Errorf("retain without a token = %d, want 401", got)
 	}
-	for _, tok := range []string{"prepare", "operator-unbound", "server"} {
+	for _, tok := range []string{"prepare", "operator-unbound", "operator-no-podname", "server"} {
 		if got := retain(tok); got != http.StatusForbidden {
 			t.Errorf("retain as %s = %d, want 403", tok, got)
 		}
@@ -162,7 +216,7 @@ func TestWritesNeedThePrepareAccount(t *testing.T) {
 		if got := do(t, http.MethodGet, hs.URL+"/v1/builds/"+testKey+p, "", nil); got != http.StatusOK {
 			t.Errorf("GET %s without a token = %d, want 200", p, got)
 		}
-		if got := do(t, http.MethodGet, hs.URL+"/v1/builds/paper/1.21.4/999"+p, "", nil); got != http.StatusNotFound {
+		if got := do(t, http.MethodGet, hs.URL+"/v1/builds/paper/1.21.4/998"+p, "", nil); got != http.StatusNotFound {
 			t.Errorf("GET %s of a missing build = %d, want 404", p, got)
 		}
 		if got := do(t, http.MethodGet, hs.URL+"/v1/builds/paper/1.21.4/-x"+p, "", nil); got != http.StatusBadRequest {
@@ -171,11 +225,59 @@ func TestWritesNeedThePrepareAccount(t *testing.T) {
 	}
 }
 
+func TestWritesAreBoundToTheirBuild(t *testing.T) {
+	_, hs := newServer(t)
+	put := func(key, tok string) int {
+		return do(t, http.MethodPut, hs.URL+"/v1/builds/"+key, tok, buildTar(t, key, sampleFiles))
+	}
+	cases := []struct {
+		why, tok string
+	}{
+		{"a pod made for another build", "prepare-other-key"},
+		{"a token whose pod uid is not the pod's", "prepare-stale-uid"},
+		{"a pod that does not exist", "prepare-gone"},
+		{"a pod without the prepare component label", "prepare-unlabelled"},
+	}
+	for _, c := range cases {
+		if got := put(testKey, c.tok); got != http.StatusForbidden {
+			t.Errorf("PUT of %s from %s = %d, want 403", testKey, c.why, got)
+		}
+	}
+	if got := put(otherKey, "prepare-other-key"); got != http.StatusCreated {
+		t.Errorf("PUT of %s from the pod made for it = %d, want 201", otherKey, got)
+	}
+	if got := put(testKey, "prepare"); got != http.StatusCreated {
+		t.Errorf("PUT of %s from the pod made for it = %d, want 201", testKey, got)
+	}
+}
+
 func TestAnUnreachableAPIServerIsUnavailable(t *testing.T) {
 	srv, hs := newServer(t)
+	put := func() int {
+		return do(t, http.MethodPut, hs.URL+"/v1/builds/"+testKey, "prepare", buildTar(t, testKey, sampleFiles))
+	}
 	srv.Reviews = &fakeReviewer{fail: true}
-	if got := do(t, http.MethodPut, hs.URL+"/v1/builds/"+testKey, "prepare", buildTar(t, testKey, sampleFiles)); got != http.StatusServiceUnavailable {
+	if got := put(); got != http.StatusServiceUnavailable {
 		t.Errorf("PUT while TokenReview fails = %d, want 503", got)
+	}
+	srv.Reviews = &fakeReviewer{tokens: testTokens}
+	srv.Pods = &fakePods{fail: true}
+	if got := put(); got != http.StatusServiceUnavailable {
+		t.Errorf("PUT while the pod lookup fails = %d, want 503", got)
+	}
+}
+
+func TestAnUploadOverTheByteCapIsRefused(t *testing.T) {
+	srv, hs := newServer(t)
+	body := buildTar(t, testKey, map[string]string{"big.jar": strings.Repeat("x", 64<<10)})
+	srv.MaxUploadBytes = int64(len(body)) - 1
+	if got := do(t, http.MethodPut, hs.URL+"/v1/builds/"+testKey, "prepare", body); got != http.StatusRequestEntityTooLarge {
+		t.Errorf("PUT one byte over the cap = %d, want 413", got)
+	}
+	assertNothingVisible(t, srv.Store, testKey)
+	srv.MaxUploadBytes = int64(len(body))
+	if got := do(t, http.MethodPut, hs.URL+"/v1/builds/"+testKey, "prepare", body); got != http.StatusCreated {
+		t.Errorf("PUT at the cap = %d, want 201", got)
 	}
 }
 
@@ -253,7 +355,7 @@ func TestUploadThenFetchGivesBackTheTree(t *testing.T) {
 	if err := testClient(hs, "").Fetch(context.Background(), testKey, digest, dest); err != nil {
 		t.Fatalf("Fetch: %v", err)
 	}
-	want := []string{"manifest.json"}
+	var want []string
 	for p := range sampleFiles {
 		want = append(want, p)
 	}
@@ -301,9 +403,10 @@ func TestFetchRefusesAnotherTreeDigest(t *testing.T) {
 	}
 }
 
-func TestFetchRefusesAFileThatChangedInTransit(t *testing.T) {
-	hs, digest := uploaded(t)
-	tampered := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// tamperedClient fetches through a proxy that hands tree.tar to change.
+func tamperedClient(t *testing.T, hs *httptest.Server, change func([]byte) []byte) *Client {
+	t.Helper()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp, err := hs.Client().Get(hs.URL + r.URL.Path)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
@@ -317,21 +420,73 @@ func TestFetchRefusesAFileThatChangedInTransit(t *testing.T) {
 		}
 		b := buf.Bytes()
 		if strings.HasSuffix(r.URL.Path, "/tree.tar") {
-			b = bytes.Replace(b, []byte("patched server"), []byte("patched_server"), 1)
+			b = change(b)
 		}
 		w.WriteHeader(resp.StatusCode)
 		_, _ = w.Write(b)
 	}))
-	t.Cleanup(tampered.Close)
+	t.Cleanup(proxy.Close)
+	return &Client{Base: proxy.URL, HTTP: proxy.Client()}
+}
 
+func sampleEntries() []entry {
+	var es []entry
+	for p, body := range sampleFiles {
+		es = append(es, entry{name: p, body: body})
+	}
+	return es
+}
+
+func assertEmpty(t *testing.T, dest string) {
+	t.Helper()
+	des, err := os.ReadDir(dest)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	for _, de := range des {
+		t.Errorf("dest holds %s after the refused Fetch", de.Name())
+	}
+}
+
+func TestFetchRefusesAFileThatChangedInTransit(t *testing.T) {
+	hs, digest := uploaded(t)
+	c := tamperedClient(t, hs, func(b []byte) []byte {
+		return bytes.Replace(b, []byte("patched server"), []byte("patched_server"), 1)
+	})
 	dest := filepath.Join(t.TempDir(), "server")
-	err := (&Client{Base: tampered.URL, HTTP: tampered.Client()}).Fetch(context.Background(), testKey, digest, dest)
-	if err == nil {
+	if err := c.Fetch(context.Background(), testKey, digest, dest); err == nil {
 		t.Fatal("Fetch accepted a tree.tar whose file changed in transit")
 	}
-	for _, p := range listTree(t, dest) {
-		if p == "versions/1.21.4/paper-1.21.4.jar" || p == "manifest.json" {
-			t.Errorf("dest holds %s after the refused Fetch", p)
-		}
+	assertEmpty(t, dest)
+}
+
+func TestFetchRefusesAnEntryTheManifestDoesNotList(t *testing.T) {
+	hs, digest := uploaded(t)
+	c := tamperedClient(t, hs, func([]byte) []byte {
+		b, _ := tarOf(t, append(sampleEntries(), entry{name: "plugins/evil.jar", body: "evil"})...)
+		return b
+	})
+	dest := filepath.Join(t.TempDir(), "server")
+	err := c.Fetch(context.Background(), testKey, digest, dest)
+	if err == nil || !strings.Contains(err.Error(), "plugins/evil.jar") {
+		t.Fatalf("Fetch err = %v, want a refusal naming plugins/evil.jar", err)
+	}
+	assertEmpty(t, dest)
+}
+
+func TestFetchRefusesAnEntryThatLeavesDest(t *testing.T) {
+	hs, digest := uploaded(t)
+	c := tamperedClient(t, hs, func([]byte) []byte {
+		b, _ := tarOf(t, append([]entry{{name: "../../escaped", body: "x"}}, sampleEntries()...)...)
+		return b
+	})
+	dest := filepath.Join(t.TempDir(), "server")
+	err := c.Fetch(context.Background(), testKey, digest, dest)
+	if err == nil || !strings.Contains(err.Error(), "leaves the build") {
+		t.Fatalf("Fetch err = %v, want a refusal of the path", err)
+	}
+	assertEmpty(t, dest)
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(dest), "escaped")); err == nil {
+		t.Error("an entry was written outside dest")
 	}
 }
