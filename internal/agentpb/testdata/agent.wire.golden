@@ -104,6 +104,7 @@ message spawnery.agent.v1alpha1.Hello 1 version string
 message spawnery.agent.v1alpha1.Hello 2 ready bool
 message spawnery.agent.v1alpha1.Hello 3 read_timeout_millis int32
 message spawnery.agent.v1alpha1.Hello 4 voice_plugin_loaded bool
+message spawnery.agent.v1alpha1.Hello 5 server_version string
 message spawnery.agent.v1alpha1.InstanceStatus 1 name string
 message spawnery.agent.v1alpha1.InstanceStatus 2 group string
 message spawnery.agent.v1alpha1.InstanceStatus 3 proxy bool

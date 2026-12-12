@@ -127,6 +127,11 @@ type ServerStatus struct {
 	// +optional
 	Address string `json:"address,omitempty"`
 
+	// ServerVersion is the version string the server's agent reported, as the
+	// server software itself prints it. Kept when the operator restarts.
+	// +optional
+	ServerVersion string `json:"serverVersion,omitempty"`
+
 	// Players is the last reported player count, throttled to protect etcd.
 	// +optional
 	Players int32 `json:"players"`

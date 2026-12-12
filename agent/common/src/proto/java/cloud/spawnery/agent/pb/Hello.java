@@ -34,6 +34,7 @@ private static final long serialVersionUID = 0L;
   }
   private Hello() {
     version_ = "";
+    serverVersion_ = "";
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -142,6 +143,55 @@ private static final long serialVersionUID = 0L;
     return voicePluginLoaded_;
   }
 
+  public static final int SERVER_VERSION_FIELD_NUMBER = 5;
+  @SuppressWarnings("serial")
+  private volatile java.lang.Object serverVersion_ = "";
+  /**
+   * <pre>
+   * Both agents: the platform's own version string, Bukkit.getVersion() or
+   * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+   * </pre>
+   *
+   * <code>string server_version = 5;</code>
+   * @return The serverVersion.
+   */
+  @java.lang.Override
+  public java.lang.String getServerVersion() {
+    java.lang.Object ref = serverVersion_;
+    if (ref instanceof java.lang.String) {
+      return (java.lang.String) ref;
+    } else {
+      com.google.protobuf.ByteString bs = 
+          (com.google.protobuf.ByteString) ref;
+      java.lang.String s = bs.toStringUtf8();
+      serverVersion_ = s;
+      return s;
+    }
+  }
+  /**
+   * <pre>
+   * Both agents: the platform's own version string, Bukkit.getVersion() or
+   * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+   * </pre>
+   *
+   * <code>string server_version = 5;</code>
+   * @return The bytes for serverVersion.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getServerVersionBytes() {
+    java.lang.Object ref = serverVersion_;
+    if (ref instanceof java.lang.String) {
+      com.google.protobuf.ByteString b = 
+          com.google.protobuf.ByteString.copyFromUtf8(
+              (java.lang.String) ref);
+      serverVersion_ = b;
+      return b;
+    } else {
+      return (com.google.protobuf.ByteString) ref;
+    }
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -168,6 +218,9 @@ private static final long serialVersionUID = 0L;
     if (voicePluginLoaded_ != false) {
       output.writeBool(4, voicePluginLoaded_);
     }
+    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(serverVersion_)) {
+      com.google.protobuf.GeneratedMessage.writeString(output, 5, serverVersion_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -186,6 +239,9 @@ private static final long serialVersionUID = 0L;
     if (voicePluginLoaded_ != false) {
       size += com.google.protobuf.CodedOutputStream
         .computeBoolSize(4, voicePluginLoaded_);
+    }
+    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(serverVersion_)) {
+      size += com.google.protobuf.GeneratedMessage.computeStringSize(5, serverVersion_);
     }
     return size;
   }
@@ -219,6 +275,8 @@ private static final long serialVersionUID = 0L;
         != other.getReadTimeoutMillis()) return false;
     if (getVoicePluginLoaded()
         != other.getVoicePluginLoaded()) return false;
+    if (!getServerVersion()
+        .equals(other.getServerVersion())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -240,6 +298,8 @@ private static final long serialVersionUID = 0L;
     hash = (37 * hash) + VOICE_PLUGIN_LOADED_FIELD_NUMBER;
     hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
         getVoicePluginLoaded());
+    hash = (37 * hash) + SERVER_VERSION_FIELD_NUMBER;
+    hash = (53 * hash) + getServerVersion().hashCode();
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -380,6 +440,7 @@ private static final long serialVersionUID = 0L;
       ready_ = false;
       readTimeoutMillis_ = 0;
       voicePluginLoaded_ = false;
+      serverVersion_ = "";
       return this;
     }
 
@@ -425,6 +486,9 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000008) != 0)) {
         result.voicePluginLoaded_ = voicePluginLoaded_;
       }
+      if (((from_bitField0_ & 0x00000010) != 0)) {
+        result.serverVersion_ = serverVersion_;
+      }
     }
 
     @java.lang.Override
@@ -452,6 +516,11 @@ private static final long serialVersionUID = 0L;
       }
       if (other.getVoicePluginLoaded() != false) {
         setVoicePluginLoaded(other.getVoicePluginLoaded());
+      }
+      if (!other.getServerVersion().isEmpty()) {
+        serverVersion_ = other.serverVersion_;
+        bitField0_ |= 0x00000010;
+        onChanged();
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -499,6 +568,11 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000008;
               break;
             } // case 32
+            case 42: {
+              serverVersion_ = input.readStringRequireUtf8();
+              bitField0_ |= 0x00000010;
+              break;
+            } // case 42
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -728,6 +802,103 @@ private static final long serialVersionUID = 0L;
     public Builder clearVoicePluginLoaded() {
       bitField0_ = (bitField0_ & ~0x00000008);
       voicePluginLoaded_ = false;
+      onChanged();
+      return this;
+    }
+
+    private java.lang.Object serverVersion_ = "";
+    /**
+     * <pre>
+     * Both agents: the platform's own version string, Bukkit.getVersion() or
+     * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+     * </pre>
+     *
+     * <code>string server_version = 5;</code>
+     * @return The serverVersion.
+     */
+    public java.lang.String getServerVersion() {
+      java.lang.Object ref = serverVersion_;
+      if (!(ref instanceof java.lang.String)) {
+        com.google.protobuf.ByteString bs =
+            (com.google.protobuf.ByteString) ref;
+        java.lang.String s = bs.toStringUtf8();
+        serverVersion_ = s;
+        return s;
+      } else {
+        return (java.lang.String) ref;
+      }
+    }
+    /**
+     * <pre>
+     * Both agents: the platform's own version string, Bukkit.getVersion() or
+     * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+     * </pre>
+     *
+     * <code>string server_version = 5;</code>
+     * @return The bytes for serverVersion.
+     */
+    public com.google.protobuf.ByteString
+        getServerVersionBytes() {
+      java.lang.Object ref = serverVersion_;
+      if (ref instanceof String) {
+        com.google.protobuf.ByteString b = 
+            com.google.protobuf.ByteString.copyFromUtf8(
+                (java.lang.String) ref);
+        serverVersion_ = b;
+        return b;
+      } else {
+        return (com.google.protobuf.ByteString) ref;
+      }
+    }
+    /**
+     * <pre>
+     * Both agents: the platform's own version string, Bukkit.getVersion() or
+     * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+     * </pre>
+     *
+     * <code>string server_version = 5;</code>
+     * @param value The serverVersion to set.
+     * @return This builder for chaining.
+     */
+    public Builder setServerVersion(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      serverVersion_ = value;
+      bitField0_ |= 0x00000010;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Both agents: the platform's own version string, Bukkit.getVersion() or
+     * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+     * </pre>
+     *
+     * <code>string server_version = 5;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearServerVersion() {
+      serverVersion_ = getDefaultInstance().getServerVersion();
+      bitField0_ = (bitField0_ & ~0x00000010);
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Both agents: the platform's own version string, Bukkit.getVersion() or
+     * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+     * </pre>
+     *
+     * <code>string server_version = 5;</code>
+     * @param value The bytes for serverVersion to set.
+     * @return This builder for chaining.
+     */
+    public Builder setServerVersionBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      serverVersion_ = value;
+      bitField0_ |= 0x00000010;
       onChanged();
       return this;
     }

@@ -1063,6 +1063,35 @@ func TestReadyGateNeedsBothSignals(t *testing.T) {
 	}
 }
 
+func TestTheServerStatusCarriesTheReportedVersion(t *testing.T) {
+	f := newFixture(t)
+	f.createServer("lobby-x7k2")
+	f.reconcile("lobby-x7k2")
+	pod, _ := f.pod("lobby-x7k2")
+	uid := string(pod.UID)
+	f.setPodRunning("lobby-x7k2", true)
+
+	f.agents.Connect(uid, agent.RoleServer)
+	f.reconcile("lobby-x7k2")
+	if got := f.server("lobby-x7k2").Status.ServerVersion; got != "" {
+		t.Errorf("status.serverVersion = %q before the agent named one, want empty", got)
+	}
+
+	const version = "1.21.11-2568-ver/1.21.11@a1b2c3d (MC: 1.21.11)"
+	f.agents.ReportServerVersion(uid, version)
+	f.reconcile("lobby-x7k2")
+	if got := f.server("lobby-x7k2").Status.ServerVersion; got != version {
+		t.Errorf("status.serverVersion = %q, want the agent's %q", got, version)
+	}
+
+	// An operator restart forgets the registry; the pod still runs what it said.
+	f.agents.Forget(uid)
+	f.reconcile("lobby-x7k2")
+	if got := f.server("lobby-x7k2").Status.ServerVersion; got != version {
+		t.Errorf("status.serverVersion = %q once the registry forgot the pod, want %q kept", got, version)
+	}
+}
+
 func TestReadinessLossDeregistersImmediately(t *testing.T) {
 	f := newFixture(t)
 	bringUpReady(t, f, "lobby-x7k2")

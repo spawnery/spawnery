@@ -327,6 +327,20 @@ func TestHelloWithReadyMarksTheAgentReady(t *testing.T) {
 	}
 }
 
+func TestTheHellosServerVersionReachesTheRegistry(t *testing.T) {
+	f := newServerFixture(t)
+	pod := f.pod("lobby-abcd")
+	stream, closeConn := dialAgent(t, f.ctx, f.addr, f.ca, f.token(podspec.ServerServiceAccountName, []string{podspec.AgentTokenAudience}, pod))
+	defer closeConn()
+
+	const version = "1.21.11-2568-ver/1.21.11@a1b2c3d (MC: 1.21.11)"
+	mustSend(t, stream, &agentpb.ServerMessage{
+		Message: &agentpb.ServerMessage_Hello{Hello: &agentpb.Hello{Version: "0.1.0", ServerVersion: version}},
+	})
+
+	waitFor(t, func() bool { return f.agents.Lookup(string(pod.UID)).ServerVersion == version })
+}
+
 func TestOperatorSendsIntervalAndDeadlineOnConnect(t *testing.T) {
 	f := newServerFixture(t)
 	pod := f.pod("lobby-abcd")
