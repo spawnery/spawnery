@@ -24,7 +24,11 @@ class FakePlayers(private val roster: List<FakePlayer>) : Players {
         override val currentServer: String? get() = fake.currentServer
 
         // Defaults to currentServer; only an arriving player differs.
-        override val attachedServer: String? get() = fake.attachedServer ?: fake.currentServer
+        override val attachedServer: String?
+            get() {
+                fake.readFailsWith?.let { throw it }
+                return fake.attachedServer ?: fake.currentServer
+            }
 
         override val session: Any get() = fake.session
 
@@ -55,6 +59,8 @@ class FakePlayer(
     var attachedServer: String? = null,
     var turnedAway: Boolean = false,
     var session: Any = Any(),
+    /** Thrown by [PlayerRef.attachedServer], as a proxy in a bad state might. */
+    var readFailsWith: Throwable? = null,
     /** Last, so a positional caller cannot bind a String into it. */
     val uuid: UUID = UUID.nameUUIDFromBytes(username.toByteArray()),
 )

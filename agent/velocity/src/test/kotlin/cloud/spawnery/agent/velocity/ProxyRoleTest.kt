@@ -490,6 +490,50 @@ class ProxyRoleTest {
     }
 
     @Test
+    fun `a held move the target turns away after a failed connect is made once and not held again`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("hub-1", "10.0.0.2:25565", "hub"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = "hub-1"
+        roster[0].turnedAway = true
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        roster[0].attachedServer = null
+        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+        assertEquals(1, logs.size, "want one line for the move that did not happen: $logs")
+    }
+
+    @Test
+    fun `a kick never throws, whatever reading the player does`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("hub-1", "10.0.0.2:25565", "hub"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = "hub-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        val boom = IllegalStateException("boom")
+        roster[0].readFailsWith = boom
+
+        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+
+        assertEquals(listOf<Throwable?>(boom), logs.map { it.second })
+        assertEquals(emptyList<Pair<String, String>>(), players.moves)
+    }
+
+    @Test
     fun `a held move goes before the drain of the server the player lands on`() {
         role.onMessage(
             fullSync(

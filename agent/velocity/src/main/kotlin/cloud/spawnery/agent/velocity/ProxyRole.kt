@@ -330,10 +330,16 @@ class ProxyRole(
      * A kick during a connect leaves the player on their server, and Velocity
      * clears the in-flight connection before it fires the kick, so a held move
      * goes now. Any other kick ends in a redirect, which lands and makes it,
-     * or in a disconnect, which forgets it.
+     * or in a disconnect, which forgets it. Never throws: the kick handler
+     * calls it before the rescue that keeps the player connected.
      */
     fun kicked(player: PlayerRef, duringServerConnect: Boolean) {
-        if (duringServerConnect) makeHeld(player)
+        if (!duringServerConnect) return
+        try {
+            makeHeld(player)
+        } catch (e: Exception) {
+            log("spawnery: failed to make the move held for '${player.username}' after a failed connect", e)
+        }
     }
 
     fun forgetMove(player: UUID) {
