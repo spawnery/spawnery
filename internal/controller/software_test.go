@@ -33,9 +33,11 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlreconcile "sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/yaml"
@@ -119,6 +121,12 @@ func (d *fakeDepot) put(t software.Type, version, build, upstreamSHA string) dep
 	}
 	d.manifests[m.Key()] = m
 	return m
+}
+
+func (d *fakeDepot) lose(key string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.manifests, key)
 }
 
 func digestOf(t *testing.T, m depot.Manifest) string {
@@ -784,4 +792,120 @@ func TestAProxyGroupWaitingForItsSoftwareStillScalesDownAndDrains(t *testing.T) 
 			}
 		}
 	})
+}
+
+func TestABuildTheDepotLostIsPreparedAgainBeforeNewServers(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	sf.upstream.answer(software.Purpur, "26.3", "2661", "2661", "")
+	sf.editGroup(t, func(g *spawneryv1alpha1.ServerGroup) { g.Spec.Software.Build = "2661" })
+	before := sf.resolved(t).Status.Software
+	servers := len(sf.listServers(t))
+
+	sf.depot.lose(purpur2661.Key())
+	sf.clock.Advance(depotRecheck)
+	sf.setMinReplicas(t, int32(servers)+1)
+	sf.reconcileNamed(t, "lobby")
+
+	g := sf.groupNamed(t, "lobby")
+	if c := softwareReady(t, g); c.Status != metav1.ConditionFalse || c.Reason != spawneryv1alpha1.ReasonSoftwarePreparing {
+		t.Errorf("SoftwareReady = %s/%s with the build gone from the depot, want False/Preparing", c.Status, c.Reason)
+	}
+	if sf.job(t, purpur2661) == nil {
+		t.Error("no job prepares the lost build again")
+	}
+	if g.Status.Software.TreeDigest != before.TreeDigest {
+		t.Errorf("status.software = %+v, want the build the running servers use kept", g.Status.Software)
+	}
+	if n := len(sf.listServers(t)); n != servers {
+		t.Errorf("servers = %d, want %d: a new pod could not fetch a build the depot lacks", n, servers)
+	}
+
+	sf.depot.put(software.Purpur, "26.3", "2661", shaA)
+	sf.reconcileNamed(t, "lobby")
+
+	if c := softwareReady(t, sf.groupNamed(t, "lobby")); c.Status != metav1.ConditionTrue {
+		t.Errorf("SoftwareReady = %s/%s once the build is back, want True", c.Status, c.Reason)
+	}
+	if n := len(sf.listServers(t)); n != servers+1 {
+		t.Errorf("servers = %d once the build is back, want %d", n, servers+1)
+	}
+}
+
+func TestResolvedAtIsWhenUpstreamAnswered(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	asked := sf.clock.Now()
+	sf.reconcileNamed(t, "lobby")
+
+	sf.clock.Advance(50 * time.Minute)
+	sf.depot.put(software.Purpur, "26.3", "2661", shaA)
+	sf.reconcileNamed(t, "lobby")
+
+	got := sf.groupNamed(t, "lobby").Status.Software
+	if got == nil || got.ResolvedAt == nil || !got.ResolvedAt.Time.Equal(asked) {
+		t.Fatalf("status.software = %+v, want resolvedAt %s, when upstream answered", got, asked)
+	}
+	sf.clock.Advance(10 * time.Minute)
+	sf.reconcileNamed(t, "lobby")
+	if sf.upstream.calls != 2 {
+		t.Errorf("upstream lookups = %d an hour after the first, want the refresh to have asked again", sf.upstream.calls)
+	}
+}
+
+// The Server controller is the gate for an on-demand member's pod.
+func TestAnOnDemandMemberWaitsForItsGroupsSoftware(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	sf.depot.put(software.Purpur, "26.3", "2661", shaA)
+	group := &spawneryv1alpha1.ServerGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "private-servers", Namespace: sf.ns},
+		Spec: spawneryv1alpha1.ServerGroupSpec{
+			NetworkRef:   spawneryv1alpha1.ObjectRef{Name: sf.network.Name},
+			Type:         spawneryv1alpha1.ServerGroupOnDemand,
+			MaxPlayers:   10,
+			MaxInstances: ptr.To[int32](50),
+			Storage:      &spawneryv1alpha1.StorageSpec{Size: resource.MustParse("2Gi")},
+			Software: &spawneryv1alpha1.SoftwareSpec{
+				Type: spawneryv1alpha1.SoftwarePurpur, Version: "26.3", Build: software.Latest,
+			},
+		},
+	}
+	if err := sf.c.Create(sf.ctx, group); err != nil {
+		t.Fatal(err)
+	}
+	sf.reconcileNamed(t, group.Name)
+	edit := func(change func(*spawneryv1alpha1.SoftwareSpec)) {
+		t.Helper()
+		g := sf.groupNamed(t, group.Name)
+		change(g.Spec.Software)
+		if err := sf.c.Update(sf.ctx, g); err != nil {
+			t.Fatal(err)
+		}
+		sf.reconcileNamed(t, group.Name)
+	}
+	refused := func(name string) {
+		t.Helper()
+		sf.reconcile(name)
+		if n := sf.podsOf(t, name); n != 0 {
+			t.Fatalf("%d pod(s) for %s, want none", n, name)
+		}
+		cond := meta.FindStatusCondition(sf.server(name).Status.Conditions, spawneryv1alpha1.ConditionAccepted)
+		if cond == nil || cond.Reason != ReasonGroupNotAccepted || !strings.Contains(cond.Message, "software is not ready") {
+			t.Fatalf("Accepted = %+v, want %s naming the software", cond, ReasonGroupNotAccepted)
+		}
+	}
+
+	sf.upstream.answer(software.Purpur, "1.21.11", software.Latest, "2568", "")
+	edit(func(s *spawneryv1alpha1.SoftwareSpec) { s.Version = "1.21.11" })
+	first := sf.createOnDemandMember(t, group, "c0ffee")
+	refused(first.Name)
+
+	sf.depot.put(software.Purpur, "1.21.11", "2568", shaA)
+	sf.reconcileNamed(t, group.Name)
+	sf.reconcile(first.Name)
+	if n := sf.podsOf(t, first.Name); n != 1 {
+		t.Fatalf("%d pod(s) once 1.21.11 is in the depot, want 1", n)
+	}
+
+	edit(func(s *spawneryv1alpha1.SoftwareSpec) { s.SHA256 = shaB })
+	second := sf.createOnDemandMember(t, group, "decaf")
+	refused(second.Name)
 }

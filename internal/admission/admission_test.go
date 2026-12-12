@@ -18,6 +18,7 @@ package admission
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,6 +42,28 @@ func degraded(status metav1.ConditionStatus, reason string) metav1.Condition {
 	return metav1.Condition{Type: spawneryv1alpha1.ConditionDegraded, Status: status, Reason: reason}
 }
 
+var shaA, shaB = strings.Repeat("a", 64), strings.Repeat("b", 64)
+
+func softwareReady(status metav1.ConditionStatus, reason string) metav1.Condition {
+	return metav1.Condition{Type: spawneryv1alpha1.ConditionSoftwareReady, Status: status, Reason: reason}
+}
+
+func served(version, build, sha string) *spawneryv1alpha1.SoftwareStatus {
+	return &spawneryv1alpha1.SoftwareStatus{
+		Type: spawneryv1alpha1.SoftwarePurpur, Version: version, Build: build, SHA256: sha,
+		TreeDigest: shaB, Image: "ghcr.io/spawnery/server:0.38.1",
+	}
+}
+
+// withSoftware asks for purpur 26.3 latest, pinned to pin when it is set.
+func withSoftware(g *spawneryv1alpha1.ServerGroup, pin string, status *spawneryv1alpha1.SoftwareStatus) *spawneryv1alpha1.ServerGroup {
+	g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{
+		Type: spawneryv1alpha1.SoftwarePurpur, Version: "26.3", Build: "latest", SHA256: pin,
+	}
+	g.Status.Software = status
+	return g
+}
+
 func TestCheck(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -48,6 +71,8 @@ func TestCheck(t *testing.T) {
 		notJudged  bool
 		refusedFor string
 		network    bool
+		software   bool
+		pending    bool
 	}{
 		{name: "accepted at the current generation",
 			g: group(3, 3, accepted(metav1.ConditionTrue, spawneryv1alpha1.ReasonAccepted))},
@@ -75,6 +100,24 @@ func TestCheck(t *testing.T) {
 		{name: "degraded by failing starts still creates",
 			g: group(2, 2, accepted(metav1.ConditionTrue, spawneryv1alpha1.ReasonAccepted),
 				degraded(metav1.ConditionTrue, spawneryv1alpha1.ReasonCrashLoopBackoff))},
+		{name: "software in the depot",
+			g: withSoftware(group(2, 2, accepted(metav1.ConditionTrue, spawneryv1alpha1.ReasonAccepted),
+				softwareReady(metav1.ConditionTrue, spawneryv1alpha1.ReasonSoftwareInDepot)), "", served("26.3", "2661", shaA))},
+		{name: "software never resolved",
+			g:          withSoftware(group(2, 2, accepted(metav1.ConditionTrue, spawneryv1alpha1.ReasonAccepted)), "", nil),
+			refusedFor: spawneryv1alpha1.ReasonSoftwarePreparing, software: true, pending: true},
+		{name: "a version change whose build is being prepared",
+			g: withSoftware(group(2, 2, accepted(metav1.ConditionTrue, spawneryv1alpha1.ReasonAccepted),
+				softwareReady(metav1.ConditionFalse, spawneryv1alpha1.ReasonSoftwarePreparing)), "", served("1.21.11", "2568", shaA)),
+			refusedFor: spawneryv1alpha1.ReasonSoftwarePreparing, software: true, pending: true},
+		{name: "a pin the build does not match",
+			g: withSoftware(group(2, 2, accepted(metav1.ConditionTrue, spawneryv1alpha1.ReasonAccepted),
+				softwareReady(metav1.ConditionFalse, spawneryv1alpha1.ReasonDigestMismatch)), shaB, served("26.3", "2661", shaA)),
+			refusedFor: spawneryv1alpha1.ReasonDigestMismatch, software: true},
+		{name: "a ready condition beside a status that does not serve the spec",
+			g: withSoftware(group(2, 2, accepted(metav1.ConditionTrue, spawneryv1alpha1.ReasonAccepted),
+				softwareReady(metav1.ConditionTrue, spawneryv1alpha1.ReasonSoftwareInDepot)), shaB, served("26.3", "2661", shaA)),
+			refusedFor: spawneryv1alpha1.ReasonSoftwarePreparing, software: true, pending: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := Check(tc.g)
@@ -90,6 +133,10 @@ func TestCheck(t *testing.T) {
 				}
 				if refusal.NetworkUnusable() != tc.network {
 					t.Errorf("NetworkUnusable = %v, want %v", refusal.NetworkUnusable(), tc.network)
+				}
+				if refusal.Software != tc.software || refusal.SoftwarePending() != tc.pending {
+					t.Errorf("Software, SoftwarePending = %v, %v; want %v, %v",
+						refusal.Software, refusal.SoftwarePending(), tc.software, tc.pending)
 				}
 			default:
 				if err != nil {

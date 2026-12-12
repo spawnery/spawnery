@@ -34,6 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/admission"
 	"github.com/spawnery/spawnery/internal/depot"
 	"github.com/spawnery/spawnery/internal/podspec"
 	"github.com/spawnery/spawnery/internal/software"
@@ -49,6 +50,9 @@ const (
 	// waits on the lookup, so a failure is not asked again sooner than this.
 	lookupRetry   = time.Minute
 	lookupTimeout = 10 * time.Second
+	// A build found in the depot is believed this long, which spares the depot
+	// a GET per group on every 5 s resync.
+	depotRecheck = 30 * time.Second
 )
 
 type DepotReader interface {
@@ -73,6 +77,7 @@ type SoftwareResolver struct {
 
 	mu      sync.Mutex
 	lookups map[software.Ref]lookupResult
+	found   map[string]foundManifest
 }
 
 type lookupResult struct {
@@ -81,8 +86,14 @@ type lookupResult struct {
 	at  time.Time
 }
 
+type foundManifest struct {
+	m  depot.Manifest
+	at time.Time
+}
+
 // Reconcile updates *status and *conds in place; ready means pods may be
-// built, from *status. A nil resolver leaves both alone.
+// built, from *status, and is what SoftwareReady says. A nil resolver leaves
+// both alone.
 func (s *SoftwareResolver) Reconcile(
 	ctx context.Context,
 	owner client.Object,
@@ -100,7 +111,7 @@ func (s *SoftwareResolver) Reconcile(
 		return true, 0, nil
 	}
 	if s == nil {
-		return softwareServes(spec, *status), 0, nil
+		return admission.SoftwareServes(spec, *status), 0, nil
 	}
 
 	want := software.Ref{Type: software.Type(spec.Type), Version: spec.Version, Build: specBuild(spec)}
@@ -122,70 +133,95 @@ func (s *SoftwareResolver) Reconcile(
 		old.Image = runImage
 		old.Tested = software.Tested(software.Type(old.Type), old.Version)
 	}
-	ready := func() bool { return softwareServes(spec, *status) }
+	serves := admission.SoftwareServes(spec, old)
+	wasReady := meta.IsStatusConditionTrue(*conds, spawneryv1alpha1.ConditionSoftwareReady)
 
-	if !s.lookupDue(spec, old) {
-		if spec.SHA256 != "" && old.SHA256 != spec.SHA256 {
-			setSoftwareReady(conds, false, spawneryv1alpha1.ReasonDigestMismatch, pinMessage(softwareRef(old), old.SHA256, spec.SHA256))
-			return false, 0, nil
+	// keep ends a pass that leaves *status as it was. Its pods may still be
+	// built while it answers spec and its build is in the depot; a depot that
+	// cannot be read keeps the last decision.
+	keep := func(reason, message string, requeue time.Duration) (bool, time.Duration, error) {
+		ready := false
+		if serves {
+			_, found, err := s.manifest(ctx, softwareRef(old).Key())
+			ready = found || (err != nil && wasReady)
 		}
-		setSoftwareReady(conds, true, spawneryv1alpha1.ReasonSoftwareInDepot,
-			fmt.Sprintf("%s is in the depot", softwareRef(old).Key()))
-		return true, 0, nil
+		setSoftwareReady(conds, ready, reason, keptMessage(message, old))
+		return ready, requeue, nil
 	}
 
-	rel, err := s.lookup(ctx, want)
-	switch {
-	case errors.Is(err, software.ErrBuildNotFound):
-		setSoftwareReady(conds, false, spawneryv1alpha1.ReasonBuildNotFound, keptMessage(err.Error(), old))
-		return ready(), lookupRetry, nil
-	case err != nil:
-		setSoftwareReady(conds, false, spawneryv1alpha1.ReasonUpstreamUnreachable, keptMessage(err.Error(), old))
-		return ready(), lookupRetry, nil
+	var target software.Release
+	var lookedUpAt time.Time
+	if s.lookupDue(spec, old) {
+		rel, at, err := s.lookup(ctx, want)
+		if err != nil {
+			return keep(lookupReason(err), err.Error(), lookupRetry)
+		}
+		target, lookedUpAt = rel, at
+	} else {
+		target.Ref = softwareRef(old)
 	}
-	key := rel.Ref.Key()
-	if spec.SHA256 != "" && rel.SHA256 != "" && rel.SHA256 != spec.SHA256 {
-		setSoftwareReady(conds, false, spawneryv1alpha1.ReasonDigestMismatch, pinMessage(rel.Ref, rel.SHA256, spec.SHA256))
-		return ready(), 0, nil
+	key := target.Ref.Key()
+	if spec.SHA256 != "" && target.SHA256 != "" && target.SHA256 != spec.SHA256 {
+		return keep(spawneryv1alpha1.ReasonDigestMismatch, pinMessage(target.Ref, target.SHA256, spec.SHA256), 0)
 	}
 
-	manifest, found, err := s.Depot.Manifest(ctx, key)
+	manifest, found, err := s.manifest(ctx, key)
 	if err != nil {
-		setSoftwareReady(conds, false, spawneryv1alpha1.ReasonDepotUnreachable,
-			keptMessage(fmt.Sprintf("reading %s from the depot: %v", key, err), old))
-		return ready(), preparingRequeue, nil
+		return keep(spawneryv1alpha1.ReasonDepotUnreachable,
+			fmt.Sprintf("reading %s from the depot: %v", key, err), preparingRequeue)
 	}
 	if !found {
-		requeue, err := s.prepare(ctx, rel, conds, old)
-		return ready(), requeue, err
+		if target.URL == "" {
+			rel, _, err := s.lookup(ctx, target.Ref)
+			if err != nil {
+				return keep(lookupReason(err), err.Error(), lookupRetry)
+			}
+			target = rel
+		}
+		reason, message, requeue, err := s.prepare(ctx, target)
+		if err != nil {
+			return false, 0, err
+		}
+		return keep(reason, message, requeue)
 	}
 	if spec.SHA256 != "" && manifest.UpstreamSHA256 != spec.SHA256 {
-		setSoftwareReady(conds, false, spawneryv1alpha1.ReasonDigestMismatch, pinMessage(rel.Ref, manifest.UpstreamSHA256, spec.SHA256))
-		return ready(), 0, nil
+		return keep(spawneryv1alpha1.ReasonDigestMismatch, pinMessage(target.Ref, manifest.UpstreamSHA256, spec.SHA256), 0)
 	}
 	digest, err := manifest.Digest()
 	if err != nil {
-		return ready(), 0, fmt.Errorf("digest of the manifest of %s: %w", key, err)
+		return false, 0, fmt.Errorf("digest of the manifest of %s: %w", key, err)
 	}
 
-	now := metav1.NewTime(s.Clock())
 	next := &spawneryv1alpha1.SoftwareStatus{
 		Type:       spec.Type,
-		Version:    rel.Ref.Version,
-		Build:      rel.Ref.Build,
+		Version:    target.Ref.Version,
+		Build:      target.Ref.Build,
 		SHA256:     manifest.UpstreamSHA256,
 		TreeDigest: digest,
 		Image:      runImage,
-		Tested:     software.Tested(rel.Ref.Type, rel.Ref.Version),
-		ResolvedAt: &now,
+		Tested:     software.Tested(target.Ref.Type, target.Ref.Version),
+	}
+	switch {
+	case !lookedUpAt.IsZero():
+		at := metav1.NewTime(lookedUpAt)
+		next.ResolvedAt = &at
+	case old != nil:
+		next.ResolvedAt = old.ResolvedAt
 	}
 	*status = next
-	if !next.Tested && (old == nil || softwareRef(old) != rel.Ref) {
+	if !next.Tested && (old == nil || softwareRef(old) != target.Ref) {
 		s.Recorder.Eventf(owner, nil, corev1.EventTypeWarning, spawneryv1alpha1.EventUntestedSoftware, actionSyncStatus,
-			"%s", untestedMessage(rel.Ref.Type))
+			"%s", untestedMessage(target.Ref.Type))
 	}
 	setSoftwareReady(conds, true, spawneryv1alpha1.ReasonSoftwareInDepot, fmt.Sprintf("%s is in the depot", key))
 	return true, 0, nil
+}
+
+func lookupReason(err error) string {
+	if errors.Is(err, software.ErrBuildNotFound) {
+		return spawneryv1alpha1.ReasonBuildNotFound
+	}
+	return spawneryv1alpha1.ReasonUpstreamUnreachable
 }
 
 func (s *SoftwareResolver) lookupDue(spec *spawneryv1alpha1.SoftwareSpec, old *spawneryv1alpha1.SoftwareStatus) bool {
@@ -198,7 +234,8 @@ func (s *SoftwareResolver) lookupDue(spec *spawneryv1alpha1.SoftwareSpec, old *s
 	return old.ResolvedAt == nil || s.Clock().Sub(old.ResolvedAt.Time) >= s.Refresh
 }
 
-func (s *SoftwareResolver) lookup(ctx context.Context, ref software.Ref) (software.Release, error) {
+// lookup also returns when upstream gave the answer, which may be a cached one.
+func (s *SoftwareResolver) lookup(ctx context.Context, ref software.Ref) (software.Release, time.Time, error) {
 	now := s.Clock()
 	s.mu.Lock()
 	cached, ok := s.lookups[ref]
@@ -209,7 +246,7 @@ func (s *SoftwareResolver) lookup(ctx context.Context, ref software.Ref) (softwa
 			keep = lookupRetry
 		}
 		if now.Sub(cached.at) < keep {
-			return cached.rel, cached.err
+			return cached.rel, cached.at, cached.err
 		}
 	}
 
@@ -229,18 +266,36 @@ func (s *SoftwareResolver) lookup(ctx context.Context, ref software.Ref) (softwa
 	}
 	s.lookups[ref] = lookupResult{rel: rel, err: err, at: now}
 	s.mu.Unlock()
-	return rel, err
+	return rel, now, err
 }
 
-// prepare makes sure one Job prepares rel. The spec's pin stays out of it:
-// one build serves every group naming it, and each compares its own pin with
-// the manifest.
-func (s *SoftwareResolver) prepare(
-	ctx context.Context,
-	rel software.Release,
-	conds *[]metav1.Condition,
-	old *spawneryv1alpha1.SoftwareStatus,
-) (time.Duration, error) {
+// manifest believes only a build it found, so a lost one is noticed at once.
+func (s *SoftwareResolver) manifest(ctx context.Context, key string) (depot.Manifest, bool, error) {
+	now := s.Clock()
+	s.mu.Lock()
+	cached, ok := s.found[key]
+	s.mu.Unlock()
+	if ok && now.Sub(cached.at) < depotRecheck {
+		return cached.m, true, nil
+	}
+	m, found, err := s.Depot.Manifest(ctx, key)
+	s.mu.Lock()
+	if found && err == nil {
+		if s.found == nil {
+			s.found = map[string]foundManifest{}
+		}
+		s.found[key] = foundManifest{m: m, at: now}
+	} else {
+		delete(s.found, key)
+	}
+	s.mu.Unlock()
+	return m, found, err
+}
+
+// prepare makes sure one Job prepares rel and says how that stands. The
+// spec's pin stays out of it: one build serves every group naming it, and
+// each compares its own pin with the manifest.
+func (s *SoftwareResolver) prepare(ctx context.Context, rel software.Release) (string, string, time.Duration, error) {
 	key := rel.Ref.Key()
 	name := rel.Ref.JobName()
 	job := &batchv1.Job{}
@@ -249,27 +304,25 @@ func (s *SoftwareResolver) prepare(
 	case apierrors.IsNotFound(err):
 		job = podspec.BuildPrepareJob(rel, "", s.ServerImage, s.OperatorNamespace, s.DepotEndpoint, nil, s.ProxyEnv)
 		if err := s.Client.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
-			return 0, fmt.Errorf("create the job preparing %s: %w", key, err)
+			return "", "", 0, fmt.Errorf("create the job preparing %s: %w", key, err)
 		}
 		log.FromContext(ctx).Info("preparing a build", "build", key, "job", name)
 	case err != nil:
-		return 0, fmt.Errorf("read the job preparing %s: %w", key, err)
+		return "", "", 0, fmt.Errorf("read the job preparing %s: %w", key, err)
 	case jobHas(job, batchv1.JobFailed):
-		setSoftwareReady(conds, false, spawneryv1alpha1.ReasonPreparationFailed, keptMessage(fmt.Sprintf(
+		return spawneryv1alpha1.ReasonPreparationFailed, fmt.Sprintf(
 			"preparing %s failed; see kubectl logs -n %s job/%s, and delete the job to try again",
-			key, s.OperatorNamespace, name), old))
-		return 0, nil
+			key, s.OperatorNamespace, name), 0, nil
 	case jobHas(job, batchv1.JobComplete):
 		if err := s.Client.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)); client.IgnoreNotFound(err) != nil {
-			return 0, fmt.Errorf("delete the finished job %s, whose build the depot does not hold: %w", name, err)
+			return "", "", 0, fmt.Errorf("delete the finished job %s, whose build the depot does not hold: %w", name, err)
 		}
-		setSoftwareReady(conds, false, spawneryv1alpha1.ReasonSoftwarePreparing, keptMessage(fmt.Sprintf(
-			"job %s/%s finished but the depot does not hold %s; preparing it again", s.OperatorNamespace, name, key), old))
-		return preparingRequeue, nil
+		return spawneryv1alpha1.ReasonSoftwarePreparing, fmt.Sprintf(
+			"job %s/%s finished but the depot does not hold %s; preparing it again",
+			s.OperatorNamespace, name, key), preparingRequeue, nil
 	}
-	setSoftwareReady(conds, false, spawneryv1alpha1.ReasonSoftwarePreparing, keptMessage(fmt.Sprintf(
-		"job %s/%s is preparing %s", s.OperatorNamespace, name, key), old))
-	return preparingRequeue, nil
+	return spawneryv1alpha1.ReasonSoftwarePreparing,
+		fmt.Sprintf("job %s/%s is preparing %s", s.OperatorNamespace, name, key), preparingRequeue, nil
 }
 
 func jobHas(job *batchv1.Job, t batchv1.JobConditionType) bool {
@@ -286,18 +339,6 @@ func specBuild(spec *spawneryv1alpha1.SoftwareSpec) string {
 		return software.Latest
 	}
 	return spec.Build
-}
-
-// softwareServes is whether pods built from status run what spec asks for.
-func softwareServes(spec *spawneryv1alpha1.SoftwareSpec, status *spawneryv1alpha1.SoftwareStatus) bool {
-	if status == nil || status.TreeDigest == "" || status.Image == "" ||
-		status.Type != spec.Type || status.Version != spec.Version {
-		return false
-	}
-	if b := specBuild(spec); b != software.Latest && status.Build != b {
-		return false
-	}
-	return spec.SHA256 == "" || status.SHA256 == spec.SHA256
 }
 
 func softwareRef(status *spawneryv1alpha1.SoftwareStatus) software.Ref {

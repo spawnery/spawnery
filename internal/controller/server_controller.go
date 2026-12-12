@@ -287,7 +287,7 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	if createPod && group.IsOnDemand() {
 		if err := admission.Check(group); err != nil {
 			setAccepted(srv, false, ReasonGroupNotAccepted,
-				fmt.Sprintf("server group %q: %v; no pod is created until the group is accepted", group.Name, err))
+				fmt.Sprintf("server group %q: %v; no pod is created until that clears", group.Name, err))
 			createPod = false
 		}
 	}
