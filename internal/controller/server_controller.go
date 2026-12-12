@@ -88,6 +88,10 @@ const ReasonServerKeyMissing = "ServerKeyMissing"
 // spec the ServerGroup controller has refused or not judged yet.
 const ReasonGroupNotAccepted = "GroupNotAccepted"
 
+// ReasonSoftwareNotReady marks a member of an OnDemand group whose build is
+// not in the depot or does not match the group's spec.software.
+const ReasonSoftwareNotReady = "SoftwareNotReady"
+
 // These mirror the kubebuilder defaults on ServerGroupSpec, for a Server whose
 // group is gone. TestTheFallbackGroupCarriesEveryCrdDefault keeps them in step.
 const (
@@ -286,7 +290,11 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	// after them, so this check would hold their pods back a resync.
 	if createPod && group.IsOnDemand() {
 		if err := admission.Check(group); err != nil {
-			setAccepted(srv, false, ReasonGroupNotAccepted,
+			reason := ReasonGroupNotAccepted
+			if refusal := (*admission.Refusal)(nil); errors.As(err, &refusal) && refusal.Software {
+				reason = ReasonSoftwareNotReady
+			}
+			setAccepted(srv, false, reason,
 				fmt.Sprintf("server group %q: %v; no pod is created until that clears", group.Name, err))
 			createPod = false
 		}

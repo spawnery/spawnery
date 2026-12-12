@@ -75,9 +75,9 @@ type SoftwareResolver struct {
 	Refresh time.Duration
 	Clock   func() time.Time
 
-	mu      sync.Mutex
-	lookups map[software.Ref]lookupResult
-	found   map[string]foundManifest
+	mu         sync.Mutex
+	lookups    map[software.Ref]lookupResult
+	depotReads map[string]depotResult
 }
 
 type lookupResult struct {
@@ -86,9 +86,11 @@ type lookupResult struct {
 	at  time.Time
 }
 
-type foundManifest struct {
-	m  depot.Manifest
-	at time.Time
+// depotResult is a found manifest or an error; a miss is never kept.
+type depotResult struct {
+	m   depot.Manifest
+	err error
+	at  time.Time
 }
 
 // Reconcile updates *status and *conds in place; ready means pods may be
@@ -136,16 +138,31 @@ func (s *SoftwareResolver) Reconcile(
 	serves := admission.SoftwareServes(spec, old)
 	wasReady := meta.IsStatusConditionTrue(*conds, spawneryv1alpha1.ConditionSoftwareReady)
 
+	type depotRead struct {
+		m     depot.Manifest
+		found bool
+		err   error
+	}
+	reads := map[string]depotRead{}
+	read := func(key string) (depot.Manifest, bool, error) {
+		r, ok := reads[key]
+		if !ok {
+			r.m, r.found, r.err = s.manifest(ctx, key)
+			reads[key] = r
+		}
+		return r.m, r.found, r.err
+	}
+
 	// keep ends a pass that leaves *status as it was. Its pods may still be
 	// built while it answers spec and its build is in the depot; a depot that
 	// cannot be read keeps the last decision.
 	keep := func(reason, message string, requeue time.Duration) (bool, time.Duration, error) {
 		ready := false
 		if serves {
-			_, found, err := s.manifest(ctx, softwareRef(old).Key())
+			_, found, err := read(softwareRef(old).Key())
 			ready = found || (err != nil && wasReady)
 		}
-		setSoftwareReady(conds, ready, reason, keptMessage(message, old))
+		setSoftwareReady(conds, ready, reason, keptMessage(message, old, ready))
 		return ready, requeue, nil
 	}
 
@@ -165,7 +182,7 @@ func (s *SoftwareResolver) Reconcile(
 		return keep(spawneryv1alpha1.ReasonDigestMismatch, pinMessage(target.Ref, target.SHA256, spec.SHA256), 0)
 	}
 
-	manifest, found, err := s.manifest(ctx, key)
+	manifest, found, err := read(key)
 	if err != nil {
 		return keep(spawneryv1alpha1.ReasonDepotUnreachable,
 			fmt.Sprintf("reading %s from the depot: %v", key, err), preparingRequeue)
@@ -269,24 +286,29 @@ func (s *SoftwareResolver) lookup(ctx context.Context, ref software.Ref) (softwa
 	return rel, now, err
 }
 
-// manifest believes only a build it found, so a lost one is noticed at once.
+// manifest never believes a miss, so a lost build is noticed at once. An
+// error is believed for preparingRequeue: a depot that hangs would otherwise
+// hold every group's pass for the client's whole timeout.
 func (s *SoftwareResolver) manifest(ctx context.Context, key string) (depot.Manifest, bool, error) {
 	now := s.Clock()
 	s.mu.Lock()
-	cached, ok := s.found[key]
+	cached, ok := s.depotReads[key]
 	s.mu.Unlock()
-	if ok && now.Sub(cached.at) < depotRecheck {
+	switch {
+	case ok && cached.err != nil && now.Sub(cached.at) < preparingRequeue:
+		return depot.Manifest{}, false, cached.err
+	case ok && cached.err == nil && now.Sub(cached.at) < depotRecheck:
 		return cached.m, true, nil
 	}
 	m, found, err := s.Depot.Manifest(ctx, key)
 	s.mu.Lock()
-	if found && err == nil {
-		if s.found == nil {
-			s.found = map[string]foundManifest{}
-		}
-		s.found[key] = foundManifest{m: m, at: now}
+	if s.depotReads == nil {
+		s.depotReads = map[string]depotResult{}
+	}
+	if found || err != nil {
+		s.depotReads[key] = depotResult{m: m, err: err, at: now}
 	} else {
-		delete(s.found, key)
+		delete(s.depotReads, key)
 	}
 	s.mu.Unlock()
 	return m, found, err
@@ -345,11 +367,15 @@ func softwareRef(status *spawneryv1alpha1.SoftwareStatus) software.Ref {
 	return software.Ref{Type: software.Type(status.Type), Version: status.Version, Build: status.Build}
 }
 
-func keptMessage(msg string, old *spawneryv1alpha1.SoftwareStatus) string {
-	if old == nil || old.TreeDigest == "" {
+func keptMessage(msg string, old *spawneryv1alpha1.SoftwareStatus, ready bool) string {
+	switch {
+	case old == nil || old.TreeDigest == "":
 		return msg
+	case ready:
+		return fmt.Sprintf("%s; the group keeps %s", msg, softwareRef(old).Key())
 	}
-	return fmt.Sprintf("%s; the group keeps %s", msg, softwareRef(old).Key())
+	return fmt.Sprintf("%s; running servers keep %s, and no new one starts until this clears",
+		msg, softwareRef(old).Key())
 }
 
 func pinMessage(ref software.Ref, got, pinned string) string {

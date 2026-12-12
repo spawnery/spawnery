@@ -100,13 +100,35 @@ func (u *fakeUpstream) fail(err error) {
 type fakeDepot struct {
 	mu        sync.Mutex
 	manifests map[string]depot.Manifest
+	err       error
+	calls     map[string]int
 }
 
 func (d *fakeDepot) Manifest(_ context.Context, key string) (depot.Manifest, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.calls == nil {
+		d.calls = map[string]int{}
+	}
+	d.calls[key]++
+	if d.err != nil {
+		return depot.Manifest{}, false, d.err
+	}
 	m, ok := d.manifests[key]
 	return m, ok, nil
+}
+
+func (d *fakeDepot) fail(err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.err = err
+	d.calls = nil
+}
+
+func (d *fakeDepot) callsFor(key string) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.calls[key]
 }
 
 func (d *fakeDepot) put(t software.Type, version, build, upstreamSHA string) depot.Manifest {
@@ -802,13 +824,19 @@ func TestABuildTheDepotLostIsPreparedAgainBeforeNewServers(t *testing.T) {
 	servers := len(sf.listServers(t))
 
 	sf.depot.lose(purpur2661.Key())
+	sf.depot.fail(nil)
 	sf.clock.Advance(depotRecheck)
 	sf.setMinReplicas(t, int32(servers)+1)
 	sf.reconcileNamed(t, "lobby")
 
 	g := sf.groupNamed(t, "lobby")
-	if c := softwareReady(t, g); c.Status != metav1.ConditionFalse || c.Reason != spawneryv1alpha1.ReasonSoftwarePreparing {
-		t.Errorf("SoftwareReady = %s/%s with the build gone from the depot, want False/Preparing", c.Status, c.Reason)
+	if c := softwareReady(t, g); c.Status != metav1.ConditionFalse || c.Reason != spawneryv1alpha1.ReasonSoftwarePreparing ||
+		!strings.Contains(c.Message, "no new one starts") {
+		t.Errorf("SoftwareReady = %s/%s %q with the build gone from the depot, want False/Preparing saying no new server starts",
+			c.Status, c.Reason, c.Message)
+	}
+	if n := sf.depot.callsFor(purpur2661.Key()); n != 1 {
+		t.Errorf("depot reads of %s = %d in one pass, want 1", purpur2661.Key(), n)
 	}
 	if sf.job(t, purpur2661) == nil {
 		t.Error("no job prepares the lost build again")
@@ -828,6 +856,46 @@ func TestABuildTheDepotLostIsPreparedAgainBeforeNewServers(t *testing.T) {
 	}
 	if n := len(sf.listServers(t)); n != servers+1 {
 		t.Errorf("servers = %d once the build is back, want %d", n, servers+1)
+	}
+}
+
+func TestADepotThatCannotBeReadKeepsAReadyGroupReady(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	sf.resolved(t)
+	servers := len(sf.listServers(t))
+	key := purpur2661.Key()
+
+	sf.depot.fail(errors.New("dial tcp 10.43.0.9:8080: i/o timeout"))
+	sf.clock.Advance(depotRecheck)
+	sf.reconcileNamed(t, "lobby")
+
+	first := *softwareReady(t, sf.groupNamed(t, "lobby"))
+	if first.Status != metav1.ConditionTrue || first.Reason != spawneryv1alpha1.ReasonDepotUnreachable {
+		t.Errorf("SoftwareReady = %s/%s, want True/DepotUnreachable: the running build was in the depot", first.Status, first.Reason)
+	}
+	if n := sf.depot.callsFor(key); n != 1 {
+		t.Errorf("depot reads of %s = %d in one pass, want 1", key, n)
+	}
+
+	sf.clock.Advance(preparingRequeue / 2)
+	sf.setMinReplicas(t, int32(servers)+1)
+	sf.reconcileNamed(t, "lobby")
+
+	second := *softwareReady(t, sf.groupNamed(t, "lobby"))
+	if second.Status != metav1.ConditionTrue || !second.LastTransitionTime.Equal(&first.LastTransitionTime) {
+		t.Errorf("SoftwareReady = %+v on the second pass, want it unchanged from %+v", second, first)
+	}
+	if n := sf.depot.callsFor(key); n != 1 {
+		t.Errorf("depot reads of %s = %d within the error window, want still 1", key, n)
+	}
+	if n := len(sf.listServers(t)); n != servers+1 {
+		t.Errorf("servers = %d, want %d: the group stays ready", n, servers+1)
+	}
+
+	sf.clock.Advance(preparingRequeue)
+	sf.reconcileNamed(t, "lobby")
+	if n := sf.depot.callsFor(key); n != 2 {
+		t.Errorf("depot reads of %s = %d once the error window passed, want 2", key, n)
 	}
 }
 
@@ -888,8 +956,8 @@ func TestAnOnDemandMemberWaitsForItsGroupsSoftware(t *testing.T) {
 			t.Fatalf("%d pod(s) for %s, want none", n, name)
 		}
 		cond := meta.FindStatusCondition(sf.server(name).Status.Conditions, spawneryv1alpha1.ConditionAccepted)
-		if cond == nil || cond.Reason != ReasonGroupNotAccepted || !strings.Contains(cond.Message, "software is not ready") {
-			t.Fatalf("Accepted = %+v, want %s naming the software", cond, ReasonGroupNotAccepted)
+		if cond == nil || cond.Reason != ReasonSoftwareNotReady || !strings.Contains(cond.Message, "software is not ready") {
+			t.Fatalf("Accepted = %+v, want %s naming the software", cond, ReasonSoftwareNotReady)
 		}
 	}
 
