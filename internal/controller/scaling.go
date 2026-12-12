@@ -76,6 +76,11 @@ type ScalingInputs struct {
 	// WhenEmpty is spec.update.strategy WhenEmpty: only stale servers known
 	// to be empty are retired.
 	WhenEmpty bool
+	// PerServer is spec.matches.perServer, 0 for a group without matches,
+	// which turns every rule about match places off.
+	PerServer int32
+	// SpareMatches is the free match places the group keeps.
+	SpareMatches int32
 }
 
 // floor is MinReplicas plus live boosts, or the pin. Both the create rule and
@@ -114,8 +119,8 @@ type SizeDecision struct {
 	// same pass as Delete. Condemn may come in the same pass, but never names
 	// the same server.
 	Retire []string
-	// Wanted is how many servers the spare-slot rule asked for, before the
-	// ceiling.
+	// Wanted is how many servers the spare-slot or the spare-match rule asked
+	// for, whichever is more, before the ceiling.
 	Wanted int32
 	// Surplus is how many servers the ceiling asked to have removed, whether
 	// or not that many could be nominated.
@@ -190,6 +195,33 @@ func provisionalCapacity(v ServerView, capacity int32) int32 {
 		return 0
 	}
 	return v.freeSeats()
+}
+
+// provisionalPlaces is provisionalCapacity for match places. MatchesUnknown
+// stands where Slots == 0 does there: a host the operator has not heard from
+// since its own restart is credited, so a restart does not grow the group.
+func provisionalPlaces(v ServerView, perServer int32) int32 {
+	if !v.countsTowardSize() || v.JoinsClosed || v.HeapExhausted || v.SessionsGone {
+		return 0
+	}
+	if v.dropped() && !v.Stale {
+		return 0
+	}
+	if v.MatchesUnknown || v.Phase != phase.Ready {
+		return v.freePlaces(perServer)
+	}
+	if v.Stale {
+		return 0
+	}
+	return v.freePlaces(perServer)
+}
+
+// readyPlaces is readyContribution for match places.
+func readyPlaces(v ServerView, perServer int32) int32 {
+	if v.Phase != phase.Ready || v.Stale || !v.Registered || v.JoinsClosed || v.HeapExhausted || v.MatchesUnknown {
+		return 0
+	}
+	return v.freePlaces(perServer)
 }
 
 // deletable is the candidate pool: what the cache shows, minus the servers
@@ -301,7 +333,7 @@ func selectRetirement(in ScalingInputs) (string, bool) {
 		// A condemned server already has a delete reservation, which expectRetired
 		// would overwrite, and the drain takes it anyway.
 		if v.Phase == phase.Ready && !in.PendingDeletes[v.Name] && !v.Condemned && !v.Hold {
-			if in.WhenEmpty && (v.Players != 0 || v.Stale) {
+			if in.WhenEmpty && !v.knownEmpty() {
 				continue
 			}
 			stale = append(stale, v)
@@ -392,8 +424,9 @@ func staleRemains(in ScalingInputs) bool {
 }
 
 // shedSurplus removes empty servers above the ceiling. Under a pin, once no
-// empty one is left, it retires the occupied ones with the fewest players: the
-// players stay until they leave. Retire never shares a pass with Delete.
+// empty one is left, it retires the occupied ones with the fewest matches, then
+// the fewest players: the players stay until they leave. Retire never shares a
+// pass with Delete.
 func shedSurplus(in ScalingInputs, surplus int32) (del, retire []string) {
 	pool := deletable(in)
 	if del = SelectDeletionCandidates(pool, int(surplus)); len(del) > 0 || !in.Pinned {
@@ -411,6 +444,9 @@ func shedSurplus(in ScalingInputs, surplus int32) (del, retire []string) {
 		}
 	}
 	sort.SliceStable(occupied, func(i, j int) bool {
+		if occupied[i].MatchHost && occupied[i].Matches != occupied[j].Matches {
+			return occupied[i].Matches < occupied[j].Matches
+		}
 		if occupied[i].Players != occupied[j].Players {
 			return occupied[i].Players < occupied[j].Players
 		}
@@ -467,6 +503,20 @@ func decideSize(in ScalingInputs) SizeDecision {
 	if capacity > 0 && provisional < in.SpareSlots {
 		gap := in.SpareSlots - provisional
 		wanted = (gap + capacity - 1) / capacity
+	}
+	if in.PerServer > 0 {
+		places := in.PendingCreates * in.PerServer
+		for _, v := range in.Views {
+			if !in.PendingDeletes[v.Name] {
+				places += provisionalPlaces(v, in.PerServer)
+			}
+		}
+		if places < in.SpareMatches {
+			gap := in.SpareMatches - places
+			if n := (gap + in.PerServer - 1) / in.PerServer; n > wanted {
+				wanted = n
+			}
+		}
 	}
 
 	create := wanted
@@ -556,6 +606,12 @@ func decideSize(in ScalingInputs) SizeDecision {
 	if in.PendingCreates == 0 && alive > in.floor() {
 		pool := deletable(in)
 		free := readyFree(pool)
+		var places int32
+		if in.PerServer > 0 {
+			for _, v := range pool {
+				places += readyPlaces(v, in.PerServer)
+			}
+		}
 		// During a changeover only stale servers are demand candidates; otherwise,
 		// while maxUnavailable is spent, the demand rule would delete the cold
 		// start's own replacement (youngest first) and coldStart would rebuild it.
@@ -585,6 +641,14 @@ func decideSize(in ScalingInputs) SizeDecision {
 					continue
 				}
 				if v.Players != 0 || v.Stale || v.EmptyFor < in.Stabilization {
+					continue
+				}
+				// A host that never registered has no idle clock and is
+				// removable as any starting server is.
+				if v.holdsMatches() || (v.MatchHost && v.WasRegistered && v.MatchlessFor < in.Stabilization) {
+					continue
+				}
+				if in.PerServer > 0 && places-readyPlaces(v, in.PerServer) < in.SpareMatches {
 					continue
 				}
 				// Each candidate on its own, so an infeasible head of the list does

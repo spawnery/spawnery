@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -1981,6 +1982,245 @@ func TestDecideSizeOrdersOneServerForTheWholeStartOfANewOne(t *testing.T) {
 			})
 			if got.Create != 0 {
 				t.Errorf("Create = %d, want 0: the new server's 7 seats cover the 4 spare", got.Create)
+			}
+		})
+	}
+}
+
+func host(name string, matches int32) ServerView {
+	v := ready(name, 0, 120)
+	v.MatchHost, v.Matches = true, matches
+	return v
+}
+
+func idleHost(name string, d time.Duration) ServerView {
+	v := host(name, 0)
+	v.EmptyFor, v.MatchlessFor = d, d
+	return v
+}
+
+func matchInputs(views ...ServerView) ScalingInputs {
+	return ScalingInputs{
+		Views:       views,
+		MinReplicas: 1, MaxReplicas: 10,
+		SpareSlots: 0, MaxPlayers: 120, Stabilization: 5 * time.Minute,
+		PerServer: 2, SpareMatches: 1,
+	}
+}
+
+func TestSpareMatchesGrowsAGroupWhosePlacesAreTaken(t *testing.T) {
+	got := DecideSize(matchInputs(host("a", 2)))
+	if got.Create != 1 || got.Wanted != 1 {
+		t.Errorf("Create = %d, Wanted = %d; want 1 and 1: both places on a are taken", got.Create, got.Wanted)
+	}
+}
+
+func TestTheLargerOfTheTwoRulesWins(t *testing.T) {
+	full := host("a", 2)
+	full.Players = 120
+	in := matchInputs(full)
+	in.SpareSlots, in.SpareMatches = 100, 3
+	if got := DecideSize(in); got.Create != 2 {
+		t.Errorf("Create = %d, want 2: the slot rule asks one server, the places rule two", got.Create)
+	}
+
+	in.SpareSlots, in.SpareMatches = 200, 1
+	if got := DecideSize(in); got.Create != 2 {
+		t.Errorf("Create = %d, want 2: the slot rule asks two servers, the places rule one", got.Create)
+	}
+}
+
+func TestAStartingServerCountsItsPlaces(t *testing.T) {
+	in := matchInputs(host("a", 2))
+	in.PendingCreates = 1
+	if got := DecideSize(in); got.Create != 0 {
+		t.Errorf("Create = %d with a create outstanding, want 0: it brings 2 places", got.Create)
+	}
+
+	coming := starting("b")
+	coming.MatchHost = true
+	if got := DecideSize(matchInputs(host("a", 2), coming)); got.Create != 0 {
+		t.Errorf("Create = %d with b starting, want 0: it brings 2 places", got.Create)
+	}
+}
+
+func TestAnExhaustedServerHasNoFreePlace(t *testing.T) {
+	a := host("a", 0)
+	a.HeapExhausted = true
+	if got := DecideSize(matchInputs(a)); got.Create != 1 {
+		t.Errorf("Create = %d, want 1: a takes no match until one is accepted", got.Create)
+	}
+}
+
+func TestAClosedDoorHasNoFreePlace(t *testing.T) {
+	a := host("a", 0)
+	a.JoinsClosed = true
+	if got := DecideSize(matchInputs(a)); got.Create != 1 {
+		t.Errorf("Create = %d, want 1: a closed door takes no new match", got.Create)
+	}
+}
+
+func TestAnUnreportedMatchHostIsCreditedItsPlaces(t *testing.T) {
+	a := host("a", 0)
+	a.MatchesUnknown, a.Stale = true, true
+	if got := DecideSize(matchInputs(a)); got.Create != 0 {
+		t.Errorf("Create = %d, want 0: an operator restart must not grow the group", got.Create)
+	}
+}
+
+func TestAGroupAtMaxReplicasWithEveryServerExhaustedIsLimitedAndKeepsItsServers(t *testing.T) {
+	views := []ServerView{host("a", 1), host("b", 1), idleHost("c", time.Hour)}
+	for i := range views {
+		views[i].HeapExhausted = true
+	}
+	in := matchInputs(views...)
+	in.MaxReplicas = 3
+	got := DecideSize(in)
+	if got.Create != 0 || !got.Limited || len(got.Delete) != 0 || len(got.Retire) != 0 {
+		t.Errorf("Create = %d, Limited = %v, Delete = %v, Retire = %v; want limited and nothing taken",
+			got.Create, got.Limited, got.Delete, got.Retire)
+	}
+}
+
+func TestAMatchHostWithAMatchAndNoPlayerIsNotRemoved(t *testing.T) {
+	playing := host("a", 1)
+	playing.EmptyFor = time.Hour
+	busy := idleHost("b", time.Hour)
+	busy.Players, busy.EmptyFor = 10, 0
+	got := DecideSize(matchInputs(playing, busy))
+	if slices.Contains(got.Delete, "a") {
+		t.Errorf("Delete = %v, want a kept: its match goes on without players", got.Delete)
+	}
+}
+
+func TestAMatchHostIsRemovedOnlyAfterStabilizationWithoutAMatch(t *testing.T) {
+	idle := idleHost("a", time.Hour)
+	idle.MatchlessFor = 5*time.Minute - time.Second
+	in := matchInputs(idle, host("b", 1))
+	if got := DecideSize(in); len(got.Delete) != 0 {
+		t.Errorf("Delete = %v a second short of the window, want none", got.Delete)
+	}
+
+	in.Views[0].MatchlessFor = 5 * time.Minute
+	if got := DecideSize(in); !slices.Equal(got.Delete, []string{"a"}) {
+		t.Errorf("Delete = %v, want [a] once it has been without a match for the window", got.Delete)
+	}
+}
+
+func TestANeverRegisteredMatchHostIsStillRemovedFirst(t *testing.T) {
+	coming := ServerView{
+		Name: "c", Phase: phase.Starting, Slots: 120, EmptyFor: time.Hour, MatchHost: true,
+	}
+	got := DecideSize(matchInputs(host("a", 1), idleHost("b", time.Hour), coming))
+	if !slices.Equal(got.Delete, []string{"c"}) {
+		t.Errorf("Delete = %v, want [c]: it never registered, so it has no idle clock to wait for", got.Delete)
+	}
+}
+
+func TestRemovingAnIdleMatchHostMustLeaveSpareMatches(t *testing.T) {
+	got := DecideSize(matchInputs(idleHost("a", time.Hour), host("b", 2)))
+	if len(got.Delete) != 0 {
+		t.Errorf("Delete = %v, want none: without a, no free place is left", got.Delete)
+	}
+}
+
+func TestAPinRetiresTheMatchHostWithFewestMatchesFirst(t *testing.T) {
+	b := host("b", 1)
+	b.Players = 5
+	in := matchInputs(host("a", 2), b)
+	in.Pinned, in.Pin = true, 1
+	if got := DecideSize(in); !slices.Equal(got.Retire, []string{"b"}) {
+		t.Errorf("Retire = %v, want [b]: one match ends sooner than two", got.Retire)
+	}
+}
+
+func TestALoweredMaxReplicasWaitsForAServerWithoutAMatch(t *testing.T) {
+	in := matchInputs(host("a", 1), host("b", 1), host("c", 2))
+	in.MaxReplicas = 1
+	got := DecideSize(in)
+	if got.Surplus != 2 || len(got.Delete) != 0 || len(got.Retire) != 0 {
+		t.Errorf("Surplus = %d, Delete = %v, Retire = %v; want the surplus reported and nothing taken",
+			got.Surplus, got.Delete, got.Retire)
+	}
+}
+
+func TestWhenEmptyRetiresAStaleMatchHostOnlyWithoutAMatch(t *testing.T) {
+	inputs := func(old ServerView) ScalingInputs {
+		old.PodHash = "old"
+		in := whenEmptyInputs(old, host("new", 0))
+		in.PerServer, in.SpareMatches, in.MaxPlayers = 2, 1, 120
+		return in
+	}
+
+	crowded := host("crowded", 0)
+	crowded.Players = 4
+	if got := DecideSize(inputs(crowded)); !slices.Equal(got.Retire, []string{"crowded"}) {
+		t.Errorf("Retire = %v, want [crowded]: players without a match are not a game to wait for", got.Retire)
+	}
+
+	if got := DecideSize(inputs(host("playing", 1))); len(got.Retire) != 0 {
+		t.Errorf("Retire = %v, want none: the match on playing goes on", got.Retire)
+	}
+}
+
+func TestMoreMatchesThanPerServerCountNoPlaces(t *testing.T) {
+	over := host("a", 5)
+	if got := over.freePlaces(2); got != 0 {
+		t.Errorf("freePlaces = %d, want 0", got)
+	}
+	in := matchInputs(over, host("b", 0))
+	in.SpareMatches = 2
+	if got := DecideSize(in); got.Create != 0 {
+		t.Errorf("Create = %d, want 0: b's two places cover the spare", got.Create)
+	}
+}
+
+func TestAGroupWithoutMatchesDecidesAsBefore(t *testing.T) {
+	pin := ScalingInputs{
+		Views:       []ServerView{ready("a", 10, 100), ready("b", 7, 100), ready("c", 3, 100)},
+		MinReplicas: 1, MaxReplicas: 10, SpareSlots: 0, MaxPlayers: 100,
+		Pinned: true, Pin: 1, PodHash: "current",
+	}
+	for _, tc := range []struct {
+		name string
+		in   ScalingInputs
+	}{
+		{"growth", ScalingInputs{
+			Views:       []ServerView{ready("a", 100, 100)},
+			MinReplicas: 1, MaxReplicas: 10, SpareSlots: 250, MaxPlayers: 100,
+		}},
+		{"demand removal", ScalingInputs{
+			Views:       []ServerView{empty("a", 100, 5*time.Minute), empty("b", 100, 5*time.Minute)},
+			MinReplicas: 1, MaxReplicas: 10, SpareSlots: 40, MaxPlayers: 100, Stabilization: 5 * time.Minute,
+		}},
+		{"ceiling", ScalingInputs{
+			Views:       []ServerView{ready("a", 0, 100), ready("b", 0, 100), ready("c", 5, 100)},
+			MinReplicas: 1, MaxReplicas: 2, SpareSlots: 40, MaxPlayers: 100, Stabilization: 5 * time.Minute,
+		}},
+		{"pin", pin},
+		{"rolling", ScalingInputs{
+			Views:   []ServerView{staleReady("old", 60, 100, "old"), ready("new", 0, 100)},
+			PodHash: "current", MaxUnavailable: 1,
+			MinReplicas: 1, MaxReplicas: 10, SpareSlots: 40, MaxPlayers: 100,
+		}},
+		{"when empty", whenEmptyInputs(
+			staleReady("a", 5, 100, "old"), staleReady("b", 0, 100, "old"), ready("new", 0, 100),
+		)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := DecideSize(tc.in)
+			if reflect.DeepEqual(want, SizeDecision{}) {
+				t.Fatal("the fixture decides nothing, so it cannot show a difference")
+			}
+			in := tc.in
+			in.Views = slices.Clone(tc.in.Views)
+			for i := range in.Views {
+				in.Views[i].MatchHost = false
+				in.Views[i].Matches, in.Views[i].HeapExhausted, in.Views[i].MatchlessFor = 3, true, 0
+			}
+			in.PerServer, in.SpareMatches = 0, 5
+			if got := DecideSize(in); !reflect.DeepEqual(got, want) {
+				t.Errorf("decision = %+v, want %+v", got, want)
 			}
 		})
 	}

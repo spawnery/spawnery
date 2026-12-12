@@ -4441,6 +4441,58 @@ func TestCollectViewsReadsTheMatchRegistry(t *testing.T) {
 	}
 }
 
+func TestAMatchGroupGrowsWhenItsPlacesAreTaken(t *testing.T) {
+	f := newFixture(t)
+	setMatches(t, f.ctx, f.c, f.group, &spawneryv1alpha1.MatchesSpec{
+		PerServer: 2,
+		Games:     []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 8}},
+	})
+	r := groupReconciler(f)
+	r.Matches = match.New(f.clock.Now)
+	f.reconcileGroup(t, r)
+	servers := f.listServers(t)
+	if len(servers) != 1 {
+		t.Fatalf("got %d servers, want the floor of 1", len(servers))
+	}
+	name := servers[0].Name
+	uid := bringUpNamed(t, f, name)
+	r.Matches.Report(f.ns, uid, name, match.Report{
+		Games: []string{"skyduel"},
+		Matches: []match.Match{
+			{ID: "m1", Game: "skyduel", Number: 1, State: match.Open},
+			{ID: "m2", Game: "skyduel", Number: 2, State: match.Open},
+		},
+	})
+
+	key := types.NamespacedName{Name: "lobby", Namespace: f.ns}
+	group := &spawneryv1alpha1.ServerGroup{}
+	if err := f.c.Get(f.ctx, key, group); err != nil {
+		t.Fatalf("get group: %v", err)
+	}
+	group.Spec.Scaling.MaxReplicas = 1
+	if err := f.c.Update(f.ctx, group); err != nil {
+		t.Fatalf("update group: %v", err)
+	}
+	f.reconcileGroup(t, r)
+	if err := f.c.Get(f.ctx, key, group); err != nil {
+		t.Fatalf("get group: %v", err)
+	}
+	cond := meta.FindStatusCondition(group.Status.Conditions, spawneryv1alpha1.ConditionScalingLimited)
+	wantMsg := "1 more server(s) needed to cover spareSlots 40 with spareMatches 1; maxReplicas 1 allows 0 now"
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Message != wantMsg {
+		t.Errorf("ScalingLimited = %+v, want True with %q", cond, wantMsg)
+	}
+
+	group.Spec.Scaling.MaxReplicas = 10
+	if err := f.c.Update(f.ctx, group); err != nil {
+		t.Fatalf("update group: %v", err)
+	}
+	f.reconcileGroup(t, r)
+	if got := len(f.listServers(t)); got != 2 {
+		t.Errorf("got %d servers, want 2: 100 free slots cover spareSlots 40, but no match place is free", got)
+	}
+}
+
 func TestReportProgressingWaitingForEmpty(t *testing.T) {
 	ord := func(i int32) *int32 { return &i }
 	stale := func(i int32, players int32) ServerView {

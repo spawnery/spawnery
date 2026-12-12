@@ -115,6 +115,13 @@ func (v ServerView) holdsMatches() bool {
 	return v.MatchHost && (v.Matches > 0 || v.MatchesUnknown)
 }
 
+func (v ServerView) freePlaces(perServer int32) int32 {
+	if free := perServer - v.Matches; free > 0 {
+		return free
+	}
+	return 0
+}
+
 // staleSpec compares render hashes. Either side empty means "do not compare":
 // an empty view hash predates spec.podHash, and treating it as stale would
 // retire every server on upgrade; an empty want comes from a pass without a
