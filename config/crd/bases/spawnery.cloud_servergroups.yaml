@@ -1835,6 +1835,10 @@ spec:
                 - type
                 - version
                 type: object
+                x-kubernetes-validations:
+                - message: spec.software.version names a Minecraft or Velocity version;
+                    latest belongs in build
+                  rule: self.version != 'latest'
               storage:
                 description: |-
                   Storage configures where members' worlds live: a claim per member, or

@@ -294,6 +294,7 @@ const (
 // from upstream, prepares it once per build and keeps it in the depot, so the
 // image carries no server jar. A ServerGroup takes paper, purpur, folia or
 // canvas; a ProxyGroup takes velocity. Editing it rolls the group.
+// +kubebuilder:validation:XValidation:rule="self.version != 'latest'",message="spec.software.version names a Minecraft or Velocity version; latest belongs in build"
 type SoftwareSpec struct {
 	// Type is the software to run.
 	Type SoftwareType `json:"type"`

@@ -1792,6 +1792,10 @@ spec:
                 - type
                 - version
                 type: object
+                x-kubernetes-validations:
+                - message: spec.software.version names a Minecraft or Velocity version;
+                    latest belongs in build
+                  rule: self.version != 'latest'
               substitution:
                 description: |-
                   Substitution fills placeholders in the files the entrypoint copies from

@@ -94,15 +94,15 @@ func label(s string) string {
 }
 
 func CheckSupported(r Ref) error {
+	if r.Version == Latest {
+		return fmt.Errorf("%w: the version names a Minecraft or Velocity version; latest belongs in build", ErrUnsupported)
+	}
 	switch r.Type {
 	case Velocity:
 		return nil
 	case Paper, Purpur, Folia, Canvas:
 	default:
 		return fmt.Errorf("%w: unknown software type %q", ErrUnsupported, r.Type)
-	}
-	if r.Version == Latest {
-		return nil
 	}
 	v, ok := parseVersion(r.Version)
 	if !ok {

@@ -1116,6 +1116,22 @@ func TestAServerGroupRefusesVelocity(t *testing.T) {
 	}
 }
 
+func TestTheVersionIsNeverLatest(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	g := ephemeralGroup(ns, "version-latest")
+	g.Spec.Image = ""
+	g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{Type: spawneryv1alpha1.SoftwarePaper, Version: "latest"}
+	err := c.Create(ctx, g)
+	if err == nil {
+		t.Fatal("created a group whose software version is latest")
+	}
+	if want := "latest belongs in build"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("refused as %q, want it to mention %q", err, want)
+	}
+}
+
 func TestBuildDefaultsToLatestAndTakesOnlyDigits(t *testing.T) {
 	c, ctx := testenv.Client(t)
 	ns := testenv.Namespace(t, ctx, c)

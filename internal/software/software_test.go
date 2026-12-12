@@ -98,6 +98,7 @@ func TestCheckSupported(t *testing.T) {
 	}
 	for _, r := range []Ref{
 		{Paper, "1.20.6", "1"}, {Purpur, "1.8.8", "1"}, {Paper, "banana", "1"},
+		{Paper, Latest, Latest}, {Velocity, Latest, "1"},
 	} {
 		err := CheckSupported(r)
 		if !errors.Is(err, ErrUnsupported) {

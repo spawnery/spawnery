@@ -35,7 +35,7 @@ version, such as `4.3.2-SNAPSHOT`.
 | Field | Meaning |
 |---|---|
 | `type` | `paper`, `purpur`, `folia` or `canvas` on a ServerGroup; `velocity` on a ProxyGroup. Anything else is refused on apply. |
-| `version` | The Minecraft version, or for `velocity` the Velocity version. Versions before 1.21 are refused (below). |
+| `version` | The Minecraft version, or for `velocity` the Velocity version. Versions before 1.21 are refused (below), and `latest` is refused on apply: it belongs in `build`. |
 | `build` | An upstream build number, or `latest` (the default). |
 | `sha256` | Optional. The SHA-256 of the upstream jar this group accepts. A build with any other digest is not started. |
 
