@@ -100,7 +100,8 @@ type ScalingSpec struct {
 	SpareSlots int32 `json:"spareSlots"`
 
 	// ScaleDownStabilizationSeconds is how long a server must be empty before
-	// it is eligible for scale-down.
+	// it is eligible for scale-down. In a group with spec.matches it must also
+	// have held no match for as long.
 	// +kubebuilder:default=300
 	// +kubebuilder:validation:Minimum=0
 	// +optional
@@ -138,14 +139,18 @@ type MatchesSpec struct {
 	PerServer int32 `json:"perServer"`
 
 	// MinFreeHeap makes a server refuse a new match while its free heap is
-	// below this. Unset, free heap is not looked at.
+	// below this. Unset, free heap is not looked at. A server that refused
+	// three start orders in a row for heap is asked last and counts no free
+	// match place until it accepts one.
 	// +optional
 	MinFreeHeap *resource.Quantity `json:"minFreeHeap,omitempty"`
 
 	// SpareMatches is the free match places the group keeps on servers that
 	// could take a match now. A server whose last three orders were refused
 	// for heap has none. 0 keeps none, and the group then grows by its slots
-	// and minReplicas only.
+	// and minReplicas only. Either way the group removes no server that runs
+	// a match, and a retired one stays Ready and registered until its last
+	// match has ended.
 	// +kubebuilder:default=1
 	// +kubebuilder:validation:Minimum=0
 	// +kubebuilder:validation:Maximum=1024
@@ -250,7 +255,9 @@ const (
 // persistent group takes only the strategy.
 // +kubebuilder:validation:XValidation:rule="!has(self.strategy) || self.strategy != 'WhenEmpty' || !has(self.maxStaleSeconds) || self.maxStaleSeconds == 0",message="spec.update.maxStaleSeconds must be 0 with strategy WhenEmpty: it drains the occupied servers WhenEmpty leaves alone"
 type UpdateSpec struct {
-	// Strategy is how stale servers are replaced.
+	// Strategy is how stale servers are replaced. WhenEmpty retires only
+	// servers known to be empty; in a group with spec.matches that means
+	// servers without a match.
 	// +kubebuilder:default=RollingUpdate
 	// +optional
 	Strategy UpdateStrategy `json:"strategy,omitempty"`
@@ -263,7 +270,9 @@ type UpdateSpec struct {
 	MaxUnavailable int32 `json:"maxUnavailable,omitempty"`
 
 	// MaxStaleSeconds forces an active drain of stale servers after this many
-	// seconds. 0 means stale servers are never actively emptied.
+	// seconds. 0 means stale servers are never actively emptied. The window
+	// also bounds any other retirement, and on a match host still waiting for
+	// its matches it ends them before the drain.
 	// +kubebuilder:default=0
 	// +kubebuilder:validation:Minimum=0
 	// +optional

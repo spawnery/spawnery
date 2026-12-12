@@ -115,28 +115,16 @@ the source address, which is not measured here. What remains:
   own-node override) sends voice to the replica's own node and covers most
   of this.
 
-## A match host is sized, retired and rolled by its players alone
+## A group shows nothing about its matches yet
 
-A group with `spec.matches` is sized by free slots like any other `Ephemeral`
-group, and the operator counts a server's players, not its matches. A server
-running matches with nobody on it is empty to the operator. A scale-down, a
-lowered `maxReplicas` or a pin below the current size can remove it, and its
-matches end with its pod. A rolling update retires the old servers with nobody
-on them first, `WhenEmpty` retires only those, and a retired server with nobody
-on it is deleted at once. A retired server with players goes when the last
-player has left or `maxStaleSeconds` has moved them off, and until then it
-[takes no new player](#a-match-host-that-is-retiring-or-being-replaced-takes-no-new-player).
-
-`minReplicas` equal to `maxReplicas` keeps the scaler from removing a server,
-unless a pin (`/cloud scale`) holds the group lower. A higher `minReplicas`
-alone does not: it sets how many servers stay, not which ones. With the two
-equal, a change that rolls the group also waits, because there is no room for
-the first new server. Once there is one, after `maxReplicas` was raised or an
-old server stopped, the other old servers are retired as above. A rollout
-strands nothing if no match runs or starts until it is done. A change that
-takes a game from the group (removing it or `spec.matches`, or an older group
-listing it) does not wait for the rollout: each server ends that game's
-matches at its next report, players or not.
+`ServerGroupStatus` has no field for the group's matches or its free match
+places, and no condition says why a match group grew. A group that adds a
+server while it has free slots to spare is keeping `spareMatches`; only
+`ScalingLimited`, when `maxReplicas` holds the group back, names that field. A
+server whose plugin never calls `hostGame` still counts its `perServer` places
+as free, so a group whose host plugin is missing or fails to load looks sized
+while every `startMatch` of its games answers `UNAVAILABLE`, and nothing on
+the group says so.
 
 ## A player whose match has ended stays on its server without a seat
 
@@ -146,16 +134,6 @@ them. They get no `onLeave`, they no longer hold a seat, and the server they
 are on would turn away their login. A host plugin sends them on with
 `connect`, to another match or to a group without matches, before it ends the
 match or in `onEnd`. Otherwise they stay until they leave on their own.
-
-## A match host that is retiring or being replaced takes no new player
-
-A server that retires, because a rolling update replaces it, a pin holds its
-group lower or somebody ran `/cloud retire`, leaves the proxies' table at
-once. Its matches go on, and their players keep their seats, but nobody gets
-a new one: a connect by game passes over its matches, and a connect to one of
-them by id is `UNAVAILABLE` for any player not already on the server. That
-includes a player coming back inside the game's `rejoinSeconds`. A match there
-that still needs players gets none until it ends.
 
 ## Some seats outlive a connect because the operator cannot give them back
 
@@ -168,8 +146,9 @@ seated. These cases are out of its reach:
 - A server whose stream is renewed while the operator waits may get the
   release before the seat it gives back, and the late seat then waits 300
   seconds. This is read from the code and has not been seen happen.
-- A server that retires between the seat and the move has left the proxies'
-  table, so the move fails at the proxy and the seat waits 300 seconds too.
+- A server that leaves the proxies' table between the seat and the move,
+  because its `maxStaleSeconds` ran out, it is being deleted or it lost
+  readiness, fails the move at the proxy, and the seat waits 300 seconds too.
 - An agent older than the release ignores it. A late seat then waits 300
   seconds as well, and a seat on another server whose player was seated
   elsewhere stays for the game's `rejoinSeconds` after they leave.

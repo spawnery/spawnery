@@ -329,6 +329,42 @@ A rolling update cannot surge above the pin, as at `maxReplicas`.
 `status.pinnedReplicas` and `status.pinnedUntil` show the pin on the group.
 `/cloud scale` creates exactly this object, owned by the group.
 
+## A group that hosts matches
+
+A group with `spec.matches` is sized by a second rule beside free slots. Each
+server has `perServer` match places, less the matches it runs or has been
+ordered, and the group keeps `spareMatches` of them free, one unless set:
+
+```text
+wanted = ceil((spareMatches - places) / perServer)       when places < spareMatches
+```
+
+The larger of the two `wanted` wins. Like `provisional`, `places` credits a
+server that is still starting. It credits nothing for a server whose door is
+closed or whose counts are stale, or for one that refused three start orders
+in a row for lack of heap (`minFreeHeap`). Such a server is asked last for a
+match and counts again once it accepts one.
+
+A server is removed for lack of demand only once it has had neither a player
+nor a match for `scaleDownStabilizationSeconds`, and only if the others still
+leave `spareMatches` places. A lowered `maxReplicas` likewise waits for a
+server without a match, while a pin retires the occupied servers with the
+fewest matches first.
+
+A retired match host, whether a pin, a rolling update or `retire` retired it,
+stays `Ready` and registered with the proxies until its last match has ended.
+It is given no new match, and a connect by game passes over its matches, but a
+connect by match id still seats players there. It no longer counts toward the
+group's size, so its replacement is ordered at once, within `maxReplicas`.
+`spec.update.maxStaleSeconds`, counted from the retirement, ends its remaining
+matches and drains it. Once its last match has ended it goes like any retired
+server: when its players have left.
+
+`WhenEmpty` reads "empty" as "no match" in such a group. A server with a live
+match counts as occupied for the PodDisruptionBudget, so the eviction API
+leaves it alone. After an operator restart, a match host counts as holding
+matches until it has reported them or 45 seconds have passed.
+
 ## Two things a boost is not
 
 **It is not an edit to the group.** The operator has no write access to a

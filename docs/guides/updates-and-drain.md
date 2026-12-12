@@ -43,6 +43,13 @@ proxies are asked to move its players onto a fallback. There is no way back to
 So a group whose servers sit at `Retiring` with `PLAYERS` above zero is
 waiting, as configured, not stalled.
 
+A server whose group hosts matches does not enter `Retiring` while a match
+runs on it. It stays `Ready` and registered, is given no new match and no
+player by game, and enters `Retiring` once its last match has ended;
+`maxStaleSeconds` counts from the retirement and ends the matches that are
+left. [Scaling on free slots](scaling-and-boosts.md#a-group-that-hosts-matches)
+has the rest.
+
 ## Bounding the wait
 
 If waiting for hours is not acceptable, say so. Nothing else will:
@@ -113,7 +120,9 @@ once. An occupied stale server stays `Ready` and joinable for as long as it
 has players; once it is empty it is replaced like any other. A server whose
 player count cannot be trusted counts as occupied. `maxStaleSeconds` cannot be
 combined with it, and a node drain still moves these servers, because the
-node is leaving either way.
+node is leaving either way. In a group that hosts matches, empty means no
+match: a stale server with a match stays, and one without is retired even with
+players on it, who stay until they leave.
 
 Such a group takes a network changeover place only for its first new server.
 Once that is Ready, `status.changeover` reads `Deferred`: the rest waits for

@@ -4008,7 +4008,9 @@ spec:
                     - type: string
                     description: |-
                       MinFreeHeap makes a server refuse a new match while its free heap is
-                      below this. Unset, free heap is not looked at.
+                      below this. Unset, free heap is not looked at. A server that refused
+                      three start orders in a row for heap is asked last and counts no free
+                      match place until it accepts one.
                     pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
                     x-kubernetes-int-or-string: true
                   perServer:
@@ -4024,7 +4026,9 @@ spec:
                       SpareMatches is the free match places the group keeps on servers that
                       could take a match now. A server whose last three orders were refused
                       for heap has none. 0 keeps none, and the group then grows by its slots
-                      and minReplicas only.
+                      and minReplicas only. Either way the group removes no server that runs
+                      a match, and a retired one stays Ready and registered until its last
+                      match has ended.
                     format: int32
                     maximum: 1024
                     minimum: 0
@@ -4410,7 +4414,8 @@ spec:
                     default: 300
                     description: |-
                       ScaleDownStabilizationSeconds is how long a server must be empty before
-                      it is eligible for scale-down.
+                      it is eligible for scale-down. In a group with spec.matches it must also
+                      have held no match for as long.
                     format: int32
                     minimum: 0
                     type: integer
@@ -5609,7 +5614,9 @@ spec:
                     default: 0
                     description: |-
                       MaxStaleSeconds forces an active drain of stale servers after this many
-                      seconds. 0 means stale servers are never actively emptied.
+                      seconds. 0 means stale servers are never actively emptied. The window
+                      also bounds any other retirement, and on a match host still waiting for
+                      its matches it ends them before the drain.
                     format: int32
                     minimum: 0
                     type: integer
@@ -5633,7 +5640,10 @@ spec:
                     type: integer
                   strategy:
                     default: RollingUpdate
-                    description: Strategy is how stale servers are replaced.
+                    description: |-
+                      Strategy is how stale servers are replaced. WhenEmpty retires only
+                      servers known to be empty; in a group with spec.matches that means
+                      servers without a match.
                     enum:
                     - RollingUpdate
                     - WhenEmpty
