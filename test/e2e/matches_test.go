@@ -550,8 +550,9 @@ func deleteServerPod(t *testing.T, server string) {
 
 // TestMatchesSizeAndRetire sizes duels by its free match places, and retires a
 // match host by its matches: one with a running match and nobody on it is not
-// removed for lack of demand even with no floor and no spare places asked for,
-// and a retired one stays in the proxies' table until its last match has ended.
+// removed for lack of demand, neither while a new idle server stands beside it
+// nor with no floor and no spare places asked for, and a retired one
+// stays in the proxies' table until its last match has ended.
 func TestMatchesSizeAndRetire(t *testing.T) {
 	if os.Getenv(matchesGate) != "1" {
 		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
@@ -626,6 +627,17 @@ func TestMatchesSizeAndRetire(t *testing.T) {
 
 	endMatch(t, caller, ended.GetId())
 	eventually(t, 2*time.Minute, spare+" to be removed once "+host+" has a free place again", func() (bool, string) {
+		var hostServer spawneryv1alpha1.Server
+		switch err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: host}, &hostServer); {
+		case apierrors.IsNotFound(err):
+			t.Fatalf("%s's Server went while %s still ran on it: a server with a live match is not "+
+				"removed for lack of demand", host, kept.GetName())
+		case err != nil:
+			return false, err.Error()
+		case hostServer.Status.Phase != string(phase.Ready):
+			t.Fatalf("%s left Ready for %s while %s still ran on it: a server with a live match is not "+
+				"removed for lack of demand", host, hostServer.Status.Phase, kept.GetName())
+		}
 		var srv spawneryv1alpha1.Server
 		err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: spare}, &srv)
 		if apierrors.IsNotFound(err) {
