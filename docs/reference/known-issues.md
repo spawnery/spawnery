@@ -127,6 +127,18 @@ as free, so a group whose host plugin is missing or fails to load looks sized
 while every `startMatch` of its games answers `UNAVAILABLE`, and nothing on
 the group says so.
 
+## A match host can be judged on its player report before its match report
+
+The operator holds a match host as holding matches until it has reported them
+or 45 seconds have passed since the operator started. An agent sends its match
+report as a separate message right after its player report. A host whose agent
+reconnects later than those 45 seconds is therefore judged for a moment on its
+players alone. If it is retiring with nobody on it, two reconciles inside that
+gap could take it from `Retiring` to `Terminating` and end its matches with the
+pod. This is read from the code and has not been seen happen. Closing it needs
+the agent registry to know when a session began, so that a host can be held as
+unreported for one report interval of its new session.
+
 ## A player whose match has ended stays on its server without a seat
 
 A match ends when its host ends it, when `endMatch` is called or when its

@@ -52,10 +52,10 @@ that is already retiring **fails**, on purpose: the operator distinguishes "you
 retired it" from "somebody had already asked", and a caller that wants to treat
 the second as success can do that far more safely than one that was never told.
 
-On a server whose group hosts matches, a retirement waits for the matches. The
-server stays `Ready` and in the proxies' table until its last match has ended,
-or until the group's `spec.update.maxStaleSeconds` ends the rest and drains it,
-and then empties like any other. Meanwhile it is given no new match, and
+On a server that holds a match when it is retired, the retirement waits for
+the matches. The server stays `Ready` and in the proxies' table until its last
+match has ended, or until the group's `spec.update.maxStaleSeconds` ends the
+rest and drains it, and then empties like any other. Meanwhile it is given no new match, and
 `Target.game(...)` passes over its open matches, but `Target.match(id)` still
 seats players in them.
 
@@ -403,9 +403,8 @@ how a spectator or a returning player gets in. Asked again for a player who
 holds a seat in it but is not on its server, it keeps the seat waiting for them
 for five more minutes, or for the rest of its time if that is longer.
 `Target.game(name)` considers the game's `OPEN` matches with a free seat on a
-server that is registered with the proxies, open to new players and not
-retiring. It asks
-up to three of them, those with the most players first and ties to the lowest
+server that is registered with the proxies, open to new players, and neither
+retiring nor being deleted. It asks up to three of them, those with the most players first and ties to the lowest
 match number, so rounds fill up one at a time. The operator starts no match for
 a connect: with no open match that has room, the answer is `UNAVAILABLE`, and
 starting one is your decision.

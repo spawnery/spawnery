@@ -344,8 +344,11 @@ wanted = ceil((spareMatches - places) / perServer)       when places < spareMatc
 
 The larger of the two `wanted` wins. Like `provisional`, `places` credits a
 server that is still starting. It credits nothing for a server whose door is
-closed or whose counts are stale, or for one that refused three start orders
-in a row for lack of heap (`minFreeHeap`). A heap-exhausted server is still
+closed, whose counts are stale or whose spec is outdated, or for one that
+refused three start orders in a row for lack of heap (`minFreeHeap`). No
+match is started on an outdated server, so a rolling update of a full match
+group orders new servers rather than waiting for the old ones' places. A
+heap-exhausted server is still
 asked for a match, but last, and counts again once it accepts one.
 
 A server is removed for lack of demand only once it has had neither a player
