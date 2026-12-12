@@ -2,6 +2,7 @@ package cloud.spawnery.agent.velocity
 
 import com.velocitypowered.api.proxy.server.RegisteredServer
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 
 /**
  * A [Players] fixture: a fixed roster whose [FakePlayer.currentServer] a test
@@ -25,13 +26,16 @@ class FakePlayers(private val roster: List<FakePlayer>) : Players {
         // Defaults to currentServer; only an arriving player differs.
         override val attachedServer: String? get() = fake.attachedServer ?: fake.currentServer
 
-        override fun moveTo(target: RegisteredServer) {
+        override val session: Any get() = fake.session
+
+        override fun moveTo(target: RegisteredServer): CompletableFuture<Boolean> {
             fake.failWith?.let { throw it }
             if (attachedServer != currentServer) {
                 refused += fake.username to target.serverInfo.name
-                return
+                return CompletableFuture.completedFuture(false)
             }
             moves += fake.username to target.serverInfo.name
+            return CompletableFuture.completedFuture(!fake.turnedAway)
         }
     }
 
@@ -40,7 +44,8 @@ class FakePlayers(private val roster: List<FakePlayer>) : Players {
 
 /**
  * One entry in a [FakePlayers] roster. [failWith], when set, is thrown by
- * [PlayerRef.moveTo] instead of recording a move.
+ * [PlayerRef.moveTo] instead of recording a move; [turnedAway] records the
+ * move and completes it as not arrived. A new [session] is a new login.
  */
 class FakePlayer(
     val username: String,
@@ -48,6 +53,8 @@ class FakePlayer(
     var failWith: Throwable? = null,
     /** Where this player is heading; null means the same as currentServer. */
     var attachedServer: String? = null,
+    var turnedAway: Boolean = false,
+    var session: Any = Any(),
     /** Last, so a positional caller cannot bind a String into it. */
     val uuid: UUID = UUID.nameUUIDFromBytes(username.toByteArray()),
 )
