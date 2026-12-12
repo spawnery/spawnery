@@ -184,6 +184,29 @@
         "resources": { "type": "object" }
       }
     },
+    "images": {
+      "type": "object",
+      "description": "What a group with spec.software and no spec.image runs; server also runs every preparation Job. Both are part of the pod, so a release that moves them rolls every such group. hack/image-tag-pins-agree.sh holds the tags to flake.nix's imageVersion.",
+      "additionalProperties": false,
+      "required": ["server", "proxy"],
+      "properties": {
+        "server": { "type": "string", "minLength": 1, "description": "The operator refuses to start without it." },
+        "proxy": { "type": "string", "minLength": 1, "description": "The operator refuses to start without it." }
+      }
+    },
+    "software": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "refresh": {
+          "type": "string",
+          "description": "A Go duration, for the reason operator.startupDeadline is one.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+        }
+      }
+    },
+    "httpsProxy": { "type": "string", "description": "HTTPS_PROXY on the operator and every preparation Job, which reach upstream. Empty sets nothing." },
+    "noProxy": { "type": "string", "description": "NO_PROXY beside httpsProxy. It has to cover the cluster's own addresses (the API server, .svc), or those calls go through the proxy too. Empty sets nothing." },
     "worldSync": {
       "type": "object",
       "additionalProperties": false,

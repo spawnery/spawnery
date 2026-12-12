@@ -106,6 +106,24 @@ depot:
     limits:
       memory: 256Mi
 
+# What a group with spec.software and no spec.image runs. Both are part of
+# the pod, so a release that moves them rolls every such group; a group that
+# should not roll on upgrade names its own spec.image. images.server also
+# runs every preparation Job.
+images:
+  server: ghcr.io/spawnery/server:0.38.1
+  proxy: ghcr.io/spawnery/proxy:0.38.1
+
+software:
+  # How often a group with build latest asks upstream for a newer build.
+  refresh: 1h
+
+# Set on the operator and passed to every preparation Job, which download
+# from upstream. Empty: none. noProxy has to cover the cluster's own
+# addresses (the API server, .svc), or those calls go through the proxy too.
+httpsProxy: ""
+noProxy: ""
+
 # Worlds of groups with spec.storage.backend ObjectStore
 # (docs/guides/object-store-worlds.md). Off by default.
 worldSync:

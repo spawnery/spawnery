@@ -831,6 +831,10 @@ func TestTheOperatorDeploymentCarriesProductionFlags(t *testing.T) {
 		"startup-deadline",
 		"metrics-bind-address",
 		"health-probe-bind-address",
+		// The operator refuses to start without the two images.
+		"server-image",
+		"proxy-image",
+		"software-refresh",
 		// Off by default, but rendered either way so the value is visible.
 		"allow-plugin-volumes",
 		"allow-file-volumes",

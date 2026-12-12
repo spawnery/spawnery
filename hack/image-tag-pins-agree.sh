@@ -4,7 +4,8 @@
 #
 # Images are tagged "${upstreamVersion}-${imageVersion}" and the manifests
 # below pin that tag by hand. A stale tag still pulls cleanly, so nothing else
-# notices.
+# notices. The generic server and proxy images carry no upstream version and
+# are tagged "${imageVersion}" alone.
 #
 # Not listed: docs/archive/ and docs/superpowers/, where an old tag records
 # what was true then. A new guide that pins a tag belongs in the list.
@@ -62,6 +63,7 @@ if [ "${#manifests[@]}" -eq 0 ]; then
     "$root/docs/guides/canvas.md"
     "$root/docs/plugin-api/index.md"
     "$root/agent/api/README.md"
+    "$root/charts/spawnery/values.yaml"
   )
 fi
 
@@ -115,6 +117,16 @@ for manifest in "${manifests[@]}"; do
     fi
   done < <(grep -oE 'ghcr\.io/spawnery/(purpur|canvas|velocity):[^[:space:]]+' "$manifest" || true)
 
+  while IFS= read -r ref; do
+    found_any=1
+    got="${ref##*:}"
+    if [ "$got" != "$image_version" ]; then
+      echo "image-tag-pins-agree: $manifest pins $ref, imageVersion $got;" \
+        "flake.nix currently builds $image_version" >&2
+      bad=1
+    fi
+  done < <(grep -oE 'ghcr\.io/spawnery/(server|proxy):[^"[:space:]]+' "$manifest" || true)
+
   # The Maven coordinate is imageVersion undivided (nix/agents.nix -PagentVersion).
   while IFS= read -r ref; do
     found_any=1
@@ -128,10 +140,11 @@ for manifest in "${manifests[@]}"; do
 done
 
 [ "$found_any" -eq 1 ] ||
-  fail "none of the given manifests name a ghcr.io/spawnery/{purpur,canvas,velocity} image; this check would pass vacuously"
+  fail "none of the given manifests name a ghcr.io/spawnery/{purpur,canvas,velocity,server,proxy} image; this check would pass vacuously"
 
 if [ "$bad" -ne 0 ]; then
   echo "image-tag-pins-agree: move the tags above to purpur:$purpur_version-$image_version," \
-    "canvas:$canvas_version-$image_version and velocity:$velocity_version-$image_version." >&2
+    "canvas:$canvas_version-$image_version, velocity:$velocity_version-$image_version," \
+    "server:$image_version and proxy:$image_version." >&2
   exit 1
 fi

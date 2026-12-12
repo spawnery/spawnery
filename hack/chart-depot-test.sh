@@ -14,7 +14,8 @@ trap 'rm -rf "$tmp"' EXIT
 helm template t charts/spawnery --namespace ops >"$tmp/default.yaml"
 helm template t charts/spawnery --namespace ops --set networkPolicy.enabled=false \
 	--set depot.storageClassName=fast --set depot.storage=50Gi \
-	--set depot.image.digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >"$tmp/custom.yaml"
+	--set depot.image.digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+	--set httpsProxy=http://proxy.example:3128 --set-string 'noProxy=.svc\,10.0.0.0/8' >"$tmp/custom.yaml"
 
 python3 - "$tmp/default.yaml" "$tmp/custom.yaml" <<'PY' || fail "the depot render is wrong"
 import sys
@@ -107,6 +108,34 @@ if claim["storageClassName"] != "fast" or claim["resources"]["requests"]["storag
 image = find(custom, "Deployment", "spawnery-depot")["spec"]["template"]["spec"]["containers"][0]["image"]
 if not image.startswith("ghcr.io/spawnery/spawnery-depot@sha256:"):
     raise SystemExit(f"a digest did not win over the tag: {image!r}")
+
+
+def operator_container(docs):
+    pod = find(docs, "Deployment", "spawnery-operator")["spec"]["template"]["spec"]
+    return pod, pod["containers"][0]
+
+
+values = yaml.safe_load(open("charts/spawnery/values.yaml"))
+pod, c = operator_container(docs)
+for arg in (f"--server-image={values['images']['server']}", f"--proxy-image={values['images']['proxy']}",
+            f"--software-refresh={values['software']['refresh']}"):
+    if arg not in c["args"]:
+        raise SystemExit(f"the operator is not started with {arg}")
+if any(e["name"] in ("HTTPS_PROXY", "NO_PROXY") for e in c["env"]):
+    raise SystemExit("the default render sets a proxy on the operator")
+mount = [m for m in c.get("volumeMounts", []) if m["name"] == "depot-token"]
+if mount != [{"name": "depot-token", "mountPath": "/var/run/spawnery/depot", "readOnly": True}]:
+    raise SystemExit(f"the operator's depot token mount is {mount!r}")
+token = [v for v in pod.get("volumes", []) if v["name"] == "depot-token"]
+want = [{"name": "depot-token", "projected": {"sources": [{"serviceAccountToken": {
+    "audience": "spawnery-depot", "expirationSeconds": 600, "path": "token"}}]}}]
+if token != want:
+    raise SystemExit(f"the operator's depot token volume is {token!r}, want {want!r}")
+
+_, c = operator_container(custom)
+for env in ({"name": "HTTPS_PROXY", "value": "http://proxy.example:3128"}, {"name": "NO_PROXY", "value": ".svc,10.0.0.0/8"}):
+    if env not in c["env"]:
+        raise SystemExit(f"the operator's env lacks {env!r}")
 PY
 
 [ "$(helm template t charts/spawnery | grep -c 'name: spawnery-depot')" -ge 3 ] ||

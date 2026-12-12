@@ -72,6 +72,7 @@ while IFS= read -r manifest; do
 	sed -i -E \
 		-e "s#((purpur|canvas|velocity):[^[:space:]]*-)$old([^0-9.]|\$)#\1$next\3#g" \
 		-e "s#(cloud\.spawnery:spawnery-api:)$old([^0-9.]|\$)#\1$next\2#g" \
+		-e "s#(ghcr\.io/spawnery/(server|proxy):)$old([^0-9.]|\$)#\1$next\3#g" \
 		"$file"
 done < <("$here/hack/image-tag-pins-agree.sh" --list
 	printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml")
