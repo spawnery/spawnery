@@ -220,11 +220,12 @@ func (v ServerView) leavingByPhase() bool {
 
 // leaving reports whether the server is already on its way out. Retiring and
 // Condemned servers drop out of the group's size here, which is what makes the
-// spare-slot rule order their replacements in the same pass. So does a Ready
-// match host with spec.retire, which stays Ready until its matches end; an
-// ordinary server's Ready-with-retire lasts one pass and counts as before.
+// spare-slot rule order their replacements in the same pass. So does a match
+// host with spec.retire, which stays Ready until its matches end, also through
+// a readiness loss; an ordinary server's Ready-with-retire lasts one pass and
+// counts as before.
 func (v ServerView) leaving() bool {
-	return v.leavingByPhase() || v.Condemned || (v.MatchHost && v.Retire && v.Phase == phase.Ready)
+	return v.leavingByPhase() || v.Condemned || (v.MatchHost && v.Retire && !phase.Terminal(v.Phase))
 }
 
 // countsTowardSize reports whether this server holds the group at its floor.

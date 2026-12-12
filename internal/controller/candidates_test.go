@@ -668,7 +668,21 @@ func TestAFailedMatchHostWithRetireIsPrunedLikeAnyOther(t *testing.T) {
 	})
 
 	if got := selectFailedForPruning([]ServerView{kept, retired}, maxRetainedFailures); !slices.Equal(got, []string{"duels-bbb"}) {
-		t.Errorf("pruned = %v, want [duels-bbb]: spec.retire makes only a Ready match host leave", got)
+		t.Errorf("pruned = %v, want [duels-bbb]: spec.retire does not make a Failed match host leave", got)
+	}
+}
+
+func TestAWaitingHostThatLostReadinessStaysOutOfTheSize(t *testing.T) {
+	waiting := host("w", 1)
+	waiting.Retire = true
+	waiting.Phase, waiting.Registered, waiting.ReadinessLosses = phase.Starting, false, 1
+	in := matchInputs(waiting, host("x", 1), host("y", 1), idleHost("z", time.Hour))
+	in.MinReplicas, in.MaxReplicas = 3, 3
+
+	got := DecideSize(in)
+	if got.Surplus != 0 || len(got.Delete) != 0 || got.Create != 0 {
+		t.Errorf("Surplus = %d, Delete = %v, Create = %d; want nothing: w was out of the size "+
+			"before the flap, and z would come straight back", got.Surplus, got.Delete, got.Create)
 	}
 }
 
