@@ -27,6 +27,9 @@ import java.util.Objects;
  * the player; to know they arrived, read {@link SpawneryApi#player} a moment
  * later.
  *
+ * <p>Later releases may add components to this record, so read it through its
+ * accessors rather than with a record pattern, which names every component.
+ *
  * @param alreadyThere the one case where nothing was ordered and nothing is
  *     wrong: the player was on {@code target} when the request arrived. For a
  *     {@link Target.Match} or a {@link Target.Game} they are seated all the

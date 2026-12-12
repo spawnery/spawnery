@@ -25,6 +25,9 @@ import java.util.UUID;
  * <p>A handle and not a value: it stays good for the life of the match, and its
  * calls act on this server without asking the operator, which learns of them
  * from the server's next report.
+ *
+ * <p>The agent implements this interface; a plugin does not, and later
+ * releases may add methods to it.
  */
 public interface Match {
     /** The match as this server holds it now. */

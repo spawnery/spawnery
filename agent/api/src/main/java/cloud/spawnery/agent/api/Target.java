@@ -26,6 +26,9 @@ import java.util.Objects;
  * and are the only way onto one: {@link #server} and {@link #group} naming such
  * a server or its group are {@code REFUSED}. An operator older than
  * {@link #match} and {@link #game} answers them {@code NOT_FOUND}.
+ *
+ * <p>Later releases may add targets, so a {@code switch} over a target needs a
+ * {@code default} branch.
  */
 public sealed interface Target {
     /** That exact server, by the name {@link ServerInfo#name()} carries. */
@@ -41,16 +44,24 @@ public sealed interface Target {
     /**
      * That match, by its {@link MatchInfo#id()} and not its name. It can be
      * joined while it is {@link MatchInfo.State#OPEN} or
-     * {@link MatchInfo.State#RUNNING}.
+     * {@link MatchInfo.State#RUNNING}, and not while its server has closed its
+     * door to new players. Asking again for a player who holds a seat in it
+     * but is not on its server keeps the seat for them for at least five more
+     * minutes. See {@link SpawneryApi#connect} for the failures.
      */
     static Target match(String id) {
         return new Match(Objects.requireNonNull(id, "id"));
     }
 
     /**
-     * A match of that game, chosen by the operator: of the
-     * {@link MatchInfo.State#OPEN} ones with a free seat, the one with the most
-     * players.
+     * A match of that game, chosen by the operator. A candidate is
+     * {@link MatchInfo.State#OPEN}, has a free seat, and runs on a server that
+     * is registered with the proxies and open to new players. The operator
+     * asks up to three of them for a seat, those with the most players first
+     * and ties to the lowest match number, and takes the first that grants
+     * one. In the first 45 seconds after an operator restart it answers
+     * {@code UNAVAILABLE} until every ready server of the game's group has
+     * reported its matches. See {@link SpawneryApi#connect} for the failures.
      */
     static Target game(String name) {
         return new Game(Objects.requireNonNull(name, "name"));

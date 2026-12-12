@@ -62,7 +62,7 @@ public interface MatchHost {
      * one who disconnects and returns inside the game's rejoin time
      * ({@code rejoinSeconds} in the group's {@code spec.matches}).
      *
-     * <p>A player already on the server who is seated in this match changes
+     * <p>A player who is given a seat in this match while on the server changes
      * seats in place: the host of the match they were in, if any, gets
      * {@link #onLeave}, then this one gets {@code onJoin}. No other plugin is
      * told, and the platform raises no quit or join.
@@ -74,9 +74,10 @@ public interface MatchHost {
 
     /**
      * A player of the match is quitting the server, or has been seated in
-     * another match on it. On a quit it comes before other plugins process the
-     * quit; their seat then stays for the game's rejoin time, and goes with the
-     * quit where that is 0.
+     * another match on it. On a quit it comes before quit listeners at a
+     * higher priority. Their seat then stays for the game's rejoin time; it
+     * goes with the quit where that is 0, or where the player has been seated
+     * in a match on another server meanwhile.
      *
      * <p>It does not come for the players still in a match that ends; see
      * {@link #onEnd}.

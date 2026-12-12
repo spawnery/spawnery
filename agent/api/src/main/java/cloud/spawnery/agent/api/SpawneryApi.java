@@ -138,21 +138,37 @@ public interface SpawneryApi {
      * player's arrival. {@link ConnectResult#match()} says which match. A
      * player already on that server is not moved: they change seats where they
      * are, see {@link MatchHost#onJoin}. A match is joined by id while it is
-     * open or running; for a game the operator picks the open match with a free
-     * seat and the most players.
+     * open or running; for a game the operator picks among the open matches,
+     * see {@link Target#game}. A seat the player holds in a match on another
+     * server ends once they are seated: at once if they are away from it, at
+     * their quit if they are still there.
      *
      * <p>A refusal fails the stage with an {@link IllegalStateException} of the
      * shape {@link #startServer} describes. For matches the reasons are:
      * <ul>
      *   <li>{@code NOT_FOUND} for a player who is not on this network, a match
-     *       the operator does not know, a game no group of this network lists,
-     *       and from an operator older than these two targets.</li>
-     *   <li>{@code REFUSED} for a match, named by id, that is still starting or
-     *       is full, and for a {@link Target.Server} or {@link Target.Group}
-     *       naming a server that hosts matches or its group.</li>
-     *   <li>{@code UNAVAILABLE} when the match's server does not answer, and
-     *       for a game when no open match has a free seat. Starting one is
-     *       your decision, see {@link #startMatch}.</li>
+     *       the operator does not know or whose server no longer runs it, a
+     *       game no group of this network lists, and from an operator older
+     *       than these two targets.</li>
+     *   <li>{@code REFUSED} for a match, named by id, that is still starting,
+     *       in the operator's picture or on its server, or is full, and for
+     *       one whose server has closed its door with {@link #acceptJoins};
+     *       also for a {@link Target.Server} or {@link Target.Group} naming a
+     *       server that hosts matches or its group.</li>
+     *   <li>{@code UNAVAILABLE}, for a match named by id, when its server is
+     *       not on the network just now or a new pod has replaced the one
+     *       that ran it, has no agent connected, does not answer within 2.5
+     *       seconds, is shutting down, or refuses for a reason the operator
+     *       does not know, and when its server is retiring or being replaced
+     *       and the player is not on it already.</li>
+     *   <li>{@code UNAVAILABLE}, for a game, when no match meets the
+     *       conditions {@link Target#game} names, when none of the matches
+     *       asked could seat the player, and in the first 45 seconds after an
+     *       operator restart while a server of the game's group has not yet
+     *       reported its matches. Starting a match is your decision, see
+     *       {@link #startMatch}.</li>
+     *   <li>{@code UNAVAILABLE} for either when the operator cannot read the
+     *       network just now or runs no matches.</li>
      * </ul>
      *
      * <p>The operator does not know permissions. A player sent to a group
