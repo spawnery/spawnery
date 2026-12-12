@@ -3,8 +3,9 @@
 # (hack/match-standin) that hosts skyduel and opens every match it is given.
 # Matches are started and ended over a real agent session and read back from
 # the network picture that session receives; a client logs in through a real
-# Velocity proxy, is seated in a match and moved there. Not part of
-# `make e2e`, whose images never resolve.
+# Velocity proxy, is seated in a match and moved there; the group is sized by
+# its free match places and a retired server stays until its last match has
+# ended. Not part of `make e2e`, whose images never resolve.
 #
 # Under rootless podman:
 #
@@ -165,4 +166,4 @@ check_forwarding_secret_reader_subject minecraft
 kubectl -n "$OPERATOR_NAMESPACE" rollout status deployment/spawnery-operator --timeout="${DEADLINE}s"
 
 SPAWNERY_E2E_MATCHES=1 go test -tags e2e -count=1 -v -timeout 30m \
-	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor' ./test/e2e/...
+	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire' ./test/e2e/...

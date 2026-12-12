@@ -351,13 +351,16 @@ jobs:
 
           This job builds and loads the real Purpur and Velocity images, gives
           two servers the stand-in game plugin (\`hack/match-standin\`) from a
-          volume, and drives two tests in \`test/e2e/matches_test.go\`.
+          volume, and drives three tests in \`test/e2e/matches_test.go\`.
           \`TestMatchesStartAndEnd\` starts and ends matches over a real proxy
           agent session, checks which server each one lands on and which name
           it gets, and deletes one server's pod. \`TestMatchesSeatAndDoor\` logs
           a client in through the real proxy, has the operator seat it in a
           match and move it there past the server's seat check, and follows
-          its seat through a disconnect. It is the only thing in this
+          its seat through a disconnect. \`TestMatchesSizeAndRetire\` grows
+          and shrinks the group by its free match places, retires a server
+          with a match running and checks that it stays in the proxies'
+          table until that match has ended. It is the only thing in this
           repository that runs a match on a real game server.
 
           Opened automatically by \`.github/workflows/nightly.yml\`.

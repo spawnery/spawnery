@@ -29,6 +29,9 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
@@ -167,27 +170,7 @@ func TestMatchesSeatAndDoor(t *testing.T) {
 	applyManifest(t, matchesManifest)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
-	eventually(t, 6*time.Minute, "a Ready server in group "+matchesLobbyGroup, func() (bool, string) {
-		return len(readyServersOf(t, matchesLobbyGroup)) > 0, "none yet"
-	})
-	gatewayPods := func() ([]corev1.Pod, error) {
-		var list corev1.PodList
-		err := k8s.List(ctx, &list, client.InNamespace(testNamespace),
-			client.MatchingLabels{podspec.LabelGroup: matchesGatewayGroup, podspec.LabelRole: podspec.RoleProxy})
-		return list.Items, err
-	}
-	eventually(t, 3*time.Minute, "a Ready pod of proxy group "+matchesGatewayGroup, func() (bool, string) {
-		pods, err := gatewayPods()
-		if err != nil {
-			return false, err.Error()
-		}
-		for i := range pods {
-			if podReady(&pods[i]) {
-				return true, ""
-			}
-		}
-		return false, fmt.Sprintf("%d pod(s), none Ready", len(pods))
-	})
+	waitForTheWayIn(t)
 	// The fullest open match takes a connect by game, so one left over from
 	// another test would take the player instead of this test's.
 	endEveryMatch(t, caller)
@@ -309,6 +292,34 @@ func TestMatchesSeatAndDoor(t *testing.T) {
 		}
 		return true, ""
 	})
+}
+
+// waitForTheWayIn waits for what a client logs in through: a Ready pod of
+// gateway and a Ready lobby server to land on.
+func waitForTheWayIn(t *testing.T) {
+	t.Helper()
+	eventually(t, 6*time.Minute, "a Ready server in group "+matchesLobbyGroup, func() (bool, string) {
+		return len(readyServersOf(t, matchesLobbyGroup)) > 0, "none yet"
+	})
+	eventually(t, 3*time.Minute, "a Ready pod of proxy group "+matchesGatewayGroup, func() (bool, string) {
+		pods, err := gatewayPods()
+		if err != nil {
+			return false, err.Error()
+		}
+		for i := range pods {
+			if podReady(&pods[i]) {
+				return true, ""
+			}
+		}
+		return false, fmt.Sprintf("%d pod(s), none Ready", len(pods))
+	})
+}
+
+func gatewayPods() ([]corev1.Pod, error) {
+	var list corev1.PodList
+	err := k8s.List(ctx, &list, client.InNamespace(testNamespace),
+		client.MatchingLabels{podspec.LabelGroup: matchesGatewayGroup, podspec.LabelRole: podspec.RoleProxy})
+	return list.Items, err
 }
 
 func twoReadyServers(t *testing.T) {
@@ -535,4 +546,249 @@ func deleteServerPod(t *testing.T, server string) {
 	if err := k8s.Delete(ctx, pod); err != nil {
 		t.Fatalf("delete pod %s of server %s: %v", pod.Name, server, err)
 	}
+}
+
+// TestMatchesSizeAndRetire sizes duels by its free match places, and retires a
+// match host by its matches: one with a running match is not removed for lack
+// of players, and a retired one stays in the proxies' table until its last
+// match has ended.
+func TestMatchesSizeAndRetire(t *testing.T) {
+	if os.Getenv(matchesGate) != "1" {
+		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
+			"hack/e2e.sh does not -- its images never resolve and this needs a real one",
+			matchesGate)
+	}
+	joinPath, err := exec.LookPath("spawnery-join")
+	if err != nil {
+		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
+	}
+
+	applyManifest(t, matchesManifest)
+	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
+	waitForTheWayIn(t)
+	endEveryMatch(t, caller)
+
+	var saved *spawneryv1alpha1.ServerGroupSpec
+	patchMatchGroup(t, func(spec *spawneryv1alpha1.ServerGroupSpec) {
+		saved = spec.DeepCopy()
+		spec.Scaling.MinReplicas = 1
+		spec.Scaling.MaxReplicas = 3
+		spec.Scaling.SpareSlots = 0
+		spec.Scaling.ScaleDownStabilizationSeconds = 20
+		spec.Matches.SpareMatches = ptr.To[int32](1)
+	})
+	// applyManifest only creates, so applying it again would leave these settings.
+	t.Cleanup(func() {
+		patchMatchGroup(t, func(spec *spawneryv1alpha1.ServerGroupSpec) {
+			spec.Scaling, spec.Matches = saved.Scaling, saved.Matches
+		})
+	})
+
+	var host string
+	eventually(t, 6*time.Minute, matchesGroup+" to come down to one Ready server", func() (bool, string) {
+		servers := nonFailedServersInGroup(t, matchesGroup)
+		var seen []string
+		for _, srv := range servers {
+			seen = append(seen, fmt.Sprintf("%s %s, retire %t", srv.Name, srv.Status.Phase, srv.Spec.Retire))
+		}
+		if len(servers) != 1 || servers[0].Status.Phase != string(phase.Ready) || servers[0].Spec.Retire {
+			return false, strings.Join(seen, " | ")
+		}
+		host = servers[0].Name
+		return true, ""
+	})
+
+	var started []*agentpb.MatchState
+	for range 2 {
+		m := startMatch(t, caller)
+		if m.GetServer() != host {
+			t.Fatalf("%s went to %s, want %s, the group's one server", m.GetName(), m.GetServer(), host)
+		}
+		waitOpen(t, caller, m)
+		started = append(started, m)
+	}
+	ended, kept := started[0], started[1]
+
+	var spare string
+	eventually(t, serverReplacedWithin, "a second Ready server beside "+host+
+		", whose two matches leave the group no free place", func() (bool, string) {
+		var seen []string
+		for _, srv := range serversInGroup(t, matchesGroup) {
+			if srv.Name != host && srv.Status.Phase == string(phase.Ready) && !srv.Spec.Retire {
+				spare = srv.Name
+				return true, ""
+			}
+			seen = append(seen, fmt.Sprintf("%s %s; %s", srv.Name, srv.Status.Phase,
+				podTrouble(t, testNamespace, srv.Name)))
+		}
+		return false, strings.Join(seen, " | ")
+	})
+
+	endMatch(t, caller, ended.GetId())
+	eventually(t, 2*time.Minute, spare+" to be removed once "+host+" has a free place again", func() (bool, string) {
+		var srv spawneryv1alpha1.Server
+		err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: spare}, &srv)
+		if apierrors.IsNotFound(err) {
+			return true, ""
+		}
+		if err != nil {
+			return false, err.Error()
+		}
+		return false, "phase " + srv.Status.Phase
+	})
+	picture := networkPicture(t, caller)
+	if listed := serverState(picture, host); listed.GetPhase() != string(phase.Ready) || listed.GetPlayers() != 0 {
+		t.Fatalf("once %s was gone the picture lists %s as %v, want it Ready with nobody on it: "+
+			"a server with a match is not removed for lack of players", spare, host, listed)
+	}
+	if m := matchByID(picture, kept.GetId()); m == nil || m.GetState() != agentpb.MatchState_OPEN {
+		t.Fatalf("once %s was gone the picture lists %s as %v, want it OPEN on %s", spare, kept.GetName(), m, host)
+	}
+
+	const username = "retiree"
+	player := startHeldJoin(t, joinPath, username, 10*time.Minute)
+	defer player.stop()
+	_, landed := whereIs(t, player, gatewayPods)
+	var uuid string
+	eventually(t, 30*time.Second, username+" in the roster on "+landed, func() (bool, string) {
+		p := rosterEntry(networkPicture(t, caller), username)
+		if p == nil {
+			return false, "not listed"
+		}
+		uuid = p.GetUuid()
+		return p.GetServer() == landed, "on " + p.GetServer()
+	})
+
+	retireServer(t, caller, host)
+	retired := time.Now()
+	waited := false
+	for since := time.Duration(0); since < 30*time.Second; since = time.Since(retired) {
+		picture := networkPicture(t, caller)
+		if listed := serverState(picture, host); listed.GetPhase() != string(phase.Ready) || !listed.GetRegistered() {
+			t.Fatalf("%s after retire(%s) the picture lists it as %v, want it Ready and registered: "+
+				"a retiring match host keeps serving until its last match has ended",
+				since.Round(time.Second), host, listed)
+		}
+		if matchByID(picture, kept.GetId()) == nil {
+			t.Fatalf("%s after retire(%s) the picture no longer lists %s", since.Round(time.Second), host, kept.GetName())
+		}
+		waited = waited || readyReason(t, host) == phase.ReasonRetiringAfterMatches
+		time.Sleep(2 * time.Second)
+	}
+	if !waited {
+		t.Fatalf("in the 30 s after retire(%s) its Ready condition never gave the reason %s, so nothing "+
+			"shows the operator held it for its match rather than not yet seeing the retirement",
+			host, phase.ReasonRetiringAfterMatches)
+	}
+
+	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
+		PlayerUuid: uuid,
+		Target:     &agentpb.ConnectRequest_Game{Game: matchesGame},
+	})
+	if resp.GetError().GetReason() != agentpb.RequestError_UNAVAILABLE ||
+		!strings.Contains(resp.GetError().GetMessage(), "free seat") {
+		t.Fatalf("connect(%s, game %s), with %s on the retiring %s the only open match, was answered %v, "+
+			"want UNAVAILABLE for want of a free seat: a connect by game passes over a retiring host",
+			username, matchesGame, kept.GetName(), host, resp)
+	}
+	resp = askToConnect(t, caller, &agentpb.ConnectRequest{
+		PlayerUuid: uuid,
+		Target:     &agentpb.ConnectRequest_Match{Match: kept.GetId()},
+	})
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != kept.GetId() || got.GetTarget() != host {
+		t.Fatalf("connect(%s, match %s) was answered %v, want ordered into it on %s: a retiring "+
+			"host's match stays joinable by id", username, kept.GetId(), resp, host)
+	}
+
+	var replacement string
+	eventually(t, serverReplacedWithin, "a Ready server to replace the retiring "+host, func() (bool, string) {
+		var seen []string
+		hostListed := false
+		for _, srv := range serversInGroup(t, matchesGroup) {
+			if srv.Name == host {
+				hostListed = true
+				if srv.Status.Phase != string(phase.Ready) {
+					t.Fatalf("%s left Ready for %s while %s still ran on it", host, srv.Status.Phase, kept.GetName())
+				}
+				continue
+			}
+			if srv.Status.Phase == string(phase.Ready) && !srv.Spec.Retire {
+				replacement = srv.Name
+				return true, ""
+			}
+			seen = append(seen, fmt.Sprintf("%s %s; %s", srv.Name, srv.Status.Phase,
+				podTrouble(t, testNamespace, srv.Name)))
+		}
+		if !hostListed {
+			t.Fatalf("%s's Server went while %s still ran on it", host, kept.GetName())
+		}
+		return false, strings.Join(seen, " | ")
+	})
+	if m := startMatch(t, caller); m.GetServer() == host {
+		t.Fatalf("a start after retire(%s) went to %s, while %s, which replaced it, was Ready: "+
+			"a retiring server is given no new match", host, m.GetServer(), replacement)
+	}
+
+	player.stop()
+	endMatch(t, caller, kept.GetId())
+	eventually(t, time.Minute, host+"'s Server to be gone once its last match has ended", func() (bool, string) {
+		var srv spawneryv1alpha1.Server
+		err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: host}, &srv)
+		if apierrors.IsNotFound(err) {
+			return true, ""
+		}
+		if err != nil {
+			return false, err.Error()
+		}
+		return false, "phase " + srv.Status.Phase
+	})
+}
+
+func patchMatchGroup(t *testing.T, mutate func(*spawneryv1alpha1.ServerGroupSpec)) {
+	t.Helper()
+	var g spawneryv1alpha1.ServerGroup
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesGroup}, &g); err != nil {
+		t.Fatalf("get ServerGroup %s: %v", matchesGroup, err)
+	}
+	if g.Spec.Scaling == nil || g.Spec.Matches == nil {
+		t.Fatalf("ServerGroup %s has no scaling or no matches block; this test edits both", matchesGroup)
+	}
+	patch := client.MergeFrom(g.DeepCopy())
+	mutate(&g.Spec)
+	if err := k8s.Patch(ctx, &g, patch); err != nil {
+		t.Fatalf("patch ServerGroup %s: %v", matchesGroup, err)
+	}
+}
+
+func retireServer(t *testing.T, caller *corev1.Pod, server string) {
+	t.Helper()
+	s := openProxySession(t, caller)
+	defer s.close()
+	resp := s.ask(t, &agentpb.CloudRequest{
+		Request: &agentpb.CloudRequest_Retire{Retire: &agentpb.RetireRequest{Server: server}},
+	})
+	if resp.GetRetire() == nil {
+		t.Fatalf("retire(%s) was answered %v, not with a retirement", server, resp.GetError())
+	}
+}
+
+func serverState(picture *agentpb.NetworkState, name string) *agentpb.ServerState {
+	for _, srv := range picture.GetServers() {
+		if srv.GetName() == name {
+			return srv
+		}
+	}
+	return nil
+}
+
+func readyReason(t *testing.T, server string) string {
+	t.Helper()
+	var srv spawneryv1alpha1.Server
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: server}, &srv); err != nil {
+		t.Fatalf("get server %s: %v", server, err)
+	}
+	if c := meta.FindStatusCondition(srv.Status.Conditions, spawneryv1alpha1.ConditionReady); c != nil {
+		return c.Reason
+	}
+	return ""
 }
