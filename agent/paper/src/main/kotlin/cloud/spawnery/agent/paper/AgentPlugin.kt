@@ -71,7 +71,11 @@ class AgentPlugin : JavaPlugin(), Listener {
     private val feedLevels = FeedLevels(LuckPermsFeedLevels.storeIfPresent())
     private val feed = Feed(PaperAudience, feedLevels, format = mirror::feedFormat)
     private val events = CloudEvents()
-    private val role = ServerRole(state, mirror, connector, feed, events, ::execute)
+    private val role = ServerRole(state, mirror, connector, feed, events, Bukkit.getVersion(), ::execute)
+
+    // Not around the session loop, readiness or the player count: without
+    // them the operator never sees this server, so they fail the enable.
+    private val features = Features { logger.warning(it) }
 
     private fun execute(command: ExecuteCommand) {
         scheduleCommand(
@@ -188,7 +192,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         when (val env = Environment.from(System::getenv, Path.of(AGENT_DIR))) {
             is Environment.Dormant -> {
                 logger.info("spawnery agent dormant: ${env.reason}")
-                startSnapshots()
+                features.guard("world snapshots", ::startSnapshots)
                 return
             }
 
@@ -202,21 +206,27 @@ class AgentPlugin : JavaPlugin(), Listener {
                     override fun slots(): Int = state.slots
                 }
                 val api = MirrorApi(mirror, self, connector, events, readiness, state::setPlayable)
-                Spawnery.install(api)
-                // Paper accepts a Brigadier node only inside the COMMANDS
-                // lifecycle event; a direct call from onEnable throws.
-                lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
-                    event.registrar().register(
-                        cloudCommand(api, PaperSource, feedLevels, mirror::feedFormat).build(),
-                        "Spawnery cloud commands",
+                features.guard("the plugin API") {
+                    Spawnery.install(api)
+                    // The only outward sign that the install ran; it leaves no
+                    // trace on the wire.
+                    logger.info(
+                        "spawnery API installed for network ${self.network()} group ${self.group()}",
                     )
                 }
-                // The only outward sign that the install ran; it leaves no
-                // trace on the wire.
-                logger.info(
-                    "spawnery API installed for network ${self.network()} group ${self.group()}",
-                )
-                LuckPermsContexts.registerIfPresent(self, logger::info, logger::warning)
+                features.guard("the /cloud command") {
+                    // Paper accepts a Brigadier node only inside the COMMANDS
+                    // lifecycle event; a direct call from onEnable throws.
+                    lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
+                        event.registrar().register(
+                            cloudCommand(api, PaperSource, feedLevels, mirror::feedFormat).build(),
+                            "Spawnery cloud commands",
+                        )
+                    }
+                }
+                features.guard("LuckPerms contexts") {
+                    LuckPermsContexts.registerIfPresent(self, logger::info, logger::warning)
+                }
 
                 scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
                     Thread(runnable, "spawnery-agent").apply { isDaemon = true }
@@ -252,18 +262,22 @@ class AgentPlugin : JavaPlugin(), Listener {
 
                 server.pluginManager.registerEvents(this, this)
 
-                logger.info("spawnery tick reports from ${platform.javaClass.name}")
+                features.guard("tick reports") {
+                    logger.info("spawnery tick reports from ${platform.javaClass.name}")
+                }
 
                 // Bukkit.getOnlinePlayers() is not thread-safe, so the count is
                 // sampled on the global region thread.
                 server.globalRegionScheduler.runAtFixedRate(this, {
                     state.sample(Bukkit.getOnlinePlayers().size, Bukkit.getMaxPlayers())
-                    updateLoginGate()
+                    features.guard("the login gate", ::updateLoginGate)
                     tickSampler.sample()
-                    // Recomputed every tick rather than subscribing to joins,
-                    // leaves and permission changes separately.
-                    feed.tick()
-                    reportInterest(feed.wanted(events.size()))
+                    features.guard("the cloud event feed") {
+                        // Recomputed every tick rather than subscribing to joins,
+                        // leaves and permission changes separately.
+                        feed.tick()
+                        reportInterest(feed.wanted(events.size()))
+                    }
                 }, 1L, SAMPLE_TICKS)
 
                 // The timer's first run comes after onEnable returns, and the
@@ -273,7 +287,7 @@ class AgentPlugin : JavaPlugin(), Listener {
 
                 session.start()
                 logger.info("spawnery agent connecting to ${env.endpoint}")
-                startSnapshots()
+                features.guard("world snapshots", ::startSnapshots)
             }
         }
     }

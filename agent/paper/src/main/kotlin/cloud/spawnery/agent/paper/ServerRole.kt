@@ -24,6 +24,7 @@ class ServerRole(
     private val connector: CloudConnector,
     private val feed: Feed,
     private val events: CloudEvents,
+    private val serverVersion: String = "",
     private val execute: (ExecuteCommand) -> Unit = {},
 ) : AgentRole<ServerMessage, OperatorToServer> {
     override fun open(
@@ -35,7 +36,12 @@ class ServerRole(
 
     override fun hello(version: String): ServerMessage =
         ServerMessage.newBuilder()
-            .setHello(Hello.newBuilder().setVersion(version).setReady(state.ready))
+            .setHello(
+                Hello.newBuilder()
+                    .setVersion(version)
+                    .setReady(state.ready)
+                    .setServerVersion(serverVersion),
+            )
             .build()
 
     override fun playerCount(): ServerMessage {
