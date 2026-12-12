@@ -283,6 +283,13 @@ proxy-image-load: proxy-image
 proxy-image-test: proxy-image-load server-image-load
 	CONTAINER=$(CONTAINER) IMAGE=$(PROXY_IMAGE) PREPARE_IMAGE=$(SERVER_IMAGE) hack/generic-image-test.sh proxy
 
+# GENERIC_PAIR="purpur 1.21.11 2568" picks another pinned server build.
+GENERIC_PAIR ?= purpur 26.3 2661
+.PHONY: generic-agent-test
+generic-agent-test: server-image-load proxy-image-load
+	CONTAINER=$(CONTAINER) IMAGE=$(SERVER_IMAGE) VELOCITY_IMAGE=$(PROXY_IMAGE) GENERIC_PAIR="$(GENERIC_PAIR)" \
+		STUBOP=$(STUBOP) VOICEPROBE=$(VOICEPROBE) LPSTANDIN=$(LPSTANDIN) hack/generic-agent-test.sh
+
 # Its own out-link: a shared ./result let a parallel `make -j` load the wrong image.
 .PHONY: operator-image
 operator-image:

@@ -34,6 +34,7 @@ and are therefore part of no other target, not even `make all`: `agent-deps`,
 | `make docs-serve` | `mkdocs serve` for writing, after `docs-assets` |
 | `make agent-deps` | Regenerates `agent/deps.json`. Reaches Maven Central, so it is part of no other target |
 | `make agent-test` | Both real images against the stub operator in `cmd/spawnery-stubop` |
+| `make generic-agent-test` | The same phases against the generic server and proxy images, on trees prepared from pinned builds; `GENERIC_PAIR="purpur 1.21.11 2568"` picks the server build |
 | `make paper-pin` | Computes the Paper pin; `paper-pin-check` fails if `nix/paper.nix` is behind. `purpur-pin` does the same for Purpur, and `pin-bump.yml` runs both on Mondays and opens a pull request |
 | `make purpur-image` | The Purpur base image; `purpur-image-load`, `purpur-image-test` |
 | `make canvas-image` | The Canvas base image; `canvas-image-load`, `canvas-image-test` (the image checks without the startup cache) and `canvas-agent-test` (the agent phases against Canvas) |

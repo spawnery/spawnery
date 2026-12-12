@@ -32,13 +32,17 @@ VOLUME="$NAME"
 CONFDIR="$(mktemp -d)"
 OUT="$(mktemp -d)"
 
+software_tree() {
+	CONTAINER="$CONTAINER" IMAGE="$PREPARE_IMAGE" "$root/hack/software-tree.sh" "$@"
+}
+
 cleanup() {
 	"$CONTAINER" rm -f "$NAME" >/dev/null 2>&1 || true
 	"$CONTAINER" volume rm -f "$VOLUME" >/dev/null 2>&1 || true
-	# The tree belongs to uid 10001, which the host user may not delete from;
-	# root in the container may.
-	"$CONTAINER" run --rm --user 0 --entrypoint find -v "$OUT:/out" "$PREPARE_IMAGE" \
-		/out -mindepth 1 -delete >/dev/null 2>&1 || true
+	local dir
+	for dir in "$OUT"/*; do
+		software_tree remove "$dir"
+	done
 	rm -rf "$CONFDIR" "$OUT"
 }
 trap cleanup EXIT
@@ -51,22 +55,6 @@ fi
 printf 'test-forwarding-secret\n' >"$CONFDIR/forwarding.secret"
 chmod 755 "$CONFDIR"
 chmod 644 "$CONFDIR/config.yaml" "$CONFDIR/forwarding.secret"
-# The container writes the tree here as uid 10001.
-chmod 777 "$OUT"
-
-upstream_url() {
-	local type="$1" version="$2" build="$3" sha="$4"
-	case "$type" in
-	paper) echo "https://fill-data.papermc.io/v1/objects/$sha/paper-$version-$build.jar" ;;
-	velocity) echo "https://fill-data.papermc.io/v1/objects/$sha/velocity-$version-$build.jar" ;;
-	purpur) echo "https://api.purpurmc.org/v2/purpur/$version/$build/download" ;;
-	canvas) echo "https://jenkins.canvasmc.io/job/Canvas/$build/artifact/canvas-server/build/libs/canvas-build.$build.jar" ;;
-	*)
-		echo "no download URL known for $type" >&2
-		return 1
-		;;
-	esac
-}
 
 # Matches only an artifact fetch: Paper's other outbound calls (Yggdrasil key,
 # update checker) fail harmlessly offline. Here-string rather than a pipe into
@@ -81,7 +69,7 @@ check_no_download() {
 
 tested="$root/internal/software/tested.json"
 count=0
-while IFS=$'\t' read -r type version build sha; do
+while IFS=$'\t' read -r type version build; do
 	if ! grep -qE "$ONLY" <<<"$type $version"; then
 		continue
 	fi
@@ -89,14 +77,7 @@ while IFS=$'\t' read -r type version build sha; do
 	echo "=== $type $version build $build"
 
 	tree="$type-$version"
-	url="$(upstream_url "$type" "$version" "$build" "$sha")"
-	"$CONTAINER" run --rm \
-		--cap-drop ALL \
-		--security-opt no-new-privileges \
-		-v "$OUT:/out" \
-		--entrypoint /usr/local/bin/spawnery-software \
-		"$PREPARE_IMAGE" prepare --type "$type" --version "$version" --build "$build" \
-		--url "$url" --pin "$sha" --out "/out/$tree"
+	software_tree prepare "$type" "$version" "$build" "$OUT/$tree"
 	echo "prepared $tree"
 
 	flavor=paper
@@ -112,7 +93,7 @@ while IFS=$'\t' read -r type version build sha; do
 		--memory 2g \
 		-v "$VOLUME:/data" \
 		-v "$CONFDIR:/etc/spawnery:ro" \
-		-v "$OUT/$tree:/opt/server:ro" \
+		-v "$OUT/$tree/tree:/opt/server:ro" \
 		-e "SPAWNERY_CONFIG_FLAVOR=$flavor" \
 		"$IMAGE" >/dev/null
 
@@ -156,11 +137,7 @@ while IFS=$'\t' read -r type version build sha; do
 	fi
 	echo "the agent jar from SPAWNERY_AGENT_JAR is in plugins/"
 
-	# The agent's api-version is 26.3, so a 1.21.11 server refuses to load it
-	# until the agent supports that line: readiness is all that counts there.
-	if [ "$version" = 1.21.11 ]; then
-		echo "agent registration is not asserted on $version"
-	elif [ "$KIND" = proxy ]; then
+	if [ "$KIND" = proxy ]; then
 		if ! grep -q 'spawnery agent dormant.*SPAWNERY_OPERATOR_ENDPOINT' <<<"$container_logs"; then
 			echo "the agent plugin did not load, or did not report why it stayed dormant:" >&2
 			grep -iE 'spawnery|plugin' <<<"$container_logs" >&2 || true
@@ -188,7 +165,7 @@ while IFS=$'\t' read -r type version build sha; do
 
 	"$CONTAINER" rm -f "$NAME" >/dev/null
 	"$CONTAINER" volume rm -f "$VOLUME" >/dev/null
-done < <(jq -r ".[] | select($select) | [.type, .version, .build, .sha256] | @tsv" "$tested")
+done < <(jq -r ".[] | select($select) | [.type, .version, .build] | @tsv" "$tested")
 
 if [ "$count" -eq 0 ]; then
 	echo "no pinned build matches ONLY=$ONLY" >&2
