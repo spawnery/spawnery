@@ -177,6 +177,16 @@
             ldflags = [ "-s" "-w" ];
           };
 
+          spawnery-software = pkgs.buildGoModule {
+            pname = "spawnery-software";
+            version = "0.1.0";
+            src = ./.;
+            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            subPackages = [ "cmd/spawnery-software" ];
+            env.CGO_ENABLED = 0;
+            ldflags = [ "-s" "-w" ];
+          };
+
           agents = pkgs.callPackage ./nix/agents.nix {
             inherit paper velocity canvas imageVersion;
           };
@@ -237,7 +247,7 @@
           canvas-jar = canvas.canvasJar;
           velocity-jar = velocity.jar;
 
-          inherit spawnery-slp spawnery-stubop spawnery-join luckperms-standin spawnery-config agents spawnery-operator spawnery-worldsync spawnery-depot mermaid-js docs-fonts agent-api-javadoc docs-site;
+          inherit spawnery-slp spawnery-stubop spawnery-join luckperms-standin spawnery-config spawnery-software agents spawnery-operator spawnery-worldsync spawnery-depot mermaid-js docs-fonts agent-api-javadoc docs-site;
         } // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           # buildLayeredImage does not cross-compile but labels its output amd64,
           # so the images exist only where that label is true.

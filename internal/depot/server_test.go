@@ -490,3 +490,60 @@ func TestFetchRefusesAnEntryThatLeavesDest(t *testing.T) {
 		t.Error("an entry was written outside dest")
 	}
 }
+
+func TestFetchTellsAVerificationFailureFromAnUnreachableDepot(t *testing.T) {
+	hs, digest := uploaded(t)
+	ctx := context.Background()
+	dest := filepath.Join(t.TempDir(), "server")
+
+	verification := map[string]*Client{
+		"another tree digest": testClient(hs, ""),
+		"a changed file": tamperedClient(t, hs, func(b []byte) []byte {
+			return bytes.Replace(b, []byte("patched server"), []byte("patched_server"), 1)
+		}),
+		"an unlisted entry": tamperedClient(t, hs, func([]byte) []byte {
+			b, _ := tarOf(t, append(sampleEntries(), entry{name: "plugins/evil.jar", body: "evil"})...)
+			return b
+		}),
+	}
+	for name, c := range verification {
+		d := digest
+		if name == "another tree digest" {
+			d = sum("another tree")
+		}
+		if err := c.Fetch(ctx, testKey, d, dest); !errors.Is(err, ErrVerification) {
+			t.Errorf("%s: Fetch err = %v, want ErrVerification", name, err)
+		}
+	}
+
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(down.Close)
+	unreachable := map[string]*Client{
+		"a 503":            testClient(down, ""),
+		"an unknown build": testClient(hs, ""),
+		"a closed port":    {Base: "http://127.0.0.1:1"},
+	}
+	for name, c := range unreachable {
+		key := testKey
+		if name == "an unknown build" {
+			key = "paper/1.21.4/999"
+		}
+		err := c.Fetch(ctx, key, digest, dest)
+		if err == nil || errors.Is(err, ErrVerification) {
+			t.Errorf("%s: Fetch err = %v, want a failure that is not ErrVerification", name, err)
+		}
+	}
+}
+
+func TestFetchTreatsATruncatedTreeAsATransportFailure(t *testing.T) {
+	hs, digest := uploaded(t)
+	c := tamperedClient(t, hs, func(b []byte) []byte { return b[:len(b)*2/3] })
+	dest := filepath.Join(t.TempDir(), "server")
+	err := c.Fetch(context.Background(), testKey, digest, dest)
+	if err == nil || errors.Is(err, ErrVerification) {
+		t.Fatalf("Fetch err = %v, want a failure that is not ErrVerification", err)
+	}
+	assertEmpty(t, dest)
+}

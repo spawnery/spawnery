@@ -40,9 +40,10 @@ const (
 )
 
 var (
-	ErrInvalidKey  = errors.New("invalid build key")
-	ErrInvalidTree = errors.New("invalid build tree")
-	ErrExists      = errors.New("build already in the depot")
+	ErrInvalidKey   = errors.New("invalid build key")
+	ErrInvalidTree  = errors.New("invalid build tree")
+	ErrExists       = errors.New("build already in the depot")
+	ErrVerification = errors.New("build failed verification")
 )
 
 type File struct {

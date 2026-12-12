@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -191,28 +192,38 @@ func (c *Client) Fetch(ctx context.Context, key, treeDigest, dest string) error 
 	}
 	var m Manifest
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return fmt.Errorf("decode manifest of %s: %w", key, err)
+		return fmt.Errorf("%w: decode manifest of %s: %w", ErrVerification, key, err)
 	}
 	digest, err := m.Digest()
 	if err != nil {
 		return err
 	}
 	if digest != treeDigest {
-		return fmt.Errorf("manifest of %s has digest %s, want %s", key, digest, treeDigest)
+		return fmt.Errorf("%w: manifest of %s has digest %s, want %s", ErrVerification, key, digest, treeDigest)
 	}
 	if m.Key() != key {
-		return fmt.Errorf("manifest of %s names %s", key, m.Key())
+		return fmt.Errorf("%w: manifest of %s names %s", ErrVerification, key, m.Key())
 	}
 	if err := m.validate(); err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrVerification, err)
 	}
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}
 	if err := c.install(ctx, key, m, dest); err != nil {
+		if isInvalidTree(err) {
+			err = fmt.Errorf("%w: %w", ErrVerification, err)
+		}
 		return errors.Join(err, emptyDir(dest))
 	}
 	return nil
+}
+
+// A body cut short reaches the tar reader as a malformed archive, but it is
+// the connection that failed, not the tree.
+func isInvalidTree(err error) bool {
+	var ne net.Error
+	return errors.Is(err, ErrInvalidTree) && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.As(err, &ne)
 }
 
 func (c *Client) install(ctx context.Context, key string, m Manifest, dest string) error {
