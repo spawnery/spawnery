@@ -36,6 +36,13 @@ type seatCandidate struct {
 	ID, PodUID, Server  string
 	Number              int32
 	Players, MaxPlayers int
+	// HeldBefore is a match that listed the player before the ask: a late
+	// answer there renewed their seat and created none.
+	HeldBefore bool
+}
+
+func listsPlayer(m match.Match, player string) bool {
+	return slices.Contains(m.Players, strings.ToLower(player))
 }
 
 // seatOrder fills the fullest match first, so one round fills and starts
@@ -114,7 +121,10 @@ func (s *Server) seatInMatch(
 				"so only a player already on it can be seated there")
 	}
 
-	c := seatCandidate{ID: m.ID, PodUID: m.PodUID, Server: m.Server, Number: m.Number}
+	c := seatCandidate{
+		ID: m.ID, PodUID: m.PodUID, Server: m.Server, Number: m.Number,
+		HeldBefore: listsPlayer(m, player.GetUuid()),
+	}
 	outcome, sent := s.askSeat(ctx, c, player.GetUuid())
 	switch {
 	case !sent:
@@ -178,6 +188,7 @@ func (s *Server) seatInGame(
 		cands = append(cands, seatCandidate{
 			ID: m.ID, PodUID: m.PodUID, Server: m.Server, Number: m.Number,
 			Players: len(m.Players), MaxPlayers: int(m.MaxPlayers),
+			HeldBefore: listsPlayer(m, player.GetUuid()),
 		})
 	}
 	if len(cands) == 0 {
@@ -201,8 +212,9 @@ func (s *Server) seatInGame(
 }
 
 // askSeat sends one SeatPlayer and waits for its answer. A nil outcome with
-// sent true is a server that did not answer in time; it is sent a ReleaseSeat,
-// which follows the SeatPlayer on the same stream and so undoes a late grant.
+// sent true is a server that did not answer in time; unless the player held a
+// seat there before, it is sent a ReleaseSeat, which follows the SeatPlayer on
+// the same stream and so undoes a late grant.
 func (s *Server) askSeat(ctx context.Context, c seatCandidate, player string) (*agentpb.SeatOutcome, bool) {
 	orderID, answer, forget := s.seatOrders.open(c.PodUID)
 	if !s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
@@ -215,7 +227,9 @@ func (s *Server) askSeat(ctx context.Context, c seatCandidate, player string) (*
 	}
 	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
 	if !answered {
-		s.releaseSeat(c.PodUID, c.ID, player)
+		if !c.HeldBefore {
+			s.releaseSeat(c.PodUID, c.ID, player)
+		}
 		return nil, true
 	}
 	return outcome, true
@@ -232,10 +246,9 @@ func (s *Server) releaseSeat(podUID, matchID, player string) {
 // releaseSeatsElsewhere gives back the player's seats on every server but the
 // one that just seated them; the agent ends seats there itself.
 func (s *Server) releaseSeatsElsewhere(namespace, player string, granted seatCandidate) {
-	player = strings.ToLower(player)
 	for _, m := range s.opts.Matches.Matches(namespace) {
-		if m.PodUID != granted.PodUID && slices.Contains(m.Players, player) {
-			s.releaseSeat(m.PodUID, m.ID, player)
+		if m.PodUID != granted.PodUID && listsPlayer(m, player) {
+			s.releaseSeat(m.PodUID, m.ID, strings.ToLower(player))
 		}
 	}
 }
