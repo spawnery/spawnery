@@ -1,0 +1,54 @@
+# The generic proxy image: no proxy software, see server-image.nix.
+{ bash
+, buildEnv
+, coreutils
+, findutils
+, velocity-jre
+, runCommand
+, spawnery-config
+, spawnery-software
+, agents
+, imageVersion
+, oci-common
+}:
+
+let
+  agent = runCommand "proxy-agent-image-path" { } ''
+    install -Dm644 ${agents}/share/spawnery/velocity/spawnery-agent.jar \
+      $out/opt/spawnery/agent/spawnery-agent.jar
+  '';
+in
+oci-common.layeredImage {
+  name = "ghcr.io/spawnery/proxy";
+  tag = imageVersion;
+
+  contents = [
+    (buildEnv {
+      name = "proxy-tools";
+      paths = [ bash coreutils findutils velocity-jre ];
+      pathsToLink = [ "/bin" ];
+    })
+    oci-common.passwd
+    oci-common.group
+    agent
+    (oci-common.binIn { package = spawnery-config; name = "spawnery-config"; })
+    (oci-common.binIn { package = spawnery-software; name = "spawnery-software"; })
+    (oci-common.entrypointFrom ../image/velocity-entrypoint.sh)
+  ];
+
+  config = {
+    Env = [
+      "HOME=/data"
+      "PATH=/bin:/usr/local/bin"
+      "SPAWNERY_VELOCITY_HOME=/opt/server"
+      "SPAWNERY_AGENT_JAR=/opt/spawnery/agent/spawnery-agent.jar"
+    ];
+    ExposedPorts = { "25565/tcp" = { }; };
+    Entrypoint = [ "/usr/local/bin/spawnery-entrypoint" ];
+    Labels = {
+      "org.opencontainers.image.title" = "Spawnery proxy image";
+      "org.opencontainers.image.version" = imageVersion;
+      "org.opencontainers.image.source" = "https://github.com/spawnery/spawnery";
+    };
+  };
+}

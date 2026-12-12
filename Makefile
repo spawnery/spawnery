@@ -4,6 +4,8 @@ CONTAINER ?= docker
 VELOCITY_IMAGE ?= $(shell nix eval --raw .#velocity-image.imageName):$(shell nix eval --raw .#velocity-image.imageTag)
 PURPUR_IMAGE ?= $(shell nix eval --raw .#purpur-image.imageName):$(shell nix eval --raw .#purpur-image.imageTag)
 CANVAS_IMAGE ?= $(shell nix eval --raw .#canvas-image.imageName):$(shell nix eval --raw .#canvas-image.imageTag)
+SERVER_IMAGE ?= $(shell nix eval --raw .#server-image.imageName):$(shell nix eval --raw .#server-image.imageTag)
+PROXY_IMAGE ?= $(shell nix eval --raw .#proxy-image.imageName):$(shell nix eval --raw .#proxy-image.imageTag)
 OPERATOR_IMAGE ?= $(shell nix eval --raw .#operator-image.imageName):$(shell nix eval --raw .#operator-image.imageTag)
 WORLDSYNC_IMAGE ?= $(shell nix eval --raw .#worldsync-image.imageName):$(shell nix eval --raw .#worldsync-image.imageTag)
 STUBOP ?= $(shell nix build .#spawnery-stubop --no-link --print-out-paths)/bin/spawnery-stubop
@@ -250,6 +252,31 @@ velocity-image-load: velocity-image
 .PHONY: velocity-image-test
 velocity-image-test: velocity-image-load
 	CONTAINER=$(CONTAINER) IMAGE=$(VELOCITY_IMAGE) hack/velocity-image-test.sh
+
+.PHONY: server-image
+server-image:
+	nix build .#server-image --out-link result-server
+
+.PHONY: server-image-load
+server-image-load: server-image
+	$(CONTAINER) load < result-server
+
+.PHONY: server-image-test
+server-image-test: server-image-load
+	CONTAINER=$(CONTAINER) IMAGE=$(SERVER_IMAGE) hack/generic-image-test.sh server
+
+.PHONY: proxy-image
+proxy-image:
+	nix build .#proxy-image --out-link result-proxy
+
+.PHONY: proxy-image-load
+proxy-image-load: proxy-image
+	$(CONTAINER) load < result-proxy
+
+# Prepares in the server image, where the preparation Job runs.
+.PHONY: proxy-image-test
+proxy-image-test: proxy-image-load server-image-load
+	CONTAINER=$(CONTAINER) IMAGE=$(PROXY_IMAGE) PREPARE_IMAGE=$(SERVER_IMAGE) hack/generic-image-test.sh proxy
 
 # Its own out-link: a shared ./result let a parallel `make -j` load the wrong image.
 .PHONY: operator-image

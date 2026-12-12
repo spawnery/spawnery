@@ -264,6 +264,15 @@
             inherit velocity spawnery-config agents imageVersion oci-common velocity-jre;
           };
 
+          # No software in either: pods fetch the build from the depot.
+          server-image = pkgs.callPackage ./nix/server-image.nix {
+            inherit spawnery-slp spawnery-config spawnery-software agents imageVersion oci-common;
+          };
+
+          proxy-image = pkgs.callPackage ./nix/proxy-image.nix {
+            inherit spawnery-config spawnery-software agents imageVersion oci-common velocity-jre;
+          };
+
           worldsync-image = pkgs.callPackage ./nix/worldsync-image.nix {
             inherit spawnery-worldsync operatorVersion oci-common;
           };
