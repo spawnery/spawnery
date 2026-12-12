@@ -123,9 +123,9 @@ running matches with nobody on it is empty to the operator. A scale-down, a
 lowered `maxReplicas` or a pin below the current size can remove it, and its
 matches end with its pod. A rolling update retires the old servers with nobody
 on them first, `WhenEmpty` retires only those, and a retired server with nobody
-on it is deleted at once. A retired server with players leaves the proxies'
-table, so a match there that still needs players gets none, and the server goes
-when the last player has left or `maxStaleSeconds` has moved them off.
+on it is deleted at once. A retired server with players goes when the last
+player has left or `maxStaleSeconds` has moved them off, and until then it
+[takes no new player](#a-match-host-that-is-retiring-or-being-replaced-takes-no-new-player).
 
 `minReplicas` equal to `maxReplicas` keeps the scaler from removing a server,
 unless a pin (`/cloud scale`) holds the group lower. A higher `minReplicas`

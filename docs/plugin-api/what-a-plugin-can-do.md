@@ -403,8 +403,9 @@ A connect to a match fails with:
   not know or whose server no longer runs it, and a game no group lists. An
   operator older than these two targets answers them `NOT_FOUND` as well.
 - `REFUSED` for a match named by id that is still starting, is full, or does
-  not take players just now, and for one whose server has closed its door with
-  `acceptJoins(false)`. A closed door gives no new seat.
+  not take players just now, and for one whose server is
+  [closed to new players](#closing-this-server-to-new-players) with
+  `acceptJoins(false)`, which gives no new seat.
 - `UNAVAILABLE` when the match's server is not on the network just now, has no
   agent connected, does not answer within 2.5 seconds, or is shutting down. A
   match host that is retiring or being replaced answers `UNAVAILABLE` to
@@ -449,20 +450,21 @@ then.
 A plugin that sends a seated player back into the configuration phase with
 `reenterConfiguration()` makes Paper fire a quit and then a join, so the host
 hears `onLeave` and `onJoin` for a player who never left. Under
-`rejoinSeconds: 0` that quit ends the seat, and the player is kicked at the
-door when they come back.
+`rejoinSeconds: 0` that quit ends the seat, and the
+[seat check](#the-seat-check) kicks the player when they come back.
 
-### The door
+### The seat check
 
 A server whose group hosts matches refuses the login of a player without a
-seat there. The refusal is the translatable message `spawnery.join.seat`, with
+seat there. This seat check is separate from `acceptJoins`, which closes the
+whole server to new players. The refusal is the translatable message `spawnery.join.seat`, with
 the fallback text "This server is joined through a match." No permission
 bypasses it: staff who want to watch a match join it by id like anybody else,
 and the host plugin decides what they are. Another plugin on the server can
 still override it, by allowing the login again at a later priority of the
 pre-login event or by cancelling the kick at the join.
 
-The door comes first, and a player with a seat must then still pass the
+The seat check comes first, and a player with a seat must then still pass the
 group's [join permission](../guides/join-permission.md). The proxies
 never send anybody to such a group on their own. They pass over it in
 `spec.routing.fallbackGroups`, at login and when they rescue a player, and in
