@@ -1,9 +1,4 @@
-# The manifest of the software phase of hack/e2e.sh: a proxy and a server
-# group that name their software instead of an image, so both run the generic
-# images hack/e2e.sh loads and fetch their build from the depot. The builds
-# and digests are internal/software/tested.json's; the test fails when the two
-# drift apart. Its own namespace, so nothing of e2e.yaml's churning groups
-# shares a Network with it.
+# hack/e2e.sh's software phase; builds and digests must match internal/software/tested.json.
 apiVersion: v1
 kind: Namespace
 metadata:

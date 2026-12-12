@@ -48,14 +48,7 @@ const (
 	softwareProxies   = "gateway"
 )
 
-// TestASoftwareGroupComesUpFromTheDepot runs a proxy and a server group that
-// name their software rather than an image: the operator resolves each build,
-// one preparation Job per build downloads it from upstream into the depot, and
-// the pods fetch it from there through their fetch-software init container.
-//
-// It needs the generic images and the depot image on the node and a startup
-// deadline a real server can meet, so hack/e2e.sh runs it on its own after the
-// main suite, with SPAWNERY_E2E_SOFTWARE=1. The cluster needs internet access.
+// TestASoftwareGroupComesUpFromTheDepot runs only in hack/e2e.sh's second phase, after the startup deadline is raised.
 func TestASoftwareGroupComesUpFromTheDepot(t *testing.T) {
 	if os.Getenv(softwareGate) != "1" {
 		t.Skip("set " + softwareGate + "=1 to run the software phase; hack/e2e.sh does this " +
