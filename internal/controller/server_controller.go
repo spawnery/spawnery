@@ -133,8 +133,17 @@ type ServerReconciler struct {
 	Lease Freshness
 	// Matches may be nil.
 	Matches *match.Registry
+	// MatchEnder ends the matches of a match host whose maxStaleSeconds ran
+	// out; nil ends none, and they end with the pod.
+	MatchEnder MatchEnder
 
 	visible visibleMemo
+}
+
+// MatchEnder orders the end of every match the registry holds on a pod and
+// returns how many orders went out (internal/agentserver).
+type MatchEnder interface {
+	EndMatchesOn(namespace, podUID string) int
 }
 
 // Freshness is whether this process has lately seen itself hold the leader
@@ -399,6 +408,13 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	claimBinding := claim != nil && claim.Status.Phase != corev1.ClaimBound
 	in := r.collectInputs(srv, group, pod, podFound, nameStillHeld || nameConflict, claimBinding)
 	in.HoldsWorld = srv.Spec.Key != ""
+	matches := matchFacts{}
+	if podFound {
+		matches = readMatches(r.Matches, r.Agents, group, string(pod.UID), srv.Status.WasRegistered, podTerminal(pod))
+	}
+	in.HoldsMatches = matches.holds()
+	// Never from the grace rule: an unreported host in Retiring would return to Ready and leave again.
+	in.LiveMatch = matches.Live > 0
 	current := phase.Phase(srv.Status.Phase)
 	if current == "" {
 		current = phase.Pending
@@ -417,7 +433,7 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		return ctrl.Result{RequeueAfter: leaseguard.DefaultInterval}, nil
 	}
 
-	if err := r.applyDecision(ctx, srv, group, pod, podFound, current, decision); err != nil {
+	if err := r.applyDecision(ctx, srv, group, pod, podFound, matches, current, decision); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -871,6 +887,7 @@ func (r *ServerReconciler) applyDecision(
 	group *spawneryv1alpha1.ServerGroup,
 	pod *corev1.Pod,
 	podFound bool,
+	matches matchFacts,
 	current phase.Phase,
 	d phase.Decision,
 ) error {
@@ -896,6 +913,11 @@ func (r *ServerReconciler) applyDecision(
 			return fmt.Errorf("register %s: %w", srv.Name, err)
 		}
 		srv.Status.Registered = true
+	}
+	if d.EndMatches && r.MatchEnder != nil && podFound {
+		ended := r.MatchEnder.EndMatchesOn(srv.Namespace, string(pod.UID))
+		log.FromContext(ctx).Info("ended the matches of a server before its drain",
+			"matches", ended, "reason", "retired")
 	}
 	// The drain clock starts with the drain, not with phase Draining: a Failed
 	// server is drained while staying Failed. The broadcast happens once; a
@@ -927,7 +949,11 @@ func (r *ServerReconciler) applyDecision(
 		if current != phase.Ready || srv.Status.ReadySince == nil {
 			srv.Status.ReadySince = &now
 		}
-		srv.Status.RetiringSince = nil
+		if !srv.Spec.Retire || !matches.holds() {
+			srv.Status.RetiringSince = nil
+		} else if srv.Status.RetiringSince == nil && d.Reason == phase.ReasonRetiringAfterMatches {
+			srv.Status.RetiringSince = &now
+		}
 	case phase.Starting:
 		// The startup deadline bounds the current attempt, not the pod's age, so
 		// entering Starting from Ready re-arms it.
@@ -972,7 +998,6 @@ func (r *ServerReconciler) applyDecision(
 	}
 
 	if podFound {
-		matches := readMatches(r.Matches, r.Agents, group, string(pod.UID), srv.Status.WasRegistered, podTerminal(pod))
 		if err := r.syncOccupiedLabel(ctx, srv, pod, snap, matches.holds()); err != nil {
 			return err
 		}

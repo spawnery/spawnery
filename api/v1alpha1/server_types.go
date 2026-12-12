@@ -173,7 +173,9 @@ type ServerStatus struct {
 	// +optional
 	DrainStartedAt *metav1.Time `json:"drainStartedAt,omitempty"`
 
-	// RetiringSince is when the server entered phase Retiring. It drives
+	// RetiringSince is when the server's retirement took effect: when it
+	// entered phase Retiring, or, for a match host that stays Ready until its
+	// last match has ended, when that wait began. It drives
 	// spec.update.maxStaleSeconds and nothing else — what marks a server as
 	// one this update made unavailable is spec.retire.
 	// +optional

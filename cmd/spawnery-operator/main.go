@@ -576,6 +576,7 @@ func main() {
 	if err := controller.SetupAll(mgr, controller.Options{
 		Agents:               registry,
 		Matches:              matches,
+		MatchEnder:           agentServer,
 		Events:               cloudevent.Fanout{Backends: servers, Proxies: proxies},
 		AllowPluginVolumes:   allowPluginVolumes,
 		AllowFileVolumes:     allowFileVolumes,

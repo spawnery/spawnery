@@ -3160,3 +3160,299 @@ func TestAForceStopShortensAGracePeriodAlreadyRunning(t *testing.T) {
 		t.Errorf("deletionGracePeriodSeconds = %v, want 1 after the force-stop", ptr.Deref(g, -1))
 	}
 }
+
+type recordingMatchEnder struct {
+	registrar *recordingRegistrar
+	ended     []string
+	// drainsBefore holds, for each call, how many drains the registrar had seen.
+	drainsBefore []int
+}
+
+func (e *recordingMatchEnder) EndMatchesOn(namespace, podUID string) int {
+	e.ended = append(e.ended, namespace+"/"+podUID)
+	e.drainsBefore = append(e.drainsBefore, len(e.registrar.drained))
+	return 1
+}
+
+func newMatchHostFixture(t *testing.T, maxStaleSeconds int32) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	setMatches(t, f.ctx, f.c, f.group, &spawneryv1alpha1.MatchesSpec{
+		PerServer: 4,
+		Games:     []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 8}},
+	})
+	if maxStaleSeconds > 0 {
+		f.group.Spec.Update = &spawneryv1alpha1.UpdateSpec{MaxStaleSeconds: maxStaleSeconds}
+		if err := f.c.Update(f.ctx, f.group); err != nil {
+			t.Fatalf("update ServerGroup: %v", err)
+		}
+	}
+	f.reconc.Matches = match.New(f.clock.Now)
+	return f
+}
+
+func (f *fixture) reportMatches(uid, server string, ids ...string) {
+	f.t.Helper()
+	rep := match.Report{Games: []string{"skyduel"}}
+	for i, id := range ids {
+		rep.Matches = append(rep.Matches, match.Match{ID: id, Game: "skyduel", Number: int32(i + 1), State: match.Open})
+	}
+	f.reconc.Matches.Report(f.ns, uid, server, rep)
+}
+
+func (f *fixture) retire(name string) {
+	f.t.Helper()
+	srv := f.server(name)
+	srv.Spec.Retire = true
+	if err := f.c.Update(f.ctx, srv); err != nil {
+		f.t.Fatalf("retire %s: %v", name, err)
+	}
+}
+
+// reconcileAfter keeps the player count fresh, so only the clock moves.
+func (f *fixture) reconcileAfter(d time.Duration, uid, name string, players int32) {
+	f.t.Helper()
+	f.clock.Advance(d)
+	if err := f.agents.ReportPlayers(uid, players, 100); err != nil {
+		f.t.Fatalf("ReportPlayers: %v", err)
+	}
+	f.reconcile(name)
+}
+
+func TestARetiringMatchHostKeepsItsRegistrationWhileAMatchRuns(t *testing.T) {
+	f := newMatchHostFixture(t, 0)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch", "m1")
+
+	f.retire("lobby-m4tch")
+	f.reconcile("lobby-m4tch")
+	got := f.server("lobby-m4tch")
+	if got.Status.Phase != string(phase.Ready) || !got.Status.Registered {
+		t.Fatalf("phase %q, registered %v with a live match, want Ready and registered",
+			got.Status.Phase, got.Status.Registered)
+	}
+	if got.Status.RetiringSince == nil {
+		t.Fatal("retiringSince not stamped while the host waits for its match")
+	}
+	stamped := got.Status.RetiringSince.DeepCopy()
+
+	f.reconcileAfter(10*time.Second, uid, "lobby-m4tch", 0)
+	got = f.server("lobby-m4tch")
+	if got.Status.Phase != string(phase.Ready) || !got.Status.Registered {
+		t.Errorf("phase %q, registered %v on the next pass, want Ready and registered",
+			got.Status.Phase, got.Status.Registered)
+	}
+	if !got.Status.RetiringSince.Equal(stamped) {
+		t.Errorf("retiringSince = %v, want the first stamp %v", got.Status.RetiringSince, stamped)
+	}
+	if len(f.registrar.deregistered) != 0 {
+		t.Errorf("deregistered = %v, want none while a match runs", f.registrar.deregistered)
+	}
+}
+
+func TestARetiringMatchHostGoesOnceItsMatchEnded(t *testing.T) {
+	f := newMatchHostFixture(t, 0)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch", "m1")
+	f.retire("lobby-m4tch")
+	f.reconcile("lobby-m4tch")
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Ready) {
+		t.Fatalf("phase = %q with a live match, want Ready", got)
+	}
+
+	f.reportMatches(uid, "lobby-m4tch")
+	f.reconcile("lobby-m4tch")
+	if got := f.server("lobby-m4tch"); got.Status.Phase != string(phase.Retiring) || got.Status.Registered {
+		t.Fatalf("phase %q, registered %v after the match ended, want Retiring and out of the table",
+			got.Status.Phase, got.Status.Registered)
+	}
+
+	f.reconcile("lobby-m4tch")
+	if pod, ok := f.pod("lobby-m4tch"); ok && pod.DeletionTimestamp.IsZero() {
+		t.Error("the pod of a retired host with no match and nobody on is still running")
+	}
+}
+
+func TestMaxStaleRunsFromTheRetirementOfAMatchHost(t *testing.T) {
+	f := newMatchHostFixture(t, 60)
+	ender := &recordingMatchEnder{registrar: f.registrar}
+	f.reconc.MatchEnder = ender
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch", "m1")
+	f.retire("lobby-m4tch")
+	f.reconcile("lobby-m4tch")
+
+	f.reconcileAfter(59*time.Second, uid, "lobby-m4tch", 0)
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Ready) {
+		t.Fatalf("phase = %q 59 s into the retirement, want Ready", got)
+	}
+	if len(ender.ended) != 0 || len(f.registrar.drained) != 0 {
+		t.Fatalf("ended %v, drained %v before maxStaleSeconds ran out, want neither",
+			ender.ended, f.registrar.drained)
+	}
+
+	f.reconcileAfter(time.Second, uid, "lobby-m4tch", 0)
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Draining) {
+		t.Fatalf("phase = %q 60 s into the retirement, want Draining", got)
+	}
+	if want := []string{f.ns + "/" + uid}; !slices.Equal(ender.ended, want) {
+		t.Errorf("ended = %v, want %v", ender.ended, want)
+	}
+	if !slices.Equal(ender.drainsBefore, []int{0}) || len(f.registrar.drained) != 1 {
+		t.Errorf("drains seen by the ender = %v, drained = %v; want the matches ended before the one drain",
+			ender.drainsBefore, f.registrar.drained)
+	}
+}
+
+func TestMaxStaleDrainsAMatchHostWithoutAMatchEnder(t *testing.T) {
+	f := newMatchHostFixture(t, 60)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch", "m1")
+	f.retire("lobby-m4tch")
+	f.reconcile("lobby-m4tch")
+
+	f.reconcileAfter(60*time.Second, uid, "lobby-m4tch", 0)
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Draining) {
+		t.Errorf("phase = %q 60 s into the retirement, want Draining", got)
+	}
+	if len(f.registrar.drained) != 1 {
+		t.Errorf("drained = %v, want one drain", f.registrar.drained)
+	}
+}
+
+func TestAnUnreportedMatchHostKeepsItsRetirementWaitingThroughTheGrace(t *testing.T) {
+	f := newMatchHostFixture(t, 0)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+
+	f.clock.Advance(10 * time.Second)
+	f.retire("lobby-m4tch")
+	f.reconcileAfter(0, uid, "lobby-m4tch", 0)
+	got := f.server("lobby-m4tch")
+	if got.Status.Phase != string(phase.Ready) || !got.Status.Registered {
+		t.Fatalf("phase %q, registered %v 10 s after the operator began serving, no report yet; "+
+			"want Ready and registered", got.Status.Phase, got.Status.Registered)
+	}
+	if got.Status.RetiringSince == nil {
+		t.Fatal("retiringSince not stamped while the host waits")
+	}
+	stamped := got.Status.RetiringSince.DeepCopy()
+
+	f.reconcileAfter(phase.ReconnectGrace-10*time.Second, uid, "lobby-m4tch", 0)
+	got = f.server("lobby-m4tch")
+	if got.Status.Phase != string(phase.Retiring) {
+		t.Errorf("phase = %q once the grace is over without a report, want Retiring", got.Status.Phase)
+	}
+	if !got.Status.RetiringSince.Equal(stamped) {
+		t.Errorf("retiringSince = %v, want the stamp of the retirement %v", got.Status.RetiringSince, stamped)
+	}
+}
+
+func TestAMatchOrderedBeforeTheRetirementHoldsIt(t *testing.T) {
+	f := newMatchHostFixture(t, 0)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch")
+	if _, err := f.reconc.Matches.Reserve(f.ns, uid, "lobby-m4tch", "skyduel", nil, 8,
+		match.Limits{PerServer: 4}); err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+
+	f.retire("lobby-m4tch")
+	f.reconcile("lobby-m4tch")
+	if got := f.server("lobby-m4tch"); got.Status.Phase != string(phase.Ready) || !got.Status.Registered {
+		t.Errorf("phase %q, registered %v with an ordered match, want Ready and registered",
+			got.Status.Phase, got.Status.Registered)
+	}
+}
+
+func TestAnOrdinaryServerRetiresAsBefore(t *testing.T) {
+	f := newFixture(t)
+	f.reconc.Matches = match.New(f.clock.Now)
+	uid := bringUpReady(t, f, "lobby-x7k2")
+	f.reportMatches(uid, "lobby-x7k2", "m1")
+
+	f.retire("lobby-x7k2")
+	f.reconcile("lobby-x7k2")
+	if got := f.server("lobby-x7k2"); got.Status.Phase != string(phase.Retiring) || got.Status.Registered {
+		t.Errorf("phase %q, registered %v: a group without spec.matches retires at once, "+
+			"whatever the registry holds", got.Status.Phase, got.Status.Registered)
+	}
+}
+
+func TestARoundEndKeepsTheRetirementClockOfAWaitingMatchHost(t *testing.T) {
+	f := newMatchHostFixture(t, 0)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch", "m1")
+	f.retire("lobby-m4tch")
+	f.reconcile("lobby-m4tch")
+	stamped := f.server("lobby-m4tch").Status.RetiringSince.DeepCopy()
+	if stamped == nil {
+		t.Fatal("retiringSince not stamped while the host waits for its match")
+	}
+
+	if _, err := f.agents.ReportAcceptJoins(uid, f.ns, false, true); err != nil {
+		t.Fatalf("ReportAcceptJoins: %v", err)
+	}
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 0)
+	got := f.server("lobby-m4tch")
+	if got.Status.Phase != string(phase.Ready) || got.Status.Registered {
+		t.Fatalf("phase %q, registered %v after endRound, want Ready and out of the table",
+			got.Status.Phase, got.Status.Registered)
+	}
+	if !got.Status.RetiringSince.Equal(stamped) {
+		t.Errorf("retiringSince = %v after the round-end pass, want %v", got.Status.RetiringSince, stamped)
+	}
+
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 0)
+	if got := f.server("lobby-m4tch").Status.RetiringSince; !got.Equal(stamped) {
+		t.Errorf("retiringSince = %v on the pass after, want %v", got, stamped)
+	}
+}
+
+func TestARetiringServerThatReportsAMatchReturnsToReadyOnItsClock(t *testing.T) {
+	f := newMatchHostFixture(t, 0)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch")
+	f.retire("lobby-m4tch")
+	f.reconcileAfter(0, uid, "lobby-m4tch", 3)
+	got := f.server("lobby-m4tch")
+	if got.Status.Phase != string(phase.Retiring) || got.Status.RetiringSince == nil {
+		t.Fatalf("phase %q, retiringSince %v without a match, want Retiring and stamped",
+			got.Status.Phase, got.Status.RetiringSince)
+	}
+	stamped := got.Status.RetiringSince.DeepCopy()
+
+	f.reportMatches(uid, "lobby-m4tch", "m1")
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 3)
+	got = f.server("lobby-m4tch")
+	if got.Status.Phase != string(phase.Ready) || !got.Status.Registered {
+		t.Errorf("phase %q, registered %v with a reported match, want Ready and registered again",
+			got.Status.Phase, got.Status.Registered)
+	}
+	if !got.Status.RetiringSince.Equal(stamped) {
+		t.Errorf("retiringSince = %v, want the retirement's stamp %v", got.Status.RetiringSince, stamped)
+	}
+}
+
+// After an operator restart the match registry is empty: the host may hold a
+// match, but nothing says it does.
+func TestAnUnreportedRetiringHostStaysRetiringAfterARestart(t *testing.T) {
+	f := newMatchHostFixture(t, 0)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch")
+	f.retire("lobby-m4tch")
+	f.reconcileAfter(0, uid, "lobby-m4tch", 3)
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Retiring) {
+		t.Fatalf("phase = %q without a match, want Retiring", got)
+	}
+
+	f.reconc.Matches = match.New(f.clock.Now)
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 0)
+	got := f.server("lobby-m4tch")
+	if got.Status.Phase != string(phase.Retiring) || got.Status.Registered {
+		t.Errorf("phase %q, registered %v while unreported in the grace, want Retiring and out of the table",
+			got.Status.Phase, got.Status.Registered)
+	}
+	if pod, ok := f.pod("lobby-m4tch"); !ok || !pod.DeletionTimestamp.IsZero() {
+		t.Error("the pod of an unreported host was deleted inside the grace")
+	}
+}
