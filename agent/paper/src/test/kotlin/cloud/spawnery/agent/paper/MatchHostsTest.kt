@@ -735,6 +735,59 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a second login of a present player is let in, and its join follows the first session's quit`() {
+        val match = openMatch()
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+
+        assertTrue(hosts.admits(ALICE) || hosts.matchOf(ALICE) != null, "the door refused a reconnect")
+        hosts.leaving(ALICE)
+        assertSame(match, hosts.arrived(ALICE))
+        hosts.joined(ALICE)
+
+        assertSame(match, hosts.matchOf(ALICE))
+        assertEquals(listOf(ALICE), match.players())
+        assertEquals(listOf("skyduel-1 join alice", "skyduel-1 leave alice", "skyduel-1 join alice"), heard)
+    }
+
+    @Test
+    fun `a second login in a game without rejoin time finds no seat at its join`() {
+        openMatch(rejoinSeconds = 0)
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+
+        assertTrue(hosts.matchOf(ALICE) != null)
+        hosts.leaving(ALICE)
+        assertNull(hosts.arrived(ALICE))
+        hosts.joined(ALICE)
+        hosts.leaving(ALICE)
+
+        assertEquals(listOf("skyduel-1 join alice", "skyduel-1 leave alice"), heard)
+        assertFalse(hosts.admits(ALICE))
+    }
+
+    @Test
+    fun `leaving twice, or without having arrived, changes nothing`() {
+        val match = openMatch()
+        hosts.seat(seat(ALICE))
+        val before = changes
+
+        hosts.leaving(ALICE)
+        assertTrue(hosts.admits(ALICE), "a pending seat was lost to a quit that never joined")
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        hosts.leaving(ALICE)
+        hosts.leaving(ALICE)
+
+        assertEquals(listOf("skyduel-1 join alice", "skyduel-1 leave alice"), heard)
+        assertEquals(listOf(ALICE), match.info().players())
+        assertTrue(hosts.admits(ALICE))
+        assertEquals(before, changes)
+    }
+
+    @Test
     fun `a match that ends while a switch is delivered gets no onJoin`() {
         lateinit var tower: Match
         openMatch(RecordingHost(whenLeft = { _, _ -> tower.end() }))

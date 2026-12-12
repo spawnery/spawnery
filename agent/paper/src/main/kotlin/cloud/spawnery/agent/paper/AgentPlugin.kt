@@ -244,6 +244,10 @@ class AgentPlugin : JavaPlugin(), Listener {
                     "spawnery API installed for network ${self.network()} group ${self.group()}",
                 )
                 LuckPermsContexts.registerIfPresent(self, logger::info, logger::warning)
+                if (matchHosts.listsGames) {
+                    server.pluginManager.registerEvents(SeatDoorListener(matchHosts, logger::info), this)
+                    logger.info("spawnery: this server hosts matches; a login without a seat is refused")
+                }
 
                 scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
                     Thread(runnable, "spawnery-agent").apply { isDaemon = true }
