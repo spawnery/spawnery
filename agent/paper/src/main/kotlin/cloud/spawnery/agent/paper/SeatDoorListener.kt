@@ -13,24 +13,19 @@ import org.bukkit.event.player.PlayerQuitEvent
  * check leaves no present seat behind. On a duplicate login Paper removes the
  * old session, its quit included, before the new one joins.
  *
- * There is deliberately no handler for PlayerConnectionCloseEvent: Paper
- * fires it for every connection, the old one of a duplicate login too, at no
- * fixed point against the new session's join, and leaving() is keyed by the
- * player, so it would mark the new session away.
+ * There is no handler for PlayerConnectionCloseEvent: a second login refused
+ * while the player is online fires it with the online player's UUID, and
+ * leaving() would take that player's seat away.
  */
 class SeatDoorListener(
     private val hosts: MatchHosts,
     private val log: (String) -> Unit,
 ) : Listener {
-    // matchOf: a player reconnecting before Paper has dropped their old
-    // session still holds a present seat, which admits() does not count.
     @EventHandler(priority = EventPriority.HIGH)
     fun onPreLogin(event: AsyncPlayerPreLoginEvent) {
         val refused = event.loginResult != AsyncPlayerPreLoginEvent.Result.ALLOWED
-        if (refused) return
-        val player = event.uniqueId
-        if (SeatDoor.admits(refused, hosts.admits(player) || hosts.matchOf(player) != null)) return
-        event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, SeatDoor.refusal())
+        val refusal = SeatDoor.turnsAway(hosts, event.uniqueId, refused) ?: return
+        event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, refusal)
         log("spawnery: refused '${event.name}': no seat in a match on this server")
     }
 

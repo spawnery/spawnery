@@ -111,6 +111,13 @@ class MatchHosts(
 
     fun admits(player: UUID): Boolean = synchronized(lock) { seats.awaitedIn(player) != null }
 
+    /**
+     * A waiting seat, or a present one: a client that reconnects before the
+     * server has dropped its old session still holds the latter.
+     */
+    fun holdsSeat(player: UUID): Boolean =
+        synchronized(lock) { seats.awaitedIn(player) != null || seats.presentIn(player) != null }
+
     /** Null for a player who holds no seat waiting for them; they are noted as on the server all the same. */
     fun arrived(player: UUID): Match? =
         synchronized(lock) {

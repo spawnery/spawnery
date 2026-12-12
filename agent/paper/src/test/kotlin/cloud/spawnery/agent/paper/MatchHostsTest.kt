@@ -741,7 +741,8 @@ class MatchHostsTest {
         hosts.arrived(ALICE)
         hosts.joined(ALICE)
 
-        assertTrue(hosts.admits(ALICE) || hosts.matchOf(ALICE) != null, "the door refused a reconnect")
+        assertFalse(hosts.admits(ALICE))
+        assertTrue(hosts.holdsSeat(ALICE), "a reconnect before the old session is dropped holds no seat")
         hosts.leaving(ALICE)
         assertSame(match, hosts.arrived(ALICE))
         hosts.joined(ALICE)
