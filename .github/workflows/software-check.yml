@@ -71,11 +71,14 @@ jobs:
         run: |
           set -euo pipefail
           list="$RUNNER_TEMP/latest.json"
-          echo "list=$list" >>"$GITHUB_OUTPUT"
+          # Set first, so a step the timeout kills still has them; the last build= wins.
+          echo resolve >"$RUNNER_TEMP/target"
+          {
+            echo "list=$list"
+            echo "build=latest"
+          } >>"$GITHUB_OUTPUT"
           if ! nix develop -c go run ./hack/software-latest "$TYPE" "$VERSION" >"$list" 2>"$RUNNER_TEMP/check.log"; then
             cat "$RUNNER_TEMP/check.log" >&2
-            echo "resolve" >"$RUNNER_TEMP/target"
-            echo "build=latest" >>"$GITHUB_OUTPUT"
             exit 1
           fi
           cat "$list"
@@ -105,17 +108,19 @@ jobs:
 
       # One issue per build: a second week on the same build comments on it.
       - name: Open or update the issue
-        if: ${{ !cancelled() && (steps.latest.outcome == 'failure' || steps.test.outcome == 'failure') }}
+        if: ${{ !cancelled() && (contains(fromJSON('["failure","cancelled"]'), steps.latest.outcome) || contains(fromJSON('["failure","cancelled"]'), steps.test.outcome)) }}
         env:
           GH_TOKEN: ${{ github.token }}
           BUILD: ${{ steps.latest.outputs.build }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          BUILD="${BUILD:-latest}"
           title="Upstream build fails: $TYPE $VERSION $BUILD"
           pinned="$(jq -r --arg t "$TYPE" --arg v "$VERSION" '.[] | select(.type == $t and .version == $v) | .build' internal/software/tested.json)"
           body="$RUNNER_TEMP/body.md"
-          target="$(cat "$RUNNER_TEMP/target")"
+          target="$(cat "$RUNNER_TEMP/target" 2>/dev/null || echo resolve)"
+          touch "$RUNNER_TEMP/check.log"
           {
             if [ "$target" = resolve ]; then
               echo "The weekly check ([run]($RUN_URL)) could not resolve the newest build of $TYPE $VERSION, which is how upstream refusing its own latest build looks."

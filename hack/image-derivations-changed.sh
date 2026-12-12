@@ -25,7 +25,8 @@ head="$2"
 # editing this job's own definition exercises it once. The rest feeds the
 # generic images and the tests that start them: the agent, the entrypoints,
 # the binaries in the images, what they import and the pins. internal/podspec
-# is not here: no image carries it, and its tests run in make test.
+# is left out although the depot client reaches it: a pod-builder change should not
+# start the long image jobs.
 paths=(
 	'nix/'
 	'flake.nix'
