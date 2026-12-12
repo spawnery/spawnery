@@ -382,6 +382,44 @@ func TestAGameConnectSkipsAMatchOnAnUnregisteredServer(t *testing.T) {
 	}
 }
 
+func retiringMatchHost() *spawneryv1alpha1.Server {
+	srv := matchServer("duels-a", "pod-a", 1)
+	srv.Spec.Retire = true
+	return srv
+}
+
+func TestAConnectByGamePassesOverARetiringServer(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), retiringMatchHost())
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedBob))
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	refusedWith(t, askSeat(rig.s, proxyCaller, byGame("skyduel")), agentpb.RequestError_UNAVAILABLE, "free seat")
+
+	if orders := rig.seatOrders(); len(orders) != 0 {
+		t.Errorf("seat orders = %v, want none on a retiring server", orders)
+	}
+	if moves := rig.fleet.ordered(); len(moves) != 0 {
+		t.Errorf("moves = %v, want none", moves)
+	}
+}
+
+func TestAConnectByIdStillReachesARetiringServer(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), retiringMatchHost())
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedBob))
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	resp := askSeat(rig.s, proxyCaller, byMatch(matchOne))
+
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetTarget() != "duels-a" || got.GetMatch() != matchOne {
+		t.Fatalf("answer = %v, want a move to duels-a ordered for match %s", resp.GetResult(), matchOne)
+	}
+	if orders := rig.seatOrders(); len(orders) != 1 || orders[0].GetMatchId() != matchOne {
+		t.Errorf("seat orders = %v, want one for %s", orders, matchOne)
+	}
+}
+
 func (r *seatRig) closeDoor(t *testing.T, podUID string) {
 	t.Helper()
 	r.agents.Connect(podUID, agent.RoleServer)

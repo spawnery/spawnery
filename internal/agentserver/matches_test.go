@@ -91,6 +91,26 @@ func TestPlacementOffersAtMostThree(t *testing.T) {
 	}
 }
 
+func TestAnExhaustedServerIsAskedLast(t *testing.T) {
+	got := placementOrder([]placeCandidate{
+		{Name: "duels-a", Number: 1, Matches: 3, HeapExhausted: true},
+		{Name: "duels-b", Number: 2, Matches: 1},
+	})
+	if want := []string{"duels-b", "duels-a"}; !reflect.DeepEqual(names(got), want) {
+		t.Errorf("order = %v, want %v: the fresh server before the exhausted fuller one", names(got), want)
+	}
+
+	got = placementOrder([]placeCandidate{
+		{Name: "duels-a", Number: 1, Matches: 3, HeapExhausted: true},
+		{Name: "duels-b", Number: 2, Matches: 1},
+		{Name: "duels-c", Number: 3, Matches: 2, HeapExhausted: true},
+		{Name: "duels-d", Number: 4, Matches: 2},
+	})
+	if want := []string{"duels-d", "duels-b", "duels-a"}; !reflect.DeepEqual(names(got), want) {
+		t.Errorf("order = %v, want %v: fullest first within the fresh and within the exhausted", names(got), want)
+	}
+}
+
 type matchClock struct {
 	mu  sync.Mutex
 	now time.Time
@@ -586,6 +606,94 @@ func TestAFullServerIsNoCandidate(t *testing.T) {
 	}
 	if sent := rig.sentTo("pod-a"); len(sent) != 0 {
 		t.Errorf("orders to the full duels-a = %v, want none", sent)
+	}
+}
+
+func refuseStarts(refusal agentpb.MatchOutcome_Refusal) func(string, *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+	return func(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if start := msg.GetStartMatch(); start != nil {
+			return &agentpb.MatchOutcome{Id: start.GetId(), Refusal: refusal}
+		}
+		return nil
+	}
+}
+
+func TestALowHeapRefusalIsCounted(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(refuseStarts(agentpb.MatchOutcome_LOW_HEAP))
+
+	for i := range match.HeapRefusalLimit {
+		if rig.matches.HeapExhausted("pod-a") {
+			t.Fatalf("duels-a is exhausted after %d refusals, want %d", i, match.HeapRefusalLimit)
+		}
+		askStartMatch(rig.s, proxyCaller, "skyduel", nil)
+	}
+
+	if !rig.matches.HeapExhausted("pod-a") {
+		t.Errorf("duels-a is not exhausted after %d refusals for heap", match.HeapRefusalLimit)
+	}
+}
+
+func TestANoHostRefusalIsNotCounted(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(refuseStarts(agentpb.MatchOutcome_NO_HOST))
+
+	for range match.HeapRefusalLimit {
+		askStartMatch(rig.s, proxyCaller, "skyduel", nil)
+	}
+
+	if rig.matches.HeapExhausted("pod-a") {
+		t.Errorf("duels-a is exhausted after %d refusals for NO_HOST, want only heap counted", match.HeapRefusalLimit)
+	}
+}
+
+func TestAnUnansweredOrderIsNotCounted(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+
+	for range match.HeapRefusalLimit {
+		askStartMatch(rig.s, proxyCaller, "skyduel", nil)
+	}
+
+	if n := rig.ordersSent(); n != 2*match.HeapRefusalLimit {
+		t.Fatalf("%d orders went out, want a start and an end per ask", n)
+	}
+	if rig.matches.HeapExhausted("pod-a") {
+		t.Errorf("duels-a is exhausted after %d unanswered orders, want only heap refusals counted", match.HeapRefusalLimit)
+	}
+}
+
+func TestThreeExhaustedServersDoNotHideAFourth(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(4),
+		matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2),
+		matchServer("duels-c", "pod-c", 3), matchServer("duels-d", "pod-d", 4))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.host("pod-b", "duels-b", runningMatch(matchTwo, 2))
+	rig.host("pod-c", "duels-c", runningMatch(matchThree, 3))
+	rig.host("pod-d", "duels-d")
+	for _, pod := range []string{"pod-a", "pod-b", "pod-c"} {
+		for range match.HeapRefusalLimit {
+			rig.matches.RefusedForHeap(pod)
+		}
+	}
+	rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if podUID == "pod-d" {
+			return acceptStarts(podUID, msg)
+		}
+		return refuseStarts(agentpb.MatchOutcome_LOW_HEAP)(podUID, msg)
+	})
+
+	got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch()
+
+	if got.GetServer() != "duels-d" {
+		t.Fatalf("match = %v, want it on duels-d, the one server not exhausted", got)
+	}
+	for _, pod := range []string{"pod-a", "pod-b", "pod-c"} {
+		if sent := rig.sentTo(pod); len(sent) != 0 {
+			t.Errorf("orders to the exhausted %s = %v, want none", pod, sent)
+		}
 	}
 }
 

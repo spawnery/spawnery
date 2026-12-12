@@ -49,23 +49,34 @@ const (
 )
 
 type placeCandidate struct {
-	Name, PodUID string
-	Number       int32
-	Matches      int
+	Name, PodUID  string
+	Number        int32
+	Matches       int
+	HeapExhausted bool
 }
 
 // placementOrder fills the fullest server first, so the emptier ones can drain
-// and go when the scaler wants them to.
+// and go when the scaler wants them to. A heap-exhausted server comes after
+// every other, so exhausted ones cannot use up the tries, yet one accepted
+// order can still bring it back.
 func placementOrder(cands []placeCandidate) []placeCandidate {
 	sorted := slices.Clone(cands)
 	slices.SortFunc(sorted, func(a, b placeCandidate) int {
 		return cmp.Or(
+			cmp.Compare(exhaustedLast(a.HeapExhausted), exhaustedLast(b.HeapExhausted)),
 			cmp.Compare(b.Matches, a.Matches),
 			cmp.Compare(numberedFirst(a.Number), numberedFirst(b.Number)),
 			cmp.Compare(a.Name, b.Name),
 		)
 	})
 	return sorted[:min(len(sorted), placeMaxTries)]
+}
+
+func exhaustedLast(exhausted bool) int {
+	if exhausted {
+		return 1
+	}
+	return 0
 }
 
 // numberedFirst sorts 0, an unnumbered server, after every numbered one.
@@ -140,16 +151,10 @@ func (s *Server) answerStartMatch(
 		logger.V(1).Info("could not read the network for a match start", "reason", err.Error())
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
 	}
-	var servers spawneryv1alpha1.ServerList
-	if err := s.opts.State.Reader.List(ctx, &servers, client.InNamespace(id.Namespace)); err != nil {
+	retiring, err := s.retiringServers(ctx, id.Namespace)
+	if err != nil {
 		logger.V(1).Info("could not list servers for a match start", "reason", err.Error())
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
-	}
-	retiring := make(map[string]bool)
-	for i := range servers.Items {
-		if servers.Items[i].Spec.Retire {
-			retiring[servers.Items[i].Name] = true
-		}
 	}
 
 	members := readyMembers(state, group.Name)
@@ -176,7 +181,10 @@ func (s *Server) answerStartMatch(
 			continue
 		}
 		if n := s.opts.Matches.OnPod(pod); n < limits.PerServer {
-			cands = append(cands, placeCandidate{Name: srv.GetName(), PodUID: pod, Number: srv.GetNumber(), Matches: n})
+			cands = append(cands, placeCandidate{
+				Name: srv.GetName(), PodUID: pod, Number: srv.GetNumber(), Matches: n,
+				HeapExhausted: s.opts.Matches.HeapExhausted(pod),
+			})
 		}
 	}
 	if len(cands) == 0 {
@@ -277,6 +285,9 @@ func (s *Server) orderMatch(
 		return m, true, nil
 	default:
 		s.opts.Matches.Release(m.ID)
+		if outcome.GetRefusal() == agentpb.MatchOutcome_LOW_HEAP {
+			s.opts.Matches.RefusedForHeap(c.PodUID)
+		}
 		s.matchesChanged(namespace)
 		logger.V(1).Info("a server refused a match", "server", c.Name, "refusal", outcome.GetRefusal().String(),
 			"message", clip(outcome.GetMessage(), matchOutcomeMaxMessage))
