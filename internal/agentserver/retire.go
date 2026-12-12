@@ -26,18 +26,20 @@ import (
 	"github.com/spawnery/spawnery/internal/agentpb"
 )
 
-func (s *Server) retiringServers(ctx context.Context, namespace string) (map[string]bool, error) {
+// A deleted server stays Ready and registered in the network picture until its
+// own controller has drained it.
+func (s *Server) leavingServers(ctx context.Context, namespace string) (map[string]bool, error) {
 	var servers spawneryv1alpha1.ServerList
 	if err := s.opts.State.Reader.List(ctx, &servers, client.InNamespace(namespace)); err != nil {
 		return nil, err
 	}
-	retiring := make(map[string]bool)
+	leaving := make(map[string]bool)
 	for i := range servers.Items {
-		if servers.Items[i].Spec.Retire {
-			retiring[servers.Items[i].Name] = true
+		if srv := &servers.Items[i]; srv.Spec.Retire || !srv.DeletionTimestamp.IsZero() {
+			leaving[srv.Name] = true
 		}
 	}
-	return retiring, nil
+	return leaving, nil
 }
 
 // EndMatchesOn orders the end of every match the registry holds on the pod,

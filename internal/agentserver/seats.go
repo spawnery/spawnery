@@ -176,7 +176,7 @@ func (s *Server) seatInGame(
 	if s.awaitingReports(readyMembers(state, group.Name)) {
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
 	}
-	retiring, err := s.retiringServers(ctx, id.Namespace)
+	leaving, err := s.leavingServers(ctx, id.Namespace)
 	if err != nil {
 		logger.V(1).Info("could not list servers for a connect by game", "reason", err.Error())
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
@@ -184,7 +184,7 @@ func (s *Server) seatInGame(
 
 	var cands []seatCandidate
 	for _, m := range s.opts.Matches.Matches(id.Namespace) {
-		if m.Game != name || m.State != match.Open || len(m.Players) >= int(m.MaxPlayers) || retiring[m.Server] {
+		if m.Game != name || m.State != match.Open || len(m.Players) >= int(m.MaxPlayers) || leaving[m.Server] {
 			continue
 		}
 		if srv := serverOf(state, m); srv == nil || !srv.GetRegistered() || srv.GetJoinsClosed() {

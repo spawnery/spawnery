@@ -27,12 +27,14 @@ import (
 
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
+	"github.com/spawnery/spawnery/internal/controller"
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/phase"
@@ -590,6 +592,25 @@ func TestARetiringOrClosedOrStaleServerIsNoCandidate(t *testing.T) {
 		agentpb.RequestError_UNAVAILABLE, "no server of that game's group is ready and hosting it")
 	if n := rig.ordersSent(); n != 0 {
 		t.Errorf("%d orders went out, want none", n)
+	}
+}
+
+func deletedMatchServer(name, podUID string, number int32) *spawneryv1alpha1.Server {
+	srv := matchServer(name, podUID, number)
+	srv.DeletionTimestamp = &metav1.Time{Time: commandNow}
+	srv.Finalizers = []string{controller.ServerFinalizer}
+	return srv
+}
+
+func TestAServerBeingDeletedIsNoCandidate(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), deletedMatchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(acceptStarts)
+
+	refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", nil),
+		agentpb.RequestError_UNAVAILABLE, "no server of that game's group is ready and hosting it")
+	if n := rig.ordersSent(); n != 0 {
+		t.Errorf("%d orders went out to a server whose deletion is in flight, want none", n)
 	}
 }
 

@@ -151,7 +151,7 @@ func (s *Server) answerStartMatch(
 		logger.V(1).Info("could not read the network for a match start", "reason", err.Error())
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
 	}
-	retiring, err := s.retiringServers(ctx, id.Namespace)
+	leaving, err := s.leavingServers(ctx, id.Namespace)
 	if err != nil {
 		logger.V(1).Info("could not list servers for a match start", "reason", err.Error())
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
@@ -176,7 +176,7 @@ func (s *Server) answerStartMatch(
 	var cands []placeCandidate
 	for _, srv := range members {
 		pod := srv.GetIncarnation()
-		if !srv.GetRegistered() || srv.GetStale() || srv.GetJoinsClosed() || retiring[srv.GetName()] ||
+		if !srv.GetRegistered() || srv.GetStale() || srv.GetJoinsClosed() || leaving[srv.GetName()] ||
 			!s.opts.Matches.Hosts(pod, game.Name) {
 			continue
 		}

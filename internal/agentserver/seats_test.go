@@ -404,6 +404,19 @@ func TestAConnectByGamePassesOverARetiringServer(t *testing.T) {
 	}
 }
 
+func TestAConnectByGamePassesOverAServerBeingDeleted(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), deletedMatchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedBob))
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	refusedWith(t, askSeat(rig.s, proxyCaller, byGame("skyduel")), agentpb.RequestError_UNAVAILABLE, "free seat")
+
+	if orders := rig.seatOrders(); len(orders) != 0 {
+		t.Errorf("seat orders = %v, want none on a server whose deletion is in flight", orders)
+	}
+}
+
 func TestAConnectByIdStillReachesARetiringServer(t *testing.T) {
 	rig := newSeatRig(t, skyduelGroup(2), retiringMatchHost())
 	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedBob))
