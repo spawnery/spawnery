@@ -437,9 +437,10 @@ AutoCloseable hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
 
 `onJoin` comes once a seated player is on the server, after the platform's own
 join. `onLeave` comes when they quit, before quit listeners at a higher
-priority, and when they are seated in another match on the same server. Both run on the
-player's region. Players still in a match when it ends get no `onLeave` and
-stay on the server without a seat, so send them on before you end it.
+priority, and when they are seated in another match on the same server. Both
+run on the player's region. Players still in a match when it ends get no
+`onLeave` and stay on the server without a seat, so send them on before you end
+it.
 
 `Match.players()` names the players of the match who are on the server now.
 `MatchInfo.players()`, in every agent's `matches()`, names every seat, also

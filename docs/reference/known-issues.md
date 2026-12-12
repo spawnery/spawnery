@@ -161,10 +161,12 @@ that still needs players gets none until it ends.
 
 The operator waits 2.5 seconds for a server to grant a seat and gives back one
 granted later, as it gives back a player's seats on other servers once they are
-seated. Four cases are out of its reach:
+seated. These cases are out of its reach:
 
 - An operator that restarts between the seat and the move forgets the seat it
-  asked for, which then waits 300 seconds for a player who never comes.
+  asked for, which then waits 300 seconds for a player who never comes. A late
+  seat waits as long when the server's stream is renewed while the operator
+  waits, because the release can then arrive before the seat it gives back.
 - A server that retires between the seat and the move has left the proxies'
   table, so the move fails at the proxy and the seat waits 300 seconds too.
 - An agent older than the release ignores it. A late seat then waits 300
@@ -174,7 +176,8 @@ seated. Four cases are out of its reach:
   the match in place, and the host of the match they were in hears `onLeave`.
   The caller was told `UNAVAILABLE`, or the operator went on to another match
   and moved them there. The release does not take them out, because a seat
-  whose player is on the server ends only when they leave it.
+  whose player is on the server ends only when they leave it, and then without
+  the rejoin time.
 
 Until such a seat lapses it counts against `maxPlayers`, is listed in
 `MatchInfo.players()`, and lets the player through the

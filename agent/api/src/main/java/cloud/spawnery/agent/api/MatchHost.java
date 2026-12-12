@@ -76,8 +76,9 @@ public interface MatchHost {
      * A player of the match is quitting the server, or has been seated in
      * another match on it. On a quit it comes before quit listeners at a
      * higher priority. Their seat then stays for the game's rejoin time; it
-     * goes with the quit where that is 0, or where the player has been seated
-     * in a match on another server meanwhile.
+     * goes with the quit where that is 0, or where the operator gave the seat
+     * back meanwhile, as it does once the player is seated in a match on
+     * another server.
      *
      * <p>It does not come for the players still in a match that ends; see
      * {@link #onEnd}.
