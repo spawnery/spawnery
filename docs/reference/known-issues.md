@@ -157,15 +157,29 @@ them by id is `UNAVAILABLE` for any player not already on the server. That
 includes a player coming back inside the game's `rejoinSeconds`. A match there
 that still needs players gets none until it ends.
 
-## A seat granted after the operator gave up holds a place for five minutes
+## Some seats outlive a connect because the operator cannot give them back
 
-The operator waits 2.5 seconds for a server to grant a seat. If the grant comes
-later, the operator has already answered `UNAVAILABLE` or tried the next match
-of the game, and has moved nobody to that server. The server keeps the seat
-anyway, as one granted to a player who has not arrived, and lets it expire
-after 300 seconds. Until then it counts against the game's `maxPlayers` and is
-listed in `MatchInfo.players()`, so a small match can read as full with nobody
-on it. The agent channel has no message that would give such a seat back.
+The operator waits 2.5 seconds for a server to grant a seat and gives back one
+granted later, as it gives back a player's seats on other servers once they are
+seated. Four cases are out of its reach:
+
+- An operator that restarts between the seat and the move forgets the seat it
+  asked for, which then waits 300 seconds for a player who never comes.
+- A server that retires between the seat and the move has left the proxies'
+  table, so the move fails at the proxy and the seat waits 300 seconds too.
+- An agent older than the release ignores it. A late seat then waits 300
+  seconds as well, and a seat on another server whose player was seated
+  elsewhere stays for the game's `rejoinSeconds` after they leave.
+- A late grant to a player who is already on that server switches them into
+  the match in place, and the host of the match they were in hears `onLeave`.
+  The caller was told `UNAVAILABLE`, or the operator went on to another match
+  and moved them there. The release does not take them out, because a seat
+  whose player is on the server ends only when they leave it.
+
+Until such a seat lapses it counts against `maxPlayers`, is listed in
+`MatchInfo.players()`, and lets the player through the
+[seat check](../plugin-api/what-a-plugin-can-do.md#the-seat-check), so a small
+match can read as full with nobody on it.
 
 ## Matches on one server share its worlds, chat and players
 

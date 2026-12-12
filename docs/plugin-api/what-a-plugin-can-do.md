@@ -387,15 +387,22 @@ granted it, so nobody reaches the server ahead of their seat.
 does not mean the player has arrived.
 
 `Target.match(id)` joins that match while it is `OPEN` or `RUNNING`, which is
-how a spectator or a returning player gets in. `Target.game(name)` picks the
-game's `OPEN` match with a free seat and the most players, so rounds fill up
-one at a time. The operator starts no match for a connect: with no open match
-that has room, the answer is `UNAVAILABLE`, and starting one is your decision.
+how a spectator or a returning player gets in. Asked again for a player who
+holds a seat in it but is not on its server, it keeps the seat waiting for them
+for five more minutes, or for the rest of its time if that is longer.
+`Target.game(name)` considers the game's `OPEN` matches with a free seat on a
+server that is registered with the proxies and open to new players. It asks
+up to three of them, those with the most players first and ties to the lowest
+match number, so rounds fill up one at a time. The operator starts no match for
+a connect: with no open match that has room, the answer is `UNAVAILABLE`, and
+starting one is your decision.
 
 A player already on the match's server is not moved. Their seat changes where
 they are: the host of the match they were in, if any, gets `onLeave`, then the
 new one gets `onJoin`. A player has at most one seat on a server, so a seat in
-another match there ends the first.
+another match there ends the first. A seat in a match on another server ends
+once the player is seated: at once if they are away from that server, at their
+quit if they are still on it.
 
 A connect to a match fails with:
 
@@ -406,12 +413,16 @@ A connect to a match fails with:
   not take players just now, and for one whose server is
   [closed to new players](#closing-this-server-to-new-players) with
   `acceptJoins(false)`, which gives no new seat.
-- `UNAVAILABLE` when the match's server is not on the network just now, has no
-  agent connected, does not answer within 2.5 seconds, or is shutting down. A
-  match host that is retiring or being replaced answers `UNAVAILABLE` to
-  anybody not already on it. For a game, `UNAVAILABLE` also means that no open
-  match has a free seat, or that none of the up to three the operator asked
-  could seat the player.
+- `UNAVAILABLE` when the match's server is not on the network just now or a
+  new pod has replaced the one that ran it, has no agent connected, does not
+  answer within 2.5 seconds, is shutting down, or refuses for a reason the
+  operator does not know. A match host that is retiring or being replaced
+  answers `UNAVAILABLE` to anybody not already on it. For a game,
+  `UNAVAILABLE` also means that no match meets the conditions above, that none
+  of the up to three the operator asked could seat the player, or that the
+  operator restarted less than 45 seconds ago and a server of the game's group
+  has not reported its matches yet. Either target is `UNAVAILABLE` when the
+  operator cannot read the network just now or runs no matches.
 
 ### Who is in a match
 
@@ -425,8 +436,8 @@ AutoCloseable hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
 ```
 
 `onJoin` comes once a seated player is on the server, after the platform's own
-join. `onLeave` comes when they quit, before other plugins process the quit,
-and when they are seated in another match on the same server. Both run on the
+join. `onLeave` comes when they quit, before quit listeners at a higher
+priority, and when they are seated in another match on the same server. Both run on the
 player's region. Players still in a match when it ends get no `onLeave` and
 stay on the server without a seat, so send them on before you end it.
 
@@ -438,14 +449,16 @@ the match a player there is in, empty for one without a seat or not on the
 server; it throws on a proxy.
 
 **A seat outlives a quit by the game's `rejoinSeconds`**, 60 unless the group
-says otherwise. A player whose client drops, or whom a leaving proxy hands to
-another one, comes back as a fresh login. Inside that time the seat still
-counts against the game's `maxPlayers`, the server lets the player in, and
-`onJoin` comes again. A player who reconnects through the proxy lands in its
-fallback groups like any login, so send them back with `Target.match(id)`. With
-`rejoinSeconds: 0` the seat goes with the quit. A seat granted to a player who
-never arrives expires after five minutes and counts against `maxPlayers` until
-then.
+says otherwise. Inside that time the seat still counts against the game's
+`maxPlayers`, the server lets the player in, and `onJoin` comes again. A player
+whom a leaving proxy hands to another one comes back to the same match host on
+their own, because the hand-off carries the server they were on, and the seat
+check admits them. A client that reconnects by itself lands in the proxy's
+fallback groups like any login, so send them back with `Target.match(id)`, which
+also renews the waiting seat. With `rejoinSeconds: 0` the seat goes with the
+quit, and the seat check turns away a player a leaving proxy hands over. A
+seat granted to a player who never arrives expires after five minutes and
+counts against `maxPlayers` until then.
 
 A plugin that sends a seated player back into the configuration phase with
 `reenterConfiguration()` makes Paper fire a quit and then a join, so the host
