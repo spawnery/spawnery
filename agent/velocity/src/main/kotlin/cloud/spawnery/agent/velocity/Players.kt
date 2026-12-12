@@ -5,6 +5,7 @@ import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.proxy.server.RegisteredServer
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 
 /** One connected player, narrowed so [Router] and [Drain] test without a proxy. */
 interface PlayerRef {
@@ -23,8 +24,14 @@ interface PlayerRef {
      */
     val attachedServer: String?
 
-    /** Starts moving this player to [target], without waiting for the result. */
-    fun moveTo(target: RegisteredServer)
+    /** Equal only for the same login: a later login under the same [uuid] is another session. */
+    val session: Any
+
+    /**
+     * Starts moving this player to [target]. The future completes with
+     * whether the player got there; nothing has to wait for it.
+     */
+    fun moveTo(target: RegisteredServer): CompletableFuture<Boolean>
 }
 
 interface Players {
@@ -40,9 +47,8 @@ class VelocityPlayers(private val proxy: ProxyServer) : Players {
 }
 
 /**
- * [moveTo] does not wait on the future `connectWithIndication()` returns:
- * [Drain] runs on a gRPC callback thread, and a failed move shows up on the
- * next [Drain.run] anyway.
+ * [Drain] does not wait on the future [moveTo] returns: it runs on a gRPC
+ * callback thread, and a failed move shows up on the next [Drain.run] anyway.
  */
 internal class VelocityPlayer(private val player: Player) : PlayerRef {
     override val uuid: UUID
@@ -66,7 +72,9 @@ internal class VelocityPlayer(private val player: Player) : PlayerRef {
             return internal.connectionInFlightOrConnectedServer?.serverInfo?.name ?: currentServer
         }
 
-    override fun moveTo(target: RegisteredServer) {
+    override val session: Any
+        get() = player
+
+    override fun moveTo(target: RegisteredServer): CompletableFuture<Boolean> =
         player.createConnectionRequest(target).connectWithIndication()
-    }
 }

@@ -20,6 +20,7 @@ import cloud.spawnery.agent.velocity.voice.VoiceControl
 import io.grpc.CallCredentials
 import io.grpc.ManagedChannel
 import io.grpc.stub.StreamObserver
+import java.util.UUID
 import cloud.spawnery.agent.pb.RegisteredServer as PbServer
 
 /**
@@ -260,15 +261,89 @@ class ProxyRole(
             else -> Directive.None
         }
 
+    private class Held(val session: Any, val target: String)
+
+    /**
+     * Moves that met a connection of their player's still in flight, which
+     * Velocity refuses as CONNECTION_IN_PROGRESS without trying again; [landed]
+     * makes them. At most one per player, the latest, and only for the login
+     * it was ordered in. Guarded by itself.
+     */
+    private val held = HashMap<UUID, Held>()
+
     private fun move(playerUuid: String, targetServer: String) {
         val player = players.all().firstOrNull { it.uuid.toString() == playerUuid } ?: return
-        if (player.currentServer.equals(targetServer, ignoreCase = true)) return
+        move(player, targetServer)
+    }
+
+    /** Reports whether a connection was started. */
+    private fun move(player: PlayerRef, targetServer: String): Boolean {
+        synchronized(held) {
+            held.remove(player.uuid)
+            if (player.attachedServer != player.currentServer) {
+                held[player.uuid] = Held(player.session, targetServer)
+                return false
+            }
+        }
+        if (player.currentServer.equals(targetServer, ignoreCase = true)) return false
         val target = directory.server(targetServer)
         if (target == null) {
             log("spawnery: the operator asked to move '${player.username}' to '$targetServer', which this proxy does not route to", null)
-            return
+            return false
         }
-        player.moveTo(target)
+        try {
+            player.moveTo(target).whenComplete { arrived, error ->
+                if (arrived != true) {
+                    log(
+                        "spawnery: the move of '${player.username}' to '$targetServer' the operator ordered " +
+                            "did not happen (refused by the proxy, cancelled by a plugin, or turned away by the server)",
+                        error,
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            log("spawnery: failed to move '${player.username}' to '$targetServer' as the operator ordered", e)
+            return false
+        }
+        return true
+    }
+
+    /** Reports whether a held move started a connection. */
+    private fun makeHeld(player: PlayerRef): Boolean {
+        val move = synchronized(held) { held.remove(player.uuid) } ?: return false
+        if (move.session != player.session) return false
+        return move(player, move.target)
+    }
+
+    /**
+     * Makes the move held for [player], or else hands the arrival to the
+     * drain: Velocity would refuse the second of two requests in a row.
+     * Called for every arrival, from `ServerPostConnectEvent`, which Velocity
+     * fires only after it has cleared the in-flight connection: a [move] that
+     * saw it in flight has stored its target by then.
+     */
+    fun landed(player: PlayerRef) {
+        if (!makeHeld(player)) drain.landed(player)
+    }
+
+    /**
+     * A kick during a connect leaves the player on their server, and Velocity
+     * clears the in-flight connection before it fires the kick, so a held move
+     * goes now. Any other kick ends in a redirect, which lands and makes it,
+     * or in a disconnect, which forgets it. Never throws: the kick handler
+     * calls it before the rescue that keeps the player connected.
+     */
+    fun kicked(player: PlayerRef, duringServerConnect: Boolean) {
+        if (!duringServerConnect) return
+        try {
+            makeHeld(player)
+        } catch (e: Exception) {
+            log("spawnery: failed to make the move held for '${player.username}' after a failed connect", e)
+        }
+    }
+
+    fun forgetMove(player: UUID) {
+        synchronized(held) { held.remove(player) }
     }
 
     /**

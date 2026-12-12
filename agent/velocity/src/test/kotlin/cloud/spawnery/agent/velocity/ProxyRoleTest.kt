@@ -323,6 +323,16 @@ class ProxyRoleTest {
         assertEquals(listOf("alice" to "lobby-1", "bob" to "lobby-1"), players.moves)
     }
 
+    private fun drainPlayers(from: String, vararg toGroups: String): OperatorToProxy =
+        OperatorToProxy.newBuilder()
+            .setDrainPlayers(DrainPlayers.newBuilder().setFromServer(from).addAllToGroups(toGroups.toList()))
+            .build()
+
+    private fun unregisterServer(name: String): OperatorToProxy =
+        OperatorToProxy.newBuilder()
+            .setUnregisterServer(UnregisterServer.newBuilder().setName(name))
+            .build()
+
     private fun movePlayer(player: UUID, server: String): OperatorToProxy =
         OperatorToProxy.newBuilder()
             .setMovePlayer(MovePlayer.newBuilder().setPlayerUuid(player.toString()).setTargetServer(server))
@@ -356,6 +366,261 @@ class ProxyRoleTest {
         role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
 
         assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a move for a player still connecting is made once they land`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
+        roster[0].attachedServer = "lobby-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(emptyList<Pair<String, String>>(), players.refused)
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a move for a player switching servers is made once the switch settles`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("hub-1", "10.0.0.2:25565", "hub"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = "hub-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        roster[0].currentServer = "hub-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(emptyList<Pair<String, String>>(), players.refused)
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a held move is made once, at the first landing`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+
+        role.landed(players.ref(roster[0]))
+        roster[0].currentServer = "skyduel-1"
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a held move is dropped when its player is forgotten`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        role.forgetMove(roster[0].uuid)
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+
+        role.landed(players.ref(roster[0]))
+        assertEquals(emptyList<Pair<String, String>>(), players.moves)
+    }
+
+    @Test
+    fun `a held move goes when a connect fails and leaves the player where they were`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("hub-1", "10.0.0.2:25565", "hub"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = "hub-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        roster[0].attachedServer = null
+        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a held move waits out a kick that sends the player on, and goes where they land`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("lobby-2", "10.0.0.2:25565", "lobby"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        roster[0].attachedServer = "lobby-2"
+        role.kicked(players.ref(roster[0]), duringServerConnect = false)
+        assertEquals(emptyList<Pair<String, String>>(), players.moves)
+
+        roster[0].currentServer = "lobby-2"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a server turning away a moved player starts nothing again`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
+        roster[0].currentServer = "lobby-1"
+        roster[0].turnedAway = true
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+        assertEquals(1, logs.size, "a move that did not happen left no trace: $logs")
+        assertTrue(logs[0].first.contains("skyduel-1"), "the log line does not name the target: ${logs[0].first}")
+    }
+
+    @Test
+    fun `a held move the target turns away after a failed connect is made once and not held again`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("hub-1", "10.0.0.2:25565", "hub"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = "hub-1"
+        roster[0].turnedAway = true
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        roster[0].attachedServer = null
+        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+        assertEquals(1, logs.size, "want one line for the move that did not happen: $logs")
+    }
+
+    @Test
+    fun `a kick never throws, whatever reading the player does`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("hub-1", "10.0.0.2:25565", "hub"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = "hub-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        val boom = IllegalStateException("boom")
+        roster[0].readFailsWith = boom
+
+        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+
+        assertEquals(listOf<Throwable?>(boom), logs.map { it.second })
+        assertEquals(emptyList<Pair<String, String>>(), players.moves)
+    }
+
+    @Test
+    fun `a held move goes before the drain of the server the player lands on`() {
+        role.onMessage(
+            fullSync(
+                backend("mini-1", "10.0.0.1:25565", "mini"),
+                backend("lobby-1", "10.0.0.2:25565", "lobby"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        role.onMessage(drainPlayers("mini-1", "lobby"))
+        roster[0].attachedServer = "mini-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        roster[0].currentServer = "mini-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a held move that can no longer go leaves the landing to the drain`() {
+        role.onMessage(
+            fullSync(
+                backend("mini-1", "10.0.0.1:25565", "mini"),
+                backend("lobby-1", "10.0.0.2:25565", "lobby"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        role.onMessage(drainPlayers("mini-1", "lobby"))
+        roster[0].attachedServer = "mini-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        role.onMessage(unregisterServer("skyduel-1"))
+
+        roster[0].currentServer = "mini-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "lobby-1"), players.moves)
+    }
+
+    @Test
+    fun `a held move does not follow its player into a later login`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        roster[0].session = Any()
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(emptyList<Pair<String, String>>(), players.moves)
+    }
+
+    @Test
+    fun `a held move that throws at the landing is logged and goes no further`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+        val boom = IllegalStateException("boom")
+        roster[0].failWith = boom
+
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf<Throwable?>(boom), logs.map { it.second })
+    }
+
+    @Test
+    fun `a later move replaces one still held`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("skyduel-1", "10.0.0.2:25565", "skyduel"),
+                backend("skyduel-2", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].attachedServer = "lobby-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-2"))
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "skyduel-2"), players.moves)
     }
 
     @Test
