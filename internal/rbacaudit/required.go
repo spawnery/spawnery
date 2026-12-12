@@ -150,6 +150,13 @@ var RequiredNamespaced = []Permission{
 	{Group: "coordination.k8s.io", Resource: "leases", Verb: "get", Why: "leader election renews the lock"},
 	{Group: "coordination.k8s.io", Resource: "leases", Verb: "update", Why: "leader election renews the lock"},
 
+	// Preparation Jobs, one per build, only ever in this namespace.
+	{Group: "batch", Resource: "jobs", Verb: "get", Why: "SoftwareResolver.prepare looks for the build's Job before creating one"},
+	{Group: "batch", Resource: "jobs", Verb: "list", Why: "the manager's cache over the prepare Jobs in this namespace (managerOptions)"},
+	{Group: "batch", Resource: "jobs", Verb: "watch", Why: "the manager's cache over the prepare Jobs in this namespace (managerOptions)"},
+	{Group: "batch", Resource: "jobs", Verb: "create", Why: "SoftwareResolver.prepare creates the Job that puts a build into the depot"},
+	{Group: "batch", Resource: "jobs", Verb: "delete", Why: "SoftwareResolver.prepare deletes a finished Job whose build the depot does not hold"},
+
 	// Core events, for leader election's lock on a Lease in this namespace only.
 	{Group: "", Resource: "events", Verb: "create", Why: "leader election's resource lock records elections"},
 	{Group: "", Resource: "events", Verb: "patch", Why: "the leader election recorder's event aggregation"},

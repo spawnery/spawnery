@@ -228,6 +228,41 @@ func TestSetupAllThreadsTheDepotEndpoint(t *testing.T) {
 	}
 }
 
+func TestSetupAllThreadsTheSoftwareOptions(t *testing.T) {
+	clock := &testClock{now: time.Date(2026, 8, 7, 12, 0, 0, 0, time.UTC)}
+	mgr, err := ctrl.NewManager(testenv.Config(t), manager.Options{
+		Scheme:         testenv.Scheme(t),
+		Metrics:        metricsserver.Options{BindAddress: "0"},
+		LeaderElection: false,
+	})
+	if err != nil {
+		t.Fatalf("new manager: %v", err)
+	}
+	opts := Options{
+		Agents: agent.New(clock.Now, 5*time.Second), Clock: clock.Now,
+		Upstream: &fakeUpstream{}, Depot: &fakeDepot{},
+		OperatorNamespace: "spawnery-system", DepotEndpoint: testDepotEndpoint,
+		ServerImage: testServerImage, ProxyImage: testProxyImage, SoftwareRefresh: 2 * time.Hour,
+		ProxyEnv: []corev1.EnvVar{{Name: "NO_PROXY", Value: ".svc"}},
+	}
+
+	for name, s := range map[string]*SoftwareResolver{
+		"ServerGroupReconciler": newServerGroupReconciler(mgr, opts).Software,
+		"ProxyGroupReconciler":  newProxyGroupReconciler(mgr, opts).Software,
+	} {
+		if s == nil {
+			t.Errorf("%s has no software resolver", name)
+			continue
+		}
+		if s.Upstream != opts.Upstream || s.Depot != opts.Depot || s.Recorder == nil || s.Client == nil ||
+			s.OperatorNamespace != opts.OperatorNamespace || s.DepotEndpoint != opts.DepotEndpoint ||
+			s.ServerImage != opts.ServerImage || s.ProxyImage != opts.ProxyImage ||
+			s.Refresh != opts.SoftwareRefresh || s.Clock == nil || !slices.Equal(s.ProxyEnv, opts.ProxyEnv) {
+			t.Errorf("%s software resolver = %+v, want every software option from %+v", name, s, opts)
+		}
+	}
+}
+
 // An empty OperatorNamespace renders a legal selector that matches no
 // namespace, silently cutting every agent off from the operator.
 func TestSetupAllThreadsTheOperatorNamespace(t *testing.T) {

@@ -230,6 +230,7 @@ const (
 	ReasonSoftwarePreparing   = "Preparing"
 	ReasonPreparationFailed   = "PreparationFailed"
 	ReasonUpstreamUnreachable = "UpstreamUnreachable"
+	ReasonDepotUnreachable    = "DepotUnreachable"
 	ReasonBuildNotFound       = "BuildNotFound"
 	ReasonDigestMismatch      = "DigestMismatch"
 	ReasonVersionUnsupported  = "VersionUnsupported"
@@ -250,6 +251,9 @@ const (
 	// it the pods hang in ContainerCreating and only show up later as
 	// startup failures, like a bad image would.
 	EventForwardingSecretNotFound = "ForwardingSecretNotFound"
+	// EventUntestedSoftware fires once per build a group resolves to whose
+	// version the operator's release was not tested against.
+	EventUntestedSoftware = "UntestedSoftware"
 )
 
 // ChangeoverState is a group's changeover as the network's changeover budget

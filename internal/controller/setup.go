@@ -23,6 +23,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -30,6 +31,7 @@ import (
 
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/cloudevent"
+	"github.com/spawnery/spawnery/internal/software"
 )
 
 // Options are the knobs the operator binary passes to the controllers.
@@ -69,6 +71,16 @@ type Options struct {
 	// DepotEndpoint is the depot's base URL, which the fetch-software init
 	// container reads.
 	DepotEndpoint string
+	// Upstream and Depot nil leave every group with spec.software unresolved.
+	Upstream software.Upstream
+	Depot    DepotReader
+	// ServerImage and ProxyImage run a group with spec.software and no
+	// spec.image, and ServerImage runs every preparation Job.
+	ServerImage     string
+	ProxyImage      string
+	SoftwareRefresh time.Duration
+	// ProxyEnv reaches every preparation Job unchanged.
+	ProxyEnv []corev1.EnvVar
 	// OperatorNamespace is where the operator runs, for the NetworkPolicy's
 	// egress rule; it must agree with AgentEndpoint.
 	OperatorNamespace string
@@ -186,11 +198,32 @@ func newServerReconciler(mgr ctrl.Manager, opts Options) *ServerReconciler {
 	}
 }
 
+func newSoftwareResolver(mgr ctrl.Manager, opts Options, recorder events.EventRecorder) *SoftwareResolver {
+	if opts.Upstream == nil || opts.Depot == nil {
+		return nil
+	}
+	return &SoftwareResolver{
+		Client:            mgr.GetClient(),
+		Upstream:          opts.Upstream,
+		Depot:             opts.Depot,
+		Recorder:          recorder,
+		OperatorNamespace: opts.OperatorNamespace,
+		DepotEndpoint:     opts.DepotEndpoint,
+		ServerImage:       opts.ServerImage,
+		ProxyImage:        opts.ProxyImage,
+		ProxyEnv:          opts.ProxyEnv,
+		Refresh:           opts.SoftwareRefresh,
+		Clock:             opts.Clock,
+	}
+}
+
 func newServerGroupReconciler(mgr ctrl.Manager, opts Options) *ServerGroupReconciler {
+	recorder := cloudevent.Recorder{Inner: mgr.GetEventRecorder("servergroup"), Sink: opts.Events}
 	return &ServerGroupReconciler{
 		Client:             mgr.GetClient(),
 		Scheme:             mgr.GetScheme(),
-		Recorder:           cloudevent.Recorder{Inner: mgr.GetEventRecorder("servergroup"), Sink: opts.Events},
+		Recorder:           recorder,
+		Software:           newSoftwareResolver(mgr, opts, recorder),
 		Agents:             opts.Agents,
 		Clock:              opts.Clock,
 		Expectations:       newExpectations(opts.Clock),
@@ -204,10 +237,12 @@ func newServerGroupReconciler(mgr ctrl.Manager, opts Options) *ServerGroupReconc
 }
 
 func newProxyGroupReconciler(mgr ctrl.Manager, opts Options) *ProxyGroupReconciler {
+	recorder := cloudevent.Recorder{Inner: mgr.GetEventRecorder("proxygroup"), Sink: opts.Events}
 	return &ProxyGroupReconciler{
 		Client:             mgr.GetClient(),
 		Scheme:             mgr.GetScheme(),
-		Recorder:           cloudevent.Recorder{Inner: mgr.GetEventRecorder("proxygroup"), Sink: opts.Events},
+		Recorder:           recorder,
+		Software:           newSoftwareResolver(mgr, opts, recorder),
 		Agents:             opts.Agents,
 		Bootstrap:          opts.Bootstrapper,
 		AgentEndpoint:      opts.AgentEndpoint,

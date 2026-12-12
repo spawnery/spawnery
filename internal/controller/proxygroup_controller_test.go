@@ -377,7 +377,7 @@ func TestProxyGroupReconcileReplicasReservesTheRealPodItCreated(t *testing.T) {
 	if len(pods) != 0 {
 		t.Fatalf("pods before any reconcile = %d, want 0", len(pods))
 	}
-	if err := r.reconcileReplicas(f.ctx, f.network, group, pods); err != nil {
+	if err := r.reconcileReplicas(f.ctx, f.network, group, pods, true); err != nil {
 		t.Fatalf("reconcileReplicas: %v", err)
 	}
 
