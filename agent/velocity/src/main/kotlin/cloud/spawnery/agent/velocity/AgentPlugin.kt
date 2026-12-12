@@ -111,6 +111,7 @@ class AgentPlugin @Inject constructor(
     private var joinAccess: JoinAccess = JoinAccess.OPEN
     private var rescue: Rescue? = null
     private var drain: Drain? = null
+    private var role: ProxyRole? = null
     private var transfers: Transfers? = null
     private var transferPass: ScheduledTask? = null
     private var voice: VoiceControl? = null
@@ -264,6 +265,7 @@ class AgentPlugin @Inject constructor(
             voicePluginLoaded = voicePlugin,
             voice = voice,
         )
+        this.role = role
 
         val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "spawnery-agent").apply { isDaemon = true }
@@ -454,6 +456,7 @@ class AgentPlugin @Inject constructor(
      */
     @Subscribe
     fun onKickedFromServer(event: KickedFromServerEvent) {
+        role?.forgetMove(event.player.uniqueId)
         val target = rescue?.target(
             player = event.player.uniqueId,
             from = event.server.serverInfo.name,
@@ -467,6 +470,7 @@ class AgentPlugin @Inject constructor(
     fun onDisconnect(event: DisconnectEvent) {
         rescue?.forget(event.player.uniqueId)
         voice?.forget(event.player.uniqueId)
+        role?.forgetMove(event.player.uniqueId)
     }
 
     /** Last, so every other plugin's listener can still ask leavingByTransfer. */
@@ -577,15 +581,19 @@ class AgentPlugin @Inject constructor(
     }
 
     /**
-     * Moves a player who has just landed on a server the operator is draining:
-     * the drain's late half, see [Drain].
+     * Makes a move the operator ordered while this player was still
+     * connecting, or else moves a player who has just landed on a server the
+     * operator is draining: the drain's late half, see [Drain]. Velocity
+     * would refuse the second of two requests in a row.
      *
      * `ServerPostConnectEvent` and not `ServerConnectedEvent`: the latter fires
      * mid-transition, and a fresh connection request then races the switch.
      */
     @Subscribe
     fun onServerPostConnect(event: ServerPostConnectEvent) {
-        drain?.landed(VelocityPlayer(event.player))
+        val player = VelocityPlayer(event.player)
+        if (role?.landed(player) == true) return
+        drain?.landed(player)
     }
 
     /** The operator accepts and ignores this report today. */

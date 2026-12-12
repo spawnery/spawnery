@@ -20,6 +20,7 @@ import cloud.spawnery.agent.velocity.voice.VoiceControl
 import io.grpc.CallCredentials
 import io.grpc.ManagedChannel
 import io.grpc.stub.StreamObserver
+import java.util.UUID
 import cloud.spawnery.agent.pb.RegisteredServer as PbServer
 
 /**
@@ -260,8 +261,26 @@ class ProxyRole(
             else -> Directive.None
         }
 
+    /**
+     * Moves that met a connection of their player's still in flight, which
+     * Velocity refuses as CONNECTION_IN_PROGRESS without trying again; [landed]
+     * makes them. At most one per player, the latest. Guarded by itself.
+     */
+    private val held = HashMap<UUID, String>()
+
     private fun move(playerUuid: String, targetServer: String) {
         val player = players.all().firstOrNull { it.uuid.toString() == playerUuid } ?: return
+        move(player, targetServer)
+    }
+
+    private fun move(player: PlayerRef, targetServer: String) {
+        synchronized(held) {
+            held.remove(player.uuid)
+            if (player.attachedServer != player.currentServer) {
+                held[player.uuid] = targetServer
+                return
+            }
+        }
         if (player.currentServer.equals(targetServer, ignoreCase = true)) return
         val target = directory.server(targetServer)
         if (target == null) {
@@ -269,6 +288,23 @@ class ProxyRole(
             return
         }
         player.moveTo(target)
+    }
+
+    /**
+     * Makes the move held for [player], if any, and reports whether there was
+     * one. Called for every arrival, from `ServerPostConnectEvent`, which
+     * Velocity fires only after it has cleared the in-flight connection: a
+     * [move] that saw it in flight has stored its target by then.
+     */
+    fun landed(player: PlayerRef): Boolean {
+        val target = synchronized(held) { held.remove(player.uuid) } ?: return false
+        move(player, target)
+        return true
+    }
+
+    /** The player left, or the connection a held move waited for failed. */
+    fun forgetMove(player: UUID) {
+        synchronized(held) { held.remove(player) }
     }
 
     /**

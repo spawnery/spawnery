@@ -359,6 +359,90 @@ class ProxyRoleTest {
     }
 
     @Test
+    fun `a move for a player still connecting is made once they land`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
+        roster[0].attachedServer = "lobby-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(emptyList<Pair<String, String>>(), players.refused)
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a move for a player switching servers is made once the switch settles`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("hub-1", "10.0.0.2:25565", "hub"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = "hub-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        roster[0].currentServer = "hub-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(emptyList<Pair<String, String>>(), players.refused)
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a held move is made once, at the first landing`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+
+        assertTrue(role.landed(players.ref(roster[0])))
+        roster[0].currentServer = "skyduel-1"
+        assertFalse(role.landed(players.ref(roster[0])))
+
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a held move is dropped when its player is forgotten`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+
+        role.forgetMove(roster[0].uuid)
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+
+        assertFalse(role.landed(players.ref(roster[0])))
+        assertEquals(emptyList<Pair<String, String>>(), players.moves)
+    }
+
+    @Test
+    fun `a later move replaces one still held`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("skyduel-1", "10.0.0.2:25565", "skyduel"),
+                backend("skyduel-2", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].attachedServer = "lobby-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-2"))
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "skyduel-2"), players.moves)
+    }
+
+    @Test
     fun `a move for a player on another proxy touches nobody here`() {
         role.onMessage(fullSync(backend("hub-1", "10.0.0.1:25565", "hub")))
 

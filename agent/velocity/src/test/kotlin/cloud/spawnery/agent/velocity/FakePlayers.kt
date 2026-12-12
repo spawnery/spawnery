@@ -6,10 +6,13 @@ import java.util.UUID
 /**
  * A [Players] fixture: a fixed roster whose [FakePlayer.currentServer] a test
  * can change mid-test. [moves] records every [PlayerRef.moveTo] as (username,
- * target server name), in order.
+ * target server name), in order; [refused] the ones made while the player's
+ * connection was in flight, which Velocity answers with CONNECTION_IN_PROGRESS
+ * and drops.
  */
 class FakePlayers(private val roster: List<FakePlayer>) : Players {
     val moves = mutableListOf<Pair<String, String>>()
+    val refused = mutableListOf<Pair<String, String>>()
 
     override fun all(): List<PlayerRef> = roster.map(::ref)
 
@@ -24,6 +27,10 @@ class FakePlayers(private val roster: List<FakePlayer>) : Players {
 
         override fun moveTo(target: RegisteredServer) {
             fake.failWith?.let { throw it }
+            if (attachedServer != currentServer) {
+                refused += fake.username to target.serverInfo.name
+                return
+            }
             moves += fake.username to target.serverInfo.name
         }
     }
