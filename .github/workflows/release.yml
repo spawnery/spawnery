@@ -95,12 +95,14 @@ jobs:
           echo "  depot     $(nix eval --raw .#depot-image.imageTag)"
           echo "  chart     ${chart}"
           for pair in "purpur:${purpur_tag}" "canvas:${canvas_tag}" "velocity:${velocity_tag}" "server:${server_tag}" "proxy:${proxy_tag}"; do
-            case "${pair#*:}" in
-              *-"${agent}" | "${agent}") ;;
+            # server and proxy carry the bare imageVersion, the single-build images a Minecraft prefix.
+            case "$pair" in
+              server:"${agent}" | proxy:"${agent}") ;;
+              purpur:*-"${agent}" | canvas:*-"${agent}" | velocity:*-"${agent}") ;;
               *)
                 echo >&2
-                echo "the ${pair%%:*} image is tagged ${pair#*:}, which does not end in the" >&2
-                echo "imageVersion this step read (${agent}). The tag and the version have" >&2
+                echo "the ${pair%%:*} image is tagged ${pair#*:}, which is not the" >&2
+                echo "imageVersion this step read (${agent}), bare or after a Minecraft version. The tag and the version have" >&2
                 echo "come apart, so the check below would compare ${GITHUB_REF_NAME} against a" >&2
                 echo "number no image carries. Fix nix/agents.nix or nix/${pair%%:*}-image.nix." >&2
                 exit 1

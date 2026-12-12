@@ -151,23 +151,90 @@ jobs:
           nix build .#canvas-image --no-link
           nix build .#velocity-image --no-link
 
-      # The generic images carry no server software: each pinned build in
-      # internal/software/tested.json is prepared as the depot holds it and
-      # started from a read-only mount with no network.
-      - name: Start every pinned build in the generic images
-        if: steps.changed.outputs.build == 'true'
-        run: nix develop -c make server-image-test proxy-image-test
+  # The jobs below test the generic images, which carry no server software:
+  # each build in internal/software/tested.json is prepared as the depot holds
+  # it and started from a read-only mount with no network. They are separate
+  # from `images` because their tests run for minutes, and the matrix gives
+  # every agent test its own runner and its own timeout.
+  changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.changed.outputs.build }}
+      pairs: ${{ steps.pairs.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
-      # Both Purpur lines: 1.21.x and 26.x differ in what the agent plugin
-      # hooks into. The Velocity build is the pinned one.
-      - name: The agent against the generic images
-        if: steps.changed.outputs.build == 'true'
+      - name: Which files moved
+        id: changed
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: hack/image-derivations-changed.sh "${BASE}" "${GITHUB_SHA}"
+
+      # Both Purpur lines: 1.21.x and 26.x differ in what the agent hooks into.
+      - name: The pinned Purpur builds
+        id: pairs
         run: |
-          set -euo pipefail
-          jq -r '.[] | select(.type == "purpur") | "\(.type) \(.version) \(.build)"' internal/software/tested.json |
-            while read -r pair; do
-              nix develop -c make generic-agent-test GENERIC_PAIR="$pair"
-            done
+          echo "matrix=$(jq -c '{include: [.[] | select(.type == "purpur") | {pair: "\(.type) \(.version) \(.build)"}]}' internal/software/tested.json)" >>"$GITHUB_OUTPUT"
+
+  # Measured on a 6-CPU machine after the images were built: 4 minutes.
+  generic-images:
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            # The default ten lines end inside Gradle's eight-line "Try:" block,
+            # before the failing test's name.
+            log-lines = 40
+
+      # Nix does not retry an HTTP 416 from cache.nixos.org; a fresh invocation
+      # fetches the path again from its start.
+      - name: Fetch the dev shell
+        run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
+
+      - name: Start every pinned build in the generic images
+        run: nix develop -c make server-image-test proxy-image-test </dev/null
+
+  # Measured on a 6-CPU machine after the images were built: 8 to 9 minutes
+  # per pair. A cold runner also builds both images, the agents and the stub
+  # operator, which took 5 minutes more there; 60 leaves room for a slow runner.
+  generic-agent:
+    needs: changed
+    if: needs.changed.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changed.outputs.pairs) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            # The default ten lines end inside Gradle's eight-line "Try:" block,
+            # before the failing test's name.
+            log-lines = 40
+
+      - name: Fetch the dev shell
+        run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
+
+      - name: The agent against the generic images
+        env:
+          GENERIC_PAIR: ${{ matrix.pair }}
+        run: nix develop -c make generic-agent-test </dev/null
 
   deps:
     runs-on: ubuntu-latest

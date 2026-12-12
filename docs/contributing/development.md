@@ -95,7 +95,7 @@ see the
 
 The generic images carry no server software. Their tests prepare the builds
 pinned in `internal/software/tested.json` with `hack/software-tree.sh`, and
-`ci.yml`'s `images` job runs them for both Purpur lines.
+`ci.yml`'s `generic-images` and `generic-agent` jobs run them.
 
 No workflow bumps pins: a new upstream build reaches servers without a
 release. `.github/workflows/software-check.yml` runs Mondays and on dispatch,

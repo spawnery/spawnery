@@ -24,7 +24,8 @@ head="$2"
 # nix/ whole, so a new shared file there needs no entry. ci.yml is here so that
 # editing this job's own definition exercises it once. The rest feeds the
 # generic images and the tests that start them: the agent, the entrypoints,
-# the binaries in the images and the pins.
+# the binaries in the images, what they import and the pins. internal/podspec
+# is not here: no image carries it, and its tests run in make test.
 paths=(
 	'nix/'
 	'flake.nix'
@@ -38,6 +39,12 @@ paths=(
 	'cmd/spawnery-slp/'
 	'internal/software/'
 	'internal/render/'
+	'internal/sourcetree/'
+	'internal/prune/'
+	'internal/substitute/'
+	'internal/slp/'
+	'internal/mcproto/'
+	'internal/depot/'
 	'hack/generic-image-test.sh'
 	'hack/generic-agent-test.sh'
 	'hack/software-tree.sh'

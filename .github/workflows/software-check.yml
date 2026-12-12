@@ -34,6 +34,9 @@ jobs:
     needs: pairs
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.pairs.outputs.matrix) }}
@@ -59,23 +62,32 @@ jobs:
         run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
 
       # The operator's own resolution, so Fill's STABLE/BETA choice, Purpur's
-      # SUCCESS and Canvas's stable channel are decided in one place.
+      # SUCCESS and Canvas's stable channel are decided in one place. Upstream
+      # breaking its own newest build fails here, so a refusal is reported too,
+      # under the build name "latest".
       - name: Resolve the newest build
         id: latest
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           list="$RUNNER_TEMP/latest.json"
-          nix develop -c go run ./hack/software-latest "$TYPE" "$VERSION" >"$list"
+          echo "list=$list" >>"$GITHUB_OUTPUT"
+          if ! nix develop -c go run ./hack/software-latest "$TYPE" "$VERSION" >"$list" 2>"$RUNNER_TEMP/check.log"; then
+            cat "$RUNNER_TEMP/check.log" >&2
+            echo "resolve" >"$RUNNER_TEMP/target"
+            echo "build=latest" >>"$GITHUB_OUTPUT"
+            exit 1
+          fi
           cat "$list"
-          {
-            echo "list=$list"
-            echo "build=$(jq -r '.[0].build' "$list")"
-          } >>"$GITHUB_OUTPUT"
+          echo "build=$(jq -r '.[0].build' "$list")" >>"$GITHUB_OUTPUT"
 
       # One log for all targets: a failing target is the last thing in it.
       # Canvas has no generic agent test; its phases need its own image.
+      # The step's limit sits below the job's, so a hang still ends in a
+      # failure that opens an issue rather than a cancelled job.
       - name: Start the build and run the agent against it
         id: test
+        timeout-minutes: 50
         env:
           SOFTWARE_LIST: ${{ steps.latest.outputs.list }}
           GENERIC_PAIR: ${{ matrix.type }} ${{ matrix.version }} ${{ steps.latest.outputs.build }}
@@ -88,23 +100,14 @@ jobs:
           esac
           for target in "${targets[@]}"; do
             echo "$target" >"$RUNNER_TEMP/target"
-            nix develop -c make "$target" 2>&1 | tee -a "$RUNNER_TEMP/check.log"
+            nix develop -c make "$target" </dev/null 2>&1 | tee -a "$RUNNER_TEMP/check.log"
           done
-
-      # The app token serves only the issue; the job's own token stays read-only.
-      - name: App token
-        id: token
-        if: ${{ !cancelled() && steps.test.outcome == 'failure' }}
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
-        with:
-          app-id: ${{ secrets.PIN_BOT_APP_ID }}
-          private-key: ${{ secrets.PIN_BOT_PRIVATE_KEY }}
 
       # One issue per build: a second week on the same build comments on it.
       - name: Open or update the issue
-        if: ${{ !cancelled() && steps.test.outcome == 'failure' }}
+        if: ${{ !cancelled() && (steps.latest.outcome == 'failure' || steps.test.outcome == 'failure') }}
         env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           BUILD: ${{ steps.latest.outputs.build }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -112,15 +115,22 @@ jobs:
           title="Upstream build fails: $TYPE $VERSION $BUILD"
           pinned="$(jq -r --arg t "$TYPE" --arg v "$VERSION" '.[] | select(.type == $t and .version == $v) | .build' internal/software/tested.json)"
           body="$RUNNER_TEMP/body.md"
+          target="$(cat "$RUNNER_TEMP/target")"
           {
-            echo "The weekly check ([run]($RUN_URL)) found that the newest build of $TYPE $VERSION does not pass \`make $(cat "$RUNNER_TEMP/target")\`."
+            if [ "$target" = resolve ]; then
+              echo "The weekly check ([run]($RUN_URL)) could not resolve the newest build of $TYPE $VERSION, which is how upstream refusing its own latest build looks."
+              echo
+              echo "Build CI tests: $pinned."
+            else
+              echo "The weekly check ([run]($RUN_URL)) found that the newest build of $TYPE $VERSION does not pass \`make $target\`."
+              echo
+              echo "| | |"
+              echo "|---|---|"
+              echo "| Newest build | $BUILD |"
+              echo "| Build CI tests | $pinned |"
+            fi
             echo
-            echo "| | |"
-            echo "|---|---|"
-            echo "| Newest build | $BUILD |"
-            echo "| Build CI tests | $pinned |"
-            echo
-            echo "Nothing was changed: servers asking for \`latest\` get this build until upstream replaces it. Closing this issue says the cause is fixed."
+            echo "Nothing was changed: servers asking for \`latest\` get what upstream names until it replaces it. Closing this issue says the cause is fixed."
             echo
             echo "Last 100 lines of the output:"
             echo
