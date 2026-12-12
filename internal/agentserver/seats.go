@@ -21,6 +21,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/go-logr/logr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -158,8 +159,12 @@ func (s *Server) seatInGame(
 		logger.V(1).Info("could not list server groups for a connect by game", "reason", err.Error())
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
 	}
-	if _, game := gameOwner(groups.Items, name); game == nil {
+	group, game := gameOwner(groups.Items, name)
+	if game == nil {
 		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no group of this network hosts a game by that name")
+	}
+	if s.awaitingReports(readyMembers(state, group.Name)) {
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
 	}
 
 	var cands []seatCandidate
@@ -196,7 +201,8 @@ func (s *Server) seatInGame(
 }
 
 // askSeat sends one SeatPlayer and waits for its answer. A nil outcome with
-// sent true is a server that did not answer in time.
+// sent true is a server that did not answer in time; it is sent a ReleaseSeat,
+// which follows the SeatPlayer on the same stream and so undoes a late grant.
 func (s *Server) askSeat(ctx context.Context, c seatCandidate, player string) (*agentpb.SeatOutcome, bool) {
 	orderID, answer, forget := s.seatOrders.open(c.PodUID)
 	if !s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
@@ -209,9 +215,29 @@ func (s *Server) askSeat(ctx context.Context, c seatCandidate, player string) (*
 	}
 	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
 	if !answered {
+		s.releaseSeat(c.PodUID, c.ID, player)
 		return nil, true
 	}
 	return outcome, true
+}
+
+func (s *Server) releaseSeat(podUID, matchID, player string) {
+	s.opts.Servers.Send(podUID, &agentpb.OperatorToServer{
+		Message: &agentpb.OperatorToServer_ReleaseSeat{ReleaseSeat: &agentpb.ReleaseSeat{
+			MatchId: matchID, PlayerUuid: player,
+		}},
+	})
+}
+
+// releaseSeatsElsewhere gives back the player's seats on every server but the
+// one that just seated them; the agent ends seats there itself.
+func (s *Server) releaseSeatsElsewhere(namespace, player string, granted seatCandidate) {
+	player = strings.ToLower(player)
+	for _, m := range s.opts.Matches.Matches(namespace) {
+		if m.PodUID != granted.PodUID && slices.Contains(m.Players, player) {
+			s.releaseSeat(m.PodUID, m.ID, player)
+		}
+	}
 }
 
 func (s *Server) seated(
@@ -222,6 +248,7 @@ func (s *Server) seated(
 	c seatCandidate,
 ) *agentpb.CloudResponse {
 	logger.V(1).Info("seated a player", "server", c.Server, "match", c.ID)
+	defer s.releaseSeatsElsewhere(id.Namespace, player.GetUuid(), c)
 	if player.GetServer() == c.Server {
 		return connected(reqID, &agentpb.ConnectResult{AlreadyThere: true, Target: c.Server, Match: c.ID})
 	}

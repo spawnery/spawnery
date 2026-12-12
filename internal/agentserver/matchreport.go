@@ -58,7 +58,7 @@ const (
 )
 
 // Lower case only: that is how the operator mints a match id, and the registry
-// compares ids as strings. A player's UUID is lowered before it is matched.
+// compares ids as strings.
 var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 var reportedStates = map[agentpb.MatchState_State]match.State{
@@ -122,6 +122,15 @@ func (s *Server) admitMatchReport(
 	report, foreign, err := matchReportFrom(rep, group, match.Owners(groups.Items))
 	if err != nil {
 		return match.Report{}, nil, err
+	}
+	// A server keeps the max_players its StartMatch named, so a held match
+	// never grows; after a restart the first report sets the number held.
+	for _, m := range report.Matches {
+		if held, ok := s.opts.Matches.Find(id.Namespace, m.ID); ok && held.PodUID == id.PodUID &&
+			m.MaxPlayers > held.MaxPlayers {
+			return match.Report{}, nil, fmt.Errorf("match %s reports max_players %d, it was given %d",
+				m.ID, m.MaxPlayers, held.MaxPlayers)
+		}
 	}
 	// The orphan sweep forgets a pod once. A report taken from a stream that
 	// outlived its pod would stay in the registry for good.
@@ -224,8 +233,6 @@ func matchReportFrom(
 	return out, foreign, nil
 }
 
-// seatedPlayers returns the match's players in lower case and adds them to
-// seated, which holds those of the report's matches so far.
 func seatedPlayers(m *agentpb.ReportedMatch, seated map[string]bool) ([]string, error) {
 	var out []string
 	for _, player := range m.GetPlayers() {

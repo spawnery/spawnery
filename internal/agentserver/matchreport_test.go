@@ -591,6 +591,38 @@ func TestADiscardedMatchReportIsCountedAndChangesNothing(t *testing.T) {
 	}
 }
 
+func TestAMatchCannotReportMoreSeatsThanItWasGiven(t *testing.T) {
+	s, registry, _ := matchFixture(t)
+	ordered, err := registry.Reserve("ns", "pod-a", "duels-a", "skyduel", nil, 4, match.Limits{})
+	if err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+	registry.Confirm(ordered.ID)
+	grown := reportedMatch(ordered.ID, "skyduel")
+	grown.MaxPlayers = 4096
+	rejected := RejectedReports.WithLabelValues(string(agent.RoleServer))
+	before := testutil.ToFloat64(rejected)
+
+	sendReport(s, matchCaller, grown)
+
+	if got := testutil.ToFloat64(rejected) - before; got != 1 {
+		t.Errorf("rejected reports rose by %v, want 1 for a match reporting 4096 seats it was given 4 of", got)
+	}
+	if held, _ := registry.Find("ns", ordered.ID); held.MaxPlayers != 4 {
+		t.Errorf("max players = %d, want the 4 it was given", held.MaxPlayers)
+	}
+
+	honest := reportedMatch(ordered.ID, "skyduel")
+	honest.MaxPlayers = 4
+	sendReport(s, matchCaller, honest, reportedMatch(matchTwo, "skyduel"))
+	if got := testutil.ToFloat64(rejected) - before; got != 1 {
+		t.Errorf("rejected reports rose by %v, want an honest report and a match first heard of taken", got)
+	}
+	if n := len(registry.Matches("ns")); n != 2 {
+		t.Errorf("matches = %d, want both held", n)
+	}
+}
+
 // The sweep forgets a pod once, so a report arriving on a stream that outlived
 // its pod would never be dropped again.
 func TestAReportFromAForgottenPodIsNotStored(t *testing.T) {

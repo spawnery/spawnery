@@ -32,6 +32,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/phase"
 )
 
 const (
@@ -583,5 +584,130 @@ func TestAConnectToAnOrdinaryGroupIsUnchanged(t *testing.T) {
 		if !answersOffTheLoop(&agentpb.CloudRequest{Request: &agentpb.CloudRequest_Connect{Connect: req}}) {
 			t.Errorf("a connect to %v is answered on the session loop, want it off it", req.GetTarget())
 		}
+	}
+}
+
+func (r *seatRig) releases(podUID string) []string {
+	var out []string
+	for _, msg := range r.sentTo(podUID) {
+		if release := msg.GetReleaseSeat(); release != nil {
+			out = append(out, release.GetMatchId()+" "+release.GetPlayerUuid())
+		}
+	}
+	return out
+}
+
+func kinds(sent []*agentpb.OperatorToServer) []string {
+	var out []string
+	for _, msg := range sent {
+		switch {
+		case msg.GetSeatPlayer() != nil:
+			out = append(out, "seat "+msg.GetSeatPlayer().GetMatchId())
+		case msg.GetReleaseSeat() != nil:
+			out = append(out, "release "+msg.GetReleaseSeat().GetMatchId())
+		default:
+			out = append(out, fmt.Sprintf("%T", msg.GetMessage()))
+		}
+	}
+	return out
+}
+
+func TestASeatNotAnsweredInTimeIsGivenBack(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedBob))
+	rig.host("pod-b", "duels-b", openMatch(matchTwo, 2))
+	rig.online(t, "lobby-a")
+
+	refusedWith(t, askSeat(rig.s, proxyCaller, byMatch(matchOne)), agentpb.RequestError_UNAVAILABLE, "did not answer")
+
+	want := []string{"seat " + matchOne, "release " + matchOne}
+	if got := kinds(rig.sentTo("pod-a")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("sent to duels-a = %v, want %v", got, want)
+	}
+	if got := rig.releases("pod-a"); !reflect.DeepEqual(got, []string{matchOne + " " + seatedAlice}) {
+		t.Errorf("releases = %v, want alice's seat in %s", got, matchOne)
+	}
+
+	rig.seat(func(podUID string, order *agentpb.SeatPlayer) (string, *agentpb.SeatOutcome) {
+		if podUID == "pod-a" {
+			return podUID, nil
+		}
+		return grantSeats(podUID, order)
+	})
+	resp := askSeat(rig.s, proxyCaller, byGame("skyduel"))
+
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetTarget() != "duels-b" {
+		t.Fatalf("answer = %v, want a move to duels-b", resp.GetResult())
+	}
+	want = append(want, "seat "+matchOne, "release "+matchOne)
+	if got := kinds(rig.sentTo("pod-a")); !reflect.DeepEqual(got, want) {
+		t.Errorf("sent to duels-a = %v, want %v", got, want)
+	}
+	if got := rig.releases("pod-b"); len(got) != 0 {
+		t.Errorf("releases to the server that granted = %v, want none", got)
+	}
+}
+
+func TestARefusedSeatIsNotGivenBack(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1))
+	rig.online(t, "lobby-a")
+	rig.seat(func(podUID string, order *agentpb.SeatPlayer) (string, *agentpb.SeatOutcome) {
+		return podUID, &agentpb.SeatOutcome{Id: order.GetId(), Refusal: agentpb.SeatOutcome_FULL}
+	})
+
+	refusedWith(t, askSeat(rig.s, proxyCaller, byMatch(matchOne)), agentpb.RequestError_REFUSED, "no free seat")
+	refusedWith(t, askSeat(rig.s, proxyCaller, byGame("skyduel")), agentpb.RequestError_UNAVAILABLE, "could seat")
+
+	if got := rig.releases("pod-a"); len(got) != 0 {
+		t.Errorf("releases = %v, want none after a refusal", got)
+	}
+}
+
+func TestASeatGrantedGivesBackTheSeatsOnOtherServers(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2),
+		matchServer("duels-c", "pod-c", 3))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedAlice, seatedBob))
+	rig.host("pod-b", "duels-b", openMatch(matchTwo, 2), openMatch(matchThree, 3, seatedAlice))
+	rig.host("pod-c", "duels-c", openMatch("44444444-4444-4444-8444-444444444444", 4, seatedBob))
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	resp := askSeat(rig.s, proxyCaller, byMatch(matchTwo))
+
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetTarget() != "duels-b" || got.GetMatch() != matchTwo {
+		t.Fatalf("answer = %v, want a move to duels-b for match %s", resp.GetResult(), matchTwo)
+	}
+	if got := rig.releases("pod-a"); !reflect.DeepEqual(got, []string{matchOne + " " + seatedAlice}) {
+		t.Errorf("releases to duels-a = %v, want alice's seat in %s", got, matchOne)
+	}
+	if got := rig.releases("pod-b"); len(got) != 0 {
+		t.Errorf("releases to the server that granted = %v, want none; it ends its other seats itself", got)
+	}
+	if got := rig.releases("pod-c"); len(got) != 0 {
+		t.Errorf("releases to duels-c = %v, want none where alice holds no seat", got)
+	}
+}
+
+func TestAGameConnectWaitsForTheFleetToReportAfterARestart(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.agents = agent.New(rig.clock.Now, time.Second)
+	rig.s.opts.Agents, rig.s.opts.State.Agents = rig.agents, rig.agents
+	rig.agents.MarkServing()
+	rig.agents.Connect("proxy-a", agent.RoleProxy)
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1))
+	rig.seat(grantSeats)
+
+	rig.clock.advance(phase.ReconnectGrace - time.Second)
+	rig.online(t, "lobby-a")
+	refusedWith(t, askSeat(rig.s, proxyCaller, byGame("skyduel")), agentpb.RequestError_UNAVAILABLE, "moments ago")
+	if n := len(rig.seatOrders()); n != 0 {
+		t.Errorf("seat orders = %d while duels-b had not reported, want none", n)
+	}
+
+	rig.clock.advance(time.Second)
+	rig.online(t, "lobby-a")
+	if got := askSeat(rig.s, proxyCaller, byGame("skyduel")).GetConnect(); got.GetMatch() != matchOne {
+		t.Errorf("answer = %v, want alice seated in %s once the grace has passed", got, matchOne)
 	}
 }
