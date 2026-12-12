@@ -9,6 +9,7 @@ import cloud.spawnery.agent.api.RestoredWorld
 import cloud.spawnery.agent.api.ScaleResult
 import cloud.spawnery.agent.api.ReadinessHold
 import cloud.spawnery.agent.api.EventBus
+import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
@@ -72,7 +73,7 @@ class MirrorApi(
     override fun endMatch(id: String): CompletionStage<Void> =
         connector.endMatch(id)
 
-    override fun hostGame(game: String, host: MatchHost): AutoCloseable = hosting().host(game, host)
+    override fun hostGame(game: String, host: MatchHost): GameHosting = hosting().host(game, host)
 
     override fun matchOf(player: UUID): Optional<Match> = Optional.ofNullable(hosting().matchOf(player))
 

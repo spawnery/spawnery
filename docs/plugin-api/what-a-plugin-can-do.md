@@ -350,7 +350,7 @@ game. Nor is it while another group owns the game, which `hostGame` does not
 tell you: look for the `GameConflict` condition on your group.
 
 ```java
-AutoCloseable hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
+GameHosting hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
     public void onStart(Match match) { buildArena(match); match.open(); }
     public void onEnd(Match match) { tearDownArena(match); }
 });
@@ -427,7 +427,7 @@ A connect to a match fails with:
 ### Who is in a match
 
 ```java
-AutoCloseable hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
+GameHosting hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
     public void onStart(Match match) { buildArena(match); match.open(); }
     public void onEnd(Match match) { tearDownArena(match); }
     public void onJoin(Match match, UUID player) { putInArena(match, player); }

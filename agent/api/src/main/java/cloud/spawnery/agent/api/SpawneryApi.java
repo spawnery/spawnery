@@ -569,7 +569,7 @@ public interface SpawneryApi {
      * @throws IllegalStateException if the game is already hosted on this
      *     server
      */
-    AutoCloseable hostGame(String game, MatchHost host);
+    GameHosting hostGame(String game, MatchHost host);
 
     /**
      * The match this player is in on this server. Empty for a player without a

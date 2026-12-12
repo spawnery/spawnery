@@ -1,6 +1,7 @@
 package cloud.spawnery.agent.paper
 
 import cloud.spawnery.agent.MatchHosting
+import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
@@ -55,7 +56,7 @@ class MatchHosts(
 
     val listsGames: Boolean get() = games.isNotEmpty()
 
-    override fun host(game: String, host: MatchHost): AutoCloseable {
+    override fun host(game: String, host: MatchHost): GameHosting {
         require(game in games) { "this server's group lists no game \"$game\" in spec.matches" }
         val registration = Registration(game, host)
         synchronized(lock) {
@@ -320,7 +321,7 @@ class MatchHosts(
         if (moved) changed()
     }
 
-    private inner class Registration(val game: String, val host: MatchHost) : AutoCloseable {
+    private inner class Registration(val game: String, val host: MatchHost) : GameHosting {
         override fun close() {
             val removed = synchronized(lock) { hosts.remove(game, this) }
             if (removed) changed()

@@ -1,5 +1,6 @@
 package cloud.spawnery.agent
 
+import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
@@ -298,9 +299,9 @@ class MirrorApiTest {
     @Test
     fun `hostGame hands the game and its host to the platform`() {
         val hosted = mutableListOf<Pair<String, MatchHost>>()
-        val handle = AutoCloseable {}
+        val handle = GameHosting {}
         val platform = object : MatchHosting {
-            override fun host(game: String, host: MatchHost): AutoCloseable {
+            override fun host(game: String, host: MatchHost): GameHosting {
                 hosted += game to host
                 return handle
             }
@@ -333,7 +334,7 @@ class MirrorApiTest {
             override fun players(): List<UUID> = listOf(richPlayer)
         }
         val platform = object : MatchHosting {
-            override fun host(game: String, host: MatchHost) = AutoCloseable {}
+            override fun host(game: String, host: MatchHost) = GameHosting {}
             override fun matchOf(player: UUID): Match? = match.takeIf { player == richPlayer }
         }
         val api = MirrorApi(NetworkMirror(), serverSelf(), connector(), CloudEvents(), hosting = platform)

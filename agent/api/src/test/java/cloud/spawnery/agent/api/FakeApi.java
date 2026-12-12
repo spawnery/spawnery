@@ -58,7 +58,7 @@ class FakeApi implements SpawneryApi {
     }
 
     @Override
-    public AutoCloseable hostGame(String game, MatchHost host) {
+    public GameHosting hostGame(String game, MatchHost host) {
         return () -> { };
     }
     @Override public Optional<Match> matchOf(UUID player) { return Optional.empty(); }
