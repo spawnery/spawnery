@@ -47,7 +47,7 @@ milestone). Groups with `software` start without one until a later plan.
 - Tested pairs and the builds CI pins for them:
   `paper 26.3` build `271`, `purpur 26.3` build `2661`, `paper 1.21.11` build
   `132`, `purpur 1.21.11` build `2568`, `canvas 26.3` build `991`,
-  `velocity 4.2.0` build `30`.
+  `velocity 4.3.2-SNAPSHOT` build `59` (what `nix/velocity.nix` pins on master).
 - `latest` refresh: operator flag `--software-refresh`, default `1h`.
 - Depot: Deployment `spawnery-depot`, one replica, PVC `depot.storage` default
   `20Gi`, Service port `8080`, garbage grace `7 * 24h`.
@@ -891,7 +891,7 @@ milestone). Groups with `software` start without one until a later plan.
 - Consumes: everything above.
 
 - [ ] **Step 1: Write the e2e test** `TestASoftwareGroupComesUpFromTheDepot`:
-  apply a Network, a ProxyGroup `velocity 4.2.0 build 30` and an ephemeral
+  apply a Network, a ProxyGroup `velocity 4.3.2-SNAPSHOT build 59` and an ephemeral
   ServerGroup `purpur 26.3 build 2661` with `sha256` from `tested.json`;
   expect one Job per build to succeed, both groups `SoftwareReady=True`, a
   server `Running` and registered with the proxy; then
