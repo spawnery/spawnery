@@ -53,17 +53,21 @@ type placeCandidate struct {
 	Number        int32
 	Matches       int
 	HeapExhausted bool
+	Outdated      bool
 }
 
 // placementOrder fills the fullest server first, so the emptier ones can drain
 // and go when the scaler wants them to. A heap-exhausted server comes after
 // every other, so exhausted ones cannot use up the tries, yet one accepted
-// order can still bring it back.
+// order can still bring it back. An outdated server comes after every current
+// one: the group sizes itself by current places only, and a group waiting for
+// its changeover turn still has to start matches somewhere.
 func placementOrder(cands []placeCandidate) []placeCandidate {
 	sorted := slices.Clone(cands)
 	slices.SortFunc(sorted, func(a, b placeCandidate) int {
 		return cmp.Or(
-			cmp.Compare(exhaustedLast(a.HeapExhausted), exhaustedLast(b.HeapExhausted)),
+			cmp.Compare(trueLast(a.Outdated), trueLast(b.Outdated)),
+			cmp.Compare(trueLast(a.HeapExhausted), trueLast(b.HeapExhausted)),
 			cmp.Compare(b.Matches, a.Matches),
 			cmp.Compare(numberedFirst(a.Number), numberedFirst(b.Number)),
 			cmp.Compare(a.Name, b.Name),
@@ -72,8 +76,8 @@ func placementOrder(cands []placeCandidate) []placeCandidate {
 	return sorted[:min(len(sorted), placeMaxTries)]
 }
 
-func exhaustedLast(exhausted bool) int {
-	if exhausted {
+func trueLast(b bool) int {
+	if b {
 		return 1
 	}
 	return 0
@@ -176,14 +180,14 @@ func (s *Server) answerStartMatch(
 	var cands []placeCandidate
 	for _, srv := range members {
 		pod := srv.GetIncarnation()
-		if !srv.GetRegistered() || srv.GetStale() || srv.GetJoinsClosed() || leaving[srv.GetName()] ||
+		if !srv.GetRegistered() || srv.GetJoinsClosed() || leaving[srv.GetName()] ||
 			!s.opts.Matches.Hosts(pod, game.Name) {
 			continue
 		}
 		if n := s.opts.Matches.OnPod(pod); n < limits.PerServer {
 			cands = append(cands, placeCandidate{
 				Name: srv.GetName(), PodUID: pod, Number: srv.GetNumber(), Matches: n,
-				HeapExhausted: s.opts.Matches.HeapExhausted(pod),
+				HeapExhausted: s.opts.Matches.HeapExhausted(pod), Outdated: srv.GetStale(),
 			})
 		}
 	}
