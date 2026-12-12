@@ -345,11 +345,19 @@ wanted = ceil((spareMatches - places) / perServer)       when places < spareMatc
 The larger of the two `wanted` wins. Like `provisional`, `places` credits a
 server that is still starting. It credits nothing for a server whose door is
 closed, whose counts are stale or whose spec is outdated, or for one that
-refused three start orders in a row for lack of heap (`minFreeHeap`). No
-match is started on an outdated server, so a rolling update of a full match
-group orders new servers rather than waiting for the old ones' places. A
-heap-exhausted server is still
-asked for a match, but last, and counts again once it accepts one.
+refused three start orders in a row for lack of heap (`minFreeHeap`). A
+heap-exhausted server is still asked for a match, but last, and counts again
+once it accepts one.
+
+A start goes to a server on the current spec first and falls back to an
+outdated one only when no current server has room, so during a rolling update
+the group builds its free places on current servers. Two rollout rules hold
+those places back. While the group waits for its turn in a network
+changeover, it does not order them, as it does not build its cold start; its
+outdated servers keep taking matches meanwhile. At `maxReplicas` they do not
+count as a shortfall, so the rollout can still retire an outdated server to
+make room. A shortage that remains when the outdated servers' places are
+counted is demand, and the group answers it like a shortage of slots.
 
 A server is removed for lack of demand only once it has had neither a player
 nor a match for `scaleDownStabilizationSeconds`, and only if the others still
@@ -369,8 +377,9 @@ once: nothing for a server a pin retired as surplus, a new server after
 matches and drains it. Without it, the wait lasts as long as the games'
 `maxSeconds`, and a game with `maxSeconds: 0` makes it unbounded: the host and
 a rolling update's `maxUnavailable` place then wait until something ends the
-match. Set one of the two. A lowered `maxReplicas` retires nothing, so only
-`maxSeconds` bounds its wait. Once its last match has ended the host goes like
+match. Set one of the two. A lowered `maxReplicas` retires nothing:
+`maxSeconds` bounds each match, and the wait lasts until demand leaves a
+server without one. Once its last match has ended the host goes like
 any retired server: when its players have left.
 
 `WhenEmpty` reads "empty" as "no match" in such a group. A server with a live

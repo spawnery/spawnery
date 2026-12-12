@@ -197,7 +197,9 @@ type GameSpec struct {
 	// MaxSeconds is how long a match may live, counted from when it was
 	// ordered, before its server ends it. 0 means no limit. A server retired
 	// or outdated while it runs such a match then waits for it without bound
-	// unless the group sets spec.update.maxStaleSeconds.
+	// unless the group sets spec.update.maxStaleSeconds. WhenEmpty does not
+	// allow that field, so under it the roll does not finish while such a
+	// match runs.
 	// +kubebuilder:default=3600
 	// +kubebuilder:validation:Minimum=0
 	// +optional

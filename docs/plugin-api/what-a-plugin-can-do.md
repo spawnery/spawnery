@@ -351,8 +351,17 @@ group lists, with `REFUSED` at the game's `maxMatches`, past the bounds
 in all, and with `UNAVAILABLE` when no server can take a match now.
 `endMatch(id)` ends a match wherever it runs; it takes the id, not the name.
 
+The operator asks up to three servers of the group. Servers on the group's
+current spec come before outdated ones, and within each the fullest comes
+first, ties to the lowest server number, with a server that refused three
+start orders in a row for heap last. A retiring server or one being deleted
+is never asked. During a rolling update a start can therefore land on an
+outdated server when no current one has room. That server then stays until
+the match ends or the group's `spec.update.maxStaleSeconds` ends it.
+
 The group keeps `spec.matches.spareMatches` match places free, one unless set,
-and grows when they run out; it removes no server that runs a match.
+and grows when they run out; it removes no server that runs a match for lack
+of demand.
 [Scaling on free slots](../guides/scaling-and-boosts.md#a-group-that-hosts-matches)
 has the rules.
 

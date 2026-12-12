@@ -159,8 +159,10 @@ public interface SpawneryApi {
      *       not on the network just now or a new pod has replaced the one
      *       that ran it, has no agent connected, does not answer within 2.5
      *       seconds, is shutting down, or refuses for a reason the operator
-     *       does not know, and when its server is retiring or being replaced
-     *       and the player is not on it already.</li>
+     *       does not know, and when its server is no longer registered with
+     *       the proxies (it is being drained or has lost readiness) and the
+     *       player is not on it already. A retiring server that still runs
+     *       the match stays registered.</li>
      *   <li>{@code UNAVAILABLE}, for a game, when no match meets the
      *       conditions {@link Target#game} names, when none of the matches
      *       asked could seat the player, and in the first 45 seconds after an
@@ -271,7 +273,8 @@ public interface SpawneryApi {
      * <p>Unlike {@link #boost}, which adds to the floor, a pin is both the
      * floor and the ceiling. Empty servers above the number are deleted and
      * occupied ones are retired: no new joins, and the players stay until
-     * they leave. 0 is allowed, but a pin below the group's
+     * they leave. A server that holds a match is retired as {@link #retire}
+     * describes. 0 is allowed, but a pin below the group's
      * {@code minReplicas} is refused unless the caller is a proxy, and a pin
      * above its {@code maxReplicas} is always refused. Of several pins on one
      * group the newest wins, and boosts do not count while one holds.
