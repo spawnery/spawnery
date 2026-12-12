@@ -47,7 +47,7 @@ and are therefore part of no other target, not even `make all`: `agent-deps`,
 | `make image-repro` | Builds each image twice and fails if the bytes differ |
 | `make publish` | Copies the images to `ghcr.io/spawnery/` with `skopeo` |
 | `make publish-chart` | Pushes the Helm chart to `oci://ghcr.io/spawnery/charts` |
-| `make e2e` | Builds a kind cluster, installs the chart, drives twenty scenarios |
+| `make e2e` | Builds a kind cluster, installs the chart, drives twenty scenarios and a depot phase |
 | `make all` | `proto manifests generate fmt vet test build agent` |
 
 ## Generated code
@@ -208,7 +208,9 @@ is for the case a tag cannot cover.
 chart's documented default, `spawnery-system`. The CRDs come from that install
 too, so there is no separate apply. Its Go test package drives the
 operator under its own ServiceAccount, then reads the whole operator log and
-fails on `is forbidden:`. The operator runs *in* the cluster here, from its own
+fails on `is forbidden:`. A second phase raises the startup deadline and runs
+a proxy and a server group named by `spec.software`, which needs internet
+access. The operator runs *in* the cluster here, from its own
 image, so nothing hand-builds a `Service`; that is the difference between this and the
 local flow below. Under rootless Podman the invocation is:
 
@@ -228,9 +230,8 @@ writes `eula=true`, because Paper does not start otherwise.
 ## Trying it locally against kind
 
 This is the hand-driven flow, running the operator **outside** the cluster
-through `go run`. It gives what `make e2e` does not (a real Paper image, a
-server that reaches `Ready`, an agent that reports players) at the price of the
-workarounds below, which `make e2e` avoids because its `Service` has a selector.
+through `go run`, at the price of the workarounds below, which `make e2e`
+avoids because its `Service` has a selector.
 
 Under rootless Podman (measured with 5.8.4) `k3d` cannot bring up a cluster at
 all: its tools node bind-mounts the runtime socket to `/var/run/docker.sock`

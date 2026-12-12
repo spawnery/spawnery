@@ -61,6 +61,7 @@ if [ "${#manifests[@]}" -eq 0 ]; then
     "$root/docs/guides/scaling-and-boosts.md"
     "$root/docs/guides/scheduling.md"
     "$root/docs/guides/canvas.md"
+    "$root/docs/guides/server-software.md"
     "$root/docs/plugin-api/index.md"
     "$root/agent/api/README.md"
     "$root/charts/spawnery/values.yaml"
