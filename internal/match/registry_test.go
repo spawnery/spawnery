@@ -474,3 +474,212 @@ func TestACallerCannotReachTheRegistryThroughSharedMapsOrSlices(t *testing.T) {
 		t.Error("the hosted games changed with the caller's slice")
 	}
 }
+
+func refuseForHeap(r *Registry, podUID string, times int) {
+	for range times {
+		r.RefusedForHeap(podUID)
+	}
+}
+
+func TestThreeHeapRefusalsExhaustAServer(t *testing.T) {
+	r, _ := newTestRegistry()
+
+	refuseForHeap(r, "uid-a", HeapRefusalLimit)
+
+	if !r.HeapExhausted("uid-a") {
+		t.Errorf("a server refused %d times is not exhausted", HeapRefusalLimit)
+	}
+	if r.HeapExhausted("uid-b") {
+		t.Error("another pod's refusals exhausted this one")
+	}
+}
+
+func TestTwoHeapRefusalsAreNotYetExhaustion(t *testing.T) {
+	r, _ := newTestRegistry()
+
+	refuseForHeap(r, "uid-a", HeapRefusalLimit-1)
+
+	if r.HeapExhausted("uid-a") {
+		t.Errorf("%d refusals exhausted the server", HeapRefusalLimit-1)
+	}
+}
+
+func TestAnAcceptedOrderEndsTheExhaustion(t *testing.T) {
+	r, _ := newTestRegistry()
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+	refuseForHeap(r, "uid-a", HeapRefusalLimit)
+
+	r.Confirm(m.ID)
+
+	if r.HeapExhausted("uid-a") {
+		t.Error("the server is still exhausted after it took an order")
+	}
+	refuseForHeap(r, "uid-a", HeapRefusalLimit-1)
+	if r.HeapExhausted("uid-a") {
+		t.Error("the refusals before the accepted order still count")
+	}
+}
+
+func TestAForgottenPodStartsWithNoRefusals(t *testing.T) {
+	r, _ := newTestRegistry()
+	refuseForHeap(r, "uid-a", HeapRefusalLimit)
+
+	r.Forget("uid-a")
+
+	if r.HeapExhausted("uid-a") {
+		t.Error("a forgotten pod is still exhausted")
+	}
+	refuseForHeap(r, "uid-a", HeapRefusalLimit-1)
+	if r.HeapExhausted("uid-a") {
+		t.Error("the refusals before Forget still count")
+	}
+}
+
+func TestIdleForIsFalseBeforeTheFirstReport(t *testing.T) {
+	r, clock := newTestRegistry()
+
+	if _, ok := r.IdleFor("uid-a"); ok {
+		t.Error("IdleFor is true for a pod that never reported")
+	}
+	clock.Advance(time.Hour)
+	if _, ok := r.IdleFor("uid-a"); ok {
+		t.Error("IdleFor is true for a pod that never reported, an hour on")
+	}
+}
+
+func TestIdleForCountsFromTheFirstReport(t *testing.T) {
+	r, clock := newTestRegistry()
+	r.Report(ns, "uid-a", "arena-a", Report{Games: []string{"skyduel"}})
+
+	clock.Advance(45 * time.Second)
+
+	if got, ok := r.IdleFor("uid-a"); !ok || got != 45*time.Second {
+		t.Errorf("IdleFor() = %v, %v, want 45s, true", got, ok)
+	}
+	clock.Advance(15 * time.Second)
+	r.Report(ns, "uid-a", "arena-a", Report{Games: []string{"skyduel"}})
+	if got, ok := r.IdleFor("uid-a"); !ok || got != time.Minute {
+		t.Errorf("IdleFor() after a second empty report = %v, %v, want 1m, true", got, ok)
+	}
+}
+
+func TestIdleForCountsFromTheLastMatchLeaving(t *testing.T) {
+	r, clock := newTestRegistry()
+	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+	clock.Advance(10 * time.Minute)
+	if _, ok := r.IdleFor("uid-a"); ok {
+		t.Fatal("IdleFor is true while the pod runs a match")
+	}
+
+	r.Report(ns, "uid-a", "arena-a", Report{})
+	clock.Advance(30 * time.Second)
+
+	if got, ok := r.IdleFor("uid-a"); !ok || got != 30*time.Second {
+		t.Errorf("IdleFor() = %v, %v, want 30s, true", got, ok)
+	}
+}
+
+func TestAMatchReportedAgainEndsTheIdleTime(t *testing.T) {
+	r, clock := newTestRegistry()
+	r.Report(ns, "uid-a", "arena-a", Report{})
+	clock.Advance(time.Minute)
+
+	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+
+	if _, ok := r.IdleFor("uid-a"); ok {
+		t.Error("IdleFor is true while the pod runs a match")
+	}
+}
+
+func TestIdleForIsFalseWhileAnOrderedMatchIsPending(t *testing.T) {
+	r, clock := newTestRegistry()
+	mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+
+	if _, ok := r.IdleFor("uid-a"); ok {
+		t.Error("IdleFor is true for an unreported pod with an ordered match")
+	}
+	r.Report(ns, "uid-a", "arena-a", Report{})
+	clock.Advance(time.Minute)
+	if _, ok := r.IdleFor("uid-a"); ok {
+		t.Error("IdleFor is true while an ordered match is pending")
+	}
+}
+
+func TestAReleasedOrderRestartsTheIdleTime(t *testing.T) {
+	r, clock := newTestRegistry()
+	r.Report(ns, "uid-a", "arena-a", Report{})
+	clock.Advance(10 * time.Minute)
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+	if _, ok := r.IdleFor("uid-a"); ok {
+		t.Fatal("IdleFor is true while an ordered match is pending")
+	}
+	clock.Advance(time.Minute)
+
+	r.Release(m.ID)
+	clock.Advance(20 * time.Second)
+
+	if got, ok := r.IdleFor("uid-a"); !ok || got != 20*time.Second {
+		t.Errorf("IdleFor() = %v, %v, want 20s, true", got, ok)
+	}
+}
+
+func TestARevokedOrderRestartsTheIdleTime(t *testing.T) {
+	r, clock := newTestRegistry()
+	r.Report(ns, "uid-a", "arena-a", Report{})
+	clock.Advance(10 * time.Minute)
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+	clock.Advance(time.Minute)
+
+	r.Revoke(m.ID)
+	clock.Advance(20 * time.Second)
+
+	if got, ok := r.IdleFor("uid-a"); !ok || got != 20*time.Second {
+		t.Errorf("IdleFor() = %v, %v, want 20s, true", got, ok)
+	}
+}
+
+func TestAReleasedOrderOnAnUnreportedPodStaysFalse(t *testing.T) {
+	r, clock := newTestRegistry()
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+
+	r.Release(m.ID)
+	clock.Advance(time.Minute)
+
+	if _, ok := r.IdleFor("uid-a"); ok {
+		t.Error("IdleFor is true for a pod that never reported")
+	}
+}
+
+func TestAReportedRevokedMatchLeavesThePodIdle(t *testing.T) {
+	r, clock := newTestRegistry()
+	r.Revoke("m1")
+	r.Report(ns, "uid-a", "arena-a", Report{})
+	clock.Advance(time.Minute)
+
+	toEnd, _, _ := r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+
+	if !slices.Equal(toEnd, []string{"m1"}) {
+		t.Fatalf("toEnd = %v", toEnd)
+	}
+	if got, ok := r.IdleFor("uid-a"); !ok || got != time.Minute {
+		t.Errorf("IdleFor() = %v, %v, want 1m, true: a match the pod must end is not one it holds", got, ok)
+	}
+}
+
+func TestForgettingAPodDropsItsIdleTime(t *testing.T) {
+	r, clock := newTestRegistry()
+	r.Report(ns, "uid-a", "arena-a", Report{})
+	clock.Advance(time.Minute)
+
+	r.Forget("uid-a")
+
+	if _, ok := r.IdleFor("uid-a"); ok {
+		t.Error("IdleFor is true for a forgotten pod")
+	}
+	clock.Advance(time.Minute)
+	r.Report(ns, "uid-a", "arena-a", Report{})
+	clock.Advance(5 * time.Second)
+	if got, ok := r.IdleFor("uid-a"); !ok || got != 5*time.Second {
+		t.Errorf("IdleFor() = %v, %v, want 5s, true", got, ok)
+	}
+}

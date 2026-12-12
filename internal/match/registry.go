@@ -91,15 +91,69 @@ type Registry struct {
 	// games is keyed by pod UID; a pod has an entry once it has reported.
 	games   map[string][]string
 	revoked map[string]time.Time
+	// refusals counts the heap refusals in a row per pod UID.
+	refusals map[string]int
+	// idleSince has an entry for a pod that has reported and holds no match.
+	idleSince map[string]time.Time
 }
+
+// HeapRefusalLimit is how many refusals for heap in a row make a server
+// exhausted.
+const HeapRefusalLimit = 3
 
 func New(clock func() time.Time) *Registry {
 	return &Registry{
-		now:     clock,
-		matches: make(map[string]record),
-		games:   make(map[string][]string),
-		revoked: make(map[string]time.Time),
+		now:       clock,
+		matches:   make(map[string]record),
+		games:     make(map[string][]string),
+		revoked:   make(map[string]time.Time),
+		refusals:  make(map[string]int),
+		idleSince: make(map[string]time.Time),
 	}
+}
+
+// settleIdle starts the pod's idle time when it has reported and holds no
+// match, and ends it otherwise. Call it after anything that adds or removes a
+// match of the pod or its first report.
+func (r *Registry) settleIdle(podUID string) {
+	if _, reported := r.games[podUID]; !reported || r.onPod(podUID) > 0 {
+		delete(r.idleSince, podUID)
+		return
+	}
+	if _, ok := r.idleSince[podUID]; !ok {
+		r.idleSince[podUID] = r.now()
+	}
+}
+
+// RefusedForHeap counts one more refusal for heap in a row on the pod.
+func (r *Registry) RefusedForHeap(podUID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.refusals[podUID]++
+}
+
+// HeapExhausted says whether the pod refused HeapRefusalLimit orders for heap
+// in a row.
+func (r *Registry) HeapExhausted(podUID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.refusals[podUID] >= HeapRefusalLimit
+}
+
+// IdleFor says how long the pod has held no match, ordered ones included,
+// counted from its first report or from its last match leaving. It is false
+// while the pod holds a match and before the pod has reported.
+func (r *Registry) IdleFor(podUID string) (time.Duration, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	since, ok := r.idleSince[podUID]
+	if !ok {
+		return 0, false
+	}
+	return r.now().Sub(since), true
 }
 
 // Limits bound a reservation; 0 is no bound.
@@ -147,6 +201,7 @@ func (r *Registry) Reserve(
 		MaxPlayers: maxPlayers,
 	}
 	r.matches[m.ID] = record{Match: m, pending: true}
+	r.settleIdle(podUID)
 	return m.clone(), nil
 }
 
@@ -159,6 +214,7 @@ func (r *Registry) Confirm(id string) {
 	if rec, ok := r.matches[id]; ok {
 		rec.pending = false
 		r.matches[id] = rec
+		delete(r.refusals, rec.PodUID)
 	}
 }
 
@@ -167,7 +223,16 @@ func (r *Registry) Release(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	r.remove(id)
+}
+
+func (r *Registry) remove(id string) {
+	rec, ok := r.matches[id]
+	if !ok {
+		return
+	}
 	delete(r.matches, id)
+	r.settleIdle(rec.PodUID)
 }
 
 // Revoke removes a match and refuses its id for RevokedFor, for an order that
@@ -177,7 +242,7 @@ func (r *Registry) Revoke(id string) {
 	defer r.mu.Unlock()
 
 	r.expireRevoked()
-	delete(r.matches, id)
+	r.remove(id)
 	r.revoked[id] = r.now()
 }
 
@@ -216,6 +281,7 @@ func (r *Registry) Report(
 		m.Namespace, m.Server, m.PodUID = namespace, server, podUID
 		r.matches[m.ID] = record{Match: m.clone(), pending: held.pending}
 	}
+	r.settleIdle(podUID)
 	changed = !maps.EqualFunc(matchesBefore, r.podMatches(podUID), Match.equals) ||
 		!slices.Equal(sortedSet(gamesBefore), sortedSet(rep.Games))
 	return toEnd, heldElsewhere, changed
@@ -248,6 +314,8 @@ func (r *Registry) Forget(podUID string) {
 	defer r.mu.Unlock()
 
 	delete(r.games, podUID)
+	delete(r.refusals, podUID)
+	delete(r.idleSince, podUID)
 	maps.DeleteFunc(r.matches, func(_ string, rec record) bool { return rec.PodUID == podUID })
 }
 
