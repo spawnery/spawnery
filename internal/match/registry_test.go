@@ -284,6 +284,26 @@ func TestAStateChangeIsAChange(t *testing.T) {
 	}
 }
 
+func TestAChangeOfPlayersIsAChange(t *testing.T) {
+	r, _ := newTestRegistry()
+	changed := func(players ...string) bool {
+		m := reported("id-1", "skyduel", 1)
+		m.Players = players
+		_, _, changed := r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{m}})
+		return changed
+	}
+	changed("ada", "ben")
+
+	if changed("ben", "ada") {
+		t.Error("the same players in another order are a change")
+	}
+	for step, players := range [][]string{{"ada"}, {"cas"}, {"cas", "ada"}, nil} {
+		if !changed(players...) {
+			t.Errorf("step %d, %v: no change", step, players)
+		}
+	}
+}
+
 func TestAPendingMatchSurvivesAReportThatPredatesIt(t *testing.T) {
 	r, _ := newTestRegistry()
 	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
@@ -426,19 +446,28 @@ func TestACallerCannotReachTheRegistryThroughSharedMapsOrSlices(t *testing.T) {
 	games := []string{"skyduel"}
 	sent := reported("id-1", "tower", 1)
 	sent.Attributes = map[string]string{"map": "cliffs"}
+	sent.Players = []string{"ada"}
 	r.Report(ns, "uid-b", "arena-b", Report{Games: games, Matches: []Match{sent}})
 	games[0] = "changed"
 	sent.Attributes["map"] = "changed"
+	sent.Players[0] = "changed"
 
 	found, _ := r.Find(ns, "id-1")
 	found.Attributes["map"] = "changed"
+	found.Players[0] = "changed"
 	for _, m := range r.Matches(ns) {
 		m.Attributes["map"] = "changed"
+		if len(m.Players) > 0 {
+			m.Players[0] = "changed"
+		}
 	}
 
 	for _, m := range r.Matches(ns) {
 		if m.Attributes["map"] != "cliffs" {
 			t.Errorf("%s has attributes %v", m.Name(), m.Attributes)
+		}
+		if m.ID == "id-1" && !slices.Equal(m.Players, []string{"ada"}) {
+			t.Errorf("%s has players %v", m.Name(), m.Players)
 		}
 	}
 	if !r.Hosts("uid-b", "skyduel") {

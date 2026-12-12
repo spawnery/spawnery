@@ -2,16 +2,14 @@
 # The matches run: two real Purpur servers carrying a stand-in game plugin
 # (hack/match-standin) that hosts skyduel and opens every match it is given.
 # Matches are started and ended over a real agent session and read back from
-# the network picture that session receives. Not part of `make e2e`, whose
-# images never resolve.
+# the network picture that session receives; a client logs in through a real
+# Velocity proxy, is seated in a match and moved there. Not part of
+# `make e2e`, whose images never resolve.
 #
 # Under rootless podman:
 #
 #   systemd-run --scope --user --property=Delegate=yes -- \
 #     nix develop -c env KIND_EXPERIMENTAL_PROVIDER=podman make e2e-matches
-#
-# Not covered: a player in a match (no proxy process runs, and nothing seats a
-# player yet).
 set -euo pipefail
 
 CLUSTER="${CLUSTER:-spawnery-e2e-matches}"
@@ -51,6 +49,9 @@ dump() {
 	kubectl get networks,servergroups,proxygroups,servers,pods,pv,pvc -A 2>&1 || true
 	echo "================ the duels servers' own logs ================"
 	kubectl -n minecraft logs -l spawnery.cloud/group=duels --prefix --tail=200 2>&1 || true
+	echo "================ the lobby servers' and the gateway's own logs ================"
+	kubectl -n minecraft logs -l spawnery.cloud/group=lobby --prefix --tail=200 2>&1 || true
+	kubectl -n minecraft logs -l spawnery.cloud/group=gateway --prefix --tail=200 2>&1 || true
 	echo "================ events ================"
 	kubectl get events -A --sort-by=.lastTimestamp 2>&1 || true
 }
@@ -72,24 +73,29 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "building the operator image, the Purpur image and the stand-in plugin"
+echo "building the operator image, the Purpur and Velocity images and the stand-in plugin"
 nix build -L .#operator-image --out-link result-operator
 nix build -L .#purpur-image --out-link result-purpur
+nix build -L .#velocity-image --out-link result-velocity
 standin="$(nix build -L .#match-standin --no-link --print-out-paths)/match-standin.jar"
 
 operator_repo="$(nix eval --raw '.#operator-image.imageName')"
 operator_tag="$(nix eval --raw '.#operator-image.imageTag')"
 purpur_repo="$(nix eval --raw '.#purpur-image.imageName')"
 purpur_tag="$(nix eval --raw '.#purpur-image.imageTag')"
+velocity_repo="$(nix eval --raw '.#velocity-image.imageName')"
+velocity_tag="$(nix eval --raw '.#velocity-image.imageTag')"
 
 manifest=test/e2e/manifests/matches.yaml
-if ! grep -q "image: ${purpur_repo}:${purpur_tag}$" "$manifest"; then
-	echo "$manifest does not name ${purpur_repo}:${purpur_tag}, which is the image this run" >&2
-	echo "builds and loads. Nothing else puts a game image on the node, so the duels servers" >&2
-	echo "would sit in ErrImagePull and never reach Ready. imageVersion in flake.nix has" >&2
-	echo "probably moved; the manifest's tag has to move with it." >&2
-	exit 1
-fi
+for image in "${purpur_repo}:${purpur_tag}" "${velocity_repo}:${velocity_tag}"; do
+	if ! grep -q "image: ${image}$" "$manifest"; then
+		echo "$manifest does not name ${image}, which is an image this run" >&2
+		echo "builds and loads. Nothing else puts it on the node, so the pods naming it" >&2
+		echo "would sit in ErrImagePull and never reach Ready. imageVersion in flake.nix has" >&2
+		echo "probably moved; the manifest's tag has to move with it." >&2
+		exit 1
+	fi
+done
 if ! grep -q "path: ${PLUGIN_DIR}$" "$manifest"; then
 	echo "$manifest does not mount ${PLUGIN_DIR}, where this run puts the stand-in plugin." >&2
 	exit 1
@@ -106,12 +112,14 @@ archive() {
 }
 archive result-operator "$workdir/operator.tar"
 archive result-purpur "$workdir/purpur.tar"
+archive result-velocity "$workdir/velocity.tar"
 
 created_cluster=1
 echo "creating kind cluster $CLUSTER"
 kind create cluster --name "$CLUSTER" --config docs/tutorial/kind-config.yaml --wait 120s
 kind load image-archive "$workdir/operator.tar" --name "$CLUSTER"
 kind load image-archive "$workdir/purpur.tar" --name "$CLUSTER"
+kind load image-archive "$workdir/velocity.tar" --name "$CLUSTER"
 
 node="$(kind get nodes --name "$CLUSTER")"
 echo "putting the stand-in plugin into ${node}:${PLUGIN_DIR}"
@@ -157,4 +165,4 @@ check_forwarding_secret_reader_subject minecraft
 kubectl -n "$OPERATOR_NAMESPACE" rollout status deployment/spawnery-operator --timeout="${DEADLINE}s"
 
 SPAWNERY_E2E_MATCHES=1 go test -tags e2e -count=1 -v -timeout 30m \
-	-run 'TestMatchesStartAndEnd' ./test/e2e/...
+	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor' ./test/e2e/...

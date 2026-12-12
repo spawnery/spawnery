@@ -62,6 +62,8 @@ private static final long serialVersionUID = 0L;
     EXECUTE_COMMAND(6),
     START_MATCH(7),
     END_MATCH(8),
+    SEAT_PLAYER(9),
+    RELEASE_SEAT(10),
     MESSAGE_NOT_SET(0);
     private final int value;
     private MessageCase(int value) {
@@ -87,6 +89,8 @@ private static final long serialVersionUID = 0L;
         case 6: return EXECUTE_COMMAND;
         case 7: return START_MATCH;
         case 8: return END_MATCH;
+        case 9: return SEAT_PLAYER;
+        case 10: return RELEASE_SEAT;
         case 0: return MESSAGE_NOT_SET;
         default: return null;
       }
@@ -350,6 +354,68 @@ private static final long serialVersionUID = 0L;
     return cloud.spawnery.agent.pb.EndMatch.getDefaultInstance();
   }
 
+  public static final int SEAT_PLAYER_FIELD_NUMBER = 9;
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+   * @return Whether the seatPlayer field is set.
+   */
+  @java.lang.Override
+  public boolean hasSeatPlayer() {
+    return messageCase_ == 9;
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+   * @return The seatPlayer.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.SeatPlayer getSeatPlayer() {
+    if (messageCase_ == 9) {
+       return (cloud.spawnery.agent.pb.SeatPlayer) message_;
+    }
+    return cloud.spawnery.agent.pb.SeatPlayer.getDefaultInstance();
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.SeatPlayerOrBuilder getSeatPlayerOrBuilder() {
+    if (messageCase_ == 9) {
+       return (cloud.spawnery.agent.pb.SeatPlayer) message_;
+    }
+    return cloud.spawnery.agent.pb.SeatPlayer.getDefaultInstance();
+  }
+
+  public static final int RELEASE_SEAT_FIELD_NUMBER = 10;
+  /**
+   * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+   * @return Whether the releaseSeat field is set.
+   */
+  @java.lang.Override
+  public boolean hasReleaseSeat() {
+    return messageCase_ == 10;
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+   * @return The releaseSeat.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.ReleaseSeat getReleaseSeat() {
+    if (messageCase_ == 10) {
+       return (cloud.spawnery.agent.pb.ReleaseSeat) message_;
+    }
+    return cloud.spawnery.agent.pb.ReleaseSeat.getDefaultInstance();
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.ReleaseSeatOrBuilder getReleaseSeatOrBuilder() {
+    if (messageCase_ == 10) {
+       return (cloud.spawnery.agent.pb.ReleaseSeat) message_;
+    }
+    return cloud.spawnery.agent.pb.ReleaseSeat.getDefaultInstance();
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -388,6 +454,12 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 8) {
       output.writeMessage(8, (cloud.spawnery.agent.pb.EndMatch) message_);
     }
+    if (messageCase_ == 9) {
+      output.writeMessage(9, (cloud.spawnery.agent.pb.SeatPlayer) message_);
+    }
+    if (messageCase_ == 10) {
+      output.writeMessage(10, (cloud.spawnery.agent.pb.ReleaseSeat) message_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -423,6 +495,14 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 8) {
       size += com.google.protobuf.CodedOutputStream
         .computeMessageSize(8, (cloud.spawnery.agent.pb.EndMatch) message_);
+    }
+    if (messageCase_ == 9) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(9, (cloud.spawnery.agent.pb.SeatPlayer) message_);
+    }
+    if (messageCase_ == 10) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(10, (cloud.spawnery.agent.pb.ReleaseSeat) message_);
     }
     return size;
   }
@@ -482,6 +562,14 @@ private static final long serialVersionUID = 0L;
         if (!getEndMatch()
             .equals(other.getEndMatch())) return false;
         break;
+      case 9:
+        if (!getSeatPlayer()
+            .equals(other.getSeatPlayer())) return false;
+        break;
+      case 10:
+        if (!getReleaseSeat()
+            .equals(other.getReleaseSeat())) return false;
+        break;
       case 0:
       default:
     }
@@ -528,6 +616,14 @@ private static final long serialVersionUID = 0L;
       case 8:
         hash = (37 * hash) + END_MATCH_FIELD_NUMBER;
         hash = (53 * hash) + getEndMatch().hashCode();
+        break;
+      case 9:
+        hash = (37 * hash) + SEAT_PLAYER_FIELD_NUMBER;
+        hash = (53 * hash) + getSeatPlayer().hashCode();
+        break;
+      case 10:
+        hash = (37 * hash) + RELEASE_SEAT_FIELD_NUMBER;
+        hash = (53 * hash) + getReleaseSeat().hashCode();
         break;
       case 0:
       default:
@@ -687,6 +783,12 @@ private static final long serialVersionUID = 0L;
       if (endMatchBuilder_ != null) {
         endMatchBuilder_.clear();
       }
+      if (seatPlayerBuilder_ != null) {
+        seatPlayerBuilder_.clear();
+      }
+      if (releaseSeatBuilder_ != null) {
+        releaseSeatBuilder_.clear();
+      }
       messageCase_ = 0;
       message_ = null;
       return this;
@@ -760,6 +862,14 @@ private static final long serialVersionUID = 0L;
           endMatchBuilder_ != null) {
         result.message_ = endMatchBuilder_.build();
       }
+      if (messageCase_ == 9 &&
+          seatPlayerBuilder_ != null) {
+        result.message_ = seatPlayerBuilder_.build();
+      }
+      if (messageCase_ == 10 &&
+          releaseSeatBuilder_ != null) {
+        result.message_ = releaseSeatBuilder_.build();
+      }
     }
 
     @java.lang.Override
@@ -805,6 +915,14 @@ private static final long serialVersionUID = 0L;
         }
         case END_MATCH: {
           mergeEndMatch(other.getEndMatch());
+          break;
+        }
+        case SEAT_PLAYER: {
+          mergeSeatPlayer(other.getSeatPlayer());
+          break;
+        }
+        case RELEASE_SEAT: {
+          mergeReleaseSeat(other.getReleaseSeat());
           break;
         }
         case MESSAGE_NOT_SET: {
@@ -893,6 +1011,20 @@ private static final long serialVersionUID = 0L;
               messageCase_ = 8;
               break;
             } // case 66
+            case 74: {
+              input.readMessage(
+                  internalGetSeatPlayerFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              messageCase_ = 9;
+              break;
+            } // case 74
+            case 82: {
+              input.readMessage(
+                  internalGetReleaseSeatFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              messageCase_ = 10;
+              break;
+            } // case 82
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2059,6 +2191,290 @@ private static final long serialVersionUID = 0L;
       messageCase_ = 8;
       onChanged();
       return endMatchBuilder_;
+    }
+
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.SeatPlayer, cloud.spawnery.agent.pb.SeatPlayer.Builder, cloud.spawnery.agent.pb.SeatPlayerOrBuilder> seatPlayerBuilder_;
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+     * @return Whether the seatPlayer field is set.
+     */
+    @java.lang.Override
+    public boolean hasSeatPlayer() {
+      return messageCase_ == 9;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+     * @return The seatPlayer.
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.SeatPlayer getSeatPlayer() {
+      if (seatPlayerBuilder_ == null) {
+        if (messageCase_ == 9) {
+          return (cloud.spawnery.agent.pb.SeatPlayer) message_;
+        }
+        return cloud.spawnery.agent.pb.SeatPlayer.getDefaultInstance();
+      } else {
+        if (messageCase_ == 9) {
+          return seatPlayerBuilder_.getMessage();
+        }
+        return cloud.spawnery.agent.pb.SeatPlayer.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+     */
+    public Builder setSeatPlayer(cloud.spawnery.agent.pb.SeatPlayer value) {
+      if (seatPlayerBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        message_ = value;
+        onChanged();
+      } else {
+        seatPlayerBuilder_.setMessage(value);
+      }
+      messageCase_ = 9;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+     */
+    public Builder setSeatPlayer(
+        cloud.spawnery.agent.pb.SeatPlayer.Builder builderForValue) {
+      if (seatPlayerBuilder_ == null) {
+        message_ = builderForValue.build();
+        onChanged();
+      } else {
+        seatPlayerBuilder_.setMessage(builderForValue.build());
+      }
+      messageCase_ = 9;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+     */
+    public Builder mergeSeatPlayer(cloud.spawnery.agent.pb.SeatPlayer value) {
+      if (seatPlayerBuilder_ == null) {
+        if (messageCase_ == 9 &&
+            message_ != cloud.spawnery.agent.pb.SeatPlayer.getDefaultInstance()) {
+          message_ = cloud.spawnery.agent.pb.SeatPlayer.newBuilder((cloud.spawnery.agent.pb.SeatPlayer) message_)
+              .mergeFrom(value).buildPartial();
+        } else {
+          message_ = value;
+        }
+        onChanged();
+      } else {
+        if (messageCase_ == 9) {
+          seatPlayerBuilder_.mergeFrom(value);
+        } else {
+          seatPlayerBuilder_.setMessage(value);
+        }
+      }
+      messageCase_ = 9;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+     */
+    public Builder clearSeatPlayer() {
+      if (seatPlayerBuilder_ == null) {
+        if (messageCase_ == 9) {
+          messageCase_ = 0;
+          message_ = null;
+          onChanged();
+        }
+      } else {
+        if (messageCase_ == 9) {
+          messageCase_ = 0;
+          message_ = null;
+        }
+        seatPlayerBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+     */
+    public cloud.spawnery.agent.pb.SeatPlayer.Builder getSeatPlayerBuilder() {
+      return internalGetSeatPlayerFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.SeatPlayerOrBuilder getSeatPlayerOrBuilder() {
+      if ((messageCase_ == 9) && (seatPlayerBuilder_ != null)) {
+        return seatPlayerBuilder_.getMessageOrBuilder();
+      } else {
+        if (messageCase_ == 9) {
+          return (cloud.spawnery.agent.pb.SeatPlayer) message_;
+        }
+        return cloud.spawnery.agent.pb.SeatPlayer.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.SeatPlayer, cloud.spawnery.agent.pb.SeatPlayer.Builder, cloud.spawnery.agent.pb.SeatPlayerOrBuilder> 
+        internalGetSeatPlayerFieldBuilder() {
+      if (seatPlayerBuilder_ == null) {
+        if (!(messageCase_ == 9)) {
+          message_ = cloud.spawnery.agent.pb.SeatPlayer.getDefaultInstance();
+        }
+        seatPlayerBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.SeatPlayer, cloud.spawnery.agent.pb.SeatPlayer.Builder, cloud.spawnery.agent.pb.SeatPlayerOrBuilder>(
+                (cloud.spawnery.agent.pb.SeatPlayer) message_,
+                getParentForChildren(),
+                isClean());
+        message_ = null;
+      }
+      messageCase_ = 9;
+      onChanged();
+      return seatPlayerBuilder_;
+    }
+
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.ReleaseSeat, cloud.spawnery.agent.pb.ReleaseSeat.Builder, cloud.spawnery.agent.pb.ReleaseSeatOrBuilder> releaseSeatBuilder_;
+    /**
+     * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+     * @return Whether the releaseSeat field is set.
+     */
+    @java.lang.Override
+    public boolean hasReleaseSeat() {
+      return messageCase_ == 10;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+     * @return The releaseSeat.
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.ReleaseSeat getReleaseSeat() {
+      if (releaseSeatBuilder_ == null) {
+        if (messageCase_ == 10) {
+          return (cloud.spawnery.agent.pb.ReleaseSeat) message_;
+        }
+        return cloud.spawnery.agent.pb.ReleaseSeat.getDefaultInstance();
+      } else {
+        if (messageCase_ == 10) {
+          return releaseSeatBuilder_.getMessage();
+        }
+        return cloud.spawnery.agent.pb.ReleaseSeat.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+     */
+    public Builder setReleaseSeat(cloud.spawnery.agent.pb.ReleaseSeat value) {
+      if (releaseSeatBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        message_ = value;
+        onChanged();
+      } else {
+        releaseSeatBuilder_.setMessage(value);
+      }
+      messageCase_ = 10;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+     */
+    public Builder setReleaseSeat(
+        cloud.spawnery.agent.pb.ReleaseSeat.Builder builderForValue) {
+      if (releaseSeatBuilder_ == null) {
+        message_ = builderForValue.build();
+        onChanged();
+      } else {
+        releaseSeatBuilder_.setMessage(builderForValue.build());
+      }
+      messageCase_ = 10;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+     */
+    public Builder mergeReleaseSeat(cloud.spawnery.agent.pb.ReleaseSeat value) {
+      if (releaseSeatBuilder_ == null) {
+        if (messageCase_ == 10 &&
+            message_ != cloud.spawnery.agent.pb.ReleaseSeat.getDefaultInstance()) {
+          message_ = cloud.spawnery.agent.pb.ReleaseSeat.newBuilder((cloud.spawnery.agent.pb.ReleaseSeat) message_)
+              .mergeFrom(value).buildPartial();
+        } else {
+          message_ = value;
+        }
+        onChanged();
+      } else {
+        if (messageCase_ == 10) {
+          releaseSeatBuilder_.mergeFrom(value);
+        } else {
+          releaseSeatBuilder_.setMessage(value);
+        }
+      }
+      messageCase_ = 10;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+     */
+    public Builder clearReleaseSeat() {
+      if (releaseSeatBuilder_ == null) {
+        if (messageCase_ == 10) {
+          messageCase_ = 0;
+          message_ = null;
+          onChanged();
+        }
+      } else {
+        if (messageCase_ == 10) {
+          messageCase_ = 0;
+          message_ = null;
+        }
+        releaseSeatBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+     */
+    public cloud.spawnery.agent.pb.ReleaseSeat.Builder getReleaseSeatBuilder() {
+      return internalGetReleaseSeatFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.ReleaseSeatOrBuilder getReleaseSeatOrBuilder() {
+      if ((messageCase_ == 10) && (releaseSeatBuilder_ != null)) {
+        return releaseSeatBuilder_.getMessageOrBuilder();
+      } else {
+        if (messageCase_ == 10) {
+          return (cloud.spawnery.agent.pb.ReleaseSeat) message_;
+        }
+        return cloud.spawnery.agent.pb.ReleaseSeat.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.ReleaseSeat, cloud.spawnery.agent.pb.ReleaseSeat.Builder, cloud.spawnery.agent.pb.ReleaseSeatOrBuilder> 
+        internalGetReleaseSeatFieldBuilder() {
+      if (releaseSeatBuilder_ == null) {
+        if (!(messageCase_ == 10)) {
+          message_ = cloud.spawnery.agent.pb.ReleaseSeat.getDefaultInstance();
+        }
+        releaseSeatBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.ReleaseSeat, cloud.spawnery.agent.pb.ReleaseSeat.Builder, cloud.spawnery.agent.pb.ReleaseSeatOrBuilder>(
+                (cloud.spawnery.agent.pb.ReleaseSeat) message_,
+                getParentForChildren(),
+                isClean());
+        message_ = null;
+      }
+      messageCase_ = 10;
+      onChanged();
+      return releaseSeatBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.OperatorToServer)

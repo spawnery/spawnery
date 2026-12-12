@@ -130,5 +130,35 @@ public interface OperatorToServerOrBuilder extends
    */
   cloud.spawnery.agent.pb.EndMatchOrBuilder getEndMatchOrBuilder();
 
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+   * @return Whether the seatPlayer field is set.
+   */
+  boolean hasSeatPlayer();
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+   * @return The seatPlayer.
+   */
+  cloud.spawnery.agent.pb.SeatPlayer getSeatPlayer();
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatPlayer seat_player = 9;</code>
+   */
+  cloud.spawnery.agent.pb.SeatPlayerOrBuilder getSeatPlayerOrBuilder();
+
+  /**
+   * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+   * @return Whether the releaseSeat field is set.
+   */
+  boolean hasReleaseSeat();
+  /**
+   * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+   * @return The releaseSeat.
+   */
+  cloud.spawnery.agent.pb.ReleaseSeat getReleaseSeat();
+  /**
+   * <code>.spawnery.agent.v1alpha1.ReleaseSeat release_seat = 10;</code>
+   */
+  cloud.spawnery.agent.pb.ReleaseSeatOrBuilder getReleaseSeatOrBuilder();
+
   cloud.spawnery.agent.pb.OperatorToServer.MessageCase getMessageCase();
 }

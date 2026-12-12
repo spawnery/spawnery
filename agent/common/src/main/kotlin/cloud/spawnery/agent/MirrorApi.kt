@@ -9,6 +9,8 @@ import cloud.spawnery.agent.api.RestoredWorld
 import cloud.spawnery.agent.api.ScaleResult
 import cloud.spawnery.agent.api.ReadinessHold
 import cloud.spawnery.agent.api.EventBus
+import cloud.spawnery.agent.api.GameHosting
+import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.Self
@@ -71,12 +73,12 @@ class MirrorApi(
     override fun endMatch(id: String): CompletionStage<Void> =
         connector.endMatch(id)
 
-    override fun hostGame(game: String, host: MatchHost): AutoCloseable {
-        val platform = hosting ?: throw UnsupportedOperationException(
-            "this is a proxy; a proxy hosts no match",
-        )
-        return platform.host(game, host)
-    }
+    override fun hostGame(game: String, host: MatchHost): GameHosting = hosting().host(game, host)
+
+    override fun matchOf(player: UUID): Optional<Match> = Optional.ofNullable(hosting().matchOf(player))
+
+    private fun hosting(): MatchHosting =
+        hosting ?: throw UnsupportedOperationException("this is a proxy; a proxy hosts no match")
 
     override fun arrivedByTransfer(player: UUID): Boolean = transfers?.arrived(player) ?: false
 

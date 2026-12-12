@@ -14,6 +14,8 @@ import cloud.spawnery.agent.pb.Hello
 import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.PlayerCount
 import cloud.spawnery.agent.pb.Ready
+import cloud.spawnery.agent.pb.ReleaseSeat
+import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.ServerMessage
 import cloud.spawnery.agent.pb.StartMatch
 import io.grpc.CallCredentials
@@ -30,6 +32,8 @@ class ServerRole(
     private val startMatch: (StartMatch) -> Unit = {},
     private val endMatch: (EndMatch) -> Unit = {},
     private val reportMatches: () -> Unit = {},
+    private val seatPlayer: (SeatPlayer) -> Unit = {},
+    private val releaseSeat: (ReleaseSeat) -> Unit = {},
 ) : AgentRole<ServerMessage, OperatorToServer> {
     override fun open(
         channel: ManagedChannel,
@@ -92,6 +96,14 @@ class ServerRole(
             }
             OperatorToServer.MessageCase.END_MATCH -> {
                 endMatch(message.endMatch)
+                Directive.None
+            }
+            OperatorToServer.MessageCase.SEAT_PLAYER -> {
+                seatPlayer(message.seatPlayer)
+                Directive.None
+            }
+            OperatorToServer.MessageCase.RELEASE_SEAT -> {
+                releaseSeat(message.releaseSeat)
                 Directive.None
             }
             else -> Directive.None

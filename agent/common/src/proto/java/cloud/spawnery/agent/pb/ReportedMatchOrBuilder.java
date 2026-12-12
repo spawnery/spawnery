@@ -126,4 +126,69 @@ java.lang.String defaultValue);
    * @return The maxPlayers.
    */
   int getMaxPlayers();
+
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+   * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+   * a StartMatch, and from an agent older than this field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID,
+   * a match lists more than max_players, a player appears twice, or the
+   * matches list more than 4096 players together.
+   * </pre>
+   *
+   * <code>repeated string players = 7;</code>
+   * @return A list containing the players.
+   */
+  java.util.List<java.lang.String>
+      getPlayersList();
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+   * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+   * a StartMatch, and from an agent older than this field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID,
+   * a match lists more than max_players, a player appears twice, or the
+   * matches list more than 4096 players together.
+   * </pre>
+   *
+   * <code>repeated string players = 7;</code>
+   * @return The count of players.
+   */
+  int getPlayersCount();
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+   * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+   * a StartMatch, and from an agent older than this field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID,
+   * a match lists more than max_players, a player appears twice, or the
+   * matches list more than 4096 players together.
+   * </pre>
+   *
+   * <code>repeated string players = 7;</code>
+   * @param index The index of the element to return.
+   * @return The players at the given index.
+   */
+  java.lang.String getPlayers(int index);
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+   * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+   * a StartMatch, and from an agent older than this field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID,
+   * a match lists more than max_players, a player appears twice, or the
+   * matches list more than 4096 players together.
+   * </pre>
+   *
+   * <code>repeated string players = 7;</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the players at the given index.
+   */
+  com.google.protobuf.ByteString
+      getPlayersBytes(int index);
 }

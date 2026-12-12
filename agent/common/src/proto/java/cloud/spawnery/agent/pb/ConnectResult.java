@@ -15,6 +15,10 @@ package cloud.spawnery.agent.pb;
  * NetworkState.
  *
  * `already_there`: nothing was ordered because the player was on the target.
+ * For a match or a game that is the match's server, and the player has the
+ * seat. Nothing moves them: their seat changes in place, the host of a match
+ * they leave hears onLeave and the new match's host onJoin. For the match they
+ * are already in, nothing happens.
  * </pre>
  *
  * Protobuf type {@code spawnery.agent.v1alpha1.ConnectResult}
@@ -40,6 +44,7 @@ private static final long serialVersionUID = 0L;
   }
   private ConnectResult() {
     target_ = "";
+    match_ = "";
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -131,6 +136,55 @@ private static final long serialVersionUID = 0L;
     }
   }
 
+  public static final int MATCH_FIELD_NUMBER = 4;
+  @SuppressWarnings("serial")
+  private volatile java.lang.Object match_ = "";
+  /**
+   * <pre>
+   * The id of the match the player was seated in. Empty for a server or group
+   * target, and from an operator older than this field.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The match.
+   */
+  @java.lang.Override
+  public java.lang.String getMatch() {
+    java.lang.Object ref = match_;
+    if (ref instanceof java.lang.String) {
+      return (java.lang.String) ref;
+    } else {
+      com.google.protobuf.ByteString bs = 
+          (com.google.protobuf.ByteString) ref;
+      java.lang.String s = bs.toStringUtf8();
+      match_ = s;
+      return s;
+    }
+  }
+  /**
+   * <pre>
+   * The id of the match the player was seated in. Empty for a server or group
+   * target, and from an operator older than this field.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The bytes for match.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getMatchBytes() {
+    java.lang.Object ref = match_;
+    if (ref instanceof java.lang.String) {
+      com.google.protobuf.ByteString b = 
+          com.google.protobuf.ByteString.copyFromUtf8(
+              (java.lang.String) ref);
+      match_ = b;
+      return b;
+    } else {
+      return (com.google.protobuf.ByteString) ref;
+    }
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -154,6 +208,9 @@ private static final long serialVersionUID = 0L;
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(target_)) {
       com.google.protobuf.GeneratedMessage.writeString(output, 3, target_);
     }
+    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(match_)) {
+      com.google.protobuf.GeneratedMessage.writeString(output, 4, match_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -168,6 +225,9 @@ private static final long serialVersionUID = 0L;
     }
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(target_)) {
       size += com.google.protobuf.GeneratedMessage.computeStringSize(3, target_);
+    }
+    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(match_)) {
+      size += com.google.protobuf.GeneratedMessage.computeStringSize(4, match_);
     }
     return size;
   }
@@ -199,6 +259,8 @@ private static final long serialVersionUID = 0L;
         != other.getAlreadyThere()) return false;
     if (!getTarget()
         .equals(other.getTarget())) return false;
+    if (!getMatch()
+        .equals(other.getMatch())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -218,6 +280,8 @@ private static final long serialVersionUID = 0L;
         getAlreadyThere());
     hash = (37 * hash) + TARGET_FIELD_NUMBER;
     hash = (53 * hash) + getTarget().hashCode();
+    hash = (37 * hash) + MATCH_FIELD_NUMBER;
+    hash = (53 * hash) + getMatch().hashCode();
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -325,6 +389,10 @@ private static final long serialVersionUID = 0L;
    * NetworkState.
    *
    * `already_there`: nothing was ordered because the player was on the target.
+   * For a match or a game that is the match's server, and the player has the
+   * seat. Nothing moves them: their seat changes in place, the host of a match
+   * they leave hears onLeave and the new match's host onJoin. For the match they
+   * are already in, nothing happens.
    * </pre>
    *
    * Protobuf type {@code spawnery.agent.v1alpha1.ConnectResult}
@@ -363,6 +431,7 @@ private static final long serialVersionUID = 0L;
       ordered_ = false;
       alreadyThere_ = false;
       target_ = "";
+      match_ = "";
       return this;
     }
 
@@ -405,6 +474,9 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000004) != 0)) {
         result.target_ = target_;
       }
+      if (((from_bitField0_ & 0x00000008) != 0)) {
+        result.match_ = match_;
+      }
     }
 
     @java.lang.Override
@@ -428,6 +500,11 @@ private static final long serialVersionUID = 0L;
       if (!other.getTarget().isEmpty()) {
         target_ = other.target_;
         bitField0_ |= 0x00000004;
+        onChanged();
+      }
+      if (!other.getMatch().isEmpty()) {
+        match_ = other.match_;
+        bitField0_ |= 0x00000008;
         onChanged();
       }
       this.mergeUnknownFields(other.getUnknownFields());
@@ -471,6 +548,11 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000004;
               break;
             } // case 26
+            case 34: {
+              match_ = input.readStringRequireUtf8();
+              bitField0_ |= 0x00000008;
+              break;
+            } // case 34
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -645,6 +727,103 @@ private static final long serialVersionUID = 0L;
       checkByteStringIsUtf8(value);
       target_ = value;
       bitField0_ |= 0x00000004;
+      onChanged();
+      return this;
+    }
+
+    private java.lang.Object match_ = "";
+    /**
+     * <pre>
+     * The id of the match the player was seated in. Empty for a server or group
+     * target, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @return The match.
+     */
+    public java.lang.String getMatch() {
+      java.lang.Object ref = match_;
+      if (!(ref instanceof java.lang.String)) {
+        com.google.protobuf.ByteString bs =
+            (com.google.protobuf.ByteString) ref;
+        java.lang.String s = bs.toStringUtf8();
+        match_ = s;
+        return s;
+      } else {
+        return (java.lang.String) ref;
+      }
+    }
+    /**
+     * <pre>
+     * The id of the match the player was seated in. Empty for a server or group
+     * target, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @return The bytes for match.
+     */
+    public com.google.protobuf.ByteString
+        getMatchBytes() {
+      java.lang.Object ref = match_;
+      if (ref instanceof String) {
+        com.google.protobuf.ByteString b = 
+            com.google.protobuf.ByteString.copyFromUtf8(
+                (java.lang.String) ref);
+        match_ = b;
+        return b;
+      } else {
+        return (com.google.protobuf.ByteString) ref;
+      }
+    }
+    /**
+     * <pre>
+     * The id of the match the player was seated in. Empty for a server or group
+     * target, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @param value The match to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMatch(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      match_ = value;
+      bitField0_ |= 0x00000008;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the match the player was seated in. Empty for a server or group
+     * target, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMatch() {
+      match_ = getDefaultInstance().getMatch();
+      bitField0_ = (bitField0_ & ~0x00000008);
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the match the player was seated in. Empty for a server or group
+     * target, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 4;</code>
+     * @param value The bytes for match to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMatchBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      match_ = value;
+      bitField0_ |= 0x00000008;
       onChanged();
       return this;
     }

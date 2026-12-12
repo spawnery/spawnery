@@ -13,8 +13,15 @@ import com.velocitypowered.api.proxy.server.RegisteredServer
  * several proxies are even per proxy and not necessarily across the network.
  * A Fill group, when [fill] is given, goes by the network-wide counts in the
  * mirror instead (see [chooseFill]).
+ *
+ * A group [skip] names is never chosen from, whatever the try list says: a
+ * match host takes only players the operator seated, and moves those by name.
  */
-class Router(private val directory: ServerDirectory, private val fill: FillSource? = null) {
+class Router(
+    private val directory: ServerDirectory,
+    private val fill: FillSource? = null,
+    private val skip: (group: String) -> Boolean = { false },
+) {
     /**
      * @param excluding server names never returned, compared
      *   case-insensitively. [Drain] passes every draining server, [Rescue]
@@ -26,6 +33,7 @@ class Router(private val directory: ServerDirectory, private val fill: FillSourc
         mayJoin: (server: String, group: String) -> Boolean = { _, _ -> true },
     ): RegisteredServer? {
         for (group in groups) {
+            if (skip(group)) continue
             val candidates = directory.inGroup(group)
                 .filter { candidate -> excluding.none { candidate.serverInfo.name.equals(it, ignoreCase = true) } }
                 .filter { candidate -> mayJoin(candidate.serverInfo.name, group) }

@@ -152,22 +152,9 @@ func (s *Server) answerStartMatch(
 		}
 	}
 
-	var members []*agentpb.ServerState
-	for _, srv := range state.GetServers() {
-		if srv.GetGroup() == group.Name && srv.GetPhase() == string(phase.Ready) && srv.GetIncarnation() != "" {
-			members = append(members, srv)
-		}
-	}
-	// Until every server has reported, OnPod and Live count too few, and a
-	// start could overfill a server or pass maxMatches.
-	if s.opts.Agents.ServingFor() < phase.ReconnectGrace {
-		for _, srv := range members {
-			if !s.opts.Matches.Reported(srv.GetIncarnation()) {
-				return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-					"the operator came up moments ago and not every server of that game's group "+
-						"has told it its matches yet; the same request works shortly")
-			}
-		}
+	members := readyMembers(state, group.Name)
+	if s.awaitingReports(members) {
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
 	}
 	limits := match.Limits{
 		PerServer:  int(group.Spec.Matches.PerServer),
@@ -262,6 +249,7 @@ func (s *Server) orderMatch(
 			},
 			MaxSeconds:       game.LifetimeSeconds(),
 			MinFreeHeapBytes: o.minFreeHeap,
+			RejoinSeconds:    game.RejoinWindowSeconds(),
 		}},
 	})
 	if !sent {
@@ -313,6 +301,35 @@ func gameOwner(groups []spawneryv1alpha1.ServerGroup, name string) (*spawneryv1a
 		}
 	}
 	return nil, nil
+}
+
+func readyMembers(state *agentpb.NetworkState, group string) []*agentpb.ServerState {
+	var members []*agentpb.ServerState
+	for _, srv := range state.GetServers() {
+		if srv.GetGroup() == group && srv.GetPhase() == string(phase.Ready) && srv.GetIncarnation() != "" {
+			members = append(members, srv)
+		}
+	}
+	return members
+}
+
+const awaitingReportsMessage = "the operator came up moments ago and not every server of that game's group " +
+	"has told it its matches yet; the same request works shortly"
+
+// awaitingReports holds back a start or a connect by game after a restart:
+// until every server has reported, the registry misses matches, so a start
+// could overfill a server or pass maxMatches, and a connect could pass over
+// the match with room.
+func (s *Server) awaitingReports(members []*agentpb.ServerState) bool {
+	if s.opts.Agents.ServingFor() >= phase.ReconnectGrace {
+		return false
+	}
+	for _, srv := range members {
+		if !s.opts.Matches.Reported(srv.GetIncarnation()) {
+			return true
+		}
+	}
+	return false
 }
 
 // answerEndMatch ends a match on whichever server runs it, resolved under

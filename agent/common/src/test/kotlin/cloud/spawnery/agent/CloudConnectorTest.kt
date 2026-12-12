@@ -1,14 +1,18 @@
 package cloud.spawnery.agent
 
+import cloud.spawnery.agent.api.ConnectResult
 import cloud.spawnery.agent.api.Group
 import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.RestorePoint
 import cloud.spawnery.agent.api.RestorePoints
 import cloud.spawnery.agent.api.RestoredWorld
 import cloud.spawnery.agent.api.ServerResources
+import cloud.spawnery.agent.api.Target
 import cloud.spawnery.agent.pb.AnnounceResult
 import cloud.spawnery.agent.pb.CloudRequest
 import cloud.spawnery.agent.pb.CloudResponse
+import cloud.spawnery.agent.pb.ConnectRequest
+import cloud.spawnery.agent.pb.ConnectResult as PbConnectResult
 import cloud.spawnery.agent.pb.DeleteServerResult
 import cloud.spawnery.agent.pb.EndMatchResult
 import cloud.spawnery.agent.pb.ExecuteOutcome
@@ -30,6 +34,7 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Optional
 import java.util.OptionalDouble
+import java.util.UUID
 import java.util.concurrent.CompletionException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
@@ -150,6 +155,19 @@ class CloudConnectorTest {
 
         assertEquals(1, requested.size)
         assertEquals(true, requested[0].acceptJoins.accept)
+    }
+
+    @Test
+    fun `the door reads as this server last set it`() {
+        val connector = connector()
+        assertTrue(connector.acceptsJoins(), "a server that never spoke about its door")
+
+        connector.acceptJoins(false)
+        assertEquals(false, connector.acceptsJoins())
+        connector.acceptJoins(true)
+        assertTrue(connector.acceptsJoins())
+        connector.endRound()
+        assertEquals(false, connector.acceptsJoins(), "a round that ended")
     }
 
     @Test
@@ -786,6 +804,33 @@ class CloudConnectorTest {
         answer(connector) { setEndMatch(EndMatchResult.getDefaultInstance()) }
 
         assertEquals(null, stage.get(1, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `connect to a match sends its id`() {
+        connector().connect(UUID.randomUUID(), Target.match("id-1"))
+
+        assertEquals(ConnectRequest.TargetCase.MATCH, requested.single().connect.targetCase)
+        assertEquals("id-1", requested.single().connect.match)
+    }
+
+    @Test
+    fun `connect to a game sends its name`() {
+        connector().connect(UUID.randomUUID(), Target.game("skyduel"))
+
+        assertEquals(ConnectRequest.TargetCase.GAME, requested.single().connect.targetCase)
+        assertEquals("skyduel", requested.single().connect.game)
+    }
+
+    @Test
+    fun `the answer carries the match the player was seated in`() {
+        val connector = connector()
+        val stage = connector.connect(UUID.randomUUID(), Target.game("skyduel"))
+        answer(connector) {
+            setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch("id-1"))
+        }
+
+        assertEquals(ConnectResult(true, false, "duels-a", "id-1"), stage.toCompletableFuture().get(1, TimeUnit.SECONDS))
     }
 
     @Test

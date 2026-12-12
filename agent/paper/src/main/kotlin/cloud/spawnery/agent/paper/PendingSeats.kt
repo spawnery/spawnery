@@ -5,7 +5,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** The close event may arrive off the main thread; [ttlMillis] covers a release that never comes. */
-class PendingSeats(private val clock: () -> Long = ::monotonicMillis, private val ttlMillis: Long = 300_000) {
+class PendingSeats(private val clock: () -> Long = ::monotonicMillis, private val ttlMillis: Long = MatchSeats.PENDING_MILLIS) {
     private val admitted = ConcurrentHashMap<UUID, Long>()
 
     fun admit(player: UUID) {

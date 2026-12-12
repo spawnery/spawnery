@@ -511,6 +511,25 @@ class NetworkMirrorTest {
     }
 
     @Test
+    fun `the mirror knows a match group`() {
+        val mirror = NetworkMirror()
+        mirror.apply(
+            NetworkState.newBuilder()
+                .addGroups(GroupState.newBuilder().setName("duels").setHostsMatches(true))
+                .addGroups(GroupState.newBuilder().setName("lobby"))
+                .build(),
+        )
+
+        assertTrue(mirror.hostsMatches("duels"))
+        assertFalse(mirror.hostsMatches("lobby"))
+        assertFalse(mirror.hostsMatches("nothing-here"))
+
+        mirror.apply(NetworkState.getDefaultInstance())
+
+        assertFalse(mirror.hostsMatches("duels"))
+    }
+
+    @Test
     fun `a match of an unknown state reads as UNKNOWN`() {
         val mirror = NetworkMirror()
         mirror.apply(

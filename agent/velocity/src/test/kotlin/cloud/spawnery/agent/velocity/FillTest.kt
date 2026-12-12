@@ -114,5 +114,13 @@ internal fun mirrorOf(fillGroups: Set<String>, vararg servers: Reported): Networ
     return NetworkMirror { 1L }.apply { apply(state.build()) }
 }
 
+internal fun mirrorHosting(vararg matchGroups: String): NetworkMirror {
+    val state = NetworkState.newBuilder()
+    for (group in matchGroups) {
+        state.addGroups(GroupState.newBuilder().setName(group).setHostsMatches(true))
+    }
+    return NetworkMirror().apply { apply(state.build()) }
+}
+
 /** A tally whose clock never moves, so nothing it records expires during a test. */
 internal fun frozenTally(mirror: NetworkMirror): SentTally = SentTally({ 1L }, mirror::appliedAtNanos)

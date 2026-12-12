@@ -287,4 +287,18 @@ java.lang.String defaultValue);
    */
   cloud.spawnery.agent.pb.GameStateOrBuilder getGamesOrBuilder(
       int index);
+
+  /**
+   * <pre>
+   * True when the group sets spec.matches, whether or not any of its games is
+   * its own to host. Players reach its servers through a seat in a match, and
+   * the proxies never pick such a group on their own. A proxy older than this
+   * field ignores it and may pick the group; the server then refuses the login
+   * of a player without a seat. False from an operator older than this field.
+   * </pre>
+   *
+   * <code>bool hosts_matches = 18;</code>
+   * @return The hostsMatches.
+   */
+  boolean getHostsMatches();
 }

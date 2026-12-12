@@ -332,6 +332,21 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
     com.google.protobuf.GeneratedMessage.FieldAccessorTable
       internal_static_spawnery_agent_v1alpha1_MatchOutcome_fieldAccessorTable;
   static final com.google.protobuf.Descriptors.Descriptor
+    internal_static_spawnery_agent_v1alpha1_SeatPlayer_descriptor;
+  static final 
+    com.google.protobuf.GeneratedMessage.FieldAccessorTable
+      internal_static_spawnery_agent_v1alpha1_SeatPlayer_fieldAccessorTable;
+  static final com.google.protobuf.Descriptors.Descriptor
+    internal_static_spawnery_agent_v1alpha1_SeatOutcome_descriptor;
+  static final 
+    com.google.protobuf.GeneratedMessage.FieldAccessorTable
+      internal_static_spawnery_agent_v1alpha1_SeatOutcome_fieldAccessorTable;
+  static final com.google.protobuf.Descriptors.Descriptor
+    internal_static_spawnery_agent_v1alpha1_ReleaseSeat_descriptor;
+  static final 
+    com.google.protobuf.GeneratedMessage.FieldAccessorTable
+      internal_static_spawnery_agent_v1alpha1_ReleaseSeat_fieldAccessorTable;
+  static final com.google.protobuf.Descriptors.Descriptor
     internal_static_spawnery_agent_v1alpha1_ServerMessage_descriptor;
   static final 
     com.google.protobuf.GeneratedMessage.FieldAccessorTable
@@ -561,282 +576,298 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
       "ultH\000\022@\n\013start_match\030\023 \001(\0132).spawnery.ag" +
       "ent.v1alpha1.StartMatchResultH\000\022<\n\tend_m" +
       "atch\030\024 \001(\0132\'.spawnery.agent.v1alpha1.End" +
-      "MatchResultH\000B\010\n\006result\"R\n\016ConnectReques" +
+      "MatchResultH\000B\010\n\006result\"s\n\016ConnectReques" +
       "t\022\023\n\013player_uuid\030\001 \001(\t\022\020\n\006server\030\002 \001(\tH\000" +
-      "\022\017\n\005group\030\003 \001(\tH\000B\010\n\006target\"G\n\rConnectRe" +
-      "sult\022\017\n\007ordered\030\001 \001(\010\022\025\n\ralready_there\030\002" +
-      " \001(\010\022\016\n\006target\030\003 \001(\t\"\037\n\rRetireRequest\022\016\n" +
-      "\006server\030\001 \001(\t\"\036\n\014RetireResult\022\016\n\006server\030" +
-      "\001 \001(\t\"!\n\017UnretireRequest\022\016\n\006server\030\001 \001(\t" +
-      "\" \n\016UnretireResult\022\016\n\006server\030\001 \001(\t\"\037\n\rSt" +
-      "atusRequest\022\016\n\006target\030\001 \001(\t\"\231\002\n\rResource" +
-      "Usage\022\033\n\023cpu_used_millicores\030\001 \001(\003\022 \n\030cp" +
-      "u_requested_millicores\030\002 \001(\003\022\034\n\024cpu_limi" +
-      "t_millicores\030\003 \001(\003\022\025\n\rcpu_unlimited\030\004 \001(" +
-      "\010\022\031\n\021memory_used_bytes\030\005 \001(\003\022\036\n\026memory_r" +
-      "equested_bytes\030\006 \001(\003\022\032\n\022memory_limit_byt" +
-      "es\030\007 \001(\003\022\030\n\020memory_unlimited\030\010 \001(\010\022\014\n\004po" +
-      "ds\030\t \001(\005\022\025\n\rpods_measured\030\n \001(\005\"\350\001\n\013Grou" +
-      "pStatus\022\014\n\004name\030\001 \001(\t\0226\n\004kind\030\002 \001(\0162(.sp" +
-      "awnery.agent.v1alpha1.GroupState.Kind\022\r\n" +
-      "\005phase\030\003 \001(\t\022\020\n\010replicas\030\004 \001(\005\022\026\n\016ready_" +
-      "replicas\030\005 \001(\005\022\017\n\007players\030\006 \001(\005\022\022\n\nlowes" +
-      "t_tps\030\007 \001(\001\0225\n\005usage\030\010 \001(\0132&.spawnery.ag" +
-      "ent.v1alpha1.ResourceUsage\"\271\002\n\016InstanceS" +
-      "tatus\022\014\n\004name\030\001 \001(\t\022\r\n\005group\030\002 \001(\t\022\r\n\005pr" +
-      "oxy\030\003 \001(\010\022\r\n\005phase\030\004 \001(\t\022\r\n\005ready\030\005 \001(\010\022" +
-      "\017\n\007players\030\006 \001(\005\022\r\n\005slots\030\007 \001(\005\022\013\n\003tps\030\010" +
-      " \001(\001\022\014\n\004mspt\030\t \001(\001\022\023\n\013age_seconds\030\n \001(\003\022" +
-      "\020\n\010retiring\030\013 \001(\010\022\014\n\004held\030\014 \001(\010\022\020\n\010drain" +
-      "ing\030\r \001(\010\0225\n\005usage\030\016 \001(\0132&.spawnery.agen" +
-      "t.v1alpha1.ResourceUsage\022\014\n\004node\030\017 \001(\t\022\026" +
-      "\n\016playable_slots\030\020 \001(\005\"\274\002\n\014StatusResult\022" +
-      "5\n\005total\030\001 \001(\0132&.spawnery.agent.v1alpha1" +
-      ".ResourceUsage\0224\n\006groups\030\002 \003(\0132$.spawner" +
-      "y.agent.v1alpha1.GroupStatus\022:\n\tinstance" +
-      "s\030\003 \003(\0132\'.spawnery.agent.v1alpha1.Instan" +
-      "ceStatus\0225\n\005other\030\004 \001(\0132&.spawnery.agent" +
-      ".v1alpha1.ResourceUsage\022\031\n\021metrics_avail" +
-      "able\030\005 \001(\010\022\017\n\007players\030\006 \001(\005\022\017\n\007servers\030\007" +
-      " \001(\005\022\017\n\007proxies\030\010 \001(\005\"I\n\014BoostRequest\022\r\n" +
-      "\005group\030\001 \001(\t\022\020\n\010replicas\030\002 \001(\005\022\030\n\020durati" +
-      "on_seconds\030\003 \001(\003\"8\n\013BoostResult\022\020\n\010repli" +
-      "cas\030\001 \001(\005\022\027\n\017expires_at_unix\030\002 \001(\003\"!\n\020St" +
-      "opBoostRequest\022\r\n\005group\030\001 \001(\t\"\"\n\017StopBoo" +
-      "stResult\022\017\n\007removed\030\001 \001(\005\"I\n\014ScaleReques" +
-      "t\022\r\n\005group\030\001 \001(\t\022\020\n\010replicas\030\002 \001(\005\022\030\n\020du" +
-      "ration_seconds\030\003 \001(\003\"8\n\013ScaleResult\022\020\n\010r" +
-      "eplicas\030\001 \001(\005\022\027\n\017expires_at_unix\030\002 \001(\003\"2" +
-      "\n\020ForceStopRequest\022\016\n\006server\030\001 \001(\t\022\016\n\006is" +
-      "suer\030\002 \001(\t\"!\n\017ForceStopResult\022\016\n\006server\030" +
-      "\001 \001(\t\"A\n\016ExecuteRequest\022\016\n\006target\030\001 \001(\t\022" +
-      "\017\n\007command\030\002 \001(\t\022\016\n\006issuer\030\003 \001(\t\"J\n\rExec" +
-      "uteResult\0229\n\010outcomes\030\001 \003(\0132\'.spawnery.a" +
-      "gent.v1alpha1.ExecuteOutcome\"W\n\016ExecuteO" +
-      "utcome\022\016\n\006server\030\001 \001(\t\022\n\n\002ok\030\002 \001(\010\022\016\n\006ou" +
-      "tput\030\003 \003(\t\022\r\n\005error\030\004 \001(\t\022\n\n\002id\030\005 \001(\004\"9\n" +
-      "\022AcceptJoinsRequest\022\016\n\006accept\030\001 \001(\010\022\023\n\013r" +
-      "ound_ended\030\002 \001(\010\"\023\n\021AcceptJoinsResult\"\241\001" +
-      "\n\017AnnounceRequest\022\r\n\005state\030\001 \001(\t\022L\n\nattr" +
-      "ibutes\030\002 \003(\01328.spawnery.agent.v1alpha1.A" +
-      "nnounceRequest.AttributesEntry\0321\n\017Attrib" +
-      "utesEntry\022\013\n\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(\t:\0028" +
-      "\001\"\020\n\016AnnounceResult\"l\n\022StartServerReques" +
-      "t\022\r\n\005group\030\001 \001(\t\022\013\n\003key\030\002 \001(\t\022:\n\tresourc" +
-      "es\030\003 \001(\0132\'.spawnery.agent.v1alpha1.Start" +
-      "Resources\"t\n\016StartResources\022\026\n\016memory_re" +
-      "quest\030\001 \001(\t\022\024\n\014memory_limit\030\002 \001(\t\022\023\n\013cpu" +
-      "_request\030\003 \001(\t\022\021\n\tcpu_limit\030\004 \001(\t\022\014\n\004hea" +
-      "p\030\005 \001(\t\"\226\001\n\021StartServerResult\022\016\n\006server\030" +
-      "\001 \001(\t\022\027\n\017already_running\030\002 \001(\010\022:\n\tresour" +
-      "ces\030\003 \001(\0132\'.spawnery.agent.v1alpha1.Star" +
-      "tResources\022\034\n\024resources_understood\030\004 \001(\010" +
-      "\"#\n\021StopServerRequest\022\016\n\006server\030\001 \001(\t\"\"\n" +
-      "\020StopServerResult\022\016\n\006server\030\001 \001(\t\"1\n\023Del" +
-      "eteServerRequest\022\r\n\005group\030\001 \001(\t\022\013\n\003key\030\002" +
-      " \001(\t\"3\n\022DeleteServerResult\022\016\n\006server\030\001 \001" +
-      "(\t\022\r\n\005world\030\002 \001(\010\"6\n\030ListRestorePointsRe" +
-      "quest\022\r\n\005group\030\001 \001(\t\022\013\n\003key\030\002 \001(\t\"N\n\014Res" +
-      "torePoint\022\022\n\ngeneration\030\001 \001(\003\022\031\n\021taken_u" +
-      "nix_millis\030\002 \001(\003\022\017\n\007current\030\003 \001(\010\"b\n\027Lis" +
-      "tRestorePointsResult\0225\n\006points\030\001 \003(\0132%.s" +
-      "pawnery.agent.v1alpha1.RestorePoint\022\020\n\010s" +
-      "ettling\030\002 \001(\010\"E\n\023RestoreWorldRequest\022\r\n\005" +
-      "group\030\001 \001(\t\022\013\n\003key\030\002 \001(\t\022\022\n\ngeneration\030\003" +
-      " \001(\003\"?\n\022RestoreWorldResult\022\022\n\ngeneration" +
-      "\030\001 \001(\003\022\025\n\rrestored_from\030\002 \001(\003\"\244\001\n\021StartM" +
-      "atchRequest\022\014\n\004game\030\001 \001(\t\022N\n\nattributes\030" +
-      "\002 \003(\0132:.spawnery.agent.v1alpha1.StartMat" +
-      "chRequest.AttributesEntry\0321\n\017AttributesE" +
-      "ntry\022\013\n\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(\t:\0028\001\"F\n\020" +
-      "StartMatchResult\0222\n\005match\030\001 \001(\0132#.spawne" +
-      "ry.agent.v1alpha1.MatchState\"#\n\017EndMatch" +
-      "Request\022\020\n\010match_id\030\001 \001(\t\"\020\n\016EndMatchRes" +
-      "ult\"\\\n\nCloudEvent\022\014\n\004kind\030\001 \001(\t\022\017\n\007subje" +
-      "ct\030\002 \001(\t\022\r\n\005group\030\003 \001(\t\022\017\n\007message\030\004 \001(\t" +
-      "\022\017\n\007warning\030\005 \001(\010\"\037\n\rEventInterest\022\016\n\006wa" +
-      "nted\030\001 \001(\010\"\276\001\n\014RequestError\022<\n\006reason\030\001 " +
-      "\001(\0162,.spawnery.agent.v1alpha1.RequestErr" +
-      "or.Reason\022\017\n\007message\030\002 \001(\t\"_\n\006Reason\022\026\n\022" +
-      "REASON_UNSPECIFIED\020\000\022\r\n\tNOT_FOUND\020\001\022\013\n\007R" +
-      "EFUSED\020\002\022\020\n\014RATE_LIMITED\020\003\022\017\n\013UNAVAILABL" +
-      "E\020\004\"\007\n\005Ready\"-\n\016ExecuteCommand\022\n\n\002id\030\001 \001" +
-      "(\004\022\017\n\007command\030\002 \001(\t\"U\n\013MatchReport\022\r\n\005ga" +
-      "mes\030\001 \003(\t\0227\n\007matches\030\002 \003(\0132&.spawnery.ag" +
-      "ent.v1alpha1.ReportedMatch\"\207\002\n\rReportedM" +
-      "atch\022\n\n\002id\030\001 \001(\t\022\014\n\004game\030\002 \001(\t\022\016\n\006number" +
-      "\030\003 \001(\005\0228\n\005state\030\004 \001(\0162).spawnery.agent.v" +
-      "1alpha1.MatchState.State\022J\n\nattributes\030\005" +
-      " \003(\01326.spawnery.agent.v1alpha1.ReportedM" +
-      "atch.AttributesEntry\022\023\n\013max_players\030\006 \001(" +
-      "\005\0321\n\017AttributesEntry\022\013\n\003key\030\001 \001(\t\022\r\n\005val" +
-      "ue\030\002 \001(\t:\0028\001\"\201\001\n\nStartMatch\022\n\n\002id\030\001 \001(\004\022" +
-      "5\n\005match\030\002 \001(\0132&.spawnery.agent.v1alpha1" +
-      ".ReportedMatch\022\023\n\013max_seconds\030\003 \001(\005\022\033\n\023m" +
-      "in_free_heap_bytes\030\004 \001(\003\"(\n\010EndMatch\022\n\n\002" +
-      "id\030\001 \001(\004\022\020\n\010match_id\030\002 \001(\t\"\334\001\n\014MatchOutc" +
-      "ome\022\n\n\002id\030\001 \001(\004\022\n\n\002ok\030\002 \001(\010\022>\n\007refusal\030\003" +
-      " \001(\0162-.spawnery.agent.v1alpha1.MatchOutc" +
-      "ome.Refusal\022\017\n\007message\030\004 \001(\t\"c\n\007Refusal\022" +
-      "\027\n\023REFUSAL_UNSPECIFIED\020\000\022\013\n\007NO_HOST\020\001\022\014\n" +
-      "\010LOW_HEAP\020\002\022\021\n\rSHUTTING_DOWN\020\003\022\021\n\rUNKNOW" +
-      "N_MATCH\020\004\"\376\003\n\rServerMessage\022/\n\005hello\030\001 \001" +
-      "(\0132\036.spawnery.agent.v1alpha1.HelloH\000\022/\n\005" +
-      "ready\030\002 \001(\0132\036.spawnery.agent.v1alpha1.Re" +
-      "adyH\000\022<\n\014player_count\030\003 \001(\0132$.spawnery.a" +
-      "gent.v1alpha1.PlayerCountH\000\022>\n\rcloud_req" +
-      "uest\030\004 \001(\0132%.spawnery.agent.v1alpha1.Clo" +
-      "udRequestH\000\022@\n\016event_interest\030\005 \001(\0132&.sp" +
-      "awnery.agent.v1alpha1.EventInterestH\000\022B\n" +
-      "\017execute_outcome\030\006 \001(\0132\'.spawnery.agent." +
-      "v1alpha1.ExecuteOutcomeH\000\022<\n\014match_repor" +
-      "t\030\007 \001(\0132$.spawnery.agent.v1alpha1.MatchR" +
-      "eportH\000\022>\n\rmatch_outcome\030\010 \001(\0132%.spawner" +
-      "y.agent.v1alpha1.MatchOutcomeH\000B\t\n\007messa" +
-      "ge\"\235\004\n\020OperatorToServer\022B\n\017report_interv" +
-      "al\030\001 \001(\0132\'.spawnery.agent.v1alpha1.Repor" +
-      "tIntervalH\000\022D\n\020session_deadline\030\002 \001(\0132(." +
-      "spawnery.agent.v1alpha1.SessionDeadlineH" +
-      "\000\022>\n\rnetwork_state\030\003 \001(\0132%.spawnery.agen" +
-      "t.v1alpha1.NetworkStateH\000\022@\n\016cloud_respo" +
-      "nse\030\004 \001(\0132&.spawnery.agent.v1alpha1.Clou" +
-      "dResponseH\000\022:\n\013cloud_event\030\005 \001(\0132#.spawn" +
-      "ery.agent.v1alpha1.CloudEventH\000\022B\n\017execu" +
-      "te_command\030\006 \001(\0132\'.spawnery.agent.v1alph" +
-      "a1.ExecuteCommandH\000\022:\n\013start_match\030\007 \001(\013" +
-      "2#.spawnery.agent.v1alpha1.StartMatchH\000\022" +
-      "6\n\tend_match\030\010 \001(\0132!.spawnery.agent.v1al" +
-      "pha1.EndMatchH\000B\t\n\007message\"\013\n\tHeartbeat\"" +
-      "4\n\022PlayerJoinedServer\022\016\n\006player\030\001 \001(\t\022\016\n" +
-      "\006server\030\002 \001(\t\"\207\001\n\016BackendPlayers\022E\n\007play" +
-      "ers\030\001 \003(\01324.spawnery.agent.v1alpha1.Back" +
-      "endPlayers.PlayersEntry\032.\n\014PlayersEntry\022" +
-      "\013\n\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(\005:\0028\001\"E\n\014Playe" +
-      "rRoster\0225\n\007players\030\001 \003(\0132$.spawnery.agen" +
-      "t.v1alpha1.RosterEntry\"9\n\013RosterEntry\022\014\n" +
-      "\004uuid\030\001 \001(\t\022\014\n\004name\030\002 \001(\t\022\016\n\006server\030\003 \001(" +
-      "\t\"\262\002\n\014NetworkState\0223\n\006groups\030\001 \003(\0132#.spa" +
-      "wnery.agent.v1alpha1.GroupState\0225\n\007serve" +
-      "rs\030\002 \003(\0132$.spawnery.agent.v1alpha1.Serve" +
-      "rState\0225\n\007players\030\003 \003(\0132$.spawnery.agent" +
-      ".v1alpha1.RosterEntry\022\023\n\013feed_format\030\004 \001" +
-      "(\t\0224\n\007proxies\030\005 \003(\0132#.spawnery.agent.v1a" +
-      "lpha1.ProxyState\0224\n\007matches\030\006 \003(\0132#.spaw" +
-      "nery.agent.v1alpha1.MatchState\"\204\006\n\nGroup" +
-      "State\022\014\n\004name\030\001 \001(\t\0226\n\004kind\030\002 \001(\0162(.spaw" +
-      "nery.agent.v1alpha1.GroupState.Kind\022\020\n\010r" +
-      "eplicas\030\003 \001(\005\022\026\n\016ready_replicas\030\004 \001(\005\022\026\n" +
-      "\016online_players\030\005 \001(\005\022\022\n\nfree_slots\030\006 \001(" +
-      "\005\022G\n\nattributes\030\007 \003(\01323.spawnery.agent.v" +
-      "1alpha1.GroupState.AttributesEntry\022\024\n\014di" +
-      "splay_name\030\010 \001(\t\022\026\n\016playable_slots\030\t \001(\005" +
-      "\022\036\n\026enforce_playable_slots\030\n \001(\010\022\027\n\017join" +
-      "_permission\030\013 \001(\t\022!\n\031join_permission_den" +
-      "y_only\030\014 \001(\010\022\016\n\006pinned\030\r \001(\010\022\027\n\017pinned_r" +
-      "eplicas\030\016 \001(\005\022\031\n\021pinned_until_unix\030\017 \001(\003" +
-      "\022M\n\020routing_strategy\030\020 \001(\01623.spawnery.ag" +
-      "ent.v1alpha1.GroupState.RoutingStrategy\022" +
-      "1\n\005games\030\021 \003(\0132\".spawnery.agent.v1alpha1" +
-      ".GameState\0321\n\017AttributesEntry\022\013\n\003key\030\001 \001" +
-      "(\t\022\r\n\005value\030\002 \001(\t:\0028\001\"U\n\004Kind\022\024\n\020KIND_UN" +
-      "SPECIFIED\020\000\022\r\n\tEPHEMERAL\020\001\022\016\n\nPERSISTENT" +
-      "\020\002\022\t\n\005PROXY\020\003\022\r\n\tON_DEMAND\020\004\"7\n\017RoutingS" +
-      "trategy\022\022\n\016ROUTING_SPREAD\020\000\022\020\n\014ROUTING_F" +
-      "ILL\020\001\"\312\003\n\013ServerState\022\014\n\004name\030\001 \001(\t\022\r\n\005g" +
-      "roup\030\002 \001(\t\022\r\n\005phase\030\003 \001(\t\022\017\n\007players\030\004 \001" +
-      "(\005\022\r\n\005slots\030\005 \001(\005\022\022\n\nregistered\030\006 \001(\010\022\r\n" +
-      "\005state\030\007 \001(\t\022H\n\nattributes\030\010 \003(\01324.spawn" +
-      "ery.agent.v1alpha1.ServerState.Attribute" +
-      "sEntry\022\023\n\013incarnation\030\t \001(\t\022\016\n\006number\030\n " +
-      "\001(\005\022\014\n\004held\030\013 \001(\010\022\014\n\004node\030\014 \001(\t\022\026\n\016playa" +
-      "ble_slots\030\r \001(\005\022\024\n\014joins_closed\030\016 \001(\010\022:\n" +
-      "\tresources\030\017 \001(\0132\'.spawnery.agent.v1alph" +
-      "a1.StartResources\022\025\n\runschedulable\030\020 \001(\010" +
-      "\022\r\n\005stale\030\021 \001(\010\0321\n\017AttributesEntry\022\013\n\003ke" +
-      "y\030\001 \001(\t\022\r\n\005value\030\002 \001(\t:\0028\001\"C\n\tGameState\022" +
-      "\014\n\004name\030\001 \001(\t\022\023\n\013max_players\030\002 \001(\005\022\023\n\013ma" +
-      "x_matches\030\003 \001(\005\"\200\003\n\nMatchState\022\n\n\002id\030\001 \001" +
-      "(\t\022\014\n\004name\030\002 \001(\t\022\014\n\004game\030\003 \001(\t\022\016\n\006number" +
-      "\030\004 \001(\005\022\016\n\006server\030\005 \001(\t\0228\n\005state\030\006 \001(\0162)." +
-      "spawnery.agent.v1alpha1.MatchState.State" +
-      "\022\017\n\007players\030\007 \003(\t\022\023\n\013max_players\030\010 \001(\005\022G" +
-      "\n\nattributes\030\t \003(\01323.spawnery.agent.v1al" +
-      "pha1.MatchState.AttributesEntry\0321\n\017Attri" +
-      "butesEntry\022\013\n\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(\t:\002" +
-      "8\001\"N\n\005State\022\025\n\021STATE_UNSPECIFIED\020\000\022\014\n\010ST" +
-      "ARTING\020\001\022\010\n\004OPEN\020\002\022\013\n\007RUNNING\020\003\022\t\n\005ENDED" +
-      "\020\004\"\204\001\n\nProxyState\022\014\n\004name\030\001 \001(\t\022\r\n\005group" +
-      "\030\002 \001(\t\022\r\n\005ready\030\003 \001(\010\022\020\n\010draining\030\004 \001(\010\022" +
-      "\017\n\007players\030\005 \001(\005\022\014\n\004node\030\006 \001(\t\022\031\n\021accept" +
-      "s_transfers\030\007 \001(\010\"\326\004\n\014ProxyMessage\022/\n\005he" +
-      "llo\030\001 \001(\0132\036.spawnery.agent.v1alpha1.Hell" +
-      "oH\000\022<\n\014player_count\030\002 \001(\0132$.spawnery.age" +
-      "nt.v1alpha1.PlayerCountH\000\022K\n\024player_join" +
-      "ed_server\030\003 \001(\0132+.spawnery.agent.v1alpha" +
-      "1.PlayerJoinedServerH\000\0227\n\theartbeat\030\004 \001(" +
-      "\0132\".spawnery.agent.v1alpha1.HeartbeatH\000\022" +
-      "B\n\017backend_players\030\005 \001(\0132\'.spawnery.agen" +
-      "t.v1alpha1.BackendPlayersH\000\022>\n\rplayer_ro" +
-      "ster\030\006 \001(\0132%.spawnery.agent.v1alpha1.Pla" +
-      "yerRosterH\000\022>\n\rcloud_request\030\007 \001(\0132%.spa" +
-      "wnery.agent.v1alpha1.CloudRequestH\000\022@\n\016e" +
-      "vent_interest\030\010 \001(\0132&.spawnery.agent.v1a" +
-      "lpha1.EventInterestH\000\022@\n\016voice_counters\030" +
-      "\t \001(\0132&.spawnery.agent.v1alpha1.VoiceCou" +
-      "ntersH\000B\t\n\007message\"|\n\020RegisteredServer\022\014" +
-      "\n\004name\030\001 \001(\t\022\017\n\007address\030\002 \001(\t\022\r\n\005group\030\003" +
-      " \001(\t\022:\n\tjoin_rule\030\004 \001(\0132\'.spawnery.agent" +
-      ".v1alpha1.ServerJoinRule\"1\n\016ServerJoinRu" +
-      "le\022\014\n\004node\030\001 \001(\t\022\021\n\tdeny_only\030\002 \001(\010\"F\n\010F" +
-      "ullSync\022:\n\007servers\030\001 \003(\0132).spawnery.agen" +
-      "t.v1alpha1.RegisteredServer\"K\n\016RegisterS" +
-      "erver\0229\n\006server\030\001 \001(\0132).spawnery.agent.v" +
-      "1alpha1.RegisteredServer\" \n\020UnregisterSe" +
-      "rver\022\014\n\004name\030\001 \001(\t\"8\n\nMovePlayer\022\023\n\013play" +
-      "er_uuid\030\001 \001(\t\022\025\n\rtarget_server\030\002 \001(\t\"6\n\014" +
-      "DrainPlayers\022\023\n\013from_server\030\001 \001(\t\022\021\n\tto_" +
-      "groups\030\002 \003(\t\"\031\n\010SetReady\022\r\n\005ready\030\001 \001(\010\"" +
-      "\232\001\n\013VoiceConfig\022\017\n\007enabled\030\001 \001(\010\022\024\n\014back" +
-      "end_port\030\002 \001(\005\022\025\n\rannounce_host\030\003 \001(\t\022\025\n" +
-      "\rannounce_port\030\004 \001(\005\022\031\n\021announce_own_nod" +
-      "e\030\005 \001(\010\022\033\n\023client_ip_preserved\030\006 \001(\010\"\301\001\n" +
-      "\rVoiceCounters\022B\n\006totals\030\001 \003(\01322.spawner" +
-      "y.agent.v1alpha1.VoiceCounters.TotalsEnt" +
-      "ry\022=\n\013relay_state\030\002 \001(\0162(.spawnery.agent" +
-      ".v1alpha1.VoiceRelayState\032-\n\013TotalsEntry" +
-      "\022\013\n\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(\003:\0028\001\"\232\006\n\017Ope" +
-      "ratorToProxy\0226\n\tfull_sync\030\001 \001(\0132!.spawne" +
-      "ry.agent.v1alpha1.FullSyncH\000\022B\n\017register" +
-      "_server\030\002 \001(\0132\'.spawnery.agent.v1alpha1." +
-      "RegisterServerH\000\022F\n\021unregister_server\030\003 " +
-      "\001(\0132).spawnery.agent.v1alpha1.Unregister" +
-      "ServerH\000\022>\n\rdrain_players\030\004 \001(\0132%.spawne" +
-      "ry.agent.v1alpha1.DrainPlayersH\000\022B\n\017repo" +
-      "rt_interval\030\005 \001(\0132\'.spawnery.agent.v1alp" +
-      "ha1.ReportIntervalH\000\022D\n\020session_deadline" +
-      "\030\006 \001(\0132(.spawnery.agent.v1alpha1.Session" +
-      "DeadlineH\000\0226\n\tset_ready\030\007 \001(\0132!.spawnery" +
-      ".agent.v1alpha1.SetReadyH\000\022>\n\rnetwork_st" +
-      "ate\030\010 \001(\0132%.spawnery.agent.v1alpha1.Netw" +
-      "orkStateH\000\022@\n\016cloud_response\030\t \001(\0132&.spa" +
-      "wnery.agent.v1alpha1.CloudResponseH\000\022:\n\013" +
-      "move_player\030\n \001(\0132#.spawnery.agent.v1alp" +
-      "ha1.MovePlayerH\000\022:\n\013cloud_event\030\013 \001(\0132#." +
-      "spawnery.agent.v1alpha1.CloudEventH\000\022<\n\014" +
-      "voice_config\030\014 \001(\0132$.spawnery.agent.v1al" +
-      "pha1.VoiceConfigH\000B\t\n\007message*\225\001\n\017VoiceR" +
-      "elayState\022!\n\035VOICE_RELAY_STATE_UNSPECIFI" +
-      "ED\020\000\022\035\n\031VOICE_RELAY_STATE_RUNNING\020\001\022!\n\035V" +
-      "OICE_RELAY_STATE_BIND_FAILED\020\002\022\035\n\031VOICE_" +
-      "RELAY_STATE_STOPPED\020\0032\333\001\n\014AgentService\022c" +
-      "\n\014ProxySession\022%.spawnery.agent.v1alpha1" +
-      ".ProxyMessage\032(.spawnery.agent.v1alpha1." +
-      "OperatorToProxy(\0010\001\022f\n\rServerSession\022&.s" +
-      "pawnery.agent.v1alpha1.ServerMessage\032).s" +
-      "pawnery.agent.v1alpha1.OperatorToServer(" +
-      "\0010\001BV\n\027cloud.spawnery.agent.pbB\nAgentPro" +
-      "toP\001Z-github.com/spawnery/spawnery/inter" +
-      "nal/agentpbb\006proto3"
+      "\022\017\n\005group\030\003 \001(\tH\000\022\017\n\005match\030\004 \001(\tH\000\022\016\n\004ga" +
+      "me\030\005 \001(\tH\000B\010\n\006target\"V\n\rConnectResult\022\017\n" +
+      "\007ordered\030\001 \001(\010\022\025\n\ralready_there\030\002 \001(\010\022\016\n" +
+      "\006target\030\003 \001(\t\022\r\n\005match\030\004 \001(\t\"\037\n\rRetireRe" +
+      "quest\022\016\n\006server\030\001 \001(\t\"\036\n\014RetireResult\022\016\n" +
+      "\006server\030\001 \001(\t\"!\n\017UnretireRequest\022\016\n\006serv" +
+      "er\030\001 \001(\t\" \n\016UnretireResult\022\016\n\006server\030\001 \001" +
+      "(\t\"\037\n\rStatusRequest\022\016\n\006target\030\001 \001(\t\"\231\002\n\r" +
+      "ResourceUsage\022\033\n\023cpu_used_millicores\030\001 \001" +
+      "(\003\022 \n\030cpu_requested_millicores\030\002 \001(\003\022\034\n\024" +
+      "cpu_limit_millicores\030\003 \001(\003\022\025\n\rcpu_unlimi" +
+      "ted\030\004 \001(\010\022\031\n\021memory_used_bytes\030\005 \001(\003\022\036\n\026" +
+      "memory_requested_bytes\030\006 \001(\003\022\032\n\022memory_l" +
+      "imit_bytes\030\007 \001(\003\022\030\n\020memory_unlimited\030\010 \001" +
+      "(\010\022\014\n\004pods\030\t \001(\005\022\025\n\rpods_measured\030\n \001(\005\"" +
+      "\350\001\n\013GroupStatus\022\014\n\004name\030\001 \001(\t\0226\n\004kind\030\002 " +
+      "\001(\0162(.spawnery.agent.v1alpha1.GroupState" +
+      ".Kind\022\r\n\005phase\030\003 \001(\t\022\020\n\010replicas\030\004 \001(\005\022\026" +
+      "\n\016ready_replicas\030\005 \001(\005\022\017\n\007players\030\006 \001(\005\022" +
+      "\022\n\nlowest_tps\030\007 \001(\001\0225\n\005usage\030\010 \001(\0132&.spa" +
+      "wnery.agent.v1alpha1.ResourceUsage\"\271\002\n\016I" +
+      "nstanceStatus\022\014\n\004name\030\001 \001(\t\022\r\n\005group\030\002 \001" +
+      "(\t\022\r\n\005proxy\030\003 \001(\010\022\r\n\005phase\030\004 \001(\t\022\r\n\005read" +
+      "y\030\005 \001(\010\022\017\n\007players\030\006 \001(\005\022\r\n\005slots\030\007 \001(\005\022" +
+      "\013\n\003tps\030\010 \001(\001\022\014\n\004mspt\030\t \001(\001\022\023\n\013age_second" +
+      "s\030\n \001(\003\022\020\n\010retiring\030\013 \001(\010\022\014\n\004held\030\014 \001(\010\022" +
+      "\020\n\010draining\030\r \001(\010\0225\n\005usage\030\016 \001(\0132&.spawn" +
+      "ery.agent.v1alpha1.ResourceUsage\022\014\n\004node" +
+      "\030\017 \001(\t\022\026\n\016playable_slots\030\020 \001(\005\"\274\002\n\014Statu" +
+      "sResult\0225\n\005total\030\001 \001(\0132&.spawnery.agent." +
+      "v1alpha1.ResourceUsage\0224\n\006groups\030\002 \003(\0132$" +
+      ".spawnery.agent.v1alpha1.GroupStatus\022:\n\t" +
+      "instances\030\003 \003(\0132\'.spawnery.agent.v1alpha" +
+      "1.InstanceStatus\0225\n\005other\030\004 \001(\0132&.spawne" +
+      "ry.agent.v1alpha1.ResourceUsage\022\031\n\021metri" +
+      "cs_available\030\005 \001(\010\022\017\n\007players\030\006 \001(\005\022\017\n\007s" +
+      "ervers\030\007 \001(\005\022\017\n\007proxies\030\010 \001(\005\"I\n\014BoostRe" +
+      "quest\022\r\n\005group\030\001 \001(\t\022\020\n\010replicas\030\002 \001(\005\022\030" +
+      "\n\020duration_seconds\030\003 \001(\003\"8\n\013BoostResult\022" +
+      "\020\n\010replicas\030\001 \001(\005\022\027\n\017expires_at_unix\030\002 \001" +
+      "(\003\"!\n\020StopBoostRequest\022\r\n\005group\030\001 \001(\t\"\"\n" +
+      "\017StopBoostResult\022\017\n\007removed\030\001 \001(\005\"I\n\014Sca" +
+      "leRequest\022\r\n\005group\030\001 \001(\t\022\020\n\010replicas\030\002 \001" +
+      "(\005\022\030\n\020duration_seconds\030\003 \001(\003\"8\n\013ScaleRes" +
+      "ult\022\020\n\010replicas\030\001 \001(\005\022\027\n\017expires_at_unix" +
+      "\030\002 \001(\003\"2\n\020ForceStopRequest\022\016\n\006server\030\001 \001" +
+      "(\t\022\016\n\006issuer\030\002 \001(\t\"!\n\017ForceStopResult\022\016\n" +
+      "\006server\030\001 \001(\t\"A\n\016ExecuteRequest\022\016\n\006targe" +
+      "t\030\001 \001(\t\022\017\n\007command\030\002 \001(\t\022\016\n\006issuer\030\003 \001(\t" +
+      "\"J\n\rExecuteResult\0229\n\010outcomes\030\001 \003(\0132\'.sp" +
+      "awnery.agent.v1alpha1.ExecuteOutcome\"W\n\016" +
+      "ExecuteOutcome\022\016\n\006server\030\001 \001(\t\022\n\n\002ok\030\002 \001" +
+      "(\010\022\016\n\006output\030\003 \003(\t\022\r\n\005error\030\004 \001(\t\022\n\n\002id\030" +
+      "\005 \001(\004\"9\n\022AcceptJoinsRequest\022\016\n\006accept\030\001 " +
+      "\001(\010\022\023\n\013round_ended\030\002 \001(\010\"\023\n\021AcceptJoinsR" +
+      "esult\"\241\001\n\017AnnounceRequest\022\r\n\005state\030\001 \001(\t" +
+      "\022L\n\nattributes\030\002 \003(\01328.spawnery.agent.v1" +
+      "alpha1.AnnounceRequest.AttributesEntry\0321" +
+      "\n\017AttributesEntry\022\013\n\003key\030\001 \001(\t\022\r\n\005value\030" +
+      "\002 \001(\t:\0028\001\"\020\n\016AnnounceResult\"l\n\022StartServ" +
+      "erRequest\022\r\n\005group\030\001 \001(\t\022\013\n\003key\030\002 \001(\t\022:\n" +
+      "\tresources\030\003 \001(\0132\'.spawnery.agent.v1alph" +
+      "a1.StartResources\"t\n\016StartResources\022\026\n\016m" +
+      "emory_request\030\001 \001(\t\022\024\n\014memory_limit\030\002 \001(" +
+      "\t\022\023\n\013cpu_request\030\003 \001(\t\022\021\n\tcpu_limit\030\004 \001(" +
+      "\t\022\014\n\004heap\030\005 \001(\t\"\226\001\n\021StartServerResult\022\016\n" +
+      "\006server\030\001 \001(\t\022\027\n\017already_running\030\002 \001(\010\022:" +
+      "\n\tresources\030\003 \001(\0132\'.spawnery.agent.v1alp" +
+      "ha1.StartResources\022\034\n\024resources_understo" +
+      "od\030\004 \001(\010\"#\n\021StopServerRequest\022\016\n\006server\030" +
+      "\001 \001(\t\"\"\n\020StopServerResult\022\016\n\006server\030\001 \001(" +
+      "\t\"1\n\023DeleteServerRequest\022\r\n\005group\030\001 \001(\t\022" +
+      "\013\n\003key\030\002 \001(\t\"3\n\022DeleteServerResult\022\016\n\006se" +
+      "rver\030\001 \001(\t\022\r\n\005world\030\002 \001(\010\"6\n\030ListRestore" +
+      "PointsRequest\022\r\n\005group\030\001 \001(\t\022\013\n\003key\030\002 \001(" +
+      "\t\"N\n\014RestorePoint\022\022\n\ngeneration\030\001 \001(\003\022\031\n" +
+      "\021taken_unix_millis\030\002 \001(\003\022\017\n\007current\030\003 \001(" +
+      "\010\"b\n\027ListRestorePointsResult\0225\n\006points\030\001" +
+      " \003(\0132%.spawnery.agent.v1alpha1.RestorePo" +
+      "int\022\020\n\010settling\030\002 \001(\010\"E\n\023RestoreWorldReq" +
+      "uest\022\r\n\005group\030\001 \001(\t\022\013\n\003key\030\002 \001(\t\022\022\n\ngene" +
+      "ration\030\003 \001(\003\"?\n\022RestoreWorldResult\022\022\n\nge" +
+      "neration\030\001 \001(\003\022\025\n\rrestored_from\030\002 \001(\003\"\244\001" +
+      "\n\021StartMatchRequest\022\014\n\004game\030\001 \001(\t\022N\n\natt" +
+      "ributes\030\002 \003(\0132:.spawnery.agent.v1alpha1." +
+      "StartMatchRequest.AttributesEntry\0321\n\017Att" +
+      "ributesEntry\022\013\n\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(\t" +
+      ":\0028\001\"F\n\020StartMatchResult\0222\n\005match\030\001 \001(\0132" +
+      "#.spawnery.agent.v1alpha1.MatchState\"#\n\017" +
+      "EndMatchRequest\022\020\n\010match_id\030\001 \001(\t\"\020\n\016End" +
+      "MatchResult\"\\\n\nCloudEvent\022\014\n\004kind\030\001 \001(\t\022" +
+      "\017\n\007subject\030\002 \001(\t\022\r\n\005group\030\003 \001(\t\022\017\n\007messa" +
+      "ge\030\004 \001(\t\022\017\n\007warning\030\005 \001(\010\"\037\n\rEventIntere" +
+      "st\022\016\n\006wanted\030\001 \001(\010\"\276\001\n\014RequestError\022<\n\006r" +
+      "eason\030\001 \001(\0162,.spawnery.agent.v1alpha1.Re" +
+      "questError.Reason\022\017\n\007message\030\002 \001(\t\"_\n\006Re" +
+      "ason\022\026\n\022REASON_UNSPECIFIED\020\000\022\r\n\tNOT_FOUN" +
+      "D\020\001\022\013\n\007REFUSED\020\002\022\020\n\014RATE_LIMITED\020\003\022\017\n\013UN" +
+      "AVAILABLE\020\004\"\007\n\005Ready\"-\n\016ExecuteCommand\022\n" +
+      "\n\002id\030\001 \001(\004\022\017\n\007command\030\002 \001(\t\"U\n\013MatchRepo" +
+      "rt\022\r\n\005games\030\001 \003(\t\0227\n\007matches\030\002 \003(\0132&.spa" +
+      "wnery.agent.v1alpha1.ReportedMatch\"\230\002\n\rR" +
+      "eportedMatch\022\n\n\002id\030\001 \001(\t\022\014\n\004game\030\002 \001(\t\022\016" +
+      "\n\006number\030\003 \001(\005\0228\n\005state\030\004 \001(\0162).spawnery" +
+      ".agent.v1alpha1.MatchState.State\022J\n\nattr" +
+      "ibutes\030\005 \003(\01326.spawnery.agent.v1alpha1.R" +
+      "eportedMatch.AttributesEntry\022\023\n\013max_play" +
+      "ers\030\006 \001(\005\022\017\n\007players\030\007 \003(\t\0321\n\017Attributes" +
+      "Entry\022\013\n\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(\t:\0028\001\"\231\001" +
+      "\n\nStartMatch\022\n\n\002id\030\001 \001(\004\0225\n\005match\030\002 \001(\0132" +
+      "&.spawnery.agent.v1alpha1.ReportedMatch\022" +
+      "\023\n\013max_seconds\030\003 \001(\005\022\033\n\023min_free_heap_by" +
+      "tes\030\004 \001(\003\022\026\n\016rejoin_seconds\030\005 \001(\005\"(\n\010End" +
+      "Match\022\n\n\002id\030\001 \001(\004\022\020\n\010match_id\030\002 \001(\t\"\334\001\n\014" +
+      "MatchOutcome\022\n\n\002id\030\001 \001(\004\022\n\n\002ok\030\002 \001(\010\022>\n\007" +
+      "refusal\030\003 \001(\0162-.spawnery.agent.v1alpha1." +
+      "MatchOutcome.Refusal\022\017\n\007message\030\004 \001(\t\"c\n" +
+      "\007Refusal\022\027\n\023REFUSAL_UNSPECIFIED\020\000\022\013\n\007NO_" +
+      "HOST\020\001\022\014\n\010LOW_HEAP\020\002\022\021\n\rSHUTTING_DOWN\020\003\022" +
+      "\021\n\rUNKNOWN_MATCH\020\004\"?\n\nSeatPlayer\022\n\n\002id\030\001" +
+      " \001(\004\022\020\n\010match_id\030\002 \001(\t\022\023\n\013player_uuid\030\003 " +
+      "\001(\t\"\333\001\n\013SeatOutcome\022\n\n\002id\030\001 \001(\004\022\n\n\002ok\030\002 " +
+      "\001(\010\022=\n\007refusal\030\003 \001(\0162,.spawnery.agent.v1" +
+      "alpha1.SeatOutcome.Refusal\022\017\n\007message\030\004 " +
+      "\001(\t\"d\n\007Refusal\022\027\n\023REFUSAL_UNSPECIFIED\020\000\022" +
+      "\021\n\rUNKNOWN_MATCH\020\001\022\020\n\014NOT_JOINABLE\020\002\022\010\n\004" +
+      "FULL\020\003\022\021\n\rSHUTTING_DOWN\020\004\"4\n\013ReleaseSeat" +
+      "\022\020\n\010match_id\030\001 \001(\t\022\023\n\013player_uuid\030\002 \001(\t\"" +
+      "\274\004\n\rServerMessage\022/\n\005hello\030\001 \001(\0132\036.spawn" +
+      "ery.agent.v1alpha1.HelloH\000\022/\n\005ready\030\002 \001(" +
+      "\0132\036.spawnery.agent.v1alpha1.ReadyH\000\022<\n\014p" +
+      "layer_count\030\003 \001(\0132$.spawnery.agent.v1alp" +
+      "ha1.PlayerCountH\000\022>\n\rcloud_request\030\004 \001(\013" +
+      "2%.spawnery.agent.v1alpha1.CloudRequestH" +
+      "\000\022@\n\016event_interest\030\005 \001(\0132&.spawnery.age" +
+      "nt.v1alpha1.EventInterestH\000\022B\n\017execute_o" +
+      "utcome\030\006 \001(\0132\'.spawnery.agent.v1alpha1.E" +
+      "xecuteOutcomeH\000\022<\n\014match_report\030\007 \001(\0132$." +
+      "spawnery.agent.v1alpha1.MatchReportH\000\022>\n" +
+      "\rmatch_outcome\030\010 \001(\0132%.spawnery.agent.v1" +
+      "alpha1.MatchOutcomeH\000\022<\n\014seat_outcome\030\t " +
+      "\001(\0132$.spawnery.agent.v1alpha1.SeatOutcom" +
+      "eH\000B\t\n\007message\"\227\005\n\020OperatorToServer\022B\n\017r" +
+      "eport_interval\030\001 \001(\0132\'.spawnery.agent.v1" +
+      "alpha1.ReportIntervalH\000\022D\n\020session_deadl" +
+      "ine\030\002 \001(\0132(.spawnery.agent.v1alpha1.Sess" +
+      "ionDeadlineH\000\022>\n\rnetwork_state\030\003 \001(\0132%.s" +
+      "pawnery.agent.v1alpha1.NetworkStateH\000\022@\n" +
+      "\016cloud_response\030\004 \001(\0132&.spawnery.agent.v" +
+      "1alpha1.CloudResponseH\000\022:\n\013cloud_event\030\005" +
+      " \001(\0132#.spawnery.agent.v1alpha1.CloudEven" +
+      "tH\000\022B\n\017execute_command\030\006 \001(\0132\'.spawnery." +
+      "agent.v1alpha1.ExecuteCommandH\000\022:\n\013start" +
+      "_match\030\007 \001(\0132#.spawnery.agent.v1alpha1.S" +
+      "tartMatchH\000\0226\n\tend_match\030\010 \001(\0132!.spawner" +
+      "y.agent.v1alpha1.EndMatchH\000\022:\n\013seat_play" +
+      "er\030\t \001(\0132#.spawnery.agent.v1alpha1.SeatP" +
+      "layerH\000\022<\n\014release_seat\030\n \001(\0132$.spawnery" +
+      ".agent.v1alpha1.ReleaseSeatH\000B\t\n\007message" +
+      "\"\013\n\tHeartbeat\"4\n\022PlayerJoinedServer\022\016\n\006p" +
+      "layer\030\001 \001(\t\022\016\n\006server\030\002 \001(\t\"\207\001\n\016BackendP" +
+      "layers\022E\n\007players\030\001 \003(\01324.spawnery.agent" +
+      ".v1alpha1.BackendPlayers.PlayersEntry\032.\n" +
+      "\014PlayersEntry\022\013\n\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(" +
+      "\005:\0028\001\"E\n\014PlayerRoster\0225\n\007players\030\001 \003(\0132$" +
+      ".spawnery.agent.v1alpha1.RosterEntry\"9\n\013" +
+      "RosterEntry\022\014\n\004uuid\030\001 \001(\t\022\014\n\004name\030\002 \001(\t\022" +
+      "\016\n\006server\030\003 \001(\t\"\262\002\n\014NetworkState\0223\n\006grou" +
+      "ps\030\001 \003(\0132#.spawnery.agent.v1alpha1.Group" +
+      "State\0225\n\007servers\030\002 \003(\0132$.spawnery.agent." +
+      "v1alpha1.ServerState\0225\n\007players\030\003 \003(\0132$." +
+      "spawnery.agent.v1alpha1.RosterEntry\022\023\n\013f" +
+      "eed_format\030\004 \001(\t\0224\n\007proxies\030\005 \003(\0132#.spaw" +
+      "nery.agent.v1alpha1.ProxyState\0224\n\007matche" +
+      "s\030\006 \003(\0132#.spawnery.agent.v1alpha1.MatchS" +
+      "tate\"\233\006\n\nGroupState\022\014\n\004name\030\001 \001(\t\0226\n\004kin" +
+      "d\030\002 \001(\0162(.spawnery.agent.v1alpha1.GroupS" +
+      "tate.Kind\022\020\n\010replicas\030\003 \001(\005\022\026\n\016ready_rep" +
+      "licas\030\004 \001(\005\022\026\n\016online_players\030\005 \001(\005\022\022\n\nf" +
+      "ree_slots\030\006 \001(\005\022G\n\nattributes\030\007 \003(\01323.sp" +
+      "awnery.agent.v1alpha1.GroupState.Attribu" +
+      "tesEntry\022\024\n\014display_name\030\010 \001(\t\022\026\n\016playab" +
+      "le_slots\030\t \001(\005\022\036\n\026enforce_playable_slots" +
+      "\030\n \001(\010\022\027\n\017join_permission\030\013 \001(\t\022!\n\031join_" +
+      "permission_deny_only\030\014 \001(\010\022\016\n\006pinned\030\r \001" +
+      "(\010\022\027\n\017pinned_replicas\030\016 \001(\005\022\031\n\021pinned_un" +
+      "til_unix\030\017 \001(\003\022M\n\020routing_strategy\030\020 \001(\016" +
+      "23.spawnery.agent.v1alpha1.GroupState.Ro" +
+      "utingStrategy\0221\n\005games\030\021 \003(\0132\".spawnery." +
+      "agent.v1alpha1.GameState\022\025\n\rhosts_matche" +
+      "s\030\022 \001(\010\0321\n\017AttributesEntry\022\013\n\003key\030\001 \001(\t\022" +
+      "\r\n\005value\030\002 \001(\t:\0028\001\"U\n\004Kind\022\024\n\020KIND_UNSPE" +
+      "CIFIED\020\000\022\r\n\tEPHEMERAL\020\001\022\016\n\nPERSISTENT\020\002\022" +
+      "\t\n\005PROXY\020\003\022\r\n\tON_DEMAND\020\004\"7\n\017RoutingStra" +
+      "tegy\022\022\n\016ROUTING_SPREAD\020\000\022\020\n\014ROUTING_FILL" +
+      "\020\001\"\312\003\n\013ServerState\022\014\n\004name\030\001 \001(\t\022\r\n\005grou" +
+      "p\030\002 \001(\t\022\r\n\005phase\030\003 \001(\t\022\017\n\007players\030\004 \001(\005\022" +
+      "\r\n\005slots\030\005 \001(\005\022\022\n\nregistered\030\006 \001(\010\022\r\n\005st" +
+      "ate\030\007 \001(\t\022H\n\nattributes\030\010 \003(\01324.spawnery" +
+      ".agent.v1alpha1.ServerState.AttributesEn" +
+      "try\022\023\n\013incarnation\030\t \001(\t\022\016\n\006number\030\n \001(\005" +
+      "\022\014\n\004held\030\013 \001(\010\022\014\n\004node\030\014 \001(\t\022\026\n\016playable" +
+      "_slots\030\r \001(\005\022\024\n\014joins_closed\030\016 \001(\010\022:\n\tre" +
+      "sources\030\017 \001(\0132\'.spawnery.agent.v1alpha1." +
+      "StartResources\022\025\n\runschedulable\030\020 \001(\010\022\r\n" +
+      "\005stale\030\021 \001(\010\0321\n\017AttributesEntry\022\013\n\003key\030\001" +
+      " \001(\t\022\r\n\005value\030\002 \001(\t:\0028\001\"C\n\tGameState\022\014\n\004" +
+      "name\030\001 \001(\t\022\023\n\013max_players\030\002 \001(\005\022\023\n\013max_m" +
+      "atches\030\003 \001(\005\"\200\003\n\nMatchState\022\n\n\002id\030\001 \001(\t\022" +
+      "\014\n\004name\030\002 \001(\t\022\014\n\004game\030\003 \001(\t\022\016\n\006number\030\004 " +
+      "\001(\005\022\016\n\006server\030\005 \001(\t\0228\n\005state\030\006 \001(\0162).spa" +
+      "wnery.agent.v1alpha1.MatchState.State\022\017\n" +
+      "\007players\030\007 \003(\t\022\023\n\013max_players\030\010 \001(\005\022G\n\na" +
+      "ttributes\030\t \003(\01323.spawnery.agent.v1alpha" +
+      "1.MatchState.AttributesEntry\0321\n\017Attribut" +
+      "esEntry\022\013\n\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(\t:\0028\001\"" +
+      "N\n\005State\022\025\n\021STATE_UNSPECIFIED\020\000\022\014\n\010START" +
+      "ING\020\001\022\010\n\004OPEN\020\002\022\013\n\007RUNNING\020\003\022\t\n\005ENDED\020\004\"" +
+      "\204\001\n\nProxyState\022\014\n\004name\030\001 \001(\t\022\r\n\005group\030\002 " +
+      "\001(\t\022\r\n\005ready\030\003 \001(\010\022\020\n\010draining\030\004 \001(\010\022\017\n\007" +
+      "players\030\005 \001(\005\022\014\n\004node\030\006 \001(\t\022\031\n\021accepts_t" +
+      "ransfers\030\007 \001(\010\"\326\004\n\014ProxyMessage\022/\n\005hello" +
+      "\030\001 \001(\0132\036.spawnery.agent.v1alpha1.HelloH\000" +
+      "\022<\n\014player_count\030\002 \001(\0132$.spawnery.agent." +
+      "v1alpha1.PlayerCountH\000\022K\n\024player_joined_" +
+      "server\030\003 \001(\0132+.spawnery.agent.v1alpha1.P" +
+      "layerJoinedServerH\000\0227\n\theartbeat\030\004 \001(\0132\"" +
+      ".spawnery.agent.v1alpha1.HeartbeatH\000\022B\n\017" +
+      "backend_players\030\005 \001(\0132\'.spawnery.agent.v" +
+      "1alpha1.BackendPlayersH\000\022>\n\rplayer_roste" +
+      "r\030\006 \001(\0132%.spawnery.agent.v1alpha1.Player" +
+      "RosterH\000\022>\n\rcloud_request\030\007 \001(\0132%.spawne" +
+      "ry.agent.v1alpha1.CloudRequestH\000\022@\n\016even" +
+      "t_interest\030\010 \001(\0132&.spawnery.agent.v1alph" +
+      "a1.EventInterestH\000\022@\n\016voice_counters\030\t \001" +
+      "(\0132&.spawnery.agent.v1alpha1.VoiceCounte" +
+      "rsH\000B\t\n\007message\"|\n\020RegisteredServer\022\014\n\004n" +
+      "ame\030\001 \001(\t\022\017\n\007address\030\002 \001(\t\022\r\n\005group\030\003 \001(" +
+      "\t\022:\n\tjoin_rule\030\004 \001(\0132\'.spawnery.agent.v1" +
+      "alpha1.ServerJoinRule\"1\n\016ServerJoinRule\022" +
+      "\014\n\004node\030\001 \001(\t\022\021\n\tdeny_only\030\002 \001(\010\"F\n\010Full" +
+      "Sync\022:\n\007servers\030\001 \003(\0132).spawnery.agent.v" +
+      "1alpha1.RegisteredServer\"K\n\016RegisterServ" +
+      "er\0229\n\006server\030\001 \001(\0132).spawnery.agent.v1al" +
+      "pha1.RegisteredServer\" \n\020UnregisterServe" +
+      "r\022\014\n\004name\030\001 \001(\t\"8\n\nMovePlayer\022\023\n\013player_" +
+      "uuid\030\001 \001(\t\022\025\n\rtarget_server\030\002 \001(\t\"6\n\014Dra" +
+      "inPlayers\022\023\n\013from_server\030\001 \001(\t\022\021\n\tto_gro" +
+      "ups\030\002 \003(\t\"\031\n\010SetReady\022\r\n\005ready\030\001 \001(\010\"\232\001\n" +
+      "\013VoiceConfig\022\017\n\007enabled\030\001 \001(\010\022\024\n\014backend" +
+      "_port\030\002 \001(\005\022\025\n\rannounce_host\030\003 \001(\t\022\025\n\ran" +
+      "nounce_port\030\004 \001(\005\022\031\n\021announce_own_node\030\005" +
+      " \001(\010\022\033\n\023client_ip_preserved\030\006 \001(\010\"\301\001\n\rVo" +
+      "iceCounters\022B\n\006totals\030\001 \003(\01322.spawnery.a" +
+      "gent.v1alpha1.VoiceCounters.TotalsEntry\022" +
+      "=\n\013relay_state\030\002 \001(\0162(.spawnery.agent.v1" +
+      "alpha1.VoiceRelayState\032-\n\013TotalsEntry\022\013\n" +
+      "\003key\030\001 \001(\t\022\r\n\005value\030\002 \001(\003:\0028\001\"\232\006\n\017Operat" +
+      "orToProxy\0226\n\tfull_sync\030\001 \001(\0132!.spawnery." +
+      "agent.v1alpha1.FullSyncH\000\022B\n\017register_se" +
+      "rver\030\002 \001(\0132\'.spawnery.agent.v1alpha1.Reg" +
+      "isterServerH\000\022F\n\021unregister_server\030\003 \001(\013" +
+      "2).spawnery.agent.v1alpha1.UnregisterSer" +
+      "verH\000\022>\n\rdrain_players\030\004 \001(\0132%.spawnery." +
+      "agent.v1alpha1.DrainPlayersH\000\022B\n\017report_" +
+      "interval\030\005 \001(\0132\'.spawnery.agent.v1alpha1" +
+      ".ReportIntervalH\000\022D\n\020session_deadline\030\006 " +
+      "\001(\0132(.spawnery.agent.v1alpha1.SessionDea" +
+      "dlineH\000\0226\n\tset_ready\030\007 \001(\0132!.spawnery.ag" +
+      "ent.v1alpha1.SetReadyH\000\022>\n\rnetwork_state" +
+      "\030\010 \001(\0132%.spawnery.agent.v1alpha1.Network" +
+      "StateH\000\022@\n\016cloud_response\030\t \001(\0132&.spawne" +
+      "ry.agent.v1alpha1.CloudResponseH\000\022:\n\013mov" +
+      "e_player\030\n \001(\0132#.spawnery.agent.v1alpha1" +
+      ".MovePlayerH\000\022:\n\013cloud_event\030\013 \001(\0132#.spa" +
+      "wnery.agent.v1alpha1.CloudEventH\000\022<\n\014voi" +
+      "ce_config\030\014 \001(\0132$.spawnery.agent.v1alpha" +
+      "1.VoiceConfigH\000B\t\n\007message*\225\001\n\017VoiceRela" +
+      "yState\022!\n\035VOICE_RELAY_STATE_UNSPECIFIED\020" +
+      "\000\022\035\n\031VOICE_RELAY_STATE_RUNNING\020\001\022!\n\035VOIC" +
+      "E_RELAY_STATE_BIND_FAILED\020\002\022\035\n\031VOICE_REL" +
+      "AY_STATE_STOPPED\020\0032\333\001\n\014AgentService\022c\n\014P" +
+      "roxySession\022%.spawnery.agent.v1alpha1.Pr" +
+      "oxyMessage\032(.spawnery.agent.v1alpha1.Ope" +
+      "ratorToProxy(\0010\001\022f\n\rServerSession\022&.spaw" +
+      "nery.agent.v1alpha1.ServerMessage\032).spaw" +
+      "nery.agent.v1alpha1.OperatorToServer(\0010\001" +
+      "BV\n\027cloud.spawnery.agent.pbB\nAgentProtoP" +
+      "\001Z-github.com/spawnery/spawnery/internal" +
+      "/agentpbb\006proto3"
     };
     descriptor = com.google.protobuf.Descriptors.FileDescriptor
       .internalBuildGeneratedFileFrom(descriptorData,
@@ -883,13 +914,13 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
     internal_static_spawnery_agent_v1alpha1_ConnectRequest_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_ConnectRequest_descriptor,
-        new java.lang.String[] { "PlayerUuid", "Server", "Group", "Target", });
+        new java.lang.String[] { "PlayerUuid", "Server", "Group", "Match", "Game", "Target", });
     internal_static_spawnery_agent_v1alpha1_ConnectResult_descriptor =
       getDescriptor().getMessageType(7);
     internal_static_spawnery_agent_v1alpha1_ConnectResult_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_ConnectResult_descriptor,
-        new java.lang.String[] { "Ordered", "AlreadyThere", "Target", });
+        new java.lang.String[] { "Ordered", "AlreadyThere", "Target", "Match", });
     internal_static_spawnery_agent_v1alpha1_RetireRequest_descriptor =
       getDescriptor().getMessageType(8);
     internal_static_spawnery_agent_v1alpha1_RetireRequest_fieldAccessorTable = new
@@ -1183,7 +1214,7 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
     internal_static_spawnery_agent_v1alpha1_ReportedMatch_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_ReportedMatch_descriptor,
-        new java.lang.String[] { "Id", "Game", "Number", "State", "Attributes", "MaxPlayers", });
+        new java.lang.String[] { "Id", "Game", "Number", "State", "Attributes", "MaxPlayers", "Players", });
     internal_static_spawnery_agent_v1alpha1_ReportedMatch_AttributesEntry_descriptor =
       internal_static_spawnery_agent_v1alpha1_ReportedMatch_descriptor.getNestedType(0);
     internal_static_spawnery_agent_v1alpha1_ReportedMatch_AttributesEntry_fieldAccessorTable = new
@@ -1195,7 +1226,7 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
     internal_static_spawnery_agent_v1alpha1_StartMatch_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_StartMatch_descriptor,
-        new java.lang.String[] { "Id", "Match", "MaxSeconds", "MinFreeHeapBytes", });
+        new java.lang.String[] { "Id", "Match", "MaxSeconds", "MinFreeHeapBytes", "RejoinSeconds", });
     internal_static_spawnery_agent_v1alpha1_EndMatch_descriptor =
       getDescriptor().getMessageType(56);
     internal_static_spawnery_agent_v1alpha1_EndMatch_fieldAccessorTable = new
@@ -1208,32 +1239,50 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_MatchOutcome_descriptor,
         new java.lang.String[] { "Id", "Ok", "Refusal", "Message", });
-    internal_static_spawnery_agent_v1alpha1_ServerMessage_descriptor =
+    internal_static_spawnery_agent_v1alpha1_SeatPlayer_descriptor =
       getDescriptor().getMessageType(58);
+    internal_static_spawnery_agent_v1alpha1_SeatPlayer_fieldAccessorTable = new
+      com.google.protobuf.GeneratedMessage.FieldAccessorTable(
+        internal_static_spawnery_agent_v1alpha1_SeatPlayer_descriptor,
+        new java.lang.String[] { "Id", "MatchId", "PlayerUuid", });
+    internal_static_spawnery_agent_v1alpha1_SeatOutcome_descriptor =
+      getDescriptor().getMessageType(59);
+    internal_static_spawnery_agent_v1alpha1_SeatOutcome_fieldAccessorTable = new
+      com.google.protobuf.GeneratedMessage.FieldAccessorTable(
+        internal_static_spawnery_agent_v1alpha1_SeatOutcome_descriptor,
+        new java.lang.String[] { "Id", "Ok", "Refusal", "Message", });
+    internal_static_spawnery_agent_v1alpha1_ReleaseSeat_descriptor =
+      getDescriptor().getMessageType(60);
+    internal_static_spawnery_agent_v1alpha1_ReleaseSeat_fieldAccessorTable = new
+      com.google.protobuf.GeneratedMessage.FieldAccessorTable(
+        internal_static_spawnery_agent_v1alpha1_ReleaseSeat_descriptor,
+        new java.lang.String[] { "MatchId", "PlayerUuid", });
+    internal_static_spawnery_agent_v1alpha1_ServerMessage_descriptor =
+      getDescriptor().getMessageType(61);
     internal_static_spawnery_agent_v1alpha1_ServerMessage_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_ServerMessage_descriptor,
-        new java.lang.String[] { "Hello", "Ready", "PlayerCount", "CloudRequest", "EventInterest", "ExecuteOutcome", "MatchReport", "MatchOutcome", "Message", });
+        new java.lang.String[] { "Hello", "Ready", "PlayerCount", "CloudRequest", "EventInterest", "ExecuteOutcome", "MatchReport", "MatchOutcome", "SeatOutcome", "Message", });
     internal_static_spawnery_agent_v1alpha1_OperatorToServer_descriptor =
-      getDescriptor().getMessageType(59);
+      getDescriptor().getMessageType(62);
     internal_static_spawnery_agent_v1alpha1_OperatorToServer_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_OperatorToServer_descriptor,
-        new java.lang.String[] { "ReportInterval", "SessionDeadline", "NetworkState", "CloudResponse", "CloudEvent", "ExecuteCommand", "StartMatch", "EndMatch", "Message", });
+        new java.lang.String[] { "ReportInterval", "SessionDeadline", "NetworkState", "CloudResponse", "CloudEvent", "ExecuteCommand", "StartMatch", "EndMatch", "SeatPlayer", "ReleaseSeat", "Message", });
     internal_static_spawnery_agent_v1alpha1_Heartbeat_descriptor =
-      getDescriptor().getMessageType(60);
+      getDescriptor().getMessageType(63);
     internal_static_spawnery_agent_v1alpha1_Heartbeat_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_Heartbeat_descriptor,
         new java.lang.String[] { });
     internal_static_spawnery_agent_v1alpha1_PlayerJoinedServer_descriptor =
-      getDescriptor().getMessageType(61);
+      getDescriptor().getMessageType(64);
     internal_static_spawnery_agent_v1alpha1_PlayerJoinedServer_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_PlayerJoinedServer_descriptor,
         new java.lang.String[] { "Player", "Server", });
     internal_static_spawnery_agent_v1alpha1_BackendPlayers_descriptor =
-      getDescriptor().getMessageType(62);
+      getDescriptor().getMessageType(65);
     internal_static_spawnery_agent_v1alpha1_BackendPlayers_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_BackendPlayers_descriptor,
@@ -1245,29 +1294,29 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
         internal_static_spawnery_agent_v1alpha1_BackendPlayers_PlayersEntry_descriptor,
         new java.lang.String[] { "Key", "Value", });
     internal_static_spawnery_agent_v1alpha1_PlayerRoster_descriptor =
-      getDescriptor().getMessageType(63);
+      getDescriptor().getMessageType(66);
     internal_static_spawnery_agent_v1alpha1_PlayerRoster_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_PlayerRoster_descriptor,
         new java.lang.String[] { "Players", });
     internal_static_spawnery_agent_v1alpha1_RosterEntry_descriptor =
-      getDescriptor().getMessageType(64);
+      getDescriptor().getMessageType(67);
     internal_static_spawnery_agent_v1alpha1_RosterEntry_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_RosterEntry_descriptor,
         new java.lang.String[] { "Uuid", "Name", "Server", });
     internal_static_spawnery_agent_v1alpha1_NetworkState_descriptor =
-      getDescriptor().getMessageType(65);
+      getDescriptor().getMessageType(68);
     internal_static_spawnery_agent_v1alpha1_NetworkState_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_NetworkState_descriptor,
         new java.lang.String[] { "Groups", "Servers", "Players", "FeedFormat", "Proxies", "Matches", });
     internal_static_spawnery_agent_v1alpha1_GroupState_descriptor =
-      getDescriptor().getMessageType(66);
+      getDescriptor().getMessageType(69);
     internal_static_spawnery_agent_v1alpha1_GroupState_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_GroupState_descriptor,
-        new java.lang.String[] { "Name", "Kind", "Replicas", "ReadyReplicas", "OnlinePlayers", "FreeSlots", "Attributes", "DisplayName", "PlayableSlots", "EnforcePlayableSlots", "JoinPermission", "JoinPermissionDenyOnly", "Pinned", "PinnedReplicas", "PinnedUntilUnix", "RoutingStrategy", "Games", });
+        new java.lang.String[] { "Name", "Kind", "Replicas", "ReadyReplicas", "OnlinePlayers", "FreeSlots", "Attributes", "DisplayName", "PlayableSlots", "EnforcePlayableSlots", "JoinPermission", "JoinPermissionDenyOnly", "Pinned", "PinnedReplicas", "PinnedUntilUnix", "RoutingStrategy", "Games", "HostsMatches", });
     internal_static_spawnery_agent_v1alpha1_GroupState_AttributesEntry_descriptor =
       internal_static_spawnery_agent_v1alpha1_GroupState_descriptor.getNestedType(0);
     internal_static_spawnery_agent_v1alpha1_GroupState_AttributesEntry_fieldAccessorTable = new
@@ -1275,7 +1324,7 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
         internal_static_spawnery_agent_v1alpha1_GroupState_AttributesEntry_descriptor,
         new java.lang.String[] { "Key", "Value", });
     internal_static_spawnery_agent_v1alpha1_ServerState_descriptor =
-      getDescriptor().getMessageType(67);
+      getDescriptor().getMessageType(70);
     internal_static_spawnery_agent_v1alpha1_ServerState_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_ServerState_descriptor,
@@ -1287,13 +1336,13 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
         internal_static_spawnery_agent_v1alpha1_ServerState_AttributesEntry_descriptor,
         new java.lang.String[] { "Key", "Value", });
     internal_static_spawnery_agent_v1alpha1_GameState_descriptor =
-      getDescriptor().getMessageType(68);
+      getDescriptor().getMessageType(71);
     internal_static_spawnery_agent_v1alpha1_GameState_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_GameState_descriptor,
         new java.lang.String[] { "Name", "MaxPlayers", "MaxMatches", });
     internal_static_spawnery_agent_v1alpha1_MatchState_descriptor =
-      getDescriptor().getMessageType(69);
+      getDescriptor().getMessageType(72);
     internal_static_spawnery_agent_v1alpha1_MatchState_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_MatchState_descriptor,
@@ -1305,73 +1354,73 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
         internal_static_spawnery_agent_v1alpha1_MatchState_AttributesEntry_descriptor,
         new java.lang.String[] { "Key", "Value", });
     internal_static_spawnery_agent_v1alpha1_ProxyState_descriptor =
-      getDescriptor().getMessageType(70);
+      getDescriptor().getMessageType(73);
     internal_static_spawnery_agent_v1alpha1_ProxyState_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_ProxyState_descriptor,
         new java.lang.String[] { "Name", "Group", "Ready", "Draining", "Players", "Node", "AcceptsTransfers", });
     internal_static_spawnery_agent_v1alpha1_ProxyMessage_descriptor =
-      getDescriptor().getMessageType(71);
+      getDescriptor().getMessageType(74);
     internal_static_spawnery_agent_v1alpha1_ProxyMessage_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_ProxyMessage_descriptor,
         new java.lang.String[] { "Hello", "PlayerCount", "PlayerJoinedServer", "Heartbeat", "BackendPlayers", "PlayerRoster", "CloudRequest", "EventInterest", "VoiceCounters", "Message", });
     internal_static_spawnery_agent_v1alpha1_RegisteredServer_descriptor =
-      getDescriptor().getMessageType(72);
+      getDescriptor().getMessageType(75);
     internal_static_spawnery_agent_v1alpha1_RegisteredServer_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_RegisteredServer_descriptor,
         new java.lang.String[] { "Name", "Address", "Group", "JoinRule", });
     internal_static_spawnery_agent_v1alpha1_ServerJoinRule_descriptor =
-      getDescriptor().getMessageType(73);
+      getDescriptor().getMessageType(76);
     internal_static_spawnery_agent_v1alpha1_ServerJoinRule_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_ServerJoinRule_descriptor,
         new java.lang.String[] { "Node", "DenyOnly", });
     internal_static_spawnery_agent_v1alpha1_FullSync_descriptor =
-      getDescriptor().getMessageType(74);
+      getDescriptor().getMessageType(77);
     internal_static_spawnery_agent_v1alpha1_FullSync_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_FullSync_descriptor,
         new java.lang.String[] { "Servers", });
     internal_static_spawnery_agent_v1alpha1_RegisterServer_descriptor =
-      getDescriptor().getMessageType(75);
+      getDescriptor().getMessageType(78);
     internal_static_spawnery_agent_v1alpha1_RegisterServer_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_RegisterServer_descriptor,
         new java.lang.String[] { "Server", });
     internal_static_spawnery_agent_v1alpha1_UnregisterServer_descriptor =
-      getDescriptor().getMessageType(76);
+      getDescriptor().getMessageType(79);
     internal_static_spawnery_agent_v1alpha1_UnregisterServer_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_UnregisterServer_descriptor,
         new java.lang.String[] { "Name", });
     internal_static_spawnery_agent_v1alpha1_MovePlayer_descriptor =
-      getDescriptor().getMessageType(77);
+      getDescriptor().getMessageType(80);
     internal_static_spawnery_agent_v1alpha1_MovePlayer_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_MovePlayer_descriptor,
         new java.lang.String[] { "PlayerUuid", "TargetServer", });
     internal_static_spawnery_agent_v1alpha1_DrainPlayers_descriptor =
-      getDescriptor().getMessageType(78);
+      getDescriptor().getMessageType(81);
     internal_static_spawnery_agent_v1alpha1_DrainPlayers_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_DrainPlayers_descriptor,
         new java.lang.String[] { "FromServer", "ToGroups", });
     internal_static_spawnery_agent_v1alpha1_SetReady_descriptor =
-      getDescriptor().getMessageType(79);
+      getDescriptor().getMessageType(82);
     internal_static_spawnery_agent_v1alpha1_SetReady_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_SetReady_descriptor,
         new java.lang.String[] { "Ready", });
     internal_static_spawnery_agent_v1alpha1_VoiceConfig_descriptor =
-      getDescriptor().getMessageType(80);
+      getDescriptor().getMessageType(83);
     internal_static_spawnery_agent_v1alpha1_VoiceConfig_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_VoiceConfig_descriptor,
         new java.lang.String[] { "Enabled", "BackendPort", "AnnounceHost", "AnnouncePort", "AnnounceOwnNode", "ClientIpPreserved", });
     internal_static_spawnery_agent_v1alpha1_VoiceCounters_descriptor =
-      getDescriptor().getMessageType(81);
+      getDescriptor().getMessageType(84);
     internal_static_spawnery_agent_v1alpha1_VoiceCounters_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_VoiceCounters_descriptor,
@@ -1383,7 +1432,7 @@ public final class AgentProto extends com.google.protobuf.GeneratedFile {
         internal_static_spawnery_agent_v1alpha1_VoiceCounters_TotalsEntry_descriptor,
         new java.lang.String[] { "Key", "Value", });
     internal_static_spawnery_agent_v1alpha1_OperatorToProxy_descriptor =
-      getDescriptor().getMessageType(82);
+      getDescriptor().getMessageType(85);
     internal_static_spawnery_agent_v1alpha1_OperatorToProxy_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_spawnery_agent_v1alpha1_OperatorToProxy_descriptor,

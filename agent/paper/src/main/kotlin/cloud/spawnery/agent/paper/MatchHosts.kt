@@ -1,6 +1,7 @@
 package cloud.spawnery.agent.paper
 
 import cloud.spawnery.agent.MatchHosting
+import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
@@ -8,18 +9,31 @@ import cloud.spawnery.agent.pb.EndMatch
 import cloud.spawnery.agent.pb.MatchOutcome
 import cloud.spawnery.agent.pb.MatchReport
 import cloud.spawnery.agent.pb.MatchState
+import cloud.spawnery.agent.pb.ReleaseSeat
 import cloud.spawnery.agent.pb.ReportedMatch
+import cloud.spawnery.agent.pb.SeatOutcome
+import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.StartMatch
+import java.util.Collections
+import java.util.UUID
 
 /**
  * The games this server's plugins host and the matches it runs. Host code is
  * never called under [lock], so a host may call back into a [Match] from
  * anywhere, its own callbacks included.
  *
+ * [joined], [leaving] and the work handed to [onPlayer] for one player must
+ * run on one thread, the player's region: each decides under the lock which
+ * of `onLeave` and `onJoin` the hosts are owed, and calls them after it.
+ *
  * @param games what this server's group lists in `spec.matches`.
  * @param onGlobal hands work to the global region; it throws once the plugin
  *   is disabling.
+ * @param onPlayer hands work to the player's region, and drops it for a
+ *   player who is not on the server.
  * @param changed told after every change [report] would show.
+ * @param acceptsJoins false while this server's plugins have closed its door
+ *   with `acceptJoins(false)`; no new seat is given then.
  */
 class MatchHosts(
     private val games: Set<String>,
@@ -27,17 +41,22 @@ class MatchHosts(
     private val clockMillis: () -> Long,
     private val freeHeapBytes: () -> Long,
     private val onGlobal: (Runnable) -> Unit,
+    private val onPlayer: (UUID, Runnable) -> Unit,
     private val changed: () -> Unit,
     private val warn: (String, Throwable) -> Unit,
+    private val acceptsJoins: () -> Boolean = { true },
 ) : MatchHosting {
     private val lock = Any()
     private val hosts = mutableMapOf<String, Registration>()
     private val live = linkedMapOf<String, Hosted>()
     private var shuttingDown = false
+    private val seats = MatchSeats(clockMillis)
+    private val here = HashSet<UUID>()
+    private val heardJoin = HashMap<UUID, Hosted>()
 
     val listsGames: Boolean get() = games.isNotEmpty()
 
-    override fun host(game: String, host: MatchHost): AutoCloseable {
+    override fun host(game: String, host: MatchHost): GameHosting {
         require(game in games) { "this server's group lists no game \"$game\" in spec.matches" }
         val registration = Registration(game, host)
         synchronized(lock) {
@@ -46,6 +65,123 @@ class MatchHosts(
         }
         changed()
         return registration
+    }
+
+    override fun matchOf(player: UUID): Match? = synchronized(lock) { seats.presentIn(player)?.let(live::get) }
+
+    /**
+     * A player on the server is seated present at once and switched through
+     * [onPlayer]; one elsewhere gets a pending seat for [MatchSeats.PENDING_MILLIS].
+     */
+    fun seat(order: SeatPlayer): SeatOutcome {
+        val player = parsePlayer(order.playerUuid)
+            ?: return seatRefused(order.id, SeatOutcome.Refusal.REFUSAL_UNSPECIFIED, "\"${order.playerUuid}\" is not a UUID")
+        val doorOpen = acceptsJoins()
+        var expired = false
+        var granted = false
+        var switch = false
+        val outcome = synchronized(lock) {
+            expired = seats.expire()
+            val match = live[order.matchId]
+            val held = seats.of(player)
+            when {
+                match == null ->
+                    seatRefused(order.id, SeatOutcome.Refusal.UNKNOWN_MATCH, "match ${order.matchId} does not run here")
+                shuttingDown ->
+                    seatRefused(order.id, SeatOutcome.Refusal.SHUTTING_DOWN, "this server is shutting down")
+                match.state == MatchInfo.State.STARTING ->
+                    seatRefused(order.id, SeatOutcome.Refusal.NOT_JOINABLE, "match ${match.name} is still starting")
+                held == order.matchId -> {
+                    seats.renew(player)
+                    seated(order.id)
+                }
+                !doorOpen ->
+                    seatRefused(order.id, SeatOutcome.Refusal.NOT_JOINABLE, "this server has closed its door to new players")
+                seats.seated(order.matchId).size >= match.reported.maxPlayers ->
+                    seatRefused(order.id, SeatOutcome.Refusal.FULL, "match ${match.name} has no free seat")
+                held == null && seats.total() >= MatchSeats.MAX_SEATS ->
+                    seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server holds ${MatchSeats.MAX_SEATS} seats")
+                else -> {
+                    switch = player in here
+                    seats.put(order.matchId, player, present = switch)
+                    granted = true
+                    seated(order.id)
+                }
+            }
+        }
+        if (expired || granted) changed()
+        if (switch) {
+            try {
+                onPlayer(player) { settle(player) }
+            } catch (e: Exception) {
+                warn("player $player was seated, but cannot be switched now", e)
+            }
+        }
+        return outcome
+    }
+
+    /**
+     * A seat waiting for its player, or away, ends now; its host heard
+     * `onLeave` at the quit already, or never heard `onJoin`. A present one
+     * ends at the player's quit, without the rejoin time.
+     */
+    fun release(order: ReleaseSeat) {
+        val player = parsePlayer(order.playerUuid) ?: return
+        val ended = synchronized(lock) {
+            val expired = seats.expire()
+            seats.release(order.matchId, player) || expired
+        }
+        if (ended) changed()
+    }
+
+    fun admits(player: UUID): Boolean = synchronized(lock) { seats.awaitedIn(player) != null }
+
+    /**
+     * A waiting seat, or a present one: a client that reconnects before the
+     * server has dropped its old session still holds the latter.
+     */
+    fun holdsSeat(player: UUID): Boolean =
+        synchronized(lock) { seats.awaitedIn(player) != null || seats.presentIn(player) != null }
+
+    /** Null for a player who holds no seat waiting for them; they are noted as on the server all the same. */
+    fun arrived(player: UUID): Match? =
+        synchronized(lock) {
+            here += player
+            seats.arrived(player)?.let(live::get)
+        }
+
+    fun joined(player: UUID) = settle(player)
+
+    fun leaving(player: UUID) {
+        val gone = synchronized(lock) {
+            here -= player
+            val match = seats.presentIn(player)?.let(live::get)
+            match != null && seats.left(player, match.rejoinMillis) != null && seats.of(player) == null
+        }
+        if (gone) changed()
+        settle(player)
+    }
+
+    private fun settle(player: UUID) {
+        val (leave, join) = synchronized(lock) {
+            val was = heardJoin[player]
+            val now = seats.presentIn(player)?.let(live::get)
+            if (was === now) return
+            if (now == null) heardJoin.remove(player) else heardJoin[player] = now
+            was to now
+        }
+        if (leave != null) callHost(leave, "onLeave") { leave.host.onLeave(leave, player) }
+        if (join != null && synchronized(lock) { join.state != MatchInfo.State.ENDED }) {
+            callHost(join, "onJoin") { join.host.onJoin(join, player) }
+        }
+    }
+
+    private fun callHost(match: Hosted, callback: String, call: () -> Unit) {
+        try {
+            call()
+        } catch (e: Throwable) {
+            warn("the host of ${match.reported.game} failed in $callback for match ${match.name}", e)
+        }
     }
 
     fun start(order: StartMatch): MatchOutcome {
@@ -65,7 +201,8 @@ class MatchHosts(
                     )
                 }
             }
-            Hosted(wanted, registration.host, clockMillis(), order.maxSeconds).also { live[wanted.id] = it }
+            Hosted(wanted, registration.host, clockMillis(), order.maxSeconds, order.rejoinSeconds.coerceAtLeast(0) * 1000L)
+                .also { live[wanted.id] = it }
         }
         try {
             onGlobal { begin(match) }
@@ -93,10 +230,13 @@ class MatchHosts(
 
     fun tick() {
         val now = clockMillis()
+        var expired = false
         val due = synchronized(lock) {
             if (live.isEmpty()) return
+            expired = seats.expire()
             live.values.filter { it.dueAt(now) }
         }
+        if (expired) changed()
         due.forEach(::finish)
     }
 
@@ -104,7 +244,15 @@ class MatchHosts(
         synchronized(lock) {
             MatchReport.newBuilder()
                 .addAllGames(hosts.keys.sorted())
-                .addAllMatches(live.values.map { it.reported.toBuilder().setState(it.state.wire()).build() })
+                .addAllMatches(
+                    live.values.map { match ->
+                        match.reported.toBuilder()
+                            .setState(match.state.wire())
+                            .clearPlayers()
+                            .addAllPlayers(seats.seated(match.reported.id).map(UUID::toString))
+                            .build()
+                    },
+                )
                 .build()
         }
 
@@ -136,6 +284,8 @@ class MatchHosts(
             if (match.state == MatchInfo.State.ENDED) return
             match.state = MatchInfo.State.ENDED
             live.remove(match.reported.id)
+            seats.drop(match.reported.id)
+            heardJoin.values.removeIf { it === match }
         }
         changed()
         try {
@@ -171,7 +321,7 @@ class MatchHosts(
         if (moved) changed()
     }
 
-    private inner class Registration(val game: String, val host: MatchHost) : AutoCloseable {
+    private inner class Registration(val game: String, val host: MatchHost) : GameHosting {
         override fun close() {
             val removed = synchronized(lock) { hosts.remove(game, this) }
             if (removed) changed()
@@ -183,6 +333,7 @@ class MatchHosts(
         val host: MatchHost,
         private val orderedAt: Long,
         private val maxSeconds: Int,
+        val rejoinMillis: Long,
     ) : Match {
         val name = "${reported.game}-${reported.number}"
         var state = MatchInfo.State.STARTING
@@ -195,24 +346,29 @@ class MatchHosts(
                 (maxSeconds > 0 && age >= maxSeconds * 1000L)
         }
 
-        override fun info(): MatchInfo =
-            MatchInfo(
+        override fun info(): MatchInfo {
+            val (now, seated) = synchronized(lock) { state to seats.seated(reported.id) }
+            return MatchInfo(
                 reported.id,
                 name,
                 reported.game,
                 reported.number,
                 server,
-                synchronized(lock) { state },
-                emptyList(),
+                now,
+                seated,
                 reported.maxPlayers,
                 reported.attributesMap,
             )
+        }
 
         override fun open() = move(this, MatchInfo.State.OPEN)
 
         override fun running() = move(this, MatchInfo.State.RUNNING)
 
         override fun end() = finish(this)
+
+        override fun players(): List<UUID> =
+            Collections.unmodifiableList(synchronized(lock) { seats.present(reported.id) })
     }
 
     companion object {
@@ -227,6 +383,15 @@ class MatchHosts(
 
         private fun refused(id: Long, refusal: MatchOutcome.Refusal, message: String): MatchOutcome =
             MatchOutcome.newBuilder().setId(id).setOk(false).setRefusal(refusal).setMessage(message).build()
+
+        private fun seated(id: Long): SeatOutcome = SeatOutcome.newBuilder().setId(id).setOk(true).build()
+
+        private fun seatRefused(id: Long, refusal: SeatOutcome.Refusal, message: String): SeatOutcome =
+            SeatOutcome.newBuilder().setId(id).setOk(false).setRefusal(refusal).setMessage(message).build()
+
+        // UUID.fromString also takes "1-2-3-4-5", which would be reported as another player.
+        private fun parsePlayer(value: String): UUID? =
+            runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString() == value.lowercase() }
 
         private fun MatchInfo.State.wire(): MatchState.State =
             when (this) {

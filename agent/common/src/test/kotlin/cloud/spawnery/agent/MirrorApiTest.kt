@@ -1,7 +1,9 @@
 package cloud.spawnery.agent
 
+import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
+import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.ProxySelf
 import cloud.spawnery.agent.api.Target
 import cloud.spawnery.agent.api.Self
@@ -297,18 +299,48 @@ class MirrorApiTest {
     @Test
     fun `hostGame hands the game and its host to the platform`() {
         val hosted = mutableListOf<Pair<String, MatchHost>>()
-        val handle = AutoCloseable {}
-        val api = MirrorApi(
-            NetworkMirror(), serverSelf(), connector(), CloudEvents(),
-            hosting = { game, host ->
+        val handle = GameHosting {}
+        val platform = object : MatchHosting {
+            override fun host(game: String, host: MatchHost): GameHosting {
                 hosted += game to host
-                handle
-            },
-        )
+                return handle
+            }
+
+            override fun matchOf(player: UUID): Match? = null
+        }
+        val api = MirrorApi(NetworkMirror(), serverSelf(), connector(), CloudEvents(), hosting = platform)
         val host = aHost()
 
         assertSame(handle, api.hostGame("skyduel", host))
         assertEquals(listOf("skyduel" to host), hosted)
+    }
+
+    @Test
+    fun `matchOf throws on a proxy`() {
+        val api = MirrorApi(NetworkMirror(), proxySelf(), connector(), CloudEvents())
+
+        val refused = assertFailsWith<UnsupportedOperationException> { api.matchOf(richPlayer) }
+
+        assertEquals("this is a proxy; a proxy hosts no match", refused.message)
+    }
+
+    @Test
+    fun `matchOf is the platform's answer on a server`() {
+        val match = object : Match {
+            override fun info(): MatchInfo = error("not read here")
+            override fun open() = Unit
+            override fun running() = Unit
+            override fun end() = Unit
+            override fun players(): List<UUID> = listOf(richPlayer)
+        }
+        val platform = object : MatchHosting {
+            override fun host(game: String, host: MatchHost) = GameHosting {}
+            override fun matchOf(player: UUID): Match? = match.takeIf { player == richPlayer }
+        }
+        val api = MirrorApi(NetworkMirror(), serverSelf(), connector(), CloudEvents(), hosting = platform)
+
+        assertSame(match, api.matchOf(richPlayer).orElseThrow())
+        assertTrue(api.matchOf(UUID.randomUUID()).isEmpty)
     }
 
     @Test

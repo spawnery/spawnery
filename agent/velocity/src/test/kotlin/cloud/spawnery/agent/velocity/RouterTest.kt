@@ -287,6 +287,41 @@ class RouterTest {
         assertEquals(0, tally.pending("lobby-2"))
     }
 
+    @Test
+    fun `a match group in the try list is passed over`() {
+        val registry = FakeRegistry()
+        val directory = ServerDirectory(registry) { _, _ -> }
+        directory.apply(
+            listOf(
+                Backend("skyduel-1", "10.0.0.1:25565", "skyduel"),
+                Backend("lobby-1", "10.0.0.2:25565", "lobby"),
+            ),
+        )
+        fakeServer(registry, "lobby-1").players = players(3)
+        val router = Router(directory, skip = mirrorHosting("skyduel")::hostsMatches)
+
+        assertEquals("lobby-1", router.choose(listOf("skyduel", "lobby"))?.serverInfo?.name)
+        assertNull(router.choose(listOf("skyduel")))
+    }
+
+    @Test
+    fun `a group that is not a match group is chosen exactly as before`() {
+        val registry = FakeRegistry()
+        val directory = ServerDirectory(registry) { _, _ -> }
+        directory.apply(
+            listOf(
+                Backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                Backend("lobby-2", "10.0.0.2:25565", "lobby"),
+                Backend("hub-1", "10.0.0.3:25565", "hub"),
+            ),
+        )
+        fakeServer(registry, "lobby-1").players = players(3)
+        fakeServer(registry, "lobby-2").players = players(1)
+        val router = Router(directory, skip = mirrorHosting("skyduel")::hostsMatches)
+
+        assertEquals("lobby-2", router.choose(listOf("lobby", "hub"))?.serverInfo?.name)
+    }
+
     private companion object {
         fun fakeServer(registry: FakeRegistry, name: String): FakeServer =
             registry.server(name) as FakeServer

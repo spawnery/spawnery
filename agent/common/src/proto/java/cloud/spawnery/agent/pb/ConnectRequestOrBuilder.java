@@ -23,16 +23,31 @@ public interface ConnectRequestOrBuilder extends
       getPlayerUuidBytes();
 
   /**
+   * <pre>
+   * REFUSED for a server of a group with matches: it is joined by match or
+   * by game.
+   * </pre>
+   *
    * <code>string server = 2;</code>
    * @return Whether the server field is set.
    */
   boolean hasServer();
   /**
+   * <pre>
+   * REFUSED for a server of a group with matches: it is joined by match or
+   * by game.
+   * </pre>
+   *
    * <code>string server = 2;</code>
    * @return The server.
    */
   java.lang.String getServer();
   /**
+   * <pre>
+   * REFUSED for a server of a group with matches: it is joined by match or
+   * by game.
+   * </pre>
+   *
    * <code>string server = 2;</code>
    * @return The bytes for server.
    */
@@ -40,21 +55,154 @@ public interface ConnectRequestOrBuilder extends
       getServerBytes();
 
   /**
+   * <pre>
+   * REFUSED for a group with matches, as for its servers.
+   * </pre>
+   *
    * <code>string group = 3;</code>
    * @return Whether the group field is set.
    */
   boolean hasGroup();
   /**
+   * <pre>
+   * REFUSED for a group with matches, as for its servers.
+   * </pre>
+   *
    * <code>string group = 3;</code>
    * @return The group.
    */
   java.lang.String getGroup();
   /**
+   * <pre>
+   * REFUSED for a group with matches, as for its servers.
+   * </pre>
+   *
    * <code>string group = 3;</code>
    * @return The bytes for group.
    */
   com.google.protobuf.ByteString
       getGroupBytes();
+
+  /**
+   * <pre>
+   * A match's id (MatchState.id).
+   *
+   * NOT_FOUND for a match the operator does not know or whose server no
+   * longer runs it, and for a player not on the network; REFUSED for a match
+   * that is still STARTING, in the operator's picture or on its server, or
+   * has no free seat, and when its server has closed its door
+   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * picture or a new pod has replaced the one that ran it, is not
+   * registered with the proxies and the player is not on it already, has no
+   * agent connected, does not answer in time, is shutting down, or refuses
+   * for another reason, and when the operator cannot read the network or
+   * runs no matches.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return Whether the match field is set.
+   */
+  boolean hasMatch();
+  /**
+   * <pre>
+   * A match's id (MatchState.id).
+   *
+   * NOT_FOUND for a match the operator does not know or whose server no
+   * longer runs it, and for a player not on the network; REFUSED for a match
+   * that is still STARTING, in the operator's picture or on its server, or
+   * has no free seat, and when its server has closed its door
+   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * picture or a new pod has replaced the one that ran it, is not
+   * registered with the proxies and the player is not on it already, has no
+   * agent connected, does not answer in time, is shutting down, or refuses
+   * for another reason, and when the operator cannot read the network or
+   * runs no matches.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The match.
+   */
+  java.lang.String getMatch();
+  /**
+   * <pre>
+   * A match's id (MatchState.id).
+   *
+   * NOT_FOUND for a match the operator does not know or whose server no
+   * longer runs it, and for a player not on the network; REFUSED for a match
+   * that is still STARTING, in the operator's picture or on its server, or
+   * has no free seat, and when its server has closed its door
+   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * picture or a new pod has replaced the one that ran it, is not
+   * registered with the proxies and the player is not on it already, has no
+   * agent connected, does not answer in time, is shutting down, or refuses
+   * for another reason, and when the operator cannot read the network or
+   * runs no matches.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The bytes for match.
+   */
+  com.google.protobuf.ByteString
+      getMatchBytes();
+
+  /**
+   * <pre>
+   * A game's name. The operator asks at most three of its OPEN matches with
+   * a free seat on a server that is registered with the proxies and whose
+   * door is open, those with the most players first and ties to the lowest
+   * number, and moves the player to the first that grants one.
+   *
+   * NOT_FOUND for a game no group lists and for a player not on the network;
+   * UNAVAILABLE when no match qualifies, when none of those asked grants a
+   * seat, after an operator restart until every Ready server of the game's
+   * group has reported its matches or 45 seconds have passed, and when the
+   * operator cannot read the network or runs no matches. The operator starts
+   * no match for it.
+   * </pre>
+   *
+   * <code>string game = 5;</code>
+   * @return Whether the game field is set.
+   */
+  boolean hasGame();
+  /**
+   * <pre>
+   * A game's name. The operator asks at most three of its OPEN matches with
+   * a free seat on a server that is registered with the proxies and whose
+   * door is open, those with the most players first and ties to the lowest
+   * number, and moves the player to the first that grants one.
+   *
+   * NOT_FOUND for a game no group lists and for a player not on the network;
+   * UNAVAILABLE when no match qualifies, when none of those asked grants a
+   * seat, after an operator restart until every Ready server of the game's
+   * group has reported its matches or 45 seconds have passed, and when the
+   * operator cannot read the network or runs no matches. The operator starts
+   * no match for it.
+   * </pre>
+   *
+   * <code>string game = 5;</code>
+   * @return The game.
+   */
+  java.lang.String getGame();
+  /**
+   * <pre>
+   * A game's name. The operator asks at most three of its OPEN matches with
+   * a free seat on a server that is registered with the proxies and whose
+   * door is open, those with the most players first and ties to the lowest
+   * number, and moves the player to the first that grants one.
+   *
+   * NOT_FOUND for a game no group lists and for a player not on the network;
+   * UNAVAILABLE when no match qualifies, when none of those asked grants a
+   * seat, after an operator restart until every Ready server of the game's
+   * group has reported its matches or 45 seconds have passed, and when the
+   * operator cannot read the network or runs no matches. The operator starts
+   * no match for it.
+   * </pre>
+   *
+   * <code>string game = 5;</code>
+   * @return The bytes for game.
+   */
+  com.google.protobuf.ByteString
+      getGameBytes();
 
   cloud.spawnery.agent.pb.ConnectRequest.TargetCase getTargetCase();
 }

@@ -150,8 +150,8 @@ type MatchesSpec struct {
 	// group's servers. Adding, removing, renaming or reordering games
 	// restarts the group's servers through a rolling update, because the
 	// operator passes the names to the pods as SPAWNERY_GAMES; a change to
-	// maxPlayers, maxMatches or maxSeconds restarts nothing and applies to
-	// matches started afterwards.
+	// maxPlayers, maxMatches, maxSeconds or rejoinSeconds restarts nothing and
+	// applies to matches started afterwards.
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MinItems=1
@@ -184,6 +184,18 @@ type GameSpec struct {
 	// +kubebuilder:validation:Minimum=0
 	// +optional
 	MaxSeconds *int32 `json:"maxSeconds,omitempty"`
+
+	// RejoinSeconds is how long a player's seat survives a disconnect. A seat
+	// is the record that a player belongs to a match, and it is what lets them
+	// log in to the match's server. During this time the seat still counts
+	// against the game's maxPlayers, and the player can come back to it. The
+	// time also covers a player whom a leaving proxy hands to another proxy.
+	// 0 ends the seat with the disconnect.
+	// +kubebuilder:default=60
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=3600
+	// +optional
+	RejoinSeconds *int32 `json:"rejoinSeconds,omitempty"`
 }
 
 // LifetimeSeconds is MaxSeconds with its default applied; 0 means no limit.
@@ -192,6 +204,14 @@ func (g *GameSpec) LifetimeSeconds() int32 {
 		return 3600
 	}
 	return *g.MaxSeconds
+}
+
+// RejoinWindowSeconds is RejoinSeconds with its default applied.
+func (g *GameSpec) RejoinWindowSeconds() int32 {
+	if g.RejoinSeconds == nil {
+		return 60
+	}
+	return *g.RejoinSeconds
 }
 
 // UpdateStrategy is how a changeover replaces stale servers. A persistent

@@ -22,6 +22,7 @@ package netstate
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
@@ -126,6 +127,7 @@ func (s Source) Build(ctx context.Context, namespace string, audience Audience) 
 			PinnedReplicas:         ptr.Deref(g.Status.PinnedReplicas, 0),
 			PinnedUntilUnix:        unixOrZero(g.Status.PinnedUntil),
 			Games:                  ownedGames(g, owners),
+			HostsMatches:           g.HostsMatches(),
 		})
 	}
 
@@ -281,6 +283,7 @@ func ToMatchState(m match.Match) *agentpb.MatchState {
 		Number:     m.Number,
 		Server:     m.Server,
 		State:      state,
+		Players:    slices.Sorted(slices.Values(m.Players)),
 		MaxPlayers: m.MaxPlayers,
 		Attributes: m.Attributes,
 	}
