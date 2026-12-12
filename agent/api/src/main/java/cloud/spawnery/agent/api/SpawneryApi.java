@@ -39,7 +39,7 @@ import java.util.concurrent.CompletionStage;
  * backend's mirror is refreshed by that resync and by such a change of
  * matches. Each stage-returning method says
  * how it can fail; {@link #holdReadiness}, {@link #hostGame} and
- * {@link #matchOf} are local and throw on a proxy.
+ * {@link #matchOf} and {@link #matchOfWorld} are local and throw on a proxy.
  *
  * <p><b>Consume this interface; do not implement it.</b> New methods break
  * implementors but no caller. The agent supplies the implementation; a plugin
@@ -590,6 +590,21 @@ public interface SpawneryApi {
      * @throws UnsupportedOperationException on a proxy
      */
     Optional<Match> matchOf(UUID player);
+
+    /**
+     * The live match a world belongs to on this server, by the world's name or
+     * by its key's value ({@code World.getKey().value()}): a name made by
+     * {@link Match#worldName}, or the key of a world a plugin created under it
+     * in its own namespace. Empty for any other world, and for a world of a
+     * match that has ended.
+     *
+     * <p>Local, with no stage to wait for. Servers only.
+     *
+     * @param worldName a world's name or the value of its key.
+     * @return the same kind of handle {@link MatchHost#onStart} is given.
+     * @throws UnsupportedOperationException on a proxy
+     */
+    Optional<Match> matchOfWorld(String worldName);
 
     /**
      * Opens or closes this server's own door.

@@ -52,7 +52,10 @@ class MatchHostsTest {
         changed = { changes++ },
         warn = { message, error -> warnings += message to error },
         acceptsJoins = { doorOpen },
+        worldsOf = { id -> loadedWorlds[id].orEmpty() },
     )
+
+    private val loadedWorlds = mutableMapOf<String, List<String>>()
 
     private fun runGlobal() {
         while (global.isNotEmpty()) global.removeFirst().run()
@@ -788,6 +791,54 @@ class MatchHostsTest {
         assertEquals(listOf(listOf(ALICE)), seen, "onJoin ran under the lock")
         assertTrue(warnings.isEmpty(), "warnings: $warnings")
         assertThrows<UnsupportedOperationException> { match.players().add(BOB) }
+    }
+
+    @Test
+    fun `matchOfWorld finds a live match by its world`() {
+        val match = openMatch()
+        val other = openMatch(RecordingHost(), game = "tower", matchId = TOWER_1)
+
+        assertSame(match, hosts.matchOfWorld(match.worldName("arena")))
+        assertSame(match, hosts.matchOfWorld(match.worldName("arena_nether")))
+        assertSame(match, hosts.matchOfWorld("${SKYDUEL_1}_anything"))
+        assertSame(other, hosts.matchOfWorld(other.worldName("lobby")))
+        assertTrue(hosts.isLive(SKYDUEL_1))
+        assertTrue(hosts.isLive(TOWER_1))
+    }
+
+    @Test
+    fun `matchOfWorld is empty for an ended match and a plain world`() {
+        val match = openMatch()
+        val world = match.worldName("arena")
+
+        assertNull(hosts.matchOfWorld("world"))
+        assertNull(hosts.matchOfWorld("world_nether"))
+        assertNull(hosts.matchOfWorld("${TOWER_1}_arena"))
+        assertFalse(hosts.isLive(TOWER_1))
+
+        match.end()
+
+        assertNull(hosts.matchOfWorld(world))
+        assertFalse(hosts.isLive(SKYDUEL_1))
+        assertEquals(world, match.worldName("arena"), "the name is good after the end")
+    }
+
+    @Test
+    fun `a match names its worlds and lists the loaded ones sorted`() {
+        val match = openMatch()
+        assertEquals("${SKYDUEL_1}_arena", match.worldName("arena"))
+        assertThrows<IllegalArgumentException> { match.worldName("Arena") }
+        assertEquals(emptyList<String>(), match.worldNames())
+
+        loadedWorlds[SKYDUEL_1] = listOf("${SKYDUEL_1}_b", "${SKYDUEL_1}_a")
+
+        assertEquals(listOf("${SKYDUEL_1}_a", "${SKYDUEL_1}_b"), match.worldNames())
+        assertThrows<UnsupportedOperationException> { match.worldNames().add("x") }
+
+        loadedWorlds.clear()
+        match.end()
+
+        assertEquals(emptyList<String>(), match.worldNames())
     }
 
     @Test

@@ -62,6 +62,7 @@ class FakeApi implements SpawneryApi {
         return () -> { };
     }
     @Override public Optional<Match> matchOf(UUID player) { return Optional.empty(); }
+    @Override public Optional<Match> matchOfWorld(String worldName) { return Optional.empty(); }
     @Override public boolean arrivedByTransfer(UUID player) { return false; }
     @Override public boolean leavingByTransfer(UUID player) { return false; }
 

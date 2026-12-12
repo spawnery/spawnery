@@ -49,15 +49,59 @@ public interface Match {
 
     /**
      * Ends the match; {@link MatchHost#onEnd} follows. Ending a match that has
-     * already ended does nothing. The players in it stay on the server without
-     * a seat, so send them where they belong first.
+     * already ended does nothing. The players still in it lose their seats
+     * once {@code onEnd} has returned, see {@link MatchHost#onEnd}.
      */
     void end();
 
     /**
      * The players seated in this match who are on this server now, as of this
-     * call; empty once the match has ended. The list is unmodifiable.
-     * {@link MatchInfo#players()} also holds those who are seated and not here.
+     * call. The list is unmodifiable. {@link MatchInfo#players()} also holds
+     * those who are seated and not here.
+     *
+     * <p>After the match has ended the players are still listed until
+     * {@link MatchHost#onEnd} has returned, and none after.
      */
     List<UUID> players();
+
+    /**
+     * The name of one world of this match, to pass to
+     * {@code new WorldCreator(String)}: this match's id, an underscore and
+     * {@code name}. The id keeps the worlds of two matches apart and lets the
+     * agent tell which match a world belongs to.
+     *
+     * <p>The plugin creates and populates the world, on the global region,
+     * since a server with regions refuses to create a world anywhere else. The
+     * agent never creates one. It turns the world's autosave off as soon as it
+     * exists. After {@link MatchHost#onEnd} has returned it moves anybody who is
+     * still in the world to the server's main world, unloads the world and
+     * deletes its folder. Nothing of a match world is kept, so a game that
+     * wants a result saved writes it elsewhere before it ends.
+     *
+     * <p>A match's worlds form a set that a portal does not leave. The nether
+     * and the end of a world named {@code name} are the worlds named
+     * {@code worldName(name + "_nether")} and
+     * {@code worldName(name + "_the_end")}, which is where a portal in the set
+     * leads. A sibling name has to fit the pattern too, so a world that has a
+     * nether or an end is named with 25 characters at most, 24 for the end.
+     *
+     * <p>The name is also available after the match has ended; a world made
+     * under it then is unloaded and deleted at the next sweep.
+     *
+     * @param name one to 32 characters of {@code a-z}, {@code 0-9}, {@code _}
+     *     and {@code -}, the first of them a letter or a digit.
+     * @return the world's name, which is also the value of its key in the
+     *     {@code minecraft} namespace.
+     * @throws IllegalArgumentException if {@code name} is outside that pattern
+     */
+    String worldName(String name);
+
+    /**
+     * The names of this match's worlds that are loaded on this server now,
+     * sorted: every world whose name {@link #worldName} could have returned
+     * for this match, whoever created it. The list is unmodifiable and empty
+     * once the match's worlds have been unloaded, which follows
+     * {@link MatchHost#onEnd}.
+     */
+    List<String> worldNames();
 }

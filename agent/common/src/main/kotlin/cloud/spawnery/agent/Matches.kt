@@ -7,11 +7,13 @@ import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.pb.MatchState
 import java.util.UUID
 
-/** The server platform's side of the plugin API's `hostGame` and `matchOf`. */
+/** The server platform's side of the plugin API's `hostGame`, `matchOf` and `matchOfWorld`. */
 interface MatchHosting {
     fun host(game: String, host: MatchHost): GameHosting
 
     fun matchOf(player: UUID): Match?
+
+    fun matchOfWorld(worldName: String): Match?
 }
 
 internal fun toMatchInfo(state: MatchState): MatchInfo =

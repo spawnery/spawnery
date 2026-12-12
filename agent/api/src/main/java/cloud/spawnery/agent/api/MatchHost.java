@@ -45,9 +45,13 @@ public interface MatchHost {
      * {@link #onStart}, for example because the operator gave up on it, gets
      * neither method.
      *
-     * <p>No {@link #onLeave} comes for the players still in the match when it
-     * ends. They stay on the server without a seat, so a host that wants them
-     * elsewhere sends them there before it ends the match. On a server with
+     * <p>{@link Match#players()} still lists the players who are in the match
+     * when it ends, and they still see and hear each other. They lose their
+     * seats once this method has returned. Those still on the server are then
+     * sent to its main world and on to the proxy's fallback groups; no
+     * {@link #onLeave} comes for them. A host that wants them somewhere else
+     * sends them there from this method or earlier. Its worlds, see
+     * {@link Match#worldName}, are unloaded and deleted after that. On a server with
      * regions, an {@link #onJoin} that is already running on the player's
      * region when the match ends can still overlap or follow this method.
      *

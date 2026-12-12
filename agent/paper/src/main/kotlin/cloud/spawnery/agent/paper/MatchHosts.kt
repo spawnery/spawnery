@@ -45,6 +45,7 @@ class MatchHosts(
     private val changed: () -> Unit,
     private val warn: (String, Throwable) -> Unit,
     private val acceptsJoins: () -> Boolean = { true },
+    private val worldsOf: (matchId: String) -> List<String> = { emptyList() },
 ) : MatchHosting {
     private val lock = Any()
     private val hosts = mutableMapOf<String, Registration>()
@@ -68,6 +69,11 @@ class MatchHosts(
     }
 
     override fun matchOf(player: UUID): Match? = synchronized(lock) { seats.presentIn(player)?.let(live::get) }
+
+    override fun matchOfWorld(worldName: String): Match? =
+        MatchWorlds.matchOf(worldName)?.let { id -> synchronized(lock) { live[id] } }
+
+    fun isLive(matchId: String): Boolean = synchronized(lock) { matchId in live }
 
     /**
      * A player on the server is seated present at once and switched through
@@ -369,6 +375,10 @@ class MatchHosts(
 
         override fun players(): List<UUID> =
             Collections.unmodifiableList(synchronized(lock) { seats.present(reported.id) })
+
+        override fun worldName(name: String): String = MatchWorlds.name(reported.id, name)
+
+        override fun worldNames(): List<String> = Collections.unmodifiableList(worldsOf(reported.id).sorted())
     }
 
     companion object {
