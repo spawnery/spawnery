@@ -614,6 +614,19 @@ func TestAStartFallsBackToAnOutdatedServer(t *testing.T) {
 	}
 }
 
+func TestAStartLandsOnAnOutdatedServerWhenNoneIsCurrent(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2),
+		outdatedMatchServer("duels-a", "pod-a", 1), outdatedMatchServer("duels-b", "pod-b", 2))
+	rig.agents.SetDesiredServerHash("ns", "duels", "new")
+	rig.host("pod-a", "duels-a")
+	rig.host("pod-b", "duels-b", runningMatch(matchOne, 1))
+	rig.answer(acceptStarts)
+
+	if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-b" {
+		t.Errorf("match = %v, want it on duels-b, the fuller of the two outdated servers", got)
+	}
+}
+
 func TestAStartPrefersACurrentServerToAnOutdatedOne(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2),
 		matchServer("duels-a", "pod-a", 1), outdatedMatchServer("duels-b", "pod-b", 2))
