@@ -34,11 +34,13 @@ and are therefore part of no other target, not even `make all`: `agent-deps`,
 | `make docs-serve` | `mkdocs serve` for writing, after `docs-assets` |
 | `make agent-deps` | Regenerates `agent/deps.json`. Reaches Maven Central, so it is part of no other target |
 | `make agent-test` | Both real images against the stub operator in `cmd/spawnery-stubop` |
+| `make server-image` | The generic server image; `server-image-test` starts every pinned non-Velocity build with no network |
+| `make proxy-image` | The generic proxy image; `proxy-image-test` |
 | `make generic-agent-test` | The same phases against the generic server and proxy images, on trees prepared from pinned builds; `GENERIC_PAIR="purpur 1.21.11 2568"` picks the server build |
-| `make paper-pin` | Computes the Paper pin; `paper-pin-check` fails if `nix/paper.nix` is behind. `purpur-pin` does the same for Purpur, and `pin-bump.yml` runs both on Mondays and opens a pull request |
+| `make paper-pin` | Computes the Paper pin; `paper-pin-check` fails if `nix/paper.nix` is behind. `purpur-pin` does the same for Purpur. Both are moved by hand |
 | `make purpur-image` | The Purpur base image; `purpur-image-load`, `purpur-image-test` |
 | `make canvas-image` | The Canvas base image; `canvas-image-load`, `canvas-image-test` (the image checks without the startup cache) and `canvas-agent-test` (the agent phases against Canvas) |
-| `make canvas-pin` | Computes the Canvas pin; `canvas-pin-check` fails if `nix/canvas.nix` is behind. The weekly bump runs it after Paper and Purpur and takes a pin that fails its tests back out of the pull request |
+| `make canvas-pin` | Computes the Canvas pin; `canvas-pin-check` fails if `nix/canvas.nix` is behind. Moved by hand, like the other two |
 | `make e2e-worldsync-canvas` | The world-sync run on three kind nodes with the Canvas image; `e2e-tutorial-canvas` drives the tutorial path, including the login gate, on it |
 | `make velocity-image` | The Velocity image, same three steps scoped to it alone |
 | `make operator-image` | The operator's own image, same three steps |
@@ -88,6 +90,20 @@ see the
 [release notes](../archive/release-notes.md#0215-purpur-is-the-backend-image-and-paper-is-deprecated).
 `nix/paper.nix` stays: Purpur patches with its Mojang jar, and
 `internal/render`'s tests read its repo.
+
+### The generic images and the weekly check
+
+The generic images carry no server software. Their tests prepare the builds
+pinned in `internal/software/tested.json` with `hack/software-tree.sh`, and
+`ci.yml`'s `images` job runs them for both Purpur lines.
+
+No workflow bumps pins: a new upstream build reaches servers without a
+release. `.github/workflows/software-check.yml` runs Mondays and on dispatch,
+resolves the newest build of each pair in `tested.json` as the operator
+resolves `latest` (`go run ./hack/software-latest`) and runs the same
+targets on it. A failing build opens one issue, `Upstream build fails: <type>
+<version> <build>`, with the last 100 log lines; the next week comments on it.
+`SOFTWARE_LIST` points the scripts at another list.
 
 ### Reproducibility
 
