@@ -233,6 +233,7 @@
           purpur-repo = purpur.repo;
           canvas-repo = canvas.repo;
           paper-jar = paper.paperJar;
+          purpur-jar = purpur.purpurJar;
           canvas-jar = canvas.canvasJar;
           velocity-jar = velocity.jar;
 

@@ -191,8 +191,12 @@ agent:
 agent-deps:
 	"$$(nix build --no-link --print-out-paths .#agents.mitmCache.updateScript)"
 
+.PHONY: launch-parity-test
+launch-parity-test:
+	hack/launch-parity-test.sh
+
 .PHONY: image-test
-image-test: purpur-image-load velocity-image-load aot-train-test
+image-test: launch-parity-test purpur-image-load velocity-image-load aot-train-test
 	CONTAINER=$(CONTAINER) IMAGE=$(PURPUR_IMAGE) hack/image-test.sh
 	CONTAINER=$(CONTAINER) IMAGE=$(VELOCITY_IMAGE) hack/velocity-image-test.sh
 
