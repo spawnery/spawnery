@@ -112,7 +112,8 @@ says why:
 | Reason | What happened |
 |---|---|
 | `Preparing` | A preparation Job is fetching the build. |
-| `PreparationFailed` | The Job failed. The message names it; delete the Job to try again. |
+| `PreparationFailed` | The Job failed. The message names it and when it is retried: ten minutes after the failure, the operator deletes it and prepares again. |
+| `PreparationRefused` | The API server refused to create, read or delete the Job; the message quotes the error. It is retried every 10 s. |
 | `UpstreamUnreachable` | The lookup failed; it is retried. |
 | `BuildNotFound` | Upstream has no such version or build. |
 | `DigestMismatch` | The upstream jar's digest is not `spec.software.sha256`. |
@@ -194,11 +195,13 @@ purpur 26.3 build 2661 peaked at 716 MiB of container memory over six runs
 (measured on the development VM, 2026-12-12). The JVM sizes its heap from the
 limit: under a 640Mi limit the same preparation failed with
 `java.lang.OutOfMemoryError: Java heap space`, while 1Gi passed. A failed Job
-is kept for its logs:
+is kept for its logs for ten minutes, then deleted and created again:
 
 ```bash
 kubectl -n spawnery-system logs job/<name>
 ```
+
+A Job that finished is deleted once the depot holds its build.
 
 In the end-to-end run on the development VM (one-node kind, 2026-12-13), the
 Job for purpur 26.3 build 2661 ran 13 s and the one for Velocity

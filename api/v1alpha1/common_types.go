@@ -229,6 +229,7 @@ const (
 	ReasonSoftwareInDepot     = "InDepot"
 	ReasonSoftwarePreparing   = "Preparing"
 	ReasonPreparationFailed   = "PreparationFailed"
+	ReasonPreparationRefused  = "PreparationRefused"
 	ReasonUpstreamUnreachable = "UpstreamUnreachable"
 	ReasonDepotUnreachable    = "DepotUnreachable"
 	ReasonBuildNotFound       = "BuildNotFound"

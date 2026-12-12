@@ -490,38 +490,184 @@ func TestTwoGroupsOneJob(t *testing.T) {
 	}
 }
 
-func TestAFailedJobIsReportedAndNotRecreated(t *testing.T) {
+func (sf *softwareFixture) markJob(t *testing.T, job *batchv1.Job, complete bool) {
+	t.Helper()
+	now := metav1.NewTime(sf.clock.Now())
+	job.Status.StartTime = &now
+	if complete {
+		job.Status.Succeeded = 1
+		job.Status.CompletionTime = &now
+		job.Status.Conditions = []batchv1.JobCondition{
+			{Type: batchv1.JobSuccessCriteriaMet, Status: corev1.ConditionTrue, Reason: "CompletionsReached", LastTransitionTime: now},
+			{Type: batchv1.JobComplete, Status: corev1.ConditionTrue, Reason: "CompletionsReached", LastTransitionTime: now},
+		}
+	} else {
+		job.Status.Failed = 3
+		job.Status.Conditions = []batchv1.JobCondition{
+			{Type: batchv1.JobFailureTarget, Status: corev1.ConditionTrue, Reason: "BackoffLimitExceeded", LastTransitionTime: now},
+			{Type: batchv1.JobFailed, Status: corev1.ConditionTrue, Reason: "BackoffLimitExceeded", LastTransitionTime: now},
+		}
+	}
+	if err := sf.c.Status().Update(sf.ctx, job); err != nil {
+		t.Fatalf("mark the job complete=%v: %v", complete, err)
+	}
+}
+
+func TestAFailedJobIsKeptForItsLogsThenRetried(t *testing.T) {
 	sf := newSoftwareFixture(t)
 	sf.reconcileNamed(t, "lobby")
 	job := sf.job(t, purpur2661)
 	if job == nil {
 		t.Fatal("no job after the first pass")
 	}
-	now := metav1.NewTime(sf.clock.Now())
-	job.Status.StartTime = &now
-	job.Status.Failed = 3
-	job.Status.Conditions = []batchv1.JobCondition{
-		{Type: batchv1.JobFailureTarget, Status: corev1.ConditionTrue, Reason: "BackoffLimitExceeded", LastTransitionTime: now},
-		{Type: batchv1.JobFailed, Status: corev1.ConditionTrue, Reason: "BackoffLimitExceeded", LastTransitionTime: now},
-	}
-	if err := sf.c.Status().Update(sf.ctx, job); err != nil {
-		t.Fatalf("mark the job failed: %v", err)
-	}
+	sf.markJob(t, job, false)
+	failedAt := sf.job(t, purpur2661).Status.Conditions[1].LastTransitionTime.Time
 
 	sf.reconcileNamed(t, "lobby")
+	sf.clock.Advance(9 * time.Minute)
 	sf.reconcileNamed(t, "lobby")
 
 	g := sf.groupNamed(t, "lobby")
 	c := softwareReady(t, g)
-	want := fmt.Sprintf("kubectl logs -n %s job/%s", testOperatorNamespace, purpur2661.JobName())
-	if c.Reason != spawneryv1alpha1.ReasonPreparationFailed || !strings.Contains(c.Message, want) {
-		t.Errorf("SoftwareReady = %s: %q, want PreparationFailed naming %q", c.Reason, c.Message, want)
+	logs := fmt.Sprintf("kubectl logs -n %s job/%s", testOperatorNamespace, purpur2661.JobName())
+	retry := failedAt.Add(10 * time.Minute).UTC().Format(time.RFC3339)
+	if c.Reason != spawneryv1alpha1.ReasonPreparationFailed || !strings.Contains(c.Message, logs) ||
+		!strings.Contains(c.Message, "tried again at "+retry) {
+		t.Errorf("SoftwareReady = %s: %q, want PreparationFailed naming %q and the retry at %s", c.Reason, c.Message, logs, retry)
 	}
 	if after := sf.job(t, purpur2661); after == nil || after.UID != job.UID || !after.DeletionTimestamp.IsZero() {
-		t.Error("the failed job was deleted or recreated; it is kept for its logs")
+		t.Error("the failed job was deleted or recreated inside its cooldown; it is kept for its logs")
 	}
 	if n := len(sf.listServers(t)); n != 0 {
 		t.Errorf("servers = %d with the preparation failed, want 0", n)
+	}
+
+	sf.clock.Advance(time.Minute)
+	sf.reconcileNamed(t, "lobby")
+	if after := sf.job(t, purpur2661); after != nil && after.UID == job.UID && after.DeletionTimestamp.IsZero() {
+		t.Fatal("the failed job is still there ten minutes after it failed")
+	}
+	if c := softwareReady(t, sf.groupNamed(t, "lobby")); c.Reason != spawneryv1alpha1.ReasonSoftwarePreparing {
+		t.Errorf("SoftwareReady reason = %s after the failed job was deleted, want Preparing", c.Reason)
+	}
+
+	sf.reconcileNamed(t, "lobby")
+	if again := sf.job(t, purpur2661); again == nil || again.UID == job.UID {
+		t.Error("no new job prepares the build after the failed one was deleted")
+	}
+}
+
+func TestACompletedJobGoesOnceItsBuildIsInTheDepot(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	sf.reconcileNamed(t, "lobby")
+	job := sf.job(t, purpur2661)
+	if job == nil {
+		t.Fatal("no job after the first pass")
+	}
+	sf.markJob(t, job, true)
+	sf.depot.put(software.Purpur, "26.3", "2661", shaA)
+
+	sf.reconcileNamed(t, "lobby")
+
+	if after := sf.job(t, purpur2661); after != nil && after.DeletionTimestamp.IsZero() {
+		t.Error("the completed job is still there once the depot holds its build")
+	}
+	if c := softwareReady(t, sf.groupNamed(t, "lobby")); c.Reason != spawneryv1alpha1.ReasonSoftwareInDepot {
+		t.Errorf("SoftwareReady reason = %s, want InDepot", c.Reason)
+	}
+}
+
+func TestARunningJobStaysWhenItsBuildIsInTheDepot(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	sf.reconcileNamed(t, "lobby")
+	job := sf.job(t, purpur2661)
+	if job == nil {
+		t.Fatal("no job after the first pass")
+	}
+	sf.depot.put(software.Purpur, "26.3", "2661", shaA)
+
+	sf.reconcileNamed(t, "lobby")
+
+	if after := sf.job(t, purpur2661); after == nil || after.UID != job.UID || !after.DeletionTimestamp.IsZero() {
+		t.Error("a job that has not finished was deleted")
+	}
+}
+
+// jobRefusingClient refuses every Job create, as an admission webhook or a
+// ResourceQuota would.
+type jobRefusingClient struct{ client.Client }
+
+func (c jobRefusingClient) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
+	if _, ok := obj.(*batchv1.Job); ok {
+		return apierrors.NewForbidden(batchv1.Resource("jobs"), obj.GetName(), errors.New("exceeded quota: jobs"))
+	}
+	return c.Client.Create(ctx, obj, opts...)
+}
+
+func TestARefusedJobStillReconcilesTheGroup(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	sf.resolver.Client = jobRefusingClient{sf.rc}
+
+	sf.reconcileNamed(t, "lobby")
+
+	g := sf.groupNamed(t, "lobby")
+	c := softwareReady(t, g)
+	if c.Status != metav1.ConditionFalse || c.Reason != spawneryv1alpha1.ReasonPreparationRefused ||
+		!strings.Contains(c.Message, "exceeded quota: jobs") || !strings.Contains(c.Message, purpur2661.JobName()) {
+		t.Errorf("SoftwareReady = %s/%s: %q, want False/PreparationRefused naming the job and the error", c.Status, c.Reason, c.Message)
+	}
+	if g.Status.ObservedGeneration != g.Generation {
+		t.Errorf("status.observedGeneration = %d, want %d: the pass went on to write the status", g.Status.ObservedGeneration, g.Generation)
+	}
+	if meta.FindStatusCondition(g.Status.Conditions, spawneryv1alpha1.ConditionAccepted) == nil {
+		t.Error("no Accepted condition: the pass stopped before judging the group")
+	}
+}
+
+func TestARefusedJobKeepsAResolvedGroupsServers(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	before := sf.resolved(t).Status.Software
+	servers := len(sf.listServers(t))
+	sf.resolver.Client = jobRefusingClient{sf.rc}
+	sf.upstream.answer(software.Purpur, "26.3", software.Latest, "2662", "")
+	sf.clock.Advance(2 * time.Hour)
+	sf.setMinReplicas(t, int32(servers+1))
+
+	res := sf.reconcileNamed(t, "lobby")
+
+	g := sf.groupNamed(t, "lobby")
+	if after := g.Status.Software; after == nil || after.Build != before.Build || after.TreeDigest != before.TreeDigest {
+		t.Errorf("status.software = %+v, want it kept at %+v", after, before)
+	}
+	if c := softwareReady(t, g); c.Status != metav1.ConditionTrue || c.Reason != spawneryv1alpha1.ReasonPreparationRefused {
+		t.Errorf("SoftwareReady = %s/%s: %q, want True/PreparationRefused while 2661 serves", c.Status, c.Reason, c.Message)
+	}
+	if n := len(sf.listServers(t)); n != servers+1 {
+		t.Errorf("servers = %d, want %d: the group keeps sizing on its old build", n, servers+1)
+	}
+	if res.RequeueAfter <= 0 || res.RequeueAfter > preparingRequeue {
+		t.Errorf("requeue = %s, want at most %s to try the job again", res.RequeueAfter, preparingRequeue)
+	}
+}
+
+func TestADepotBuildUpstreamDisownsIsNotStarted(t *testing.T) {
+	sf := newSoftwareFixture(t)
+	sf.upstream.answer(software.Purpur, "26.3", software.Latest, "2661", shaB)
+	sf.depot.put(software.Purpur, "26.3", "2661", shaA)
+
+	sf.reconcileNamed(t, "lobby")
+
+	g := sf.groupNamed(t, "lobby")
+	c := softwareReady(t, g)
+	if c.Status != metav1.ConditionFalse || c.Reason != spawneryv1alpha1.ReasonDigestMismatch ||
+		!strings.Contains(c.Message, shaA) || !strings.Contains(c.Message, shaB) {
+		t.Errorf("SoftwareReady = %s/%s: %q, want False/DigestMismatch naming both digests", c.Status, c.Reason, c.Message)
+	}
+	if g.Status.Software != nil {
+		t.Errorf("status.software = %+v, want none for a build upstream does not publish", g.Status.Software)
+	}
+	if n := len(sf.listServers(t)); n != 0 {
+		t.Errorf("servers = %d, want 0", n)
 	}
 }
 

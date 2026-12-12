@@ -57,6 +57,8 @@ const (
 	// it, so a depot that does not answer must cost little. A failed read is
 	// believed for preparingRequeue, which must not be shorter than this.
 	depotReadTimeout = 2 * time.Second
+	// A failed Job is kept this long for its logs, then deleted and retried.
+	failedJobCooldown = 10 * time.Minute
 )
 
 type DepotReader interface {
@@ -199,11 +201,13 @@ func (s *SoftwareResolver) Reconcile(
 			}
 			target = rel
 		}
-		reason, message, requeue, err := s.prepare(ctx, target)
-		if err != nil {
-			return false, 0, err
-		}
-		return keep(reason, message, requeue)
+		return keep(s.prepare(ctx, target))
+	}
+	s.dropCompletedJob(ctx, target.Ref)
+	if target.SHA256 != "" && manifest.UpstreamSHA256 != target.SHA256 {
+		return keep(spawneryv1alpha1.ReasonDigestMismatch, fmt.Sprintf(
+			"the depot holds %s with upstream SHA-256 %s; upstream publishes %s",
+			key, manifest.UpstreamSHA256, target.SHA256), 0)
 	}
 	if spec.SHA256 != "" && manifest.UpstreamSHA256 != spec.SHA256 {
 		return keep(spawneryv1alpha1.ReasonDigestMismatch, pinMessage(target.Ref, manifest.UpstreamSHA256, spec.SHA256), 0)
@@ -326,43 +330,87 @@ func (s *SoftwareResolver) manifest(ctx context.Context, key string) (depot.Mani
 // prepare makes sure one Job prepares rel and says how that stands. The
 // spec's pin stays out of it: one build serves every group naming it, and
 // each compares its own pin with the manifest.
-func (s *SoftwareResolver) prepare(ctx context.Context, rel software.Release) (string, string, time.Duration, error) {
+//
+// A refused Job is reported, not returned: an error would end the group's pass.
+func (s *SoftwareResolver) prepare(ctx context.Context, rel software.Release) (string, string, time.Duration) {
 	key := rel.Ref.Key()
 	name := rel.Ref.JobName()
+	refused := func(format string, err error) (string, string, time.Duration) {
+		return spawneryv1alpha1.ReasonPreparationRefused,
+			fmt.Sprintf(format, s.OperatorNamespace, name, key, err), preparingRequeue
+	}
 	job := &batchv1.Job{}
 	err := s.Client.Get(ctx, types.NamespacedName{Namespace: s.OperatorNamespace, Name: name}, job)
 	switch {
 	case apierrors.IsNotFound(err):
 		job = podspec.BuildPrepareJob(rel, "", s.ServerImage, s.OperatorNamespace, s.DepotEndpoint, nil, s.ProxyEnv)
 		if err := s.Client.Create(ctx, job); err != nil && !apierrors.IsAlreadyExists(err) {
-			return "", "", 0, fmt.Errorf("create the job preparing %s: %w", key, err)
+			return refused("creating job %s/%s to prepare %s: %v", err)
 		}
 		log.FromContext(ctx).Info("preparing a build", "build", key, "job", name)
 	case err != nil:
-		return "", "", 0, fmt.Errorf("read the job preparing %s: %w", key, err)
+		return refused("reading job %s/%s, which prepares %s: %v", err)
+	case !job.DeletionTimestamp.IsZero():
+		return spawneryv1alpha1.ReasonSoftwarePreparing, fmt.Sprintf(
+			"job %s/%s is being removed; %s is prepared again once it is gone",
+			s.OperatorNamespace, name, key), preparingRequeue
 	case jobHas(job, batchv1.JobFailed):
-		return spawneryv1alpha1.ReasonPreparationFailed, fmt.Sprintf(
-			"preparing %s failed; see kubectl logs -n %s job/%s, and delete the job to try again",
-			key, s.OperatorNamespace, name), 0, nil
+		retryAt := jobFailedAt(job).Add(failedJobCooldown)
+		if wait := retryAt.Sub(s.Clock()); wait > 0 {
+			return spawneryv1alpha1.ReasonPreparationFailed, fmt.Sprintf(
+				"preparing %s failed; see kubectl logs -n %s job/%s. The job is deleted and tried again at %s",
+				key, s.OperatorNamespace, name, retryAt.UTC().Format(time.RFC3339)), wait
+		}
+		if err := s.Client.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)); client.IgnoreNotFound(err) != nil {
+			return refused("deleting failed job %s/%s to prepare %s again: %v", err)
+		}
+		log.FromContext(ctx).Info("retrying a failed preparation", "build", key, "job", name)
+		return spawneryv1alpha1.ReasonSoftwarePreparing, fmt.Sprintf(
+			"job %s/%s failed and was deleted; preparing %s again",
+			s.OperatorNamespace, name, key), preparingRequeue
 	case jobHas(job, batchv1.JobComplete):
 		if err := s.Client.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)); client.IgnoreNotFound(err) != nil {
-			return "", "", 0, fmt.Errorf("delete the finished job %s, whose build the depot does not hold: %w", name, err)
+			return refused("deleting finished job %s/%s, whose build %s the depot does not hold: %v", err)
 		}
 		return spawneryv1alpha1.ReasonSoftwarePreparing, fmt.Sprintf(
 			"job %s/%s finished but the depot does not hold %s; preparing it again",
-			s.OperatorNamespace, name, key), preparingRequeue, nil
+			s.OperatorNamespace, name, key), preparingRequeue
 	}
 	return spawneryv1alpha1.ReasonSoftwarePreparing,
-		fmt.Sprintf("job %s/%s is preparing %s", s.OperatorNamespace, name, key), preparingRequeue, nil
+		fmt.Sprintf("job %s/%s is preparing %s", s.OperatorNamespace, name, key), preparingRequeue
+}
+
+// dropCompletedJob removes the Job that prepared ref once the depot holds
+// ref. A failure is left for the next pass.
+func (s *SoftwareResolver) dropCompletedJob(ctx context.Context, ref software.Ref) {
+	job := &batchv1.Job{}
+	if err := s.Client.Get(ctx, types.NamespacedName{Namespace: s.OperatorNamespace, Name: ref.JobName()}, job); err != nil ||
+		!job.DeletionTimestamp.IsZero() || !jobHas(job, batchv1.JobComplete) {
+		return
+	}
+	if err := s.Client.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground)); client.IgnoreNotFound(err) != nil {
+		log.FromContext(ctx).Info("could not delete a finished preparation job", "job", job.Name, "problem", err.Error())
+	}
 }
 
 func jobHas(job *batchv1.Job, t batchv1.JobConditionType) bool {
-	for _, c := range job.Status.Conditions {
+	return jobCondition(job, t) != nil
+}
+
+func jobCondition(job *batchv1.Job, t batchv1.JobConditionType) *batchv1.JobCondition {
+	for i, c := range job.Status.Conditions {
 		if c.Type == t && c.Status == corev1.ConditionTrue {
-			return true
+			return &job.Status.Conditions[i]
 		}
 	}
-	return false
+	return nil
+}
+
+func jobFailedAt(job *batchv1.Job) time.Time {
+	if c := jobCondition(job, batchv1.JobFailed); c != nil && !c.LastTransitionTime.IsZero() {
+		return c.LastTransitionTime.Time
+	}
+	return job.CreationTimestamp.Time
 }
 
 func specBuild(spec *spawneryv1alpha1.SoftwareSpec) string {
