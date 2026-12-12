@@ -38,6 +38,7 @@ import (
 	"github.com/spawnery/spawnery/internal/admission"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/leaseguard"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
@@ -130,6 +131,8 @@ type ServerReconciler struct {
 	// Lease holds back the decisions restsOnTheRegistry names until it is
 	// fresh; nil counts as fresh.
 	Lease Freshness
+	// Matches may be nil.
+	Matches *match.Registry
 
 	visible visibleMemo
 }
@@ -969,7 +972,8 @@ func (r *ServerReconciler) applyDecision(
 	}
 
 	if podFound {
-		if err := r.syncOccupiedLabel(ctx, srv, pod, snap); err != nil {
+		matches := readMatches(r.Matches, r.Agents, group, string(pod.UID), srv.Status.WasRegistered, podTerminal(pod))
+		if err := r.syncOccupiedLabel(ctx, srv, pod, snap, matches.holds()); err != nil {
 			return err
 		}
 	}
@@ -1043,8 +1047,9 @@ func (r *ServerReconciler) syncOccupiedLabel(
 	srv *spawneryv1alpha1.Server,
 	pod *corev1.Pod,
 	snap agent.Snapshot,
+	holdsMatches bool,
 ) error {
-	occupied := isOccupied(snap.Players, snap.PlayersStale, srv.Status.WasRegistered, podTerminal(pod))
+	occupied := isOccupied(snap.Players, snap.PlayersStale, srv.Status.WasRegistered, podTerminal(pod), holdsMatches)
 	_, labelled := pod.Labels[podspec.LabelOccupied]
 	if occupied == labelled {
 		return nil

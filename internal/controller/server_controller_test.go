@@ -44,6 +44,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/leaseguard"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
 )
@@ -1217,6 +1218,34 @@ func TestOccupiedLabelTracksThePlayerCount(t *testing.T) {
 	pod, _ = f.pod("lobby-x7k2")
 	if _, ok := pod.Labels[podspec.LabelOccupied]; ok {
 		t.Errorf("occupied label still set with 0 players: %v", pod.Labels)
+	}
+}
+
+func TestTheOccupiedLabelFollowsALiveMatch(t *testing.T) {
+	f := newFixture(t)
+	setMatches(t, f.ctx, f.c, f.group, &spawneryv1alpha1.MatchesSpec{
+		PerServer: 4,
+		Games:     []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 8}},
+	})
+	f.reconc.Matches = match.New(f.clock.Now)
+	uid := bringUpReady(t, f, "lobby-m4tch")
+
+	f.reconc.Matches.Report(f.ns, uid, "lobby-m4tch", match.Report{
+		Games:   []string{"skyduel"},
+		Matches: []match.Match{{ID: "m1", Game: "skyduel", Number: 1, State: match.Open}},
+	})
+	f.reconcile("lobby-m4tch")
+	pod, _ := f.pod("lobby-m4tch")
+	if pod.Labels[podspec.LabelOccupied] != "true" {
+		t.Errorf("occupied label = %q with a live match and nobody on, want true",
+			pod.Labels[podspec.LabelOccupied])
+	}
+
+	f.reconc.Matches.Report(f.ns, uid, "lobby-m4tch", match.Report{Games: []string{"skyduel"}})
+	f.reconcile("lobby-m4tch")
+	pod, _ = f.pod("lobby-m4tch")
+	if _, ok := pod.Labels[podspec.LabelOccupied]; ok {
+		t.Errorf("occupied label still set after the last match ended: %v", pod.Labels)
 	}
 }
 

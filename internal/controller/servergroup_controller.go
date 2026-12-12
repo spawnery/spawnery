@@ -48,6 +48,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	boostpkg "github.com/spawnery/spawnery/internal/boost"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
@@ -107,6 +108,9 @@ type ServerGroupReconciler struct {
 
 	// Retention is nil when the operator runs without --world-sync.
 	Retention RetentionPublisher
+
+	// Matches may be nil.
+	Matches *match.Registry
 }
 
 // +kubebuilder:rbac:groups=spawnery.cloud,resources=servergroups,verbs=get;list;watch
@@ -1118,6 +1122,12 @@ func (r *ServerGroupReconciler) collectViews(
 		if podFound {
 			v.NodeName = pod.Spec.NodeName
 		}
+		facts := readMatches(r.Matches, r.Agents, group, podUID(pod, podFound), v.WasRegistered, v.SessionsGone)
+		v.MatchHost = group.HostsMatches()
+		v.Matches = facts.Live
+		v.MatchesUnknown = facts.Unknown
+		v.MatchlessFor = facts.IdleFor
+		v.HeapExhausted = facts.HeapExhausted
 		if srv.Status.FailedAt != nil {
 			v.FailedAt = srv.Status.FailedAt.Time
 		}

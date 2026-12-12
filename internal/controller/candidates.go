@@ -24,6 +24,9 @@ import (
 )
 
 func (v ServerView) knownEmpty() bool {
+	if v.MatchHost {
+		return !v.holdsMatches() && !v.Stale
+	}
 	return v.Players == 0 && !v.Stale
 }
 
@@ -89,6 +92,26 @@ type ServerView struct {
 	ResizePending bool
 	// ResizeError is status.storageResizeError, or empty.
 	ResizeError string
+
+	// MatchHost: the group has spec.matches. The fields below are zero
+	// otherwise.
+	MatchHost bool
+	// Matches counts the live matches on the pod, ordered ones included.
+	Matches int32
+	// MatchesUnknown: the host was registered and has not reported to this
+	// operator process within phase.ReconnectGrace of its start, so it may run
+	// matches the registry does not know.
+	MatchesUnknown bool
+	// MatchlessFor is how long the pod has held no match, zero while it holds
+	// one or before it reported.
+	MatchlessFor time.Duration
+	// HeapExhausted: the pod refused match.HeapRefusalLimit start orders in a
+	// row for heap.
+	HeapExhausted bool
+}
+
+func (v ServerView) holdsMatches() bool {
+	return v.MatchHost && (v.Matches > 0 || v.MatchesUnknown)
 }
 
 // staleSpec compares render hashes. Either side empty means "do not compare":
@@ -113,17 +136,17 @@ func staleSpec(v ServerView, want string) bool {
 // since nobody is routed to one that was not. sessionsGone overrides even a
 // non-zero count: the registry never forgets a crashed pod's last count, and
 // counting it would block drains for the whole failed retention.
-func isOccupied(players int32, stale, wasRegistered, sessionsGone bool) bool {
+func isOccupied(players int32, stale, wasRegistered, sessionsGone, holdsMatches bool) bool {
 	if sessionsGone {
 		return false
 	}
-	return players > 0 || (stale && wasRegistered)
+	return players > 0 || (stale && wasRegistered) || holdsMatches
 }
 
 // Occupied reports whether this server's pod counts toward the group's
 // PodDisruptionBudget.
 func (v ServerView) Occupied() bool {
-	return isOccupied(v.Players, v.Stale, v.WasRegistered, v.SessionsGone)
+	return isOccupied(v.Players, v.Stale, v.WasRegistered, v.SessionsGone, v.holdsMatches())
 }
 
 // clampReport bounds an agent's reported slots by its group's capacity.
@@ -177,7 +200,7 @@ func (v ServerView) freeSeats() int32 {
 // that never came up would be undeletable. Unlike Occupied it does not exempt
 // SessionsGone; countsTowardSize already excludes those.
 func (v ServerView) mayHavePlayers() bool {
-	return v.Players > 0 || (v.Stale && v.WasRegistered)
+	return v.Players > 0 || (v.Stale && v.WasRegistered) || v.holdsMatches()
 }
 
 // leavingByPhase covers the phases reached only after something, not
@@ -189,9 +212,11 @@ func (v ServerView) leavingByPhase() bool {
 
 // leaving reports whether the server is already on its way out. Retiring and
 // Condemned servers drop out of the group's size here, which is what makes the
-// spare-slot rule order their replacements in the same pass.
+// spare-slot rule order their replacements in the same pass. So does a match
+// host with spec.retire, which stays Ready until its matches end; an ordinary
+// server's Ready-with-retire lasts one pass and counts as before.
 func (v ServerView) leaving() bool {
-	return v.leavingByPhase() || v.Condemned
+	return v.leavingByPhase() || v.Condemned || (v.MatchHost && v.Retire)
 }
 
 // countsTowardSize reports whether this server holds the group at its floor.
