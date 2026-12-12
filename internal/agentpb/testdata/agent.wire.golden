@@ -183,6 +183,7 @@ message spawnery.agent.v1alpha1.OperatorToServer 6 execute_command spawnery.agen
 message spawnery.agent.v1alpha1.OperatorToServer 7 start_match spawnery.agent.v1alpha1.StartMatch oneof message
 message spawnery.agent.v1alpha1.OperatorToServer 8 end_match spawnery.agent.v1alpha1.EndMatch oneof message
 message spawnery.agent.v1alpha1.OperatorToServer 9 seat_player spawnery.agent.v1alpha1.SeatPlayer oneof message
+message spawnery.agent.v1alpha1.OperatorToServer 10 release_seat spawnery.agent.v1alpha1.ReleaseSeat oneof message
 message spawnery.agent.v1alpha1.PlayerCount 1 players int32
 message spawnery.agent.v1alpha1.PlayerCount 2 slots int32
 message spawnery.agent.v1alpha1.PlayerCount 3 tps double
@@ -214,6 +215,8 @@ message spawnery.agent.v1alpha1.RegisteredServer 1 name string
 message spawnery.agent.v1alpha1.RegisteredServer 2 address string
 message spawnery.agent.v1alpha1.RegisteredServer 3 group string
 message spawnery.agent.v1alpha1.RegisteredServer 4 join_rule spawnery.agent.v1alpha1.ServerJoinRule
+message spawnery.agent.v1alpha1.ReleaseSeat 1 match_id string
+message spawnery.agent.v1alpha1.ReleaseSeat 2 player_uuid string
 message spawnery.agent.v1alpha1.ReportInterval 1 seconds int32
 message spawnery.agent.v1alpha1.ReportedMatch 1 id string
 message spawnery.agent.v1alpha1.ReportedMatch 2 game string

@@ -77,7 +77,8 @@ private static final long serialVersionUID = 0L;
     UNKNOWN_MATCH(1),
     /**
      * <pre>
-     * The match is still STARTING.
+     * The match is still STARTING, or the server has closed its door to new
+     * players and the player holds no seat in the match.
      * </pre>
      *
      * <code>NOT_JOINABLE = 2;</code>
@@ -121,7 +122,8 @@ private static final long serialVersionUID = 0L;
     public static final int UNKNOWN_MATCH_VALUE = 1;
     /**
      * <pre>
-     * The match is still STARTING.
+     * The match is still STARTING, or the server has closed its door to new
+     * players and the player holds no seat in the match.
      * </pre>
      *
      * <code>NOT_JOINABLE = 2;</code>

@@ -18,7 +18,9 @@ package cloud.spawnery.agent.pb;
  * on the server: it counts against the match's max_players, and lapses if they
  * have not arrived after 300 seconds. A player has at most one seat on a
  * server: granting one ends their seat in another match here. Asking again for
- * a seat already held is ok.
+ * a seat already held is ok; a seat whose player is not on the server is then
+ * waiting for them again, for 300 seconds or the rest of its time, whichever
+ * is longer.
  * </pre>
  *
  * Protobuf type {@code spawnery.agent.v1alpha1.SeatPlayer}
@@ -369,7 +371,9 @@ private static final long serialVersionUID = 0L;
    * on the server: it counts against the match's max_players, and lapses if they
    * have not arrived after 300 seconds. A player has at most one seat on a
    * server: granting one ends their seat in another match here. Asking again for
-   * a seat already held is ok.
+   * a seat already held is ok; a seat whose player is not on the server is then
+   * waiting for them again, for 300 seconds or the rest of its time, whichever
+   * is longer.
    * </pre>
    *
    * Protobuf type {@code spawnery.agent.v1alpha1.SeatPlayer}

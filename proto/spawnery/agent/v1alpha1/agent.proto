@@ -169,19 +169,28 @@ message ConnectRequest {
     string group = 3;
     // A match's id (MatchState.id).
     //
-    // NOT_FOUND for a match nobody runs and for a player not on the network;
-    // REFUSED for a match that is still STARTING or has no free seat, and when
-    // its server has closed its door (ServerState.joins_closed); UNAVAILABLE
-    // when its server is shutting down, cannot be reached, does not answer in
-    // time, or is not registered with the proxies and the player is not on it
-    // already.
+    // NOT_FOUND for a match the operator does not know or whose server no
+    // longer runs it, and for a player not on the network; REFUSED for a match
+    // that is still STARTING, in the operator's picture or on its server, or
+    // has no free seat, and when its server has closed its door
+    // (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+    // picture or a new pod has replaced the one that ran it, is not
+    // registered with the proxies and the player is not on it already, has no
+    // agent connected, does not answer in time, is shutting down, or refuses
+    // for another reason, and when the operator cannot read the network or
+    // runs no matches.
     string match = 4;
-    // A game's name. The operator picks among its OPEN matches with a free
-    // seat on a server whose door is open, those with the most players first.
+    // A game's name. The operator asks at most three of its OPEN matches with
+    // a free seat on a server that is registered with the proxies and whose
+    // door is open, those with the most players first and ties to the lowest
+    // number, and moves the player to the first that grants one.
     //
     // NOT_FOUND for a game no group lists and for a player not on the network;
-    // UNAVAILABLE when no open match of the game has a free seat, or none of
-    // the servers asked grants one. The operator starts no match for it.
+    // UNAVAILABLE when no match qualifies, when none of those asked grants a
+    // seat, after an operator restart until every Ready server of the game's
+    // group has reported its matches or 45 seconds have passed, and when the
+    // operator cannot read the network or runs no matches. The operator starts
+    // no match for it.
     string game = 5;
   }
 }
@@ -767,7 +776,9 @@ message MatchOutcome {
 // on the server: it counts against the match's max_players, and lapses if they
 // have not arrived after 300 seconds. A player has at most one seat on a
 // server: granting one ends their seat in another match here. Asking again for
-// a seat already held is ok.
+// a seat already held is ok; a seat whose player is not on the server is then
+// waiting for them again, for 300 seconds or the rest of its time, whichever
+// is longer.
 message SeatPlayer {
   // The order's id, which the SeatOutcome echoes.
   uint64 id = 1;
@@ -784,7 +795,8 @@ message SeatOutcome {
     REFUSAL_UNSPECIFIED = 0;
     // The match is not running here.
     UNKNOWN_MATCH = 1;
-    // The match is still STARTING.
+    // The match is still STARTING, or the server has closed its door to new
+    // players and the player holds no seat in the match.
     NOT_JOINABLE = 2;
     // The match has no free seat, or the server holds 4096 seats already.
     FULL = 3;
@@ -798,6 +810,24 @@ message SeatOutcome {
   Refusal refusal = 3;
   // For a person.
   string message = 4;
+}
+
+// ReleaseSeat gives a seat back: the operator stopped waiting for its
+// SeatPlayer, or seated the player in a match on another server. It has no id
+// and no answer.
+//
+// A seat whose player is not on the server, waiting for their arrival or away
+// inside the rejoin time, ends at once. A seat whose player is on the server
+// stays until they leave it, and then ends without the rejoin time; if they
+// never leave, nothing changes, and a later SeatPlayer for the same match
+// takes the release back. An unknown match or player is ignored. An agent
+// that predates this message ignores it, and the seat lapses as SeatPlayer
+// says.
+message ReleaseSeat {
+  // The match the seat is in: MatchState.id.
+  string match_id = 1;
+  // The Minecraft UUID, as in RosterEntry.uuid.
+  string player_uuid = 2;
 }
 
 message ServerMessage {
@@ -825,6 +855,7 @@ message OperatorToServer {
     StartMatch start_match = 7;
     EndMatch end_match = 8;
     SeatPlayer seat_player = 9;
+    ReleaseSeat release_seat = 10;
   }
 }
 

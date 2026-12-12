@@ -87,12 +87,16 @@ public interface ConnectRequestOrBuilder extends
    * <pre>
    * A match's id (MatchState.id).
    *
-   * NOT_FOUND for a match nobody runs and for a player not on the network;
-   * REFUSED for a match that is still STARTING or has no free seat, and when
-   * its server has closed its door (ServerState.joins_closed); UNAVAILABLE
-   * when its server is shutting down, cannot be reached, does not answer in
-   * time, or is not registered with the proxies and the player is not on it
-   * already.
+   * NOT_FOUND for a match the operator does not know or whose server no
+   * longer runs it, and for a player not on the network; REFUSED for a match
+   * that is still STARTING, in the operator's picture or on its server, or
+   * has no free seat, and when its server has closed its door
+   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * picture or a new pod has replaced the one that ran it, is not
+   * registered with the proxies and the player is not on it already, has no
+   * agent connected, does not answer in time, is shutting down, or refuses
+   * for another reason, and when the operator cannot read the network or
+   * runs no matches.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -103,12 +107,16 @@ public interface ConnectRequestOrBuilder extends
    * <pre>
    * A match's id (MatchState.id).
    *
-   * NOT_FOUND for a match nobody runs and for a player not on the network;
-   * REFUSED for a match that is still STARTING or has no free seat, and when
-   * its server has closed its door (ServerState.joins_closed); UNAVAILABLE
-   * when its server is shutting down, cannot be reached, does not answer in
-   * time, or is not registered with the proxies and the player is not on it
-   * already.
+   * NOT_FOUND for a match the operator does not know or whose server no
+   * longer runs it, and for a player not on the network; REFUSED for a match
+   * that is still STARTING, in the operator's picture or on its server, or
+   * has no free seat, and when its server has closed its door
+   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * picture or a new pod has replaced the one that ran it, is not
+   * registered with the proxies and the player is not on it already, has no
+   * agent connected, does not answer in time, is shutting down, or refuses
+   * for another reason, and when the operator cannot read the network or
+   * runs no matches.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -119,12 +127,16 @@ public interface ConnectRequestOrBuilder extends
    * <pre>
    * A match's id (MatchState.id).
    *
-   * NOT_FOUND for a match nobody runs and for a player not on the network;
-   * REFUSED for a match that is still STARTING or has no free seat, and when
-   * its server has closed its door (ServerState.joins_closed); UNAVAILABLE
-   * when its server is shutting down, cannot be reached, does not answer in
-   * time, or is not registered with the proxies and the player is not on it
-   * already.
+   * NOT_FOUND for a match the operator does not know or whose server no
+   * longer runs it, and for a player not on the network; REFUSED for a match
+   * that is still STARTING, in the operator's picture or on its server, or
+   * has no free seat, and when its server has closed its door
+   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * picture or a new pod has replaced the one that ran it, is not
+   * registered with the proxies and the player is not on it already, has no
+   * agent connected, does not answer in time, is shutting down, or refuses
+   * for another reason, and when the operator cannot read the network or
+   * runs no matches.
    * </pre>
    *
    * <code>string match = 4;</code>
@@ -135,12 +147,17 @@ public interface ConnectRequestOrBuilder extends
 
   /**
    * <pre>
-   * A game's name. The operator picks among its OPEN matches with a free
-   * seat on a server whose door is open, those with the most players first.
+   * A game's name. The operator asks at most three of its OPEN matches with
+   * a free seat on a server that is registered with the proxies and whose
+   * door is open, those with the most players first and ties to the lowest
+   * number, and moves the player to the first that grants one.
    *
    * NOT_FOUND for a game no group lists and for a player not on the network;
-   * UNAVAILABLE when no open match of the game has a free seat, or none of
-   * the servers asked grants one. The operator starts no match for it.
+   * UNAVAILABLE when no match qualifies, when none of those asked grants a
+   * seat, after an operator restart until every Ready server of the game's
+   * group has reported its matches or 45 seconds have passed, and when the
+   * operator cannot read the network or runs no matches. The operator starts
+   * no match for it.
    * </pre>
    *
    * <code>string game = 5;</code>
@@ -149,12 +166,17 @@ public interface ConnectRequestOrBuilder extends
   boolean hasGame();
   /**
    * <pre>
-   * A game's name. The operator picks among its OPEN matches with a free
-   * seat on a server whose door is open, those with the most players first.
+   * A game's name. The operator asks at most three of its OPEN matches with
+   * a free seat on a server that is registered with the proxies and whose
+   * door is open, those with the most players first and ties to the lowest
+   * number, and moves the player to the first that grants one.
    *
    * NOT_FOUND for a game no group lists and for a player not on the network;
-   * UNAVAILABLE when no open match of the game has a free seat, or none of
-   * the servers asked grants one. The operator starts no match for it.
+   * UNAVAILABLE when no match qualifies, when none of those asked grants a
+   * seat, after an operator restart until every Ready server of the game's
+   * group has reported its matches or 45 seconds have passed, and when the
+   * operator cannot read the network or runs no matches. The operator starts
+   * no match for it.
    * </pre>
    *
    * <code>string game = 5;</code>
@@ -163,12 +185,17 @@ public interface ConnectRequestOrBuilder extends
   java.lang.String getGame();
   /**
    * <pre>
-   * A game's name. The operator picks among its OPEN matches with a free
-   * seat on a server whose door is open, those with the most players first.
+   * A game's name. The operator asks at most three of its OPEN matches with
+   * a free seat on a server that is registered with the proxies and whose
+   * door is open, those with the most players first and ties to the lowest
+   * number, and moves the player to the first that grants one.
    *
    * NOT_FOUND for a game no group lists and for a player not on the network;
-   * UNAVAILABLE when no open match of the game has a free seat, or none of
-   * the servers asked grants one. The operator starts no match for it.
+   * UNAVAILABLE when no match qualifies, when none of those asked grants a
+   * seat, after an operator restart until every Ready server of the game's
+   * group has reported its matches or 45 seconds have passed, and when the
+   * operator cannot read the network or runs no matches. The operator starts
+   * no match for it.
    * </pre>
    *
    * <code>string game = 5;</code>
