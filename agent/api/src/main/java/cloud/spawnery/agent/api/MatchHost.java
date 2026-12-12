@@ -47,7 +47,9 @@ public interface MatchHost {
      *
      * <p>No {@link #onLeave} comes for the players still in the match when it
      * ends. They stay on the server without a seat, so a host that wants them
-     * elsewhere sends them there before it ends the match.
+     * elsewhere sends them there before it ends the match. On a server with
+     * regions, an {@link #onJoin} that is already running on the player's
+     * region when the match ends can still overlap or follow this method.
      *
      * @param match the match {@link #onStart} was given; its state is
      *     {@link MatchInfo.State#ENDED}.

@@ -32,7 +32,7 @@ class ServerRole(
     private val endMatch: (EndMatch) -> Unit = {},
     private val reportMatches: () -> Unit = {},
     private val seatPlayer: (SeatPlayer) -> Unit = {},
-): AgentRole<ServerMessage, OperatorToServer> {
+) : AgentRole<ServerMessage, OperatorToServer> {
     override fun open(
         channel: ManagedChannel,
         credentials: CallCredentials,

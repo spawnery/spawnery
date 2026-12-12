@@ -79,8 +79,9 @@ class AgentPlugin : JavaPlugin(), Listener {
         clockMillis = ::monotonicMillis,
         freeHeapBytes = { heapNow().let { (used, max) -> max - used } },
         onGlobal = { server.globalRegionScheduler.execute(this, it) },
-        // getPlayer is not safe off the main thread on a server without
-        // regions, and the order that asks for this arrives on a gRPC thread.
+        // Paper's PlayerList keeps players by UUID in a plain HashMap (read in
+        // the bytecode of Paper 26.3 build 271), so getPlayer is not safe off
+        // the main thread, and this order arrives on a gRPC thread.
         onPlayer = { player, task ->
             server.globalRegionScheduler.execute(this) {
                 server.getPlayer(player)?.scheduler?.run(this, { task.run() }, null)

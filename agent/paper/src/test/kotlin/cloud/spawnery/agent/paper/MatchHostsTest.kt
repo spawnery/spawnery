@@ -63,6 +63,7 @@ class MatchHostsTest {
         private val whenStarted: (Match) -> Unit = {},
         private val whenEnded: (Match) -> Unit = {},
         private val whenJoined: (Match, UUID) -> Unit = { _, _ -> },
+        private val whenLeft: (Match, UUID) -> Unit = { _, _ -> },
     ) : MatchHost {
         val started = mutableListOf<Match>()
         val ended = mutableListOf<Match>()
@@ -84,6 +85,7 @@ class MatchHostsTest {
 
         override fun onLeave(match: Match, player: UUID) {
             heard += "${match.info().name()} leave ${NAMES[player]}"
+            whenLeft(match, player)
         }
     }
 
@@ -733,6 +735,24 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a match that ends while a switch is delivered gets no onJoin`() {
+        lateinit var tower: Match
+        openMatch(RecordingHost(whenLeft = { _, _ -> tower.end() }))
+        tower = openMatch(game = "tower", matchId = TOWER_1)
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        heard.clear()
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        runGlobal()
+
+        assertEquals(listOf("skyduel-1 leave alice"), heard)
+        assertNull(hosts.matchOf(ALICE))
+    }
+
+    @Test
     fun `a player who quits before the switch reaches their region leaves the match they were in`() {
         openMatch()
         val tower = openMatch(game = "tower", matchId = TOWER_1)
@@ -814,6 +834,22 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a host that throws in onLeave is logged and the seat is away all the same`() {
+        val failure = IllegalStateException("no scoreboard")
+        val match = openMatch(RecordingHost(whenLeft = { _, _ -> throw failure }))
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+
+        hosts.leaving(ALICE)
+
+        assertEquals(failure, warnings.single().second)
+        assertEquals(emptyList<UUID>(), match.players())
+        assertEquals(listOf(ALICE), match.info().players())
+        assertTrue(hosts.admits(ALICE))
+    }
+
+    @Test
     fun `seats, joins and quits from several threads leave every onJoin matched by an onLeave or a present seat`() {
         val players = List(16) { UUID(0x5c1f9a7e00004000L, it.toLong()) }
         val regions = players.associateWith { Executors.newSingleThreadExecutor() }
@@ -858,6 +894,10 @@ class MatchHostsTest {
         threaded.start(order(id = 13, matchId = TOWER_1, game = "tower", maxPlayers = 3))
         val matchIds = listOf(SKYDUEL_1, SKYDUEL_2, TOWER_1)
 
+        fun Thread.reporting(): Thread = apply {
+            uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { thread, e -> problems += "${thread.name}: $e" }
+            start()
+        }
         val operators = List(4) { n ->
             Thread {
                 val random = Random(n.toLong())
@@ -866,7 +906,7 @@ class MatchHostsTest {
                     if (outcome.refusal == SeatOutcome.Refusal.FULL) full.incrementAndGet()
                     if (n == 0 && i == 1500) threaded.end(end(TOWER_1))
                 }
-            }.apply { start() }
+            }.reporting()
         }
         val clients = players.map { player ->
             Thread {
@@ -887,9 +927,12 @@ class MatchHostsTest {
                     }).get(10, TimeUnit.SECONDS)
                     Thread.yield()
                 }
-            }.apply { start() }
+            }.reporting()
         }
-        (operators + clients).forEach { it.join(60_000) }
+        (operators + clients).forEach {
+            it.join(60_000)
+            assertFalse(it.isAlive, "${it.name} still runs after 60 s")
+        }
         regions.values.forEach { it.submit {}.get(10, TimeUnit.SECONDS) }
         regions.values.forEach { it.shutdown() }
 

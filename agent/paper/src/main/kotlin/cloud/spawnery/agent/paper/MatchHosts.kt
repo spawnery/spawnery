@@ -139,7 +139,9 @@ class MatchHosts(
             was to now
         }
         if (leave != null) callHost(leave, "onLeave") { leave.host.onLeave(leave, player) }
-        if (join != null) callHost(join, "onJoin") { join.host.onJoin(join, player) }
+        if (join != null && synchronized(lock) { join.state != MatchInfo.State.ENDED }) {
+            callHost(join, "onJoin") { join.host.onJoin(join, player) }
+        }
     }
 
     private fun callHost(match: Hosted, callback: String, call: () -> Unit) {
