@@ -4478,7 +4478,7 @@ func TestAMatchGroupGrowsWhenItsPlacesAreTaken(t *testing.T) {
 		t.Fatalf("get group: %v", err)
 	}
 	cond := meta.FindStatusCondition(group.Status.Conditions, spawneryv1alpha1.ConditionScalingLimited)
-	wantMsg := "1 more server(s) needed to cover spareSlots 40 with spareMatches 1; maxReplicas 1 allows 0 now"
+	wantMsg := "1 more server(s) needed to cover spareSlots 40 and spareMatches 1; maxReplicas 1 allows 0 now"
 	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Message != wantMsg {
 		t.Errorf("ScalingLimited = %+v, want True with %q", cond, wantMsg)
 	}

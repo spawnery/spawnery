@@ -421,9 +421,10 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			limited.Message = "free slots and match places cover spec.scaling.spareSlots and spec.matches.spareMatches"
 		}
 		if decision.Limited {
-			spare := fmt.Sprintf("spareSlots %d", group.Spec.Scaling.SpareSlots)
+			spare, asks := fmt.Sprintf("spareSlots %d", group.Spec.Scaling.SpareSlots), "asks"
 			if group.HostsMatches() {
-				spare = fmt.Sprintf("spareSlots %d with spareMatches %d", group.Spec.Scaling.SpareSlots, group.Spec.Matches.SpareMatchPlaces())
+				spare = fmt.Sprintf("spareSlots %d and spareMatches %d", group.Spec.Scaling.SpareSlots, group.Spec.Matches.SpareMatchPlaces())
+				asks = "ask"
 			}
 			limited.Status = metav1.ConditionTrue
 			limited.Reason = spawneryv1alpha1.ReasonMaxReplicasReached
@@ -431,8 +432,8 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			case boosts.Pinned:
 				limited.Reason = spawneryv1alpha1.ReasonPinned
 				limited.Message = fmt.Sprintf(
-					"a ScaleBoost pins the group to %d server(s); %s asks for %d more",
-					boosts.Pin.Replicas, spare, decision.Wanted)
+					"a ScaleBoost pins the group to %d server(s); %s %s for %d more",
+					boosts.Pin.Replicas, spare, asks, decision.Wanted)
 			case decision.ColdStartBlocked:
 				// Wanted and Create are both 0 here, so the shortfall message would say
 				// nothing is needed.

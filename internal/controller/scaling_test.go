@@ -2068,6 +2068,17 @@ func TestAnUnreportedMatchHostIsCreditedItsPlaces(t *testing.T) {
 	}
 }
 
+func TestADroppedHostBackInStartingHasNoFreePlace(t *testing.T) {
+	lost := host("a", 0)
+	lost.Phase, lost.Registered, lost.ReadinessLosses, lost.Stale = phase.Starting, false, 1, true
+	if got := provisionalPlaces(lost, 2); got != 0 {
+		t.Errorf("provisionalPlaces = %d, want 0: the proxies dropped a and its count is stale", got)
+	}
+	if got := DecideSize(matchInputs(lost)); got.Create != 1 {
+		t.Errorf("Create = %d, want 1", got.Create)
+	}
+}
+
 func TestAGroupAtMaxReplicasWithEveryServerExhaustedIsLimitedAndKeepsItsServers(t *testing.T) {
 	views := []ServerView{host("a", 1), host("b", 1), idleHost("c", time.Hour)}
 	for i := range views {
@@ -2216,7 +2227,9 @@ func TestAGroupWithoutMatchesDecidesAsBefore(t *testing.T) {
 			in.Views = slices.Clone(tc.in.Views)
 			for i := range in.Views {
 				in.Views[i].MatchHost = false
-				in.Views[i].Matches, in.Views[i].HeapExhausted, in.Views[i].MatchlessFor = 3, true, 0
+				in.Views[i].Matches = int32(i + 1)
+				in.Views[i].MatchesUnknown = i%2 == 0
+				in.Views[i].HeapExhausted, in.Views[i].MatchlessFor = true, 0
 			}
 			in.PerServer, in.SpareMatches = 0, 5
 			if got := DecideSize(in); !reflect.DeepEqual(got, want) {

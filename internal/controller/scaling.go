@@ -207,7 +207,7 @@ func provisionalPlaces(v ServerView, perServer int32) int32 {
 	if v.dropped() && !v.Stale {
 		return 0
 	}
-	if v.MatchesUnknown || v.Phase != phase.Ready {
+	if v.MatchesUnknown || (v.Phase != phase.Ready && !v.dropped()) {
 		return v.freePlaces(perServer)
 	}
 	if v.Stale {
@@ -643,8 +643,7 @@ func decideSize(in ScalingInputs) SizeDecision {
 				if v.Players != 0 || v.Stale || v.EmptyFor < in.Stabilization {
 					continue
 				}
-				// A host that never registered has no idle clock and is
-				// removable as any starting server is.
+				// A server that never registered was never offered a match.
 				if v.holdsMatches() || (v.MatchHost && v.WasRegistered && v.MatchlessFor < in.Stabilization) {
 					continue
 				}
