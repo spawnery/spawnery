@@ -672,25 +672,36 @@ portal leads to `worldName(base + "_nether")` and back, an end portal to
 `worldName(base + "_the_end")`. The end's exit keeps a respawn point inside
 the set, a bed in the base world for example, and otherwise leads to the base
 world's spawn. A portal whose target is not loaded, belongs to another set, is
-being torn down or belongs to a match that has ended leads nowhere, and so do a
-nether portal in the end and an end portal in the nether; leaving an end that
-way respawns the player at the end's own spawn. A portal in a world outside
-every match that the server or another plugin points into a match's world
-leads nowhere as well. Mobs follow the same rule. On Purpur the agent builds
-vanilla's 5 by 5 obsidian platform where a player arrives in a match's end,
-because Paper builds it only in the server's own end; whatever the game put at
-x 98 to 102, y 48 to 51, z −2 to 2 in that end is overwritten on each arrival.
-Canvas builds the platform itself. End gateways stay in their world. Other
-portals in worlds that belong to no match stay vanilla.
+being torn down or belongs to a match that is not live leads nowhere, and so do
+a nether portal in the end and an end portal in the nether; leaving an end that
+way respawns the player at the end's own spawn. A match is live from the
+moment its server accepts the start, before `onStart`, so portals built in
+`onStart` work at once. A portal in a world outside every match that the
+server or another plugin points into a match's world leads nowhere as well.
+Mobs follow the same rule. End gateways stay in their world. Other portals in
+worlds that belong to no match stay vanilla.
 
-Three things follow from the rule. A match's end needs a spawn that stands on
-something, since a player leaving it whose base world is gone respawns there.
-A world named `worldName("nether")` or `worldName("the_end")` is read as a
-sibling of a base with no name, so its portals lead nowhere. And with
-`allow-nether` or `allow-end` off the server asks nothing at a portal, so a
-match's portals of that kind do nothing. Not measured: a cancelled end portal
-for a mob, where a mob leaving a match's end lands on Canvas, and portals
-taken in a vehicle.
+On Purpur the agent builds vanilla's end platform wherever something arrives
+in a match's end through an end portal, because Paper builds it only in the
+server's own end: obsidian at x 98 to 102, y 48, z −2 to 2, and air in the
+three layers above. Whatever the game put there is overwritten on every
+arrival. Measured on 2026-12-13 with Purpur 26.3 build 2661 and a void end,
+running the agent's platform code in a test plugin: the first arrival, a
+player, changed 27 blocks, three of them blocks placed there beforehand, and a
+pig arriving after it landed on the same platform. Canvas builds the platform
+itself.
+
+A few things follow from the rule. A match's end needs a spawn that stands on
+something, since a player leaving it whose base world is gone respawns there,
+and an entity sent into it without coordinates arrives there. A world named
+`worldName("nether")` or `worldName("the_end")` is read as a sibling of a base
+with no name, so its portals lead nowhere. A group that hosts matches keeps
+`allow-end` and `allow-nether` on: with `allow-end` off a match's end portals
+do nothing on either server, and with `allow-nether` off its nether portals do
+nothing on Canvas. On Purpur the nether link may keep working without
+`allow-nether`; that is read from the server's code and not measured. Also not
+measured: where a mob leaving a match's end lands on Canvas, and portals taken
+in a vehicle or with passengers.
 
 ### Worlds from a datapack
 
