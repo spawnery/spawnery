@@ -21,8 +21,14 @@ tolerations: []
 affinity: {}
 
 networkPolicy:
-  # The ingress rule in front of the agent endpoint.
+  # The ingress rules in front of the agent endpoint and the depot, and the
+  # preparation pods' egress: DNS, the depot, and ports 80 and 443 on public
+  # addresses only.
   enabled: true
+  # NetworkPolicyEgressRules added to the preparation pods' policy as they
+  # are, for what lies in a private range: an httpsProxy there, say
+  # `[{to: [{ipBlock: {cidr: 10.0.0.5/32}}], ports: [{protocol: TCP, port: 3128}]}]`.
+  prepareEgressExtra: []
 
 metrics:
   # Both need the Prometheus Operator's CRDs, so both default to off.

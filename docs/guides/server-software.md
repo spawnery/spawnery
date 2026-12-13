@@ -154,6 +154,12 @@ picks the class). The claim is ReadWriteOnce, so an update replaces the pod
 rather than rolling it. Each build is one directory of the prepared files and
 a `manifest.json` listing every file with its SHA-256.
 
+The depot is always installed, whether or not any group sets `software`, so
+an upgrade to the release that brings it creates its claim. The cluster needs
+a default StorageClass or `depot.storageClassName`; without one the claim
+stays `Pending`, the depot never becomes ready, and `helm upgrade --wait`
+fails.
+
 Every ten minutes the operator tells the depot which builds are in use: the
 one in each group's status and the one each running pod fetched. A build out
 of that set for 7 days is deleted.
@@ -233,7 +239,27 @@ whatever URL the lookup returns. Behind a proxy, set the chart's `httpsProxy`
 and `noProxy`; they reach the operator and every Job, and the Job hands them
 to the bundler as Java's `https.proxyHost`, `https.proxyPort` and
 `http.nonProxyHosts`. Java matches `noProxy` entries by host name only, so a
-CIDR there does not keep the bundler off the proxy.
+CIDR there has no effect on the bundler.
+
+With `networkPolicy.enabled` (the default), the chart's `spawnery-prepare`
+policy lets the preparation pods reach cluster DNS, the depot, and ports 443
+and 80 on public addresses only: `10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `fc00::/7` and
+`fe80::/10` are left out. A proxy inside one of those ranges is therefore
+blocked; the chart cannot derive a rule from the `httpsProxy` URL, so add one
+under `networkPolicy.prepareEgressExtra`, which takes NetworkPolicy egress
+rules as they are:
+
+```yaml
+networkPolicy:
+  prepareEgressExtra:
+    - to:
+        - ipBlock:
+            cidr: 10.0.0.5/32
+      ports:
+        - protocol: TCP
+          port: 3128
+```
 
 **Clusters without internet access are not supported yet.** There is no way
 to load a build into the depot by hand. Keep such clusters on `spec.image`

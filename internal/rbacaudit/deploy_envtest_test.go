@@ -148,6 +148,8 @@ var renderedObjectKeys = []string{
 	"Deployment/spawnery-depot",
 	"NetworkPolicy/spawnery-operator-agent",
 	"NetworkPolicy/spawnery-depot",
+	// Grants no API access; hack/chart-depot-test.sh checks its rules.
+	"NetworkPolicy/spawnery-prepare",
 	"PersistentVolumeClaim/spawnery-depot",
 	"PodDisruptionBudget/spawnery-operator",
 	"Role/spawnery-operator",
@@ -1210,6 +1212,7 @@ var chartNamespacedObjects = []string{
 	"ServiceMonitor/spawnery-operator",
 	"Deployment/spawnery-depot",
 	"NetworkPolicy/spawnery-depot",
+	"NetworkPolicy/spawnery-prepare",
 	"PersistentVolumeClaim/spawnery-depot",
 	"Role/spawnery-depot",
 	"RoleBinding/spawnery-depot",

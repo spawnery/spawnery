@@ -206,4 +206,61 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+---
+# Upstream is on the internet, so the preparation pods may reach any public
+# address but no private range: a pod that runs a downloaded jar must not
+# reach into the cluster or the network around it. A proxy inside those
+# ranges needs networkPolicy.prepareEgressExtra.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spawnery-prepare
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: prepare
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "spawnery.depotSelectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fc00::/7
+              - fe80::/10
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80
+    {{- with .Values.networkPolicy.prepareEgressExtra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 {{- end }}

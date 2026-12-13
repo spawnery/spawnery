@@ -23,8 +23,9 @@ A blank Description is not a gap: the schema describes only what needs it, and l
 <tr><td><code>nodeSelector</code></td><td>object</td><td><code>{}</code></td><td></td></tr>
 <tr><td><code>tolerations</code></td><td>array</td><td><code>[]</code></td><td></td></tr>
 <tr><td><code>affinity</code></td><td>object</td><td><code>{}</code></td><td></td></tr>
-<tr><td><code>networkPolicy</code></td><td>object</td><td><code>{enabled: true}</code></td><td></td></tr>
+<tr><td><code>networkPolicy</code></td><td>object</td><td><code>{enabled: true, prepareEgressExtra: []}</code></td><td></td></tr>
 <tr><td><code>networkPolicy.enabled</code></td><td>boolean</td><td><code>true</code></td><td></td></tr>
+<tr><td><code>networkPolicy.prepareEgressExtra</code></td><td>array of object</td><td><code>[]</code></td><td></td></tr>
 <tr><td><code>metrics</code></td><td>object</td><td><code>{serviceMonitor: {enabled: false, additionalLabels: {}, interval: 30s}, prometheusRule: {enabled: false, additionalLabels: {}, caExpiryWarningDays: 90}, dashboard: {enabled: false, labels: {grafana_dashboard: &#x27;1&#x27;}, annotations: {}}}</code></td><td></td></tr>
 <tr><td><code>metrics.serviceMonitor</code></td><td>object</td><td><code>{enabled: false, additionalLabels: {}, interval: 30s}</code></td><td></td></tr>
 <tr><td><code>metrics.serviceMonitor.enabled</code></td><td>boolean</td><td><code>false</code></td><td></td></tr>

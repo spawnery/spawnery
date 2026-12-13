@@ -16,8 +16,11 @@ helm template t charts/spawnery --namespace ops --set networkPolicy.enabled=fals
 	--set depot.storageClassName=fast --set depot.storage=50Gi \
 	--set depot.image.digest=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
 	--set httpsProxy=http://proxy.example:3128 --set-string 'noProxy=.svc\,10.0.0.0/8' >"$tmp/custom.yaml"
+helm template t charts/spawnery --namespace ops \
+	--set-json 'networkPolicy.prepareEgressExtra=[{"to":[{"ipBlock":{"cidr":"10.0.0.5/32"}}],"ports":[{"protocol":"TCP","port":3128}]}]' \
+	>"$tmp/extra.yaml"
 
-python3 - "$tmp/default.yaml" "$tmp/custom.yaml" <<'PY' || fail "the depot render is wrong"
+python3 - "$tmp/default.yaml" "$tmp/custom.yaml" "$tmp/extra.yaml" <<'PY' || fail "the depot render is wrong"
 import sys
 
 import yaml
@@ -99,9 +102,34 @@ want = [
 if rule["from"] != want:
     raise SystemExit(f"the depot policy admits {rule['from']!r}, want {want!r}")
 
+prepare_policy = find(docs, "NetworkPolicy", "spawnery-prepare")
+if prepare_policy["metadata"]["namespace"] != "ops":
+    raise SystemExit("the preparation policy is not in the release namespace")
+spec = prepare_policy["spec"]
+if spec["podSelector"] != {"matchLabels": {"app.kubernetes.io/component": "prepare"}} or spec["policyTypes"] != ["Egress"]:
+    raise SystemExit(f"the preparation policy selects {spec['podSelector']!r} for {spec['policyTypes']!r}")
+private4 = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10"]
+prepare_egress = [
+    {"to": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}}}],
+     "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}]},
+    {"to": [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": "spawnery", "app.kubernetes.io/component": "depot"}}}],
+     "ports": [{"protocol": "TCP", "port": 8080}]},
+    {"to": [{"ipBlock": {"cidr": "0.0.0.0/0", "except": private4}},
+            {"ipBlock": {"cidr": "::/0", "except": ["fc00::/7", "fe80::/10"]}}],
+     "ports": [{"protocol": "TCP", "port": 443}, {"protocol": "TCP", "port": 80}]},
+]
+if spec["egress"] != prepare_egress:
+    raise SystemExit(f"the preparation policy allows {spec['egress']!r}, want {prepare_egress!r}")
+
+extra = find(load(sys.argv[3]), "NetworkPolicy", "spawnery-prepare")["spec"]["egress"]
+want = prepare_egress + [{"to": [{"ipBlock": {"cidr": "10.0.0.5/32"}}], "ports": [{"protocol": "TCP", "port": 3128}]}]
+if extra != want:
+    raise SystemExit(f"networkPolicy.prepareEgressExtra renders {extra!r}, want {want!r}")
+
 custom = load(sys.argv[2])
-if [d for d in custom if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "spawnery-depot"]:
-    raise SystemExit("networkPolicy.enabled=false still renders the depot policy")
+for name in ("spawnery-depot", "spawnery-prepare"):
+    if [d for d in custom if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == name]:
+        raise SystemExit(f"networkPolicy.enabled=false still renders the {name} policy")
 claim = find(custom, "PersistentVolumeClaim", "spawnery-depot")["spec"]
 if claim["storageClassName"] != "fast" or claim["resources"]["requests"]["storage"] != "50Gi":
     raise SystemExit(f"custom claim: {claim!r}")
