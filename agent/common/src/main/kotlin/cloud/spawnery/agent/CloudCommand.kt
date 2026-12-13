@@ -62,6 +62,7 @@ fun <S> cloudCommand(
     format: () -> String = { Feed.DEFAULT_FORMAT },
     proxy: ProxyCommands<S>? = null,
     games: () -> List<String> = { emptyList() },
+    clock: () -> Long = ::monotonicMillis,
 ): LiteralArgumentBuilder<S> {
     val root = LiteralArgumentBuilder.literal<S>("cloud")
         // Any branch's permission opens the root; the branches gate themselves.
@@ -233,7 +234,7 @@ fun <S> cloudCommand(
                 ),
         )
 
-        .then(matchBranch(api, adapter, format, games))
+        .then(matchBranch(api, adapter, format, games, JoinLimiter(clock)))
         .then(eventsBranch(adapter, format, levels))
 
     if (proxy != null) {
@@ -256,6 +257,7 @@ private fun <S> matchBranch(
     adapter: SourceAdapter<S>,
     format: () -> String,
     games: () -> List<String>,
+    joins: JoinLimiter,
 ): LiteralArgumentBuilder<S> {
     val matchNames = suggesting<S> { api.matches().map(MatchInfo::name) }
     return LiteralArgumentBuilder.literal<S>("match")
@@ -301,7 +303,7 @@ private fun <S> matchBranch(
                     RequiredArgumentBuilder.argument<S, String>("target", StringArgumentType.word())
                         .suggests(suggesting { api.matches().map(MatchInfo::name) + games() })
                         .executes { ctx ->
-                            joinMatch(api, adapter, format, ctx.source, StringArgumentType.getString(ctx, "target"))
+                            joinMatch(api, adapter, format, ctx.source, games, joins, StringArgumentType.getString(ctx, "target"))
                         },
                 ),
         )
@@ -371,7 +373,15 @@ private fun <S> endMatch(api: SpawneryApi, adapter: SourceAdapter<S>, format: ()
     return 1
 }
 
-private fun <S> joinMatch(api: SpawneryApi, adapter: SourceAdapter<S>, format: () -> String, source: S, word: String): Int {
+private fun <S> joinMatch(
+    api: SpawneryApi,
+    adapter: SourceAdapter<S>,
+    format: () -> String,
+    source: S,
+    games: () -> List<String>,
+    joins: JoinLimiter,
+    word: String,
+): Int {
     val player = adapter.playerId(source)
     if (player == null) {
         replyFail(adapter, format, source,
@@ -380,8 +390,20 @@ private fun <S> joinMatch(api: SpawneryApi, adapter: SourceAdapter<S>, format: (
         return 0
     }
     val match = findMatch(api.matches(), word)
+    val known = games()
+    // Empty before the first picture and under an operator that predates games.
+    if (match == null && known.isNotEmpty() && word !in known) {
+        replyFail(adapter, format, source,
+            Style.bad("no match or game named") + " " + Style.name(word) + Style.quiet(" on this network"))
+        return 0
+    }
+    if (!joins.tryStart(player)) {
+        replyFail(adapter, format, source, Style.bad("wait a moment before joining again"))
+        return 0
+    }
     val target = if (match != null) Target.match(match.id()) else Target.game(word)
     api.connect(player, target).whenComplete { result, failure ->
+        joins.answered(player)
         if (failure != null) {
             val what = if (match != null) Style.name(match.name()) else Style.quiet("a match of ") + Style.name(word)
             replyFail(adapter, format, source,

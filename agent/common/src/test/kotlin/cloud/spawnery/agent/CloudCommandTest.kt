@@ -160,11 +160,12 @@ class CloudCommandTest {
         return MirrorApi(mirror, aProxySelf, connector, CloudEvents())
     }
 
-    private fun run(command: String, api: SpawneryApi = api()): Int {
-        val dispatcher = CommandDispatcher<Int>()
-        dispatcher.register(cloudCommand(api, adapter, levels, { format }, games = games))
-        return dispatcher.execute(command, 0)
-    }
+    private var now = 0L
+
+    private fun tree(api: SpawneryApi): CommandDispatcher<Int> =
+        CommandDispatcher<Int>().also { it.register(cloudCommand(api, adapter, levels, { format }, games = games, clock = { now })) }
+
+    private fun run(command: String, api: SpawneryApi = api()): Int = tree(api).execute(command, 0)
 
     private fun answer(build: CloudResponse.Builder.() -> Unit) = answerTo(requested.single(), build)
 
@@ -1361,6 +1362,93 @@ class CloudCommandTest {
         assertTrue(requested.isEmpty(), "the console's join reached the operator: $requested")
         val line = sent.single()
         assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("only a player can join a match"), line)
+    }
+
+    private fun seated() = answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+    @Test
+    fun `a second join within two seconds asks nothing and says to wait`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        seated()
+        sent.clear()
+        requested.clear()
+        now += 1_999
+
+        val result = tree.execute("cloud match join tower", 0)
+
+        assertEquals(0, result)
+        assertTrue(requested.isEmpty(), "a join inside the pause reached the operator: $requested")
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("wait a moment before joining again"), line)
+    }
+
+    @Test
+    fun `a join two seconds after the last goes out`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        seated()
+        requested.clear()
+        now += 2_000
+
+        tree.execute("cloud match join tower", 0)
+
+        assertEquals("tower", requested.single().connect.game)
+    }
+
+    @Test
+    fun `a join while the last is unanswered asks nothing, and the answer frees the next`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        now += 5_000
+
+        tree.execute("cloud match join tower", 0)
+
+        assertEquals(1, requested.size, "$requested")
+        assertTrue(plain(sent.single()).contains("wait a moment before joining again"), "$sent")
+
+        seated()
+        requested.clear()
+        tree.execute("cloud match join tower", 0)
+
+        assertEquals("tower", requested.single().connect.game)
+    }
+
+    @Test
+    fun `one player's pause does not hold back another`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        sourcePlayer = ALEX
+
+        tree.execute("cloud match join skyduel-1", 0)
+
+        assertEquals(2, requested.size, "$requested")
+        assertEquals(ALEX.toString(), requested[1].connect.playerUuid)
+    }
+
+    @Test
+    fun `match join of a word that names neither a match nor a game asks nothing`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+
+        val result = run("cloud match join chess", matchApi())
+
+        assertEquals(0, result)
+        assertTrue(requested.isEmpty(), "an unknown word reached the operator: $requested")
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("no match or game named chess on this network"), line)
+    }
+
+    @Test
+    fun `match join with no games in the picture still sends the word as a game`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+
+        run("cloud match join skyduel", matchApi(aNetwork()))
+
+        assertEquals("skyduel", requested.single().connect.game)
     }
 
     @Test
