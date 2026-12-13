@@ -299,7 +299,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                 // lifecycle event; a direct call from onEnable throws.
                 lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
                     event.registrar().register(
-                        cloudCommand(api, PaperSource, feedLevels, mirror::feedFormat).build(),
+                        cloudCommand(api, PaperSource, feedLevels, mirror::feedFormat, games = mirror::games).build(),
                         "Spawnery cloud commands",
                     )
                 }
