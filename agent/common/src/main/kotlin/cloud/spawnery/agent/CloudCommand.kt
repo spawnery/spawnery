@@ -34,9 +34,14 @@ const val PERMISSION_EXECUTE: String = "spawnery.cloud.execute"
 
 internal const val EXECUTE_MAX_COMMAND: Int = 256
 
+/** `/cloud match join`, which moves only the player who types it. */
 const val PERMISSION_MATCH_JOIN: String = "spawnery.cloud.match.join"
 
+/** `/cloud match start`, `end` and `send`: matches and other players. */
 const val PERMISSION_MATCH_MANAGE: String = "spawnery.cloud.match.manage"
+
+/** The smallest request burst the operator grants a pod, a server's. */
+internal const val SEND_MAX_NAMES: Int = 8
 
 /** `/cloud status`, which asks the operator and so is not part of reading the mirror. */
 const val PERMISSION_STATUS: String = "spawnery.cloud.status"
@@ -400,8 +405,9 @@ private fun <S> sendToMatch(
 ): Int {
     val match = findMatch(api.matches(), word) ?: return noMatch(adapter, format, source, word)
     val online = api.players()
+    val distinct = names.split(' ').filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
     var asked = 0
-    for (typed in names.split(' ').filter { it.isNotEmpty() }.distinctBy { it.lowercase() }) {
+    for (typed in distinct.take(SEND_MAX_NAMES)) {
         val player = online.firstOrNull { it.name().equals(typed, ignoreCase = true) }
         if (player == null) {
             replyFail(adapter, format, source, Style.name(typed) + Style.bad(" is not online"))
@@ -418,15 +424,22 @@ private fun <S> sendToMatch(
             }
         }
     }
+    val left = distinct.size - SEND_MAX_NAMES
+    if (left > 0) {
+        replyFail(adapter, format, source,
+            Style.number(left) + Style.bad(if (left == 1) " name not sent" else " names not sent") +
+                Style.quiet(": at most ") + Style.number(SEND_MAX_NAMES) + Style.quiet(" per command. Send the rest with another ") +
+                Style.number("/cloud match send") + Style.quiet("."))
+    }
     return if (asked > 0) 1 else 0
 }
 
 /** Ordered is not arrived: the proxy does not wait for the connection to finish. */
 private fun whereabouts(result: ConnectResult): String =
-    if (result.alreadyThere()) {
-        Style.quiet(", already on ") + Style.name(result.target())
-    } else {
-        Style.quiet(", on the way to ") + Style.name(result.target())
+    when {
+        result.alreadyThere() -> Style.quiet(", already on ") + Style.name(result.target())
+        result.ordered() -> Style.quiet(", on the way to ") + Style.name(result.target())
+        else -> ""
     }
 
 private fun <S> noMatch(adapter: SourceAdapter<S>, format: () -> String, source: S, word: String): Int {

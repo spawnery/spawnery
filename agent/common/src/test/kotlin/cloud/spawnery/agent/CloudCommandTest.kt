@@ -154,8 +154,8 @@ class CloudCommandTest {
 
     private var games: () -> List<String> = { emptyList() }
 
-    private fun matchApi(): SpawneryApi {
-        val mirror = NetworkMirror().also { it.apply(aMatchNetwork()) }
+    private fun matchApi(state: NetworkState = aMatchNetwork()): SpawneryApi {
+        val mirror = NetworkMirror().also { it.apply(state) }
         games = mirror::games
         return MirrorApi(mirror, aProxySelf, connector, CloudEvents())
     }
@@ -1438,23 +1438,26 @@ class CloudCommandTest {
     }
 
     @Test
-    fun `match join and the manage verbs are invisible without their node`() {
+    fun `each match verb is visible with its node and invisible with the other two`() {
         val api = matchApi()
-        permissions = setOf(PERMISSION_READ)
-        for (command in listOf("join skyduel-1", "start tower", "end skyduel-1", "send skyduel-1 Alex")) {
-            assertFailsWith<CommandSyntaxException>(command) { run("cloud match $command", api) }
+        val nodes = setOf(PERMISSION_READ, PERMISSION_MATCH_JOIN, PERMISSION_MATCH_MANAGE)
+        for ((verb, node) in listOf(
+            "list" to PERMISSION_READ,
+            "join skyduel-1" to PERMISSION_MATCH_JOIN,
+            "start tower" to PERMISSION_MATCH_MANAGE,
+            "end skyduel-1" to PERMISSION_MATCH_MANAGE,
+            "send skyduel-1 Alex" to PERMISSION_MATCH_MANAGE,
+        )) {
+            permissions = setOf(node)
+            val before = sent.size + requested.size
+            run("cloud match $verb", api)
+            assertTrue(sent.size + requested.size > before, "$verb with $node did nothing")
+
+            permissions = nodes - node
+            val after = sent.size + requested.size
+            assertFailsWith<CommandSyntaxException>("$verb without $node") { run("cloud match $verb", api) }
+            assertEquals(after, sent.size + requested.size, "$verb without $node still acted: $sent $requested")
         }
-
-        permissions = setOf(PERMISSION_MATCH_JOIN)
-        for (command in listOf("list", "start tower", "end skyduel-1", "send skyduel-1 Alex")) {
-            assertFailsWith<CommandSyntaxException>(command) { run("cloud match $command", api) }
-        }
-
-        permissions = setOf(PERMISSION_MATCH_MANAGE)
-        assertFailsWith<CommandSyntaxException> { run("cloud match join skyduel-1", api) }
-
-        assertTrue(requested.isEmpty(), "an unpermitted source reached the operator: $requested")
-        assertTrue(sent.isEmpty(), "an unpermitted source was told something: $sent")
     }
 
     @Test
@@ -1464,6 +1467,7 @@ class CloudCommandTest {
         run("cloud match join skyduel-1", matchApi())
 
         assertEquals(SKYDUEL_1, requested.single().connect.match)
+        assertFailsWith<CommandSyntaxException> { run("cloud match list", matchApi()) }
     }
 
     @Test
@@ -1473,6 +1477,66 @@ class CloudCommandTest {
         run("cloud match end skyduel-1", matchApi())
 
         assertEquals(SKYDUEL_1, requested.single().endMatch.matchId)
+        assertFailsWith<CommandSyntaxException> { run("cloud match list", matchApi()) }
+        assertFailsWith<CommandSyntaxException> { run("cloud match join skyduel-1", matchApi()) }
+    }
+
+    private fun aCrowd(size: Int): NetworkState =
+        aMatchNetwork().toBuilder().apply {
+            for (n in 1..size) {
+                addPlayers(
+                    RosterEntry.newBuilder().setUuid(UUID.nameUUIDFromBytes("p$n".toByteArray()).toString())
+                        .setName("p$n").setServer("lobby-a"),
+                )
+            }
+        }.build()
+
+    @Test
+    fun `match send asks for at most eight names and says how many it left`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-1 " + (1..50).joinToString(" ") { "p$it" }, matchApi(aCrowd(50)))
+
+        assertEquals(8, requested.size, "$requested")
+        assertEquals(
+            (1..8).map { UUID.nameUUIDFromBytes("p$it".toByteArray()).toString() },
+            requested.map { it.connect.playerUuid },
+        )
+        val left = plain(sent.single())
+        assertTrue(left.contains("42 names not sent") && left.contains("/cloud match send"), left)
+    }
+
+    @Test
+    fun `match send of exactly eight names leaves none`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-1 " + (1..8).joinToString(" ") { "p$it" }, matchApi(aCrowd(8)))
+
+        assertEquals(8, requested.size, "$requested")
+        assertTrue(sent.isEmpty(), "$sent")
+    }
+
+    @Test
+    fun `match send asks once for a name typed three ways`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-1 Alex alex ALEX", matchApi())
+
+        assertEquals(listOf(ALEX.toString()), requested.map { it.connect.playerUuid })
+    }
+
+    @Test
+    fun `a seat that was neither ordered nor already there claims no move`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE, PERMISSION_MATCH_JOIN)
+        run("cloud match send skyduel-1 Alex", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setTarget("duels-a").setMatch(SKYDUEL_1)) }
+        requested.clear()
+        run("cloud match join skyduel-1", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        assertEquals(2, sent.size, "$sent")
+        assertTrue(plain(sent[0]).endsWith("Alex is seated in skyduel-1"), sent[0])
+        assertTrue(plain(sent[1]).endsWith("you are seated in skyduel-1"), sent[1])
     }
 }
 
