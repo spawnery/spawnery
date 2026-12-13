@@ -669,15 +669,19 @@ a running match's world respawns there and is sent on by the way out.
 
 A portal stays inside its match. In a world named `worldName(base)`, a nether
 portal leads to `worldName(base + "_nether")` and back, an end portal to
-`worldName(base + "_the_end")`, and the end's exit to the base world's spawn.
-A portal whose target is not loaded, a nether portal in the end and an end
-portal in the nether lead nowhere; leaving an end that way respawns the player
-at the end's own spawn. Mobs follow the same rule. On Purpur the agent builds
+`worldName(base + "_the_end")`. The end's exit keeps a respawn point inside
+the set, a bed in the base world for example, and otherwise leads to the base
+world's spawn. A portal whose target is not loaded, belongs to another set, is
+being torn down or belongs to a match that has ended leads nowhere, and so do a
+nether portal in the end and an end portal in the nether; leaving an end that
+way respawns the player at the end's own spawn. A portal in a world outside
+every match that the server or another plugin points into a match's world
+leads nowhere as well. Mobs follow the same rule. On Purpur the agent builds
 vanilla's 5 by 5 obsidian platform where a player arrives in a match's end,
 because Paper builds it only in the server's own end; whatever the game put at
 x 98 to 102, y 48 to 51, z −2 to 2 in that end is overwritten on each arrival.
-Canvas builds the platform itself. End gateways stay in their world. Worlds
-that belong to no match keep vanilla portals.
+Canvas builds the platform itself. End gateways stay in their world. Other
+portals in worlds that belong to no match stay vanilla.
 
 ### Worlds from a datapack
 
@@ -719,8 +723,8 @@ On a server whose group lists no games none of these is registered.
 | `PlayerDeathEvent` | `HIGHEST`, ignoring cancelled | takes the death message and sends it to the match; keeps it on the death screen |
 | `PlayerDeathEvent` | `MONITOR`, ignoring cancelled | reads only: the world the player died in |
 | `PlayerAdvancementDoneEvent` | `HIGHEST` | takes the message and sends it to the match |
-| `PlayerRespawnEvent` (Paper, Purpur), `PlayerRespawnAsyncEvent` (Canvas) | `HIGHEST` | changes only a location that would leave the match, and an end exit |
-| `EntityPortalReadyEvent` (nether), `PlayerPortalEvent` and `EntityPortalEvent` (end), on Paper and Purpur | `HIGHEST`, ignoring cancelled | sends the traversal to the sibling world or cancels it |
+| `PlayerRespawnEvent` (Paper, Purpur), `PlayerRespawnAsyncEvent` (Canvas) | `HIGHEST` | changes only a location that would leave the match after a death, or the set on leaving an end |
+| `EntityPortalReadyEvent`, `PlayerPortalEvent`, `EntityPortalEvent` (Paper, Purpur) | `HIGHEST`, ignoring cancelled | sends the traversal to the sibling world or cancels it |
 | `EntityPortalAsyncEvent` (Canvas) | `HIGHEST`, ignoring cancelled | the same |
 
 Visibility changes fire `PlayerHideEntityEvent` and `PlayerShowEntityEvent`
