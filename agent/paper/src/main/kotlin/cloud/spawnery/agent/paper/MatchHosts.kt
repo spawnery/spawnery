@@ -77,7 +77,7 @@ class MatchHosts(
 
     fun isLive(matchId: String): Boolean = synchronized(lock) { matchId in live }
 
-    /** Live, or ended and not yet torn down: `matchGone` has not been told. */
+    /** Live, or ended and its teardown not begun; false before `matchGone` is told. */
     fun holds(matchId: String): Boolean = synchronized(lock) { matchId in live || matchId in ending }
 
     /** The match of a present seat; that of an ended match too, until its teardown after `onEnd`. */

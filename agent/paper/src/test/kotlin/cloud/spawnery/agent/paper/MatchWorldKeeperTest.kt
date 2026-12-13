@@ -276,15 +276,19 @@ class MatchWorldKeeperTest {
     }
 
     @Test
-    fun `only a teleport from another world into an ended match's world is refused`() {
+    fun `only a teleport from outside an ended match into its worlds is refused`() {
         val arena = ops.create("${SKYDUEL_1}_arena")
         val nether = ops.create("${SKYDUEL_1}_arena_nether")
+        val end = ops.create("${SKYDUEL_1}_podium_the_end")
+        val tower = ops.create("${TOWER_1}_arena")
         assertFalse(keeper.refusesTeleport("lobby", arena))
 
         live -= SKYDUEL_1
         assertFalse(keeper.refusesTeleport(arena, arena), "within the world, as onEnd may move its players")
+        assertFalse(keeper.refusesTeleport(nether, end), "between worlds of the same match")
         assertTrue(keeper.refusesTeleport("lobby", arena))
-        assertTrue(keeper.refusesTeleport(nether, arena))
+        assertTrue(keeper.refusesTeleport(tower, arena))
+        assertTrue(keeper.refusesTeleport("${SKYDUEL_2}_arena", arena))
         assertTrue(keeper.refusesTeleport("", arena))
         assertFalse(keeper.refusesTeleport(arena, "lobby"))
 
@@ -509,8 +513,27 @@ class MatchWorldKeeperTest {
             Path.of("dimensions/dimensions"),
             MatchWorldKeeper.dimensionsOf(Path.of("dimensions/dimensions/minecraft/overworld")),
         )
+        assertEquals(
+            Path.of("world/dimensions"),
+            MatchWorldKeeper.dimensionsOf(Path.of("world/dimensions/minecraft/dimensions")),
+        )
         assertEquals(null, MatchWorldKeeper.dimensionsOf(Path.of("world")))
         assertEquals(null, MatchWorldKeeper.dimensionsOf(Path.of("/data/world/minecraft/overworld")))
+        assertEquals(null, MatchWorldKeeper.dimensionsOf(Path.of("/srv/dimensions/world/minecraft/overworld")), "too far up")
+        assertEquals(null, MatchWorldKeeper.dimensionsOf(Path.of("/srv/dimensions/world/overworld/x/y")), "too far up")
+        assertEquals(null, MatchWorldKeeper.dimensionsOf(Path.of("/srv/world/dimensions")), "the world's own folder")
+        assertEquals(null, MatchWorldKeeper.dimensionsOf(Path.of("/srv/dimensions/overworld")), "one level short")
+    }
+
+    @Test
+    fun `a dimensions directory further up is not swept`(@TempDir root: Path) {
+        val main = Files.createDirectories(root.resolve("dimensions/world/minecraft/overworld"))
+        val elsewhere = Files.createDirectories(root.resolve("dimensions/other/${SKYDUEL_1}_arena"))
+
+        deletingKeeper().sweepFoldersOf(main)
+
+        assertTrue(Files.isDirectory(elsewhere))
+        assertEquals(1, warnings.size)
     }
 
     @Test

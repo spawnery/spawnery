@@ -89,7 +89,10 @@ class MatchWorldKeeper(
         return !isLive(match)
     }
 
-    fun refusesTeleport(from: String, to: String): Boolean = from != to && refusesTeleportInto(to)
+    fun refusesTeleport(from: String, to: String): Boolean {
+        val match = MatchWorlds.matchOf(to) ?: return false
+        return MatchWorlds.matchOf(from) != match && refusesTeleportInto(to)
+    }
 
     fun retire(match: String) {
         val closed = synchronized(lock) {
@@ -158,7 +161,7 @@ class MatchWorldKeeper(
     fun sweepFoldersOf(mainWorld: Path) {
         val dimensions = dimensionsOf(mainWorld)
         if (dimensions == null) {
-            warn("spawnery found no directory named dimensions above the main world's folder $mainWorld; folders of ended matches are not deleted at startup", null)
+            warn("spawnery expected the main world's folder at <level-name>/dimensions/<namespace>/<name>, found $mainWorld; folders of ended matches are not deleted at startup", null)
             return
         }
         sweepFolders(dimensions)
@@ -269,10 +272,11 @@ class MatchWorldKeeper(
         /**
          * The main world's folder is `<level-name>/dimensions/minecraft/overworld`, and every
          * world's lies under the same `dimensions` (read in Purpur 2661 and Canvas 991:
-         * `DimensionType.getStorageFolder`).
+         * `DimensionType.getStorageFolder`). Null for any other shape, since what this returns
+         * is swept at every start.
          */
         fun dimensionsOf(mainWorld: Path): Path? =
-            generateSequence(mainWorld.parent) { it.parent }.firstOrNull { it.fileName?.toString() == "dimensions" }
+            mainWorld.parent?.parent?.takeIf { it.fileName?.toString() == "dimensions" }
     }
 }
 
