@@ -38,6 +38,20 @@ class MatchHostsTest {
     private var doorOpen = true
     private val warnings = mutableListOf<Pair<String, Throwable>>()
     private val heard = mutableListOf<String>()
+    private val told = mutableListOf<String>()
+    private var whenTold: () -> Unit = {}
+
+    private val seatChanges = object : SeatChanges {
+        override fun seatsChanged(players: Collection<UUID>) {
+            told += "seats ${players.map(NAMES::getValue)}"
+            whenTold()
+        }
+
+        override fun matchGone(match: String, players: List<UUID>) {
+            told += "gone $match ${players.map(NAMES::getValue)}"
+            whenTold()
+        }
+    }
 
     private val hosts = MatchHosts(
         games = setOf("skyduel", "tower"),
@@ -53,6 +67,7 @@ class MatchHostsTest {
         warn = { message, error -> warnings += message to error },
         acceptsJoins = { doorOpen },
         worldsOf = { id -> loadedWorlds[id].orEmpty() },
+        seatChanges = seatChanges,
     )
 
     private val loadedWorlds = mutableMapOf<String, List<String>>()
@@ -1074,6 +1089,246 @@ class MatchHostsTest {
         assertSame(tower, hosts.matchOf(ALICE), "a player still on the server waited for an arrival")
         runPlayers()
         assertEquals(listOf("tower-1 join alice"), heard)
+    }
+
+    @Test
+    fun `a host sees its players in onEnd and they lose their seats after it`() {
+        val seen = mutableListOf<Any?>()
+        val match = openMatch(
+            RecordingHost(
+                whenEnded = { ended ->
+                    seen.add(ended.players())
+                    seen.add(hosts.seatOf(ALICE))
+                    seen.add(hosts.presentIn(SKYDUEL_1))
+                    seen.add(hosts.matchOf(ALICE))
+                },
+            ),
+        )
+        hosts.seat(seat(ALICE, id = 21))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        hosts.seat(seat(BOB, id = 22))
+        hosts.arrived(BOB)
+        hosts.joined(BOB)
+
+        match.end()
+        assertEquals(listOf(ALICE, BOB), match.players(), "the players left before onEnd")
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+        runGlobal()
+
+        assertEquals(listOf(listOf(ALICE, BOB), SKYDUEL_1, listOf(ALICE, BOB), null), seen)
+        assertEquals(emptyList<UUID>(), match.players())
+        assertEquals(emptyList<UUID>(), match.info().players())
+        assertNull(hosts.seatOf(ALICE))
+        assertEquals(emptyList<UUID>(), hosts.presentIn(SKYDUEL_1))
+        assertEquals(listOf("skyduel-1 join alice", "skyduel-1 join bob"), heard, "a match that ended told its host who left it")
+    }
+
+    @Test
+    fun `matchGone follows onEnd once, with the players who were present`() {
+        val host = RecordingHost(whenEnded = { told += "onEnd ${it.players().map(NAMES::getValue)}" })
+        val match = openMatch(host)
+        hosts.seat(seat(ALICE, id = 21))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        hosts.seat(seat(BOB, id = 22))
+        hosts.seat(seat(CAROL, id = 23))
+        hosts.arrived(CAROL)
+        hosts.joined(CAROL)
+        hosts.leaving(CAROL)
+        told.clear()
+
+        match.end()
+        match.end()
+        hosts.end(end(SKYDUEL_1))
+        assertEquals(emptyList<String>(), told, "told of the seats before onEnd")
+        runGlobal()
+
+        assertEquals(listOf("onEnd [alice]", "seats [alice]", "gone $SKYDUEL_1 [alice]"), told)
+        assertEquals(1, host.ended.size)
+    }
+
+    @Test
+    fun `a match ended before onStart is torn down without onEnd`() {
+        val host = RecordingHost()
+        hosts.host("skyduel", host)
+
+        hosts.start(order())
+        hosts.end(end(SKYDUEL_1, id = 0))
+        runGlobal()
+        hosts.start(order(id = 13, matchId = SKYDUEL_2, number = 2))
+        hosts.end(end(SKYDUEL_2))
+        while (global.isNotEmpty()) global.removeLast().run()
+
+        assertEquals(listOf("gone $SKYDUEL_1 []", "gone $SKYDUEL_2 []"), told)
+        assertTrue(host.started.isEmpty())
+        assertTrue(host.ended.isEmpty())
+    }
+
+    @Test
+    fun `a match whose onStart throws is torn down after its onEnd`() {
+        val failure = IllegalStateException("the arena did not load")
+        hosts.host(
+            "skyduel",
+            RecordingHost(
+                whenStarted = {
+                    it.open()
+                    hosts.seat(seat(ALICE))
+                    hosts.arrived(ALICE)
+                    throw failure
+                },
+                whenEnded = { told += "onEnd ${it.players().map(NAMES::getValue)}" },
+            ),
+        )
+
+        assertTrue(hosts.start(order()).ok)
+        runGlobal()
+
+        assertEquals(listOf("seats [alice]", "onEnd [alice]", "seats [alice]", "gone $SKYDUEL_1 [alice]"), told)
+        assertEquals(failure, warnings.single().second)
+
+        told.clear()
+        val inline = MatchHosts(
+            setOf("skyduel"), "arena-3", { now }, { freeHeap }, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> },
+            seatChanges = seatChanges,
+        )
+        inline.host("skyduel", RecordingHost(whenStarted = { throw failure }, whenEnded = { told += "onEnd" }))
+        assertTrue(inline.start(order()).ok)
+        assertEquals(listOf("onEnd", "gone $SKYDUEL_1 []"), told)
+    }
+
+    @Test
+    fun `a pending seat in an ended match admits no login`() {
+        val match = openMatch()
+        hosts.seat(seat(ALICE, id = 21))
+        hosts.seat(seat(BOB, id = 22))
+        hosts.arrived(BOB)
+        hosts.joined(BOB)
+        hosts.leaving(BOB)
+        hosts.seat(seat(CAROL, id = 23))
+        hosts.arrived(CAROL)
+        hosts.joined(CAROL)
+        told.clear()
+
+        match.end()
+
+        assertFalse(hosts.admits(ALICE))
+        assertFalse(hosts.holdsSeat(ALICE))
+        assertFalse(hosts.admits(BOB))
+        assertFalse(hosts.holdsSeat(BOB))
+        assertFalse(hosts.holdsSeat(CAROL), "a reconnect to a match that has ended holds a seat")
+        assertNull(hosts.arrived(ALICE))
+        hosts.joined(ALICE)
+        assertEquals(listOf(CAROL), match.players())
+        assertEquals(emptyList<String>(), told)
+        assertEquals(listOf("skyduel-1 join bob", "skyduel-1 leave bob", "skyduel-1 join carol"), heard)
+    }
+
+    @Test
+    fun `an ended match takes no new seat and leaves the report before onEnd`() {
+        val match = openMatch()
+        hosts.seat(seat(ALICE, id = 21))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        hosts.seat(seat(BOB, id = 22))
+        val before = changes
+
+        match.end()
+
+        assertEquals(before + 1, changes)
+        assertTrue(hosts.report().matchesList.isEmpty())
+        assertEquals(MatchInfo.State.ENDED, match.info().state())
+        assertEquals(listOf(ALICE, BOB), match.info().players())
+        assertEquals(listOf(ALICE), match.players())
+        assertEquals(SeatOutcome.Refusal.UNKNOWN_MATCH, hosts.seat(seat(CAROL, id = 23)).refusal)
+        assertEquals(SeatOutcome.Refusal.UNKNOWN_MATCH, hosts.seat(seat(ALICE, id = 24)).refusal)
+        hosts.release(release(BOB))
+        hosts.release(release(ALICE))
+        assertEquals(before + 1, changes, "a release in a match that has ended changed the report")
+
+        runGlobal()
+
+        assertEquals(emptyList<UUID>(), match.info().players())
+        assertEquals(before + 1, changes, "the teardown changed the report")
+    }
+
+    @Test
+    fun `seating a present player elsewhere tells seatsChanged`() {
+        openMatch()
+        val tower = openMatch(game = "tower", matchId = TOWER_1)
+        hosts.seat(seat(ALICE, id = 21))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        hosts.seat(seat(BOB, id = 22))
+        told.clear()
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 23))
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 24))
+        hosts.seat(seat(BOB, matchId = TOWER_1, id = 25))
+        runPlayers()
+        assertEquals(listOf("seats [alice]"), told)
+
+        tower.end()
+        heard.clear()
+        told.clear()
+        assertTrue(hosts.seat(seat(ALICE, id = 26)).ok)
+        runPlayers()
+        runGlobal()
+
+        assertEquals(listOf("skyduel-1 join alice"), heard, "the host of a match that has ended heard onLeave")
+        assertEquals(listOf("seats [alice]", "gone $TOWER_1 []"), told)
+    }
+
+    @Test
+    fun `arrival and quit tell seatsChanged`() {
+        val match = openMatch()
+        hosts.seat(seat(ALICE))
+        assertEquals(emptyList<String>(), told, "a seat nobody took up was told")
+
+        hosts.arrived(ALICE)
+        assertEquals(listOf("seats [alice]"), told)
+        hosts.joined(ALICE)
+        hosts.leaving(ALICE)
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        assertNull(hosts.arrived(BOB))
+        hosts.leaving(BOB)
+        assertEquals(List(3) { "seats [alice]" }, told)
+
+        match.end()
+        hosts.leaving(ALICE)
+        assertEquals(emptyList<UUID>(), match.players())
+        assertFalse(hosts.admits(ALICE))
+        runGlobal()
+
+        assertEquals(List(4) { "seats [alice]" } + "gone $SKYDUEL_1 []", told)
+        assertEquals(listOf("skyduel-1 join alice", "skyduel-1 leave alice", "skyduel-1 join alice"), heard)
+    }
+
+    @Test
+    fun `no SeatChanges call happens under the lock`() {
+        whenTold = { fromAnotherThread { hosts.report() } }
+        val skyduel = openMatch()
+        openMatch(game = "tower", matchId = TOWER_1)
+
+        hosts.seat(seat(ALICE, id = 21))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        hosts.leaving(ALICE)
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        skyduel.end()
+        runGlobal()
+        hosts.end(end(TOWER_1))
+        runGlobal()
+
+        assertEquals(
+            List(4) { "seats [alice]" } + listOf("gone $SKYDUEL_1 []", "seats [alice]", "gone $TOWER_1 [alice]"),
+            told,
+        )
+        assertTrue(warnings.isEmpty(), "warnings: $warnings")
     }
 
     @Test
