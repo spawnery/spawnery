@@ -683,6 +683,15 @@ x 98 to 102, y 48 to 51, z −2 to 2 in that end is overwritten on each arrival.
 Canvas builds the platform itself. End gateways stay in their world. Other
 portals in worlds that belong to no match stay vanilla.
 
+Three things follow from the rule. A match's end needs a spawn that stands on
+something, since a player leaving it whose base world is gone respawns there.
+A world named `worldName("nether")` or `worldName("the_end")` is read as a
+sibling of a base with no name, so its portals lead nowhere. And with
+`allow-nether` or `allow-end` off the server asks nothing at a portal, so a
+match's portals of that kind do nothing. Not measured: a cancelled end portal
+for a mob, where a mob leaving a match's end lands on Canvas, and portals
+taken in a vehicle.
+
 ### Worlds from a datapack
 
 A world created at runtime takes its terrain from the world preset its
