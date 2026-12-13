@@ -57,6 +57,19 @@ class SwitchReplayTest {
     }
 
     @Test
+    fun `heardBy leaves out the agent and skipped plugins and names each plugin once, sorted`() {
+        assertEquals(
+            listOf("Chat", "skyduel", "tower"),
+            SwitchReplay.heardBy(
+                "spawnery-agent",
+                setOf("LuckPerms"),
+                listOf("tower", "spawnery-agent", "LuckPerms", "skyduel", "tower", "Chat", "skyduel"),
+            ),
+        )
+        assertEquals(emptyList<String>(), SwitchReplay.heardBy("spawnery-agent", setOf("LuckPerms"), listOf("spawnery-agent", "LuckPerms")))
+    }
+
+    @Test
     fun `skipFrom splits, trims and drops empties`() {
         assertEquals(setOf("LuckPerms", "ViaVersion"), SwitchReplay.skipFrom(" LuckPerms, ,ViaVersion "))
         assertEquals(emptySet<String>(), SwitchReplay.skipFrom(null))

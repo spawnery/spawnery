@@ -84,4 +84,26 @@ class BukkitSwitching(
     private fun warn(message: String, error: Throwable) {
         plugin.logger.log(Level.WARNING, "spawnery: $message", error)
     }
+
+    companion object {
+        // Both constructors are @ApiStatus.Internal in paper-api and may change with a server bump.
+        fun missingEvents(): List<String> = buildList {
+            if (!has { PlayerQuitEvent::class.java.getConstructor(Player::class.java, Component::class.java, PlayerQuitEvent.QuitReason::class.java) }) {
+                add("PlayerQuitEvent(Player, Component, QuitReason)")
+            }
+            if (!has { PlayerJoinEvent::class.java.getConstructor(Player::class.java, Component::class.java) }) {
+                add("PlayerJoinEvent(Player, Component)")
+            }
+        }
+
+        private fun has(lookup: () -> Unit): Boolean =
+            try {
+                lookup()
+                true
+            } catch (e: NoSuchMethodException) {
+                false
+            } catch (e: LinkageError) {
+                false
+            }
+    }
 }

@@ -32,6 +32,8 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.server.ServerLoadEvent
 import org.bukkit.plugin.java.JavaPlugin
 import java.nio.file.Files
@@ -415,6 +417,11 @@ class AgentPlugin : JavaPlugin(), Listener {
         server.pluginManager.registerEvents(sight, this)
         val replay = SwitchReplay(name, switchSkip) { message, error -> logger.log(Level.WARNING, message, error) }
         bukkitSwitching = BukkitSwitching(this, holding, replay, sight, ::onRegionOf)
+        val missing = BukkitSwitching.missingEvents()
+        if (missing.isNotEmpty()) {
+            val events = if (missing.size == 1) "that event" else "these events"
+            logger.warning("spawnery: this server has no constructor ${missing.joinToString(" and ")}; a match switch will not replay $events")
+        }
         if (switchSkip.isNotEmpty()) {
             logger.info("spawnery: a match switch replays quit and join to every plugin but this agent and ${switchSkip.sorted().joinToString(", ")}")
         }
@@ -495,8 +502,21 @@ class AgentPlugin : JavaPlugin(), Listener {
         if (unknown.isNotEmpty()) {
             logger.warning(
                 "spawnery: switchSkipPlugins names ${unknown.joinToString(", ")}, which no loaded plugin is called; " +
-                    "names are compared exactly as plugin.yml declares them",
+                    "names are compared exactly, with a space in a plugin.yml name read as _",
             )
+        }
+        if (matchHosts.listsGames) {
+            val listening = listOf(PlayerQuitEvent.getHandlerList(), PlayerJoinEvent.getHandlerList())
+                .flatMap { it.registeredListeners.asList() }
+                .filter { it.plugin.isEnabled }
+                .map { it.plugin.name }
+            val heard = SwitchReplay.heardBy(name, switchSkip, listening)
+            if (heard.isNotEmpty()) {
+                logger.info(
+                    "spawnery: ${heard.joinToString(", ")} listen to quits or joins and hear them replayed at a match switch; " +
+                        "spec.matches.switchSkipPlugins leaves a plugin out",
+                )
+            }
         }
     }
 
