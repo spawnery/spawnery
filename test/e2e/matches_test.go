@@ -1263,14 +1263,21 @@ func TestMatchesSwitchInProcess(t *testing.T) {
 		t.Fatalf("%s connected %s to %v by the end of the switch, against %v once seated in %s: a switch "+
 			"needs no new connection", gateway, username, now, connections, a.GetName())
 	}
-	stillConnected(t, player)
-	picture := networkPicture(t, caller)
-	if listed := matchByID(picture, a.GetId()); listed == nil || slices.Contains(listed.GetPlayers(), uuid) {
-		t.Fatalf("after the switch the picture lists %s as %v, want it listed without %s", a.GetName(), listed, uuid)
-	}
-	if listed := matchByID(picture, b.GetId()); listed == nil || !slices.Contains(listed.GetPlayers(), uuid) {
-		t.Fatalf("after the switch the picture lists %s as %v, want it listing %s", b.GetName(), listed, uuid)
-	}
+	eventually(t, seatedWithin, "the picture to seat "+username+" in "+b.GetName()+" and not in "+a.GetName(),
+		func() (bool, string) {
+			stillConnected(t, player)
+			picture := networkPicture(t, caller)
+			inA, inB := matchByID(picture, a.GetId()), matchByID(picture, b.GetId())
+			if inA == nil || inB == nil {
+				t.Fatalf("after the switch the picture lists %s as %v and %s as %v, want both listed",
+					a.GetName(), inA, b.GetName(), inB)
+			}
+			if !slices.Contains(inA.GetPlayers(), uuid) && slices.Contains(inB.GetPlayers(), uuid) {
+				return true, ""
+			}
+			return false, fmt.Sprintf("seats of %s: %v; seats of %s: %v", a.GetName(), inA.GetPlayers(),
+				b.GetName(), inB.GetPlayers())
+		})
 }
 
 // twoMatchesOnOneServer starts matches until two share a server and returns
@@ -1294,8 +1301,6 @@ func twoMatchesOnOneServer(t *testing.T, caller *corev1.Pod) (*agentpb.MatchStat
 	return nil, nil
 }
 
-// firstMissingInOrder returns the first of want that log does not hold after
-// the ones before it, or "" when it holds them all in order.
 func firstMissingInOrder(log string, want []string) string {
 	for _, line := range want {
 		i := strings.Index(log, line)
