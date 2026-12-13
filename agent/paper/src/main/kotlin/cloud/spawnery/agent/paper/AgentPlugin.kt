@@ -80,8 +80,13 @@ class AgentPlugin : JavaPlugin(), Listener {
     @Volatile
     private var holding: HoldingWorld? = null
 
+    @Volatile
+    private var sight: VisibilityListener? = null
+
     private val seatChanges = object : SeatChanges {
-        override fun seatsChanged(players: Collection<UUID>) = Unit
+        override fun seatsChanged(players: Collection<UUID>) {
+            sight?.seatsChanged(players)
+        }
 
         override fun matchGone(match: String, players: List<UUID>) {
             val holding = holding ?: return
@@ -373,6 +378,9 @@ class AgentPlugin : JavaPlugin(), Listener {
         val holding = HoldingWorld(main.name, main.spawnLocation.add(0.5, 0.0, 0.5))
         this.holding = holding
         server.globalRegionScheduler.execute(this) { main.setGameRule(GameRules.RESPAWN_RADIUS, 0) }
+        val sight = VisibilityListener(this, holding, matchHosts::seatOf)
+        this.sight = sight
+        server.pluginManager.registerEvents(sight, this)
         server.pluginManager.registerEvents(
             HoldingWorldListener(
                 this,
@@ -381,10 +389,12 @@ class AgentPlugin : JavaPlugin(), Listener {
                 seated = { matchHosts.seatOf(it) != null },
                 somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror.closedDoors(), mirror::hostsMatches) },
                 log = logger::info,
+                eachSecond = sight::check,
             ),
             this,
         )
         logger.info("spawnery: ${main.name} is the holding world; a player without a seat is kicked for the proxy to move on")
+        logger.info("spawnery: players see only those seated in their own match")
     }
 
     // No match is live before the session starts, so every folder with a match prefix is a leftover.

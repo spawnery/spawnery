@@ -28,7 +28,8 @@ import java.util.UUID
  * rules and the login's spawn are set at LOWEST, so a later listener may
  * deliberately uncancel or move the player elsewhere.
  *
- * Every player is checked once a second on their own region for [WayOut].
+ * Every player is checked once a second on their own region for [WayOut],
+ * and handed to [eachSecond] there.
  */
 class HoldingWorldListener(
     private val plugin: Plugin,
@@ -37,6 +38,7 @@ class HoldingWorldListener(
     private val seated: (UUID) -> Boolean,
     private val somewhereToGo: () -> Boolean,
     private val log: (String) -> Unit,
+    private val eachSecond: (Player) -> Unit,
 ) : Listener {
     private fun holds(world: World) = holding.protects(world.name)
 
@@ -114,7 +116,10 @@ class HoldingWorldListener(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onJoined(event: PlayerJoinEvent) {
         val player = event.player
-        player.scheduler.runAtFixedRate(plugin, { task -> if (sendOn(player)) task.cancel() }, null, 20L, 20L)
+        player.scheduler.runAtFixedRate(plugin, { task ->
+            eachSecond(player)
+            if (sendOn(player)) task.cancel()
+        }, null, 20L, 20L)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
