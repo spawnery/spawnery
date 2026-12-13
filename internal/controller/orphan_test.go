@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -170,11 +171,13 @@ func TestAGonePodsMatchesAreForgotten(t *testing.T) {
 	}
 	for uid, id := range map[string]string{"pod-uid-that-never-existed": "gone", string(pod.UID): "kept"} {
 		f.agents.Connect(uid, agent.RoleServer)
-		o.Matches.Report(f.ns, uid, "duels-"+id, match.Report{
+		o.Matches.Report(f.ns, uid, "duels-"+id, f.group.Name, match.Report{
 			Games:   []string{"skyduel"},
 			Matches: []match.Match{{ID: id, Game: "skyduel", Number: 1, State: match.Open}},
 		})
 	}
+	var ends endsSeen
+	o.Matches.Observe(&ends)
 
 	if err := o.Sweep(f.ctx); err != nil {
 		t.Fatalf("Sweep: %v", err)
@@ -186,6 +189,17 @@ func TestAGonePodsMatchesAreForgotten(t *testing.T) {
 	if got := o.Matches.Matches(f.ns); len(got) != 1 || got[0].ID != "kept" {
 		t.Errorf("matches = %+v, want only the live pod's", got)
 	}
+	if want := (endsSeen{"gone: server lost"}); !slices.Equal(ends, want) {
+		t.Errorf("ends = %q, want %q", ends, want)
+	}
+}
+
+type endsSeen []string
+
+func (e *endsSeen) MatchStarted(match.Match) {}
+
+func (e *endsSeen) MatchEnded(m match.Match, reason match.EndReason) {
+	*e = append(*e, m.ID+": "+string(reason))
 }
 
 // A Server exists before its pod and writes status.PodName only after it, so

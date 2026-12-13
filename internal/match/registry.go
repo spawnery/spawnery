@@ -44,11 +44,29 @@ const (
 	Running  State = "running"
 )
 
+// EndReason says why a match left the registry.
+type EndReason string
+
+const (
+	EndFinished   EndReason = "finished"
+	EndRequested  EndReason = "ended by request"
+	EndServerLost EndReason = "server lost"
+	EndRetired    EndReason = "retired"
+)
+
+// Observer hears of every match the registry confirms or loses. Calls come
+// outside the registry's lock, in the order the changes were made.
+type Observer interface {
+	MatchStarted(m Match)
+	MatchEnded(m Match, reason EndReason)
+}
+
 // Match is one game round on one server.
 type Match struct {
 	ID, Game                  string
 	Number                    int32
 	Namespace, Server, PodUID string
+	Group                     string
 	State                     State
 	Attributes                map[string]string
 	MaxPlayers                int32
@@ -80,6 +98,13 @@ type record struct {
 	// pending marks an ordered match the server may not know of yet, so a
 	// report without it does not mean it ended.
 	pending bool
+	ending  EndReason
+}
+
+type event struct {
+	match  Match
+	ended  bool
+	reason EndReason
 }
 
 // Registry is the matches of all servers. It is safe for concurrent use, and
@@ -95,6 +120,12 @@ type Registry struct {
 	refusals map[string]int
 	// idleSince has an entry for a pod that has reported and holds no match.
 	idleSince map[string]time.Time
+
+	observer Observer
+	events   []event
+	// delivering is set while one caller hands the queued events to the
+	// observer; the others leave theirs in the queue for it.
+	delivering bool
 }
 
 // HeapRefusalLimit is how many refusals for heap in a row make a server
@@ -109,6 +140,67 @@ func New(clock func() time.Time) *Registry {
 		revoked:   make(map[string]time.Time),
 		refusals:  make(map[string]int),
 		idleSince: make(map[string]time.Time),
+	}
+}
+
+// Observe makes o the one observer; nil removes it.
+func (r *Registry) Observe(o Observer) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.observer = o
+	if o == nil {
+		r.events = nil
+	}
+}
+
+func (r *Registry) started(m Match) {
+	if r.observer != nil {
+		r.events = append(r.events, event{match: m.clone()})
+	}
+}
+
+func (r *Registry) ended(m Match, reason EndReason) {
+	if r.observer != nil {
+		r.events = append(r.events, event{match: m.clone(), ended: true, reason: reason})
+	}
+}
+
+// unlock releases r.mu and then hands the queued events to the observer, unless
+// another caller is already doing that.
+func (r *Registry) unlock() {
+	if r.delivering || len(r.events) == 0 {
+		r.mu.Unlock()
+		return
+	}
+	r.delivering = true
+	defer func() {
+		r.delivering = false
+		r.mu.Unlock()
+	}()
+	for len(r.events) > 0 {
+		batch, o := r.events, r.observer
+		r.events = nil
+		r.outsideLock(func() { deliver(o, batch) })
+	}
+}
+
+func (r *Registry) outsideLock(f func()) {
+	r.mu.Unlock()
+	defer r.mu.Lock()
+	f()
+}
+
+func deliver(o Observer, events []event) {
+	if o == nil {
+		return
+	}
+	for _, e := range events {
+		if e.ended {
+			o.MatchEnded(e.match, e.reason)
+		} else {
+			o.MatchStarted(e.match)
+		}
 	}
 }
 
@@ -175,7 +267,7 @@ var (
 // the server does not take it. Limits are checked under the same lock, so two
 // reservations cannot both take the last place; ErrGameFull is checked first.
 func (r *Registry) Reserve(
-	namespace, podUID, server, game string,
+	namespace, podUID, server, group, game string,
 	attributes map[string]string,
 	maxPlayers int32,
 	limits Limits,
@@ -196,6 +288,7 @@ func (r *Registry) Reserve(
 		Namespace:  namespace,
 		Server:     server,
 		PodUID:     podUID,
+		Group:      group,
 		State:      Starting,
 		Attributes: maps.Clone(attributes),
 		MaxPlayers: maxPlayers,
@@ -206,22 +299,39 @@ func (r *Registry) Reserve(
 }
 
 // Confirm records that the server took the match: from now on a report without
-// it removes it.
+// it removes it. The observer hears that it started.
 func (r *Registry) Confirm(id string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 
 	if rec, ok := r.matches[id]; ok {
+		if rec.pending {
+			r.started(rec.Match)
+		}
 		rec.pending = false
 		r.matches[id] = rec
 		delete(r.refusals, rec.PodUID)
 	}
 }
 
-// Release removes a match. A later report carrying it brings it back.
-func (r *Registry) Release(id string) {
+// Ending marks a match whose end is about to be ordered, so whichever way it
+// leaves the registry ends it for that reason. A second mark does not replace
+// the first.
+func (r *Registry) Ending(id string, reason EndReason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	if rec, ok := r.matches[id]; ok && rec.ending == "" {
+		rec.ending = reason
+		r.matches[id] = rec
+	}
+}
+
+// Release removes a match. A later report carrying it brings it back. A
+// confirmed match ends for its mark, or as ended by request.
+func (r *Registry) Release(id string) {
+	r.mu.Lock()
+	defer r.unlock()
 
 	r.remove(id)
 }
@@ -233,36 +343,46 @@ func (r *Registry) remove(id string) {
 	}
 	delete(r.matches, id)
 	r.settleIdle(rec.PodUID)
+	if !rec.pending {
+		r.ended(rec.Match, cmp.Or(rec.ending, EndRequested))
+	}
 }
 
-// Revoke removes a match and refuses its id for RevokedFor, for an order that
-// was given up on but may still have reached its server.
+// Revoke removes a match as Release does and refuses its id for RevokedFor, for
+// an order that was given up on but may still have reached its server.
 func (r *Registry) Revoke(id string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 
 	r.expireRevoked()
 	r.remove(id)
 	r.revoked[id] = r.now()
 }
 
-// Report replaces what a pod hosts and runs. Namespace, server and pod UID of
-// every match are taken from the arguments, never from the report; the rest is
-// stored as it comes, so validate it first. An id another pod holds is dropped
-// and returned in heldElsewhere with that pod's server name. The reported ids
-// that are revoked are returned in toEnd and not stored. changed says that the
-// pod's matches or hosted games are not what they were.
+// Report replaces what a pod hosts and runs. Namespace, server, pod UID and
+// group of every match are taken from the arguments, never from the report; the
+// rest is stored as it comes, so validate it first. An id another pod holds is
+// dropped and returned in heldElsewhere with that pod's server name. The
+// reported ids that are revoked are returned in toEnd and not stored. changed
+// says that the pod's matches or hosted games are not what they were. A
+// confirmed match the report lacks ends for its mark, or as finished; a match
+// reported without having been ordered here starts no event.
 func (r *Registry) Report(
-	namespace, podUID, server string, rep Report,
+	namespace, podUID, server, group string, rep Report,
 ) (toEnd []string, heldElsewhere map[string]string, changed bool) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 
 	r.expireRevoked()
 	matchesBefore, gamesBefore := r.podMatches(podUID), r.games[podUID]
 	r.games[podUID] = slices.Clone(rep.Games)
-	maps.DeleteFunc(r.matches, func(_ string, rec record) bool {
-		return rec.PodUID == podUID && !rec.pending
+	confirmed := make(map[string]record)
+	maps.DeleteFunc(r.matches, func(id string, rec record) bool {
+		if rec.PodUID == podUID && !rec.pending {
+			confirmed[id] = rec
+			return true
+		}
+		return false
 	})
 
 	for _, m := range rep.Matches {
@@ -278,8 +398,15 @@ func (r *Registry) Report(
 			heldElsewhere[m.ID] = held.Server
 			continue
 		}
-		m.Namespace, m.Server, m.PodUID = namespace, server, podUID
-		r.matches[m.ID] = record{Match: m.clone(), pending: held.pending}
+		m.Namespace, m.Server, m.PodUID, m.Group = namespace, server, podUID, group
+		if before, ok := confirmed[m.ID]; ok {
+			held = before
+			delete(confirmed, m.ID)
+		}
+		r.matches[m.ID] = record{Match: m.clone(), pending: held.pending, ending: held.ending}
+	}
+	for _, rec := range sortedByName(confirmed) {
+		r.ended(rec.Match, cmp.Or(rec.ending, EndFinished))
 	}
 	r.settleIdle(podUID)
 	changed = !maps.EqualFunc(matchesBefore, r.podMatches(podUID), Match.equals) ||
@@ -299,7 +426,7 @@ func (r *Registry) podMatches(podUID string) map[string]Match {
 
 func (m Match) equals(o Match) bool {
 	return m.ID == o.ID && m.Game == o.Game && m.Number == o.Number &&
-		m.Namespace == o.Namespace && m.Server == o.Server && m.PodUID == o.PodUID &&
+		m.Namespace == o.Namespace && m.Server == o.Server && m.PodUID == o.PodUID && m.Group == o.Group &&
 		m.State == o.State && m.MaxPlayers == o.MaxPlayers && maps.Equal(m.Attributes, o.Attributes) &&
 		slices.Equal(sortedSet(m.Players), sortedSet(o.Players))
 }
@@ -308,15 +435,34 @@ func sortedSet(values []string) []string {
 	return slices.Compact(slices.Sorted(slices.Values(values)))
 }
 
-// Forget drops everything about a pod that is gone.
+// Forget drops everything about a pod that is gone. Its confirmed matches end
+// as server lost, whatever their mark.
 func (r *Registry) Forget(podUID string) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	defer r.unlock()
 
 	delete(r.games, podUID)
 	delete(r.refusals, podUID)
 	delete(r.idleSince, podUID)
-	maps.DeleteFunc(r.matches, func(_ string, rec record) bool { return rec.PodUID == podUID })
+	lost := make(map[string]record)
+	maps.DeleteFunc(r.matches, func(id string, rec record) bool {
+		if rec.PodUID != podUID {
+			return false
+		}
+		if !rec.pending {
+			lost[id] = rec
+		}
+		return true
+	})
+	for _, rec := range sortedByName(lost) {
+		r.ended(rec.Match, EndServerLost)
+	}
+}
+
+func sortedByName(records map[string]record) []record {
+	return slices.SortedFunc(maps.Values(records), func(a, b record) int {
+		return cmp.Or(cmp.Compare(a.Name(), b.Name()), cmp.Compare(a.ID, b.ID))
+	})
 }
 
 // Reported says whether the pod has sent a report since it was last forgotten.

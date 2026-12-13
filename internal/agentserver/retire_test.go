@@ -58,10 +58,24 @@ func TestEndMatchesOnEndsEveryMatchOfThePod(t *testing.T) {
 	}
 }
 
+func TestAMatchEndedOnARetiredServerIsObservedAsRetired(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1), runningMatch(matchTwo, 2))
+	events := observeMatches(rig.matches)
+
+	rig.s.EndMatchesOn("ns", "pod-a")
+	rig.host("pod-a", "duels-a")
+
+	want := []string{"ended skyduel-1 of duels: retired", "ended skyduel-2 of duels: retired"}
+	if got := events.seen(); !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+}
+
 func TestEndMatchesOnLeavesAMatchOfAnotherNamespaceOnTheSamePodUID(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
-	other, err := rig.matches.Reserve("other", "pod-a", "duels-a", "skyduel", nil, 12, match.Limits{PerServer: 2})
+	other, err := rig.matches.Reserve("other", "pod-a", "duels-a", "duels", "skyduel", nil, 12, match.Limits{PerServer: 2})
 	if err != nil {
 		t.Fatalf("Reserve: %v", err)
 	}
@@ -88,7 +102,7 @@ func TestEndMatchesOnCountsNoOrderThatCouldNotBeSent(t *testing.T) {
 func TestEndMatchesOnIncludesAMatchStillStarting(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
-	ordered, err := rig.matches.Reserve("ns", "pod-a", "duels-a", "skyduel", nil, 12, match.Limits{PerServer: 2})
+	ordered, err := rig.matches.Reserve("ns", "pod-a", "duels-a", "duels", "skyduel", nil, 12, match.Limits{PerServer: 2})
 	if err != nil {
 		t.Fatalf("Reserve: %v", err)
 	}

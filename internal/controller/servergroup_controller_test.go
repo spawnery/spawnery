@@ -4420,7 +4420,7 @@ func TestCollectViewsReadsTheMatchRegistry(t *testing.T) {
 		t.Errorf("view = %+v before the host reported, want a match host whose matches are unknown", v)
 	}
 
-	r.Matches.Report(f.ns, uid, "lobby-m4tch", match.Report{
+	r.Matches.Report(f.ns, uid, "lobby-m4tch", f.group.Name, match.Report{
 		Games:   []string{"skyduel"},
 		Matches: []match.Match{{ID: "m1", Game: "skyduel", Number: 1, State: match.Open}},
 	})
@@ -4433,7 +4433,7 @@ func TestCollectViewsReadsTheMatchRegistry(t *testing.T) {
 			"known, never matchless, heap exhausted", v)
 	}
 
-	r.Matches.Report(f.ns, uid, "lobby-m4tch", match.Report{Games: []string{"skyduel"}})
+	r.Matches.Report(f.ns, uid, "lobby-m4tch", f.group.Name, match.Report{Games: []string{"skyduel"}})
 	f.clock.Advance(time.Minute)
 	views, _, _ = r.collectViews(f.ctx, f.group)
 	if v := views[0]; v.Matches != 0 || v.holdsMatches() || v.MatchlessFor != time.Minute {
@@ -4456,7 +4456,7 @@ func TestAMatchGroupGrowsWhenItsPlacesAreTaken(t *testing.T) {
 	}
 	name := servers[0].Name
 	uid := bringUpNamed(t, f, name)
-	r.Matches.Report(f.ns, uid, name, match.Report{
+	r.Matches.Report(f.ns, uid, name, f.group.Name, match.Report{
 		Games: []string{"skyduel"},
 		Matches: []match.Match{
 			{ID: "m1", Game: "skyduel", Number: 1, State: match.Open},

@@ -45,7 +45,7 @@ func reported(id, game string, number int32) Match {
 
 func mustReserve(t *testing.T, r *Registry, namespace, podUID, server, game string, attributes map[string]string) Match {
 	t.Helper()
-	m, err := r.Reserve(namespace, podUID, server, game, attributes, 8, Limits{})
+	m, err := r.Reserve(namespace, podUID, server, "arena", game, attributes, 8, Limits{})
 	if err != nil {
 		t.Fatalf("Reserve: %v", err)
 	}
@@ -85,16 +85,16 @@ func TestAReservedMatchIsStartingOnItsPod(t *testing.T) {
 
 func TestAReservationStopsAtPerServer(t *testing.T) {
 	r, _ := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("id-1", "skyduel", 1)}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("id-1", "skyduel", 1)}})
 	limits := Limits{PerServer: 2}
 
-	if _, err := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8, limits); err != nil {
+	if _, err := r.Reserve(ns, "uid-a", "arena-a", "arena", "skyduel", nil, 8, limits); err != nil {
 		t.Fatalf("the second match on arena-a: %v", err)
 	}
-	if _, err := r.Reserve(ns, "uid-a", "arena-a", "tower", nil, 8, limits); !errors.Is(err, ErrServerFull) {
+	if _, err := r.Reserve(ns, "uid-a", "arena-a", "arena", "tower", nil, 8, limits); !errors.Is(err, ErrServerFull) {
 		t.Errorf("a third match on arena-a: err = %v, want ErrServerFull: the pending one counts", err)
 	}
-	if _, err := r.Reserve(ns, "uid-b", "arena-b", "skyduel", nil, 8, limits); err != nil {
+	if _, err := r.Reserve(ns, "uid-b", "arena-b", "arena", "skyduel", nil, 8, limits); err != nil {
 		t.Errorf("a match on arena-b: %v", err)
 	}
 	if got := r.OnPod("uid-a"); got != 2 {
@@ -104,22 +104,22 @@ func TestAReservationStopsAtPerServer(t *testing.T) {
 
 func TestAReservationStopsAtMaxMatches(t *testing.T) {
 	r, _ := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("id-1", "skyduel", 1)}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("id-1", "skyduel", 1)}})
 	limits := Limits{MaxMatches: 2}
 
-	if _, err := r.Reserve(ns, "uid-b", "arena-b", "skyduel", nil, 8, limits); err != nil {
+	if _, err := r.Reserve(ns, "uid-b", "arena-b", "arena", "skyduel", nil, 8, limits); err != nil {
 		t.Fatalf("the second skyduel match: %v", err)
 	}
-	if _, err := r.Reserve(ns, "uid-c", "arena-c", "skyduel", nil, 8, limits); !errors.Is(err, ErrGameFull) {
+	if _, err := r.Reserve(ns, "uid-c", "arena-c", "arena", "skyduel", nil, 8, limits); !errors.Is(err, ErrGameFull) {
 		t.Errorf("a third skyduel match: err = %v, want ErrGameFull", err)
 	}
-	if _, err := r.Reserve(ns, "uid-c", "arena-c", "tower", nil, 8, limits); err != nil {
+	if _, err := r.Reserve(ns, "uid-c", "arena-c", "arena", "tower", nil, 8, limits); err != nil {
 		t.Errorf("a tower match: %v", err)
 	}
-	if _, err := r.Reserve("elsewhere", "uid-x", "arena-x", "skyduel", nil, 8, limits); err != nil {
+	if _, err := r.Reserve("elsewhere", "uid-x", "arena-x", "arena", "skyduel", nil, 8, limits); err != nil {
 		t.Errorf("a skyduel match in another namespace: %v", err)
 	}
-	if _, err := r.Reserve(ns, "uid-b", "arena-b", "skyduel", nil, 8,
+	if _, err := r.Reserve(ns, "uid-b", "arena-b", "arena", "skyduel", nil, 8,
 		Limits{PerServer: 1, MaxMatches: 2}); !errors.Is(err, ErrGameFull) {
 		t.Errorf("both limits reached: err = %v, want ErrGameFull, the one that ends the request", err)
 	}
@@ -134,14 +134,14 @@ func TestConcurrentReservationsKeepTheirLimits(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			if _, err := r.Reserve(ns, "uid-a", "arena-a", "skyduel", nil, 8, Limits{PerServer: 1}); err == nil {
+			if _, err := r.Reserve(ns, "uid-a", "arena-a", "arena", "skyduel", nil, 8, Limits{PerServer: 1}); err == nil {
 				onePod.Add(1)
 			}
 		}()
 		go func() {
 			defer wg.Done()
 			pod := fmt.Sprintf("uid-%d", i)
-			if _, err := r.Reserve(ns, pod, pod, "tower", nil, 8, Limits{MaxMatches: 3}); err == nil {
+			if _, err := r.Reserve(ns, pod, pod, "arena", "tower", nil, 8, Limits{MaxMatches: 3}); err == nil {
 				game.Add(1)
 			}
 		}()
@@ -180,7 +180,7 @@ func TestTheLowestFreeNumberIsMinted(t *testing.T) {
 
 func TestANumberAServerReportedIsNotMintedAgain(t *testing.T) {
 	r, _ := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("id-1", "skyduel", 1)}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("id-1", "skyduel", 1)}})
 
 	if got := mustReserve(t, r, ns, "uid-b", "arena-b", "skyduel", nil).Number; got != 2 {
 		t.Errorf("number = %d, want 2", got)
@@ -189,8 +189,8 @@ func TestANumberAServerReportedIsNotMintedAgain(t *testing.T) {
 
 func TestAReportReplacesThePodsMatches(t *testing.T) {
 	r, _ := newTestRegistry()
-	r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{reported("id-other", "tower", 1)}})
-	r.Report(ns, "uid-a", "arena-a", Report{
+	r.Report(ns, "uid-b", "arena-b", "arena", Report{Matches: []Match{reported("id-other", "tower", 1)}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{
 		Games:   []string{"skyduel"},
 		Matches: []Match{reported("id-1", "skyduel", 1), reported("id-2", "skyduel", 2)},
 	})
@@ -199,7 +199,7 @@ func TestAReportReplacesThePodsMatches(t *testing.T) {
 	update.State = Running
 	update.Attributes = map[string]string{"map": "cliffs"}
 	update.Namespace, update.Server, update.PodUID = "forged", "forged", "forged"
-	r.Report(ns, "uid-a", "arena-a", Report{Games: []string{"tower"}, Matches: []Match{update}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Games: []string{"tower"}, Matches: []Match{update}})
 
 	if _, ok := r.Find(ns, "id-1"); ok {
 		t.Error("a match the report no longer carries is still held")
@@ -229,7 +229,7 @@ func TestAnUnchangedReportIsNotAChange(t *testing.T) {
 	second := reported("id-2", "tower", 1)
 	report := Report{Games: []string{"skyduel", "tower"}, Matches: []Match{first, second}}
 	changed := func(podUID string, rep Report) bool {
-		_, _, changed := r.Report(ns, podUID, "arena-a", rep)
+		_, _, changed := r.Report(ns, podUID, "arena-a", "arena", rep)
 		return changed
 	}
 
@@ -274,11 +274,11 @@ func TestAStateChangeIsAChange(t *testing.T) {
 		"game removed":  func(r *Report) { r.Games = nil },
 	} {
 		r, _ := newTestRegistry()
-		r.Report(ns, "uid-a", "arena-a", base())
+		r.Report(ns, "uid-a", "arena-a", "arena", base())
 		next := base()
 		change(&next)
 
-		if _, _, changed := r.Report(ns, "uid-a", "arena-a", next); !changed {
+		if _, _, changed := r.Report(ns, "uid-a", "arena-a", "arena", next); !changed {
 			t.Errorf("%s: no change", name)
 		}
 	}
@@ -289,7 +289,7 @@ func TestAChangeOfPlayersIsAChange(t *testing.T) {
 	changed := func(players ...string) bool {
 		m := reported("id-1", "skyduel", 1)
 		m.Players = players
-		_, _, changed := r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{m}})
+		_, _, changed := r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{m}})
 		return changed
 	}
 	changed("ada", "ben")
@@ -308,25 +308,25 @@ func TestAPendingMatchSurvivesAReportThatPredatesIt(t *testing.T) {
 	r, _ := newTestRegistry()
 	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
 
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	if _, ok := r.Find(ns, m.ID); !ok {
 		t.Fatal("a pending match was dropped by a report without it")
 	}
 
 	seen := m
 	seen.State = Open
-	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{seen}})
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{seen}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	if got, ok := r.Find(ns, m.ID); !ok || got.State != Open {
 		t.Fatalf("an unconfirmed match did not stay pending: %+v, %v", got, ok)
 	}
 
 	r.Confirm(m.ID)
-	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{seen}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{seen}})
 	if _, ok := r.Find(ns, m.ID); !ok {
 		t.Fatal("a confirmed match the report carries was dropped")
 	}
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	if _, ok := r.Find(ns, m.ID); ok {
 		t.Error("a confirmed match outlived a report without it")
 	}
@@ -335,10 +335,10 @@ func TestAPendingMatchSurvivesAReportThatPredatesIt(t *testing.T) {
 func TestAnIdAnotherPodHoldsIsDropped(t *testing.T) {
 	r, _ := newTestRegistry()
 	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
-	r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{reported("id-b", "tower", 1)}})
+	r.Report(ns, "uid-b", "arena-b", "arena", Report{Matches: []Match{reported("id-b", "tower", 1)}})
 
 	stolen := reported(m.ID, "skyduel", 7)
-	revoked, heldElsewhere, _ := r.Report(ns, "uid-b", "arena-b",
+	revoked, heldElsewhere, _ := r.Report(ns, "uid-b", "arena-b", "arena",
 		Report{Matches: []Match{stolen, reported("id-b", "tower", 1)}})
 
 	if len(revoked) != 0 {
@@ -366,7 +366,7 @@ func TestARevokedIdIsHandedBackAndNotStored(t *testing.T) {
 
 	report := Report{Matches: []Match{m, reported("id-kept", "skyduel", 2)}}
 	clock.Advance(RevokedFor - time.Second)
-	if got, _, _ := r.Report(ns, "uid-a", "arena-a", report); !slices.Equal(got, []string{m.ID}) {
+	if got, _, _ := r.Report(ns, "uid-a", "arena-a", "arena", report); !slices.Equal(got, []string{m.ID}) {
 		t.Errorf("revoked = %v, want [%s]", got, m.ID)
 	}
 	if _, ok := r.Find(ns, m.ID); ok {
@@ -377,7 +377,7 @@ func TestARevokedIdIsHandedBackAndNotStored(t *testing.T) {
 	}
 
 	clock.Advance(time.Second)
-	if got, _, _ := r.Report(ns, "uid-a", "arena-a", report); len(got) != 0 {
+	if got, _, _ := r.Report(ns, "uid-a", "arena-a", "arena", report); len(got) != 0 {
 		t.Errorf("revoked after RevokedFor = %v, want nothing", got)
 	}
 	if _, ok := r.Find(ns, m.ID); !ok {
@@ -399,12 +399,12 @@ func TestReleasingOrConfirmingAnUnknownIdDoesNothing(t *testing.T) {
 
 func TestForgettingAPodDropsItsMatchesAndItsReport(t *testing.T) {
 	r, _ := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{
 		Games:   []string{"skyduel"},
 		Matches: []Match{reported("id-1", "skyduel", 1)},
 	})
 	mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
-	r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{reported("id-b", "tower", 1)}})
+	r.Report(ns, "uid-b", "arena-b", "arena", Report{Matches: []Match{reported("id-b", "tower", 1)}})
 
 	r.Forget("uid-a")
 
@@ -418,12 +418,12 @@ func TestForgettingAPodDropsItsMatchesAndItsReport(t *testing.T) {
 
 func TestMatchesAreSortedByNameThenId(t *testing.T) {
 	r, _ := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{
 		reported("id-3", "tower", 1),
 		reported("id-2", "skyduel", 2),
 	}})
-	r.Report(ns, "uid-b", "arena-b", Report{Matches: []Match{reported("id-1", "skyduel", 2)}})
-	r.Report("elsewhere", "uid-c", "arena-c", Report{Matches: []Match{reported("id-0", "maze", 1)}})
+	r.Report(ns, "uid-b", "arena-b", "arena", Report{Matches: []Match{reported("id-1", "skyduel", 2)}})
+	r.Report("elsewhere", "uid-c", "arena-c", "arena", Report{Matches: []Match{reported("id-0", "maze", 1)}})
 
 	got := r.Matches(ns)
 
@@ -447,7 +447,7 @@ func TestACallerCannotReachTheRegistryThroughSharedMapsOrSlices(t *testing.T) {
 	sent := reported("id-1", "tower", 1)
 	sent.Attributes = map[string]string{"map": "cliffs"}
 	sent.Players = []string{"ada"}
-	r.Report(ns, "uid-b", "arena-b", Report{Games: games, Matches: []Match{sent}})
+	r.Report(ns, "uid-b", "arena-b", "arena", Report{Games: games, Matches: []Match{sent}})
 	games[0] = "changed"
 	sent.Attributes["map"] = "changed"
 	sent.Players[0] = "changed"
@@ -523,12 +523,12 @@ func TestAnAcceptedOrderEndsTheExhaustion(t *testing.T) {
 func TestOnlyAnAcceptedOrderResetsTheRefusals(t *testing.T) {
 	steps := map[string]func(r *Registry, m Match){
 		"Reserve": func(r *Registry, _ Match) {
-			if _, err := r.Reserve(ns, "uid-a", "arena-a", "tower", nil, 8, Limits{}); err != nil {
+			if _, err := r.Reserve(ns, "uid-a", "arena-a", "arena", "tower", nil, 8, Limits{}); err != nil {
 				t.Fatalf("Reserve: %v", err)
 			}
 		},
 		"Report": func(r *Registry, m Match) {
-			r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported(m.ID, "skyduel", 1)}})
+			r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported(m.ID, "skyduel", 1)}})
 		},
 		"Release": func(r *Registry, m Match) { r.Release(m.ID) },
 		"Revoke":  func(r *Registry, m Match) { r.Revoke(m.ID) },
@@ -577,7 +577,7 @@ func TestIdleForIsFalseBeforeTheFirstReport(t *testing.T) {
 
 func TestIdleForCountsFromTheFirstReport(t *testing.T) {
 	r, clock := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{Games: []string{"skyduel"}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Games: []string{"skyduel"}})
 
 	clock.Advance(45 * time.Second)
 
@@ -585,7 +585,7 @@ func TestIdleForCountsFromTheFirstReport(t *testing.T) {
 		t.Errorf("IdleFor() = %v, %v, want 45s, true", got, ok)
 	}
 	clock.Advance(15 * time.Second)
-	r.Report(ns, "uid-a", "arena-a", Report{Games: []string{"skyduel"}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Games: []string{"skyduel"}})
 	if got, ok := r.IdleFor("uid-a"); !ok || got != time.Minute {
 		t.Errorf("IdleFor() after a second empty report = %v, %v, want 1m, true", got, ok)
 	}
@@ -593,13 +593,13 @@ func TestIdleForCountsFromTheFirstReport(t *testing.T) {
 
 func TestIdleForCountsFromTheLastMatchLeaving(t *testing.T) {
 	r, clock := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
 	clock.Advance(10 * time.Minute)
 	if _, ok := r.IdleFor("uid-a"); ok {
 		t.Fatal("IdleFor is true while the pod runs a match")
 	}
 
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	clock.Advance(30 * time.Second)
 
 	if got, ok := r.IdleFor("uid-a"); !ok || got != 30*time.Second {
@@ -609,10 +609,10 @@ func TestIdleForCountsFromTheLastMatchLeaving(t *testing.T) {
 
 func TestAMatchReportedAgainEndsTheIdleTime(t *testing.T) {
 	r, clock := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	clock.Advance(time.Minute)
 
-	r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
 
 	if _, ok := r.IdleFor("uid-a"); ok {
 		t.Error("IdleFor is true while the pod runs a match")
@@ -626,7 +626,7 @@ func TestIdleForIsFalseWhileAnOrderedMatchIsPending(t *testing.T) {
 	if _, ok := r.IdleFor("uid-a"); ok {
 		t.Error("IdleFor is true for an unreported pod with an ordered match")
 	}
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	clock.Advance(time.Minute)
 	if _, ok := r.IdleFor("uid-a"); ok {
 		t.Error("IdleFor is true while an ordered match is pending")
@@ -635,7 +635,7 @@ func TestIdleForIsFalseWhileAnOrderedMatchIsPending(t *testing.T) {
 
 func TestAReleasedOrderRestartsTheIdleTime(t *testing.T) {
 	r, clock := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	clock.Advance(10 * time.Minute)
 	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
 	if _, ok := r.IdleFor("uid-a"); ok {
@@ -653,7 +653,7 @@ func TestAReleasedOrderRestartsTheIdleTime(t *testing.T) {
 
 func TestARevokedOrderRestartsTheIdleTime(t *testing.T) {
 	r, clock := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	clock.Advance(10 * time.Minute)
 	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
 	clock.Advance(time.Minute)
@@ -681,10 +681,10 @@ func TestAReleasedOrderOnAnUnreportedPodStaysFalse(t *testing.T) {
 func TestAReportedRevokedMatchLeavesThePodIdle(t *testing.T) {
 	r, clock := newTestRegistry()
 	r.Revoke("m1")
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	clock.Advance(time.Minute)
 
-	toEnd, _, _ := r.Report(ns, "uid-a", "arena-a", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+	toEnd, _, _ := r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
 
 	if !slices.Equal(toEnd, []string{"m1"}) {
 		t.Fatalf("toEnd = %v", toEnd)
@@ -696,7 +696,7 @@ func TestAReportedRevokedMatchLeavesThePodIdle(t *testing.T) {
 
 func TestForgettingAPodDropsItsIdleTime(t *testing.T) {
 	r, clock := newTestRegistry()
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	clock.Advance(time.Minute)
 
 	r.Forget("uid-a")
@@ -705,9 +705,263 @@ func TestForgettingAPodDropsItsIdleTime(t *testing.T) {
 		t.Error("IdleFor is true for a forgotten pod")
 	}
 	clock.Advance(time.Minute)
-	r.Report(ns, "uid-a", "arena-a", Report{})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
 	clock.Advance(5 * time.Second)
 	if got, ok := r.IdleFor("uid-a"); !ok || got != 5*time.Second {
 		t.Errorf("IdleFor() = %v, %v, want 5s, true", got, ok)
+	}
+}
+
+type recorder struct {
+	mu     sync.Mutex
+	events []string
+	groups []string
+}
+
+func (o *recorder) MatchStarted(m Match) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.events = append(o.events, "started "+m.Name())
+	o.groups = append(o.groups, m.Group)
+}
+
+func (o *recorder) MatchEnded(m Match, reason EndReason) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.events = append(o.events, fmt.Sprintf("ended %s: %s", m.Name(), reason))
+	o.groups = append(o.groups, m.Group)
+}
+
+func (o *recorder) take() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	got := o.events
+	o.events = nil
+	return got
+}
+
+func observed() (*Registry, *recorder) {
+	r, _ := newTestRegistry()
+	o := &recorder{}
+	r.Observe(o)
+	return r, o
+}
+
+func confirmed(t *testing.T, r *Registry, podUID, server, game string) Match {
+	t.Helper()
+	m := mustReserve(t, r, ns, podUID, server, game, nil)
+	r.Confirm(m.ID)
+	return m
+}
+
+func expectEvents(t *testing.T, o *recorder, step string, want ...string) {
+	t.Helper()
+	if got := o.take(); !slices.Equal(got, want) {
+		t.Errorf("%s: events = %q, want %q", step, got, want)
+	}
+}
+
+func TestAConfirmedMatchStartsOnce(t *testing.T) {
+	r, o := observed()
+
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+	expectEvents(t, o, "Reserve")
+	r.Confirm(m.ID)
+	expectEvents(t, o, "Confirm", "started skyduel-1")
+
+	r.Confirm(m.ID)
+	seen := m
+	seen.State = Open
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{seen}})
+	expectEvents(t, o, "a second Confirm and a report carrying it")
+}
+
+func TestAnAdoptedMatchStartsNoEvent(t *testing.T) {
+	r, o := observed()
+
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+	r.Confirm("m1")
+
+	expectEvents(t, o, "adopting a reported match")
+}
+
+func TestAMatchMissingFromTheNextReportEndedAsFinished(t *testing.T) {
+	r, o := observed()
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+	m := confirmed(t, r, "uid-a", "arena-a", "tower")
+	o.take()
+
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported(m.ID, "tower", 1)}})
+	expectEvents(t, o, "a report without the adopted match", "ended skyduel-1: finished")
+
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+	expectEvents(t, o, "a report without the ordered match", "ended tower-1: finished")
+}
+
+func TestMarkedByRequestGoneWithTheReport(t *testing.T) {
+	r, o := observed()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	o.take()
+
+	r.Ending(m.ID, EndRequested)
+	expectEvents(t, o, "Ending")
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+	expectEvents(t, o, "the report without it", "ended skyduel-1: ended by request")
+
+	r.Release(m.ID)
+	expectEvents(t, o, "the Release after the report")
+}
+
+func TestAMarkSurvivesAReportThatStillCarriesTheMatch(t *testing.T) {
+	r, o := observed()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	r.Ending(m.ID, EndRequested)
+	o.take()
+
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported(m.ID, "skyduel", 1)}})
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+
+	expectEvents(t, o, "two reports", "ended skyduel-1: ended by request")
+}
+
+func TestMarkedRetiredGoneWithTheReport(t *testing.T) {
+	r, o := observed()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	o.take()
+
+	r.Ending(m.ID, EndRetired)
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+
+	expectEvents(t, o, "the report without it", "ended skyduel-1: retired")
+}
+
+func TestAReleasedMatchEndedByRequestOrByItsMark(t *testing.T) {
+	r, o := observed()
+	plain := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	retired := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	r.Ending(retired.ID, EndRetired)
+	o.take()
+
+	r.Release(plain.ID)
+	r.Release(retired.ID)
+	r.Release(retired.ID)
+
+	expectEvents(t, o, "Release", "ended skyduel-1: ended by request", "ended skyduel-2: retired")
+}
+
+func TestAForgottenPodLosesItsMatchesAsServerLost(t *testing.T) {
+	r, o := observed()
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported("m1", "skyduel", 1)}})
+	retired := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	r.Ending(retired.ID, EndRetired)
+	mustReserve(t, r, ns, "uid-a", "arena-a", "tower", nil)
+	confirmed(t, r, "uid-b", "arena-b", "tower")
+	o.take()
+
+	r.Forget("uid-a")
+
+	expectEvents(t, o, "Forget", "ended skyduel-1: server lost", "ended skyduel-2: server lost")
+}
+
+func TestAnUnconfirmedMatchEndsSilently(t *testing.T) {
+	for name, end := range map[string]func(r *Registry, m Match){
+		"Release": func(r *Registry, m Match) { r.Release(m.ID) },
+		"Revoke":  func(r *Registry, m Match) { r.Revoke(m.ID) },
+		"Forget":  func(r *Registry, m Match) { r.Forget(m.PodUID) },
+		"Report":  func(r *Registry, m Match) { r.Report(ns, m.PodUID, m.Server, "arena", Report{}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, o := observed()
+			m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+			r.Ending(m.ID, EndRequested)
+
+			end(r, m)
+
+			expectEvents(t, o, name)
+		})
+	}
+}
+
+func TestASecondMarkDoesNotReplaceTheFirst(t *testing.T) {
+	r, o := observed()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	o.take()
+
+	r.Ending(m.ID, EndRetired)
+	r.Ending(m.ID, EndRequested)
+	r.Ending("nobody", EndRequested)
+	r.Release(m.ID)
+
+	expectEvents(t, o, "Release", "ended skyduel-1: retired")
+}
+
+type reentrant struct {
+	r    *Registry
+	seen []int
+}
+
+func (o *reentrant) MatchStarted(m Match) { o.seen = append(o.seen, len(o.r.Matches(m.Namespace))) }
+
+func (o *reentrant) MatchEnded(m Match, _ EndReason) {
+	o.seen = append(o.seen, len(o.r.Matches(m.Namespace)))
+	o.r.Release(m.ID)
+}
+
+func TestTheObserverIsCalledOutsideTheLock(t *testing.T) {
+	r, _ := newTestRegistry()
+	o := &reentrant{r: r}
+	r.Observe(o)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+		r.Confirm(m.ID)
+		r.Release(m.ID)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the observer deadlocked on the registry")
+	}
+
+	if want := []int{1, 0}; !slices.Equal(o.seen, want) {
+		t.Errorf("the observer saw %v matches, want %v", o.seen, want)
+	}
+}
+
+func TestNoObserverHearsNothing(t *testing.T) {
+	r, o := observed()
+	r.Observe(nil)
+
+	confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	r.Forget("uid-a")
+
+	expectEvents(t, o, "after Observe(nil)")
+}
+
+func TestTheGroupTravelsWithTheMatch(t *testing.T) {
+	r, o := observed()
+
+	m, err := r.Reserve(ns, "uid-a", "arena-a", "duels", "skyduel", nil, 8, Limits{})
+	if err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+	if m.Group != "duels" {
+		t.Errorf("Reserve().Group = %q, want duels", m.Group)
+	}
+	r.Confirm(m.ID)
+
+	forged := reported("m2", "tower", 1)
+	forged.Group = "forged"
+	r.Report(ns, "uid-b", "arena-b", "towers", Report{Matches: []Match{forged}})
+	if got, _ := r.Find(ns, "m2"); got.Group != "towers" {
+		t.Errorf("an adopted match has the group %q, want towers", got.Group)
+	}
+	r.Forget("uid-b")
+
+	if want := []string{"duels", "towers"}; !slices.Equal(o.groups, want) {
+		t.Errorf("the observer saw the groups %v, want %v", o.groups, want)
 	}
 }

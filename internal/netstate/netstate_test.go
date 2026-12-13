@@ -946,15 +946,15 @@ func TestMatchesReachBothAudiences(t *testing.T) {
 		serverOnPod("duels-b", "duels", "pod-b"),
 	)
 	src.Matches = match.New(time.Now)
-	src.Matches.Report("ns", "pod-b", "duels-b", match.Report{Matches: []match.Match{
+	src.Matches.Report("ns", "pod-b", "duels-b", "duels", match.Report{Matches: []match.Match{
 		{ID: "id-2", Game: "skyduel", Number: 2, State: match.Running, MaxPlayers: 12},
 		{ID: "id-3", Game: "skyduel", Number: 3, State: match.Starting, MaxPlayers: 12},
 	}})
-	src.Matches.Report("ns", "pod-a", "duels-a", match.Report{Matches: []match.Match{
+	src.Matches.Report("ns", "pod-a", "duels-a", "duels", match.Report{Matches: []match.Match{
 		{ID: "id-1", Game: "skyduel", Number: 1, State: match.Open, MaxPlayers: 12,
 			Attributes: map[string]string{"map": "cliffs"}, Players: []string{"ben", "ada"}},
 	}})
-	src.Matches.Report("other", "pod-c", "duels-a", match.Report{Matches: []match.Match{
+	src.Matches.Report("other", "pod-c", "duels-a", "duels", match.Report{Matches: []match.Match{
 		{ID: "id-9", Game: "skyduel", Number: 9, State: match.Open, MaxPlayers: 12},
 	}})
 
@@ -984,10 +984,10 @@ func TestAMatchOfAReplacedPodIsLeftOut(t *testing.T) {
 		serverOnPod("duels-a", "duels", "b"),
 	)
 	src.Matches = match.New(time.Now)
-	src.Matches.Report("ns", "a", "duels-a", match.Report{Matches: []match.Match{
+	src.Matches.Report("ns", "a", "duels-a", "duels", match.Report{Matches: []match.Match{
 		{ID: "id-1", Game: "skyduel", Number: 1, State: match.Open, MaxPlayers: 12},
 	}})
-	src.Matches.Report("ns", "gone", "duels-gone", match.Report{Matches: []match.Match{
+	src.Matches.Report("ns", "gone", "duels-gone", "duels", match.Report{Matches: []match.Match{
 		{ID: "id-2", Game: "skyduel", Number: 2, State: match.Open, MaxPlayers: 12},
 	}})
 

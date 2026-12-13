@@ -197,7 +197,9 @@ func (s *Server) answerStartMatch(
 				"the same request works once one is")
 	}
 
-	order := matchOrder{namespace: id.Namespace, game: game, attributes: req.GetAttributes(), limits: limits}
+	order := matchOrder{
+		namespace: id.Namespace, group: group.Name, game: game, attributes: req.GetAttributes(), limits: limits,
+	}
 	if q := group.Spec.Matches.MinFreeHeap; q != nil {
 		order.minFreeHeap = q.Value()
 	}
@@ -221,6 +223,7 @@ func (s *Server) answerStartMatch(
 
 type matchOrder struct {
 	namespace   string
+	group       string
 	game        *spawneryv1alpha1.GameSpec
 	attributes  map[string]string
 	minFreeHeap int64
@@ -238,7 +241,8 @@ func (s *Server) orderMatch(
 	c placeCandidate,
 ) (m match.Match, taken bool, err error) {
 	namespace, game := o.namespace, o.game
-	m, err = s.opts.Matches.Reserve(namespace, c.PodUID, c.Name, game.Name, o.attributes, game.MaxPlayers, o.limits)
+	m, err = s.opts.Matches.Reserve(namespace, c.PodUID, c.Name, o.group, game.Name, o.attributes, game.MaxPlayers,
+		o.limits)
 	switch {
 	case errors.Is(err, match.ErrServerFull):
 		return match.Match{}, false, nil
@@ -364,6 +368,7 @@ func (s *Server) answerEndMatch(
 		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no match with that id is on this network")
 	}
 
+	s.opts.Matches.Ending(m.ID, match.EndRequested)
 	orderID, answer, forget := s.matchOrders.open(m.PodUID)
 	if !s.opts.Servers.Send(m.PodUID, &agentpb.OperatorToServer{
 		Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{Id: orderID, MatchId: m.ID}},
