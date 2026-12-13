@@ -240,8 +240,7 @@ class MatchWorldKeeper(
 
     private fun attempt(world: Tracked, loaded: Set<String>) {
         if (world.name !in loaded) {
-            forget(world)
-            world.folder?.let(::deleteOffTick)
+            if (forget(world)) world.folder?.let(::deleteOffTick)
             return
         }
         val players = ops.playersIn(world.name)

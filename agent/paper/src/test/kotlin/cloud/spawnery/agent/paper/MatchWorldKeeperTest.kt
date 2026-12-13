@@ -65,7 +65,12 @@ class MatchWorldKeeperTest {
             done(result)
         }
 
-        override fun loaded(): List<String> = worlds.keys.toList()
+        var beforeNextLoaded: (() -> Unit)? = null
+
+        override fun loaded(): List<String> {
+            beforeNextLoaded?.also { beforeNextLoaded = null }?.invoke()
+            return worlds.keys.toList()
+        }
 
         override fun folder(world: String): Path? = worlds[world]?.folder
 
@@ -303,6 +308,24 @@ class MatchWorldKeeperTest {
         ops.finish(WorldUnload.UNLOADED)
         ops.finish(WorldUnload.UNLOADED)
         runOffTick()
+        assertEquals(listOf(folderOf(arena)), deleted)
+    }
+
+    @Test
+    fun `a late UNLOADED of an unanswered attempt and the retry that finds the world gone delete the folder once`() {
+        val arena = ops.create("${SKYDUEL_1}_arena")
+        ops.mode = Unload.HELD
+        end(SKYDUEL_1)
+        keeper.tick()
+        keeper.tick()
+        assertEquals(listOf(arena), ops.unloads)
+
+        now += 30_000
+        ops.beforeNextLoaded = { ops.finish(WorldUnload.UNLOADED) }
+        keeper.tick()
+        runOffTick()
+
+        assertEquals(listOf(arena), ops.unloads, "the retry found the world gone")
         assertEquals(listOf(folderOf(arena)), deleted)
     }
 
