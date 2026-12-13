@@ -335,8 +335,9 @@ server, or its group when the server is gone. The message reads `match skyduel-3
 started` and `match skyduel-3 of skyduel ended: finished`. The reason is the
 text after the last `: `, one of `finished`, `ended by request`, `server lost`
 and `retired`, and has no field of its own. A match that was ordered and never
-confirmed gets neither event, and a match the operator took back after its own
-restart gets no `MatchStarted`. [Matches](../guides/matches.md#events) says
+confirmed gets neither event, a match the operator took back after its own
+restart gets no `MatchStarted`, and one that ended while no operator led gets
+no `MatchEnded`. [Matches](../guides/matches.md#events) says
 when each reason is given.
 
 **Your listener runs on a network callback thread.** Do not block it and do not

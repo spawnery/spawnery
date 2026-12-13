@@ -130,10 +130,11 @@ only in `spawnery_match_starts_refused_total{reason="no_server"}`.
 
 ## A match's end reason is text at the end of a message
 
-`MatchEnded` carries why a match ended only as the end of its message
-(`match skyduel-3 of skyduel ended: server lost`). Neither the Kubernetes
-event nor `CloudEventInfo` has a field for it, so a consumer that acts on the
-reason parses the text after the last `: `.
+`MatchEnded` carries why a match ended as the end of its message
+(`match skyduel-3 of skyduel ended: server lost`). The Kubernetes event also
+names it in its action (`EndMatchServerLost`), but `CloudEventInfo` has no
+field for it, so a plugin that acts on the reason parses the text after the
+last `: `.
 
 ## Match events show in chat at `verbose` only
 
@@ -145,16 +146,25 @@ same second show as one line with the first one's note, and matches ending on
 several servers as a count and the server names, without the reasons. A plugin
 subscribed to `events()` gets each one.
 
-## Kubernetes folds a burst of match events into one
+## `kubectl get events` does not list matches
 
-Kubernetes folds events with the same object, type, reason and action into one
-series. When several matches of one server start or end in a burst (a server
-lost with two matches, a retired server's matches ended together, two ends
-close together), `kubectl get events` shows one event with a count and the
-first match's note, and the later names and reasons are not in it. Measured
-on 2026-12-13 against client-go's fake clientset: two ends on one object gave
-one Event with `series.count` 2. The cloud event feed gets one event per
-match, and `spawnery_matches_ended_total` counts each.
+Kubernetes keeps one event series per key, and the key of a match event is
+the `Server` with its resourceVersion, the type, the reason and the action,
+one of `StartMatch`, `EndMatchFinished`, `EndMatchRequested`,
+`EndMatchServerLost` and `EndMatchRetired`; the message is not in it. That
+makes one series per server, kind and end reason while the `Server`'s
+resourceVersion holds, and it moves whenever the `Server`'s status is
+written. A further event with the same key joins the series when it comes
+within six minutes of the last one, or up to twelve minutes, depending on
+when the recorder sweeps its cache. The series shows the first match's
+message and a count that is written at 2, then every 30 minutes and when the
+series ends. So the events say whether a server starts and ends matches and
+why they end, and on a busy match host they name only the first match.
+Measured on 2026-12-13 against client-go's fake clientset: two events on one
+object gave one Event with `series.count` 2; the minute figures are read in
+client-go v0.36.0's `tools/events/event_broadcaster.go`. The cloud event feed
+gets one event per match, and `spawnery_matches_ended_total` counts each.
+[Events](../guides/matches.md#events) has the reasons.
 
 ## A start one server refused is not counted when another takes it
 
@@ -245,7 +255,11 @@ unloaded and deleted, the startup sweep, every login landing at the holding
 world's spawn, a player of an ended match reaching the lobby through the kick
 and the proxy's rescue,
 and a client switched between two matches of one server without a new login.
-All five of its tests passed on 2026-12-13.
+It also starts, lists and ends a match through `/cloud match` on the proxy's
+console, follows `status.matches` and `status.freeMatchPlaces`, and sees the
+`MatchStarted` and `MatchEnded` events for an end by request and for a lost
+server. All six of its tests passed on 2026-12-14. `join` and `send` are not
+in the run.
 
 The rest ran by hand on 2026-12-13 with two real clients, on the network
 `hack/matches-playground.sh` brings up: on Purpur, two matches on one server,

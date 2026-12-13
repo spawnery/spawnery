@@ -131,11 +131,22 @@ of them makes `/cloud` visible:
 | `/cloud match send <match> <players…>` | `spawnery.cloud.match.manage` |
 
 `join` moves only the player who types it, so it can be given to every
-player of a lobby. `manage` starts and ends matches and moves other players.
+player of a lobby, within the limit below. `manage` starts and ends matches
+and moves other players.
 
 A match is named by its name, such as `skyduel-3`, or by its id, and either
-must be typed exactly: a prefix names nothing. A name that matches nothing is
-answered with `no match named …` and no request is sent.
+must be typed exactly: a prefix names nothing. `end` and `send` answer a
+name that matches nothing with `no match named …` and send no request.
+
+The agent lists and resolves names from its own picture of the network,
+which follows the operator by a moment, so right after a start the new name
+can be unknown for a second. In the first e2e run on 2026-12-13,
+`cloud match list` typed in the same second as the answer to a start printed
+`0 matches`. Names are reused: a new match of a game takes the lowest free
+number, so `end skyduel-1` typed twice can end the next `skyduel-1`, and a
+`send` to a name that has moved on seats players in another match. A plugin
+that ends matches or seats players uses the id, which is never reused; once
+the match is gone, `endMatch` and a connect to it fail with `NOT_FOUND`.
 
 **`list`** shows every live match of the network, or those of one game: its
 name, game, state, server and players against its seats. It reads the agent's
@@ -152,16 +163,29 @@ done so.
 
 **`join <match|game>`** seats the sender in that match, or in an open match of
 that game with a free seat, and moves them to its server. A word that names
-no live match is taken as a game. It starts no match: with no open match that
-has room, the answer says so. It works for players only; from the console
-it answers that only a player can join and points to `send`. Its completion
-offers match and game names to a sender who holds only the `join` node.
+no live match is taken as a game, and one that names no game of the network
+either is answered `no match or game named …` without a request. An agent
+that has no picture of the network yet knows no games and sends the word as
+a game. `join` starts no match: with no open match that has room, the answer
+says so. It works for players only; from the console it answers that only a
+player can join and points to `send`. Its completion offers match and game
+names to a sender who holds only the `join` node.
 
 **`send <match> <players…>`** seats each named player in the match and moves
 them, at most eight names per command. A name typed twice counts once, a
 player who is not online is named as such and skipped, and the answer says how
 many names it left out past the eighth. Each player gets a line of their own
 as their seat is granted or refused.
+
+Each `join`, and each name a `send` seats, is one request on the budget of
+the pod it is typed on, which that pod's plugins share: a server may make 8
+requests back to back and gets one back each second, a proxy 32 and four a
+second. A player typing `join` once a second would keep a lobby's queue
+plugin from starting and filling matches, so the agent lets each player have
+one `join` on its way at a time and none within 2 seconds of the last one
+that went out. One typed sooner is answered `wait a moment before joining
+again` and sends nothing. A `send` with eight names spends all 8 of a
+server's at once, so seating many players is better done from a proxy.
 
 `/cloud status` shows a match host's matches against its places:
 `matches 1/2` in the group's list, a bar and `1 / 2` on the server's own
@@ -207,30 +231,47 @@ match skyduel-3 of skyduel ended: finished
 kubectl -n minecraft get events --field-selector reason=MatchEnded
 ```
 
-The message of `MatchEnded` ends in one of four reasons. There is no field
-for the reason; it is the text after the last `: `.
+The message of `MatchEnded` ends in one of four reasons, the text after the
+last `: `, and each reason has an event action of its own. `MatchStarted`
+has the action `StartMatch`.
 
-| Reason | Given when |
-|---|---|
-| `finished` | the server's report no longer lists the match and nobody ordered its end: the game ended it, its `maxSeconds` ran out, or it was still starting 60 seconds after the order |
-| `ended by request` | an end ordered through `endMatch` or `/cloud match end` was done, or the server no longer knew the match |
-| `server lost` | the server's pod is gone while the match was live. The orphan sweep notices that, so the event comes up to one sweep interval later (`--orphan-interval`, a minute by default). This reason wins over any end that was ordered |
-| `retired` | a retired server's `spec.update.maxStaleSeconds` ran out while it held the match, and the operator ended its matches before the drain |
+| Reason | Action | Given when |
+|---|---|---|
+| `finished` | `EndMatchFinished` | the server's report no longer lists the match and nobody ordered its end: the game ended it, its `maxSeconds` ran out, or it was still starting 60 seconds after the order |
+| `ended by request` | `EndMatchRequested` | an end ordered through `endMatch` or `/cloud match end` was done, or the server no longer knew the match. [An order that never reached the server](../reference/known-issues.md#an-end-that-never-reached-the-server-can-read-ended-by-request) can leave this reason on an end the game made |
+| `server lost` | `EndMatchServerLost` | the server's pod is gone while the match was live. The orphan sweep notices that, and it takes a pod being deleted as live until it is gone, so the event comes up to the pod's termination grace plus one sweep interval (`--orphan-interval`, a minute by default) after the pod was deleted. This reason wins over any end that was ordered |
+| `retired` | `EndMatchRetired` | a retired server's `spec.update.maxStaleSeconds` ran out while it held the match, and the operator ended its matches before the drain |
+
+A server that shuts down in order, a deleted pod with a termination grace,
+may report its matches ended before it is gone, and they then read
+`finished`, not `server lost`. Which of the two a game plugin that ends its
+matches in `onDisable` gives has not been measured.
 
 A match that was ordered and never confirmed, because its server refused,
 did not answer in time or could not be reached, gets no event at all. After
 an operator restart, the matches the servers report again are taken back
-without a `MatchStarted`; they get their `MatchEnded` as usual. When both the
-`Server` and its group are gone, nothing is recorded.
+without a `MatchStarted`; they get their `MatchEnded` as usual. Which end was
+ordered is held in memory, so an end ordered just before a restart or a
+leader change reads `finished` afterwards. A match that ends while no
+operator leads, or before the new leader has heard from its server, gets no
+`MatchEnded` and is not counted. When both the `Server` and its group are
+gone, nothing is recorded.
 
-Kubernetes folds events with the same object, type, reason and action into
-one series. When several matches of one server start or end in a burst (a
-server lost with two matches, a retired server's matches ended together, two
-ends close together), `kubectl get events` shows one event with a count and
-the note of the first match; the later names and reasons are not in it.
-Measured on 2026-12-13 against client-go's fake clientset: two ends on one
-object gave one Event with `series.count` 2. The metrics below and the cloud
-event feed carry one entry per match.
+Kubernetes folds events into a series by a key of the object with its
+resourceVersion, the type, the reason and the action; the message is not in
+it. For matches that is one series per server, kind and end reason, as long
+as the `Server`'s resourceVersion holds, and it moves whenever the `Server`'s
+status is written. A further event with the same key joins the series when
+it comes within six minutes of the last one, and can still join up to twelve
+minutes later, depending on when the recorder sweeps its cache. The series
+keeps the first match's message, and its count is written at 2, then every
+30 minutes and once more when the series ends. So `kubectl get events`
+answers whether a server starts and ends matches and why they end, and does
+not list matches. Measured on 2026-12-13 against client-go's fake clientset:
+two events on one object gave one Event with `series.count` 2. The minute
+figures are read in client-go v0.36.0's
+`tools/events/event_broadcaster.go`. The metrics below and the cloud event
+feed carry one entry per match.
 
 Each event also goes to the agents as a cloud event of kind `MatchStarted` or
 `MatchEnded`, so a plugin subscribed to `events()` hears every one. In the
@@ -252,7 +293,9 @@ server that dies shows at lower levels through its own `PodLost` warning.
 No label names a match, a match id or a player. A group with no live match
 has no `spawnery_matches` series, so sum it `or vector(0)` where a panel needs
 a number. Both counters are kept by the leader and start from zero in a new
-leader; every reason is present at 0 from the start.
+leader. Every reason is present at 0 from the start, so a network without
+matches gains eleven series that read 0: four end reasons and seven refusal
+reasons.
 
 A start is refused for one of seven reasons:
 
@@ -291,11 +334,14 @@ page.
 ## What has run
 
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
-stand-in game plugin, and all five of its tests passed on 2026-12-13. Two
-real clients went through matches by hand on the same day, on Purpur and on
-Canvas. [Part of the match
+stand-in game plugin, and all six of its tests passed on 2026-12-14. One of
+them starts, lists and ends a match through `/cloud match` on the proxy's
+console, follows `status.matches` and `status.freeMatchPlaces`, and sees the
+`MatchStarted` and `MatchEnded` events for an end by request and for a lost
+server. Two real clients went through matches by
+hand on 2026-12-13, on Purpur and on Canvas. [Part of the match
 isolation](../reference/known-issues.md#part-of-the-match-isolation-is-checked-only-by-hand-and-part-not-at-all)
 lists what each covered and what has never run anywhere.
 
-The `/cloud match` commands, the two status fields, the events and the
-metrics have unit tests and have not yet run on a cluster.
+`join`, `send`, the match counts of `/cloud status` and the metrics are not
+in the run; they have unit tests and have not yet run on a cluster.
