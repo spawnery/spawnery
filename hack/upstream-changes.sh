@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prints, as Markdown, the upstream commits between two Paper, Purpur or
 # Canvas builds of one Minecraft version: every build after FROM up to and
-# including TO. pin-bump.yml puts it into the pull request it opens.
+# including TO. For the pull request that moves a pin.
 #
 # Usage:
 #   hack/upstream-changes.sh paper 26.3 135 174

@@ -24,7 +24,7 @@ API="https://api.purpurmc.org/v2/purpur"
 fail() { echo "purpur-pin: $*" >&2; exit 1; }
 
 # What the API says ends up in sed replacements, the nix file and
-# pin-bump.yml's commit messages, so nothing is used before it has its shape.
+# commit messages, so nothing is used before it has its shape.
 want() { [[ "$2" =~ $3 ]] || fail "refusing $1 ${2@Q}: it does not match $3"; }
 
 for tool in curl jq nix md5sum sha256sum; do

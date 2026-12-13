@@ -74,6 +74,7 @@ class ProxyRoleTest {
         connector = dormantConnector(),
         feed = inertFeed(),
         events = CloudEvents(),
+        serverVersion = "3.5.0-SNAPSHOT (git-abc-b600)",
     )
 
     private val nobodyHolds = listOf(PermissionLookup { _, _, _ -> PermissionValue.UNDEFINED })
@@ -181,6 +182,11 @@ class ProxyRoleTest {
         assertEquals(ProxyMessage.MessageCase.HELLO, hello.messageCase)
         assertEquals("26.2-0.3.0", hello.hello.version)
         assertFalse(hello.hello.ready, "the proxy asserted a readiness only the kubelet may state")
+    }
+
+    @Test
+    fun `hello carries the proxy's own version`() {
+        assertEquals("3.5.0-SNAPSHOT (git-abc-b600)", role.hello("v").hello.serverVersion)
     }
 
     @Test

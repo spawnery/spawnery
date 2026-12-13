@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/spawnery/spawnery/internal/agentpb"
 )
@@ -85,5 +86,26 @@ func TestABackendReportBeyondItsBoundsIsRefused(t *testing.T) {
 	}
 	if message, ok := backendsRefusal(map[string]int32{"lobby-0": 3}); !ok {
 		t.Errorf("an ordinary report was refused: %s", message)
+	}
+}
+
+func TestALongServerVersionIsCutToItsBound(t *testing.T) {
+	ordinary := "1.21.11-2568-f57bd86 (MC: 1.21.11)"
+	if got := boundedServerVersion(ordinary); got != ordinary {
+		t.Errorf("an ordinary version became %q", got)
+	}
+
+	long := strings.Repeat("x", ServerVersionMaxLength+100)
+	if got := boundedServerVersion(long); got != long[:ServerVersionMaxLength] {
+		t.Errorf("a %d-byte version became %d bytes, want the first %d",
+			len(long), len(got), ServerVersionMaxLength)
+	}
+
+	// The bound falls inside the two-byte "é", which is dropped whole.
+	split := strings.Repeat("x", ServerVersionMaxLength-1) + "é"
+	got := boundedServerVersion(split)
+	if got != split[:ServerVersionMaxLength-1] || !utf8.ValidString(got) {
+		t.Errorf("a version cut inside a character became %q (%d bytes), want the %d bytes before it",
+			got, len(got), ServerVersionMaxLength-1)
 	}
 }

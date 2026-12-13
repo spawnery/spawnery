@@ -113,7 +113,15 @@ func renderProxyPod(
 	name string,
 	agentEndpoint string,
 ) (*corev1.Pod, error) {
-	if group.Spec.Image == "" {
+	sw, err := resolvedSoftware(group.Spec.Software, group.Status.Software)
+	if err != nil {
+		return nil, fmt.Errorf("proxy group %q: %w", group.Name, err)
+	}
+	image := group.Spec.Image
+	if sw != nil {
+		image = sw.Image
+	}
+	if image == "" {
 		return nil, fmt.Errorf("proxy group %q has no image", group.Name)
 	}
 	if agentEndpoint == "" {
@@ -258,7 +266,7 @@ func renderProxyPod(
 
 	container := corev1.Container{
 		Name:  ProxyContainerName,
-		Image: group.Spec.Image,
+		Image: image,
 		Stdin: true,
 
 		Ports: ports,
@@ -332,6 +340,10 @@ func renderProxyPod(
 		pod.Spec.NodeSelector = scheduling.NodeSelector
 		pod.Spec.Tolerations = scheduling.Tolerations
 		pod.Spec.Affinity = scheduling.Affinity
+	}
+
+	if sw != nil {
+		withSoftware(pod, sw)
 	}
 
 	// Stamped from the Network's status so the Secret has one reader. An absent

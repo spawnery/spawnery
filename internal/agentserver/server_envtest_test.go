@@ -22,6 +22,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -324,6 +325,37 @@ func TestHelloWithReadyMarksTheAgentReady(t *testing.T) {
 	snap := f.agents.Lookup(string(pod.UID))
 	if !snap.Connected {
 		t.Error("the registry does not see the stream")
+	}
+}
+
+func TestTheHellosServerVersionReachesTheRegistry(t *testing.T) {
+	f := newServerFixture(t)
+	pod := f.pod("lobby-abcd")
+	stream, closeConn := dialAgent(t, f.ctx, f.addr, f.ca, f.token(podspec.ServerServiceAccountName, []string{podspec.AgentTokenAudience}, pod))
+	defer closeConn()
+
+	const version = "1.21.11-2568-ver/1.21.11@a1b2c3d (MC: 1.21.11)"
+	mustSend(t, stream, &agentpb.ServerMessage{
+		Message: &agentpb.ServerMessage_Hello{Hello: &agentpb.Hello{Version: "0.1.0", ServerVersion: version}},
+	})
+
+	waitFor(t, func() bool { return f.agents.Lookup(string(pod.UID)).ServerVersion == version })
+}
+
+func TestAnOversizedServerVersionIsCutBeforeTheRegistry(t *testing.T) {
+	f := newServerFixture(t)
+	pod := f.pod("lobby-abcd")
+	stream, closeConn := dialAgent(t, f.ctx, f.addr, f.ca, f.token(podspec.ServerServiceAccountName, []string{podspec.AgentTokenAudience}, pod))
+	defer closeConn()
+
+	long := strings.Repeat("v", 64*1024)
+	mustSend(t, stream, &agentpb.ServerMessage{
+		Message: &agentpb.ServerMessage_Hello{Hello: &agentpb.Hello{Version: "0.1.0", ServerVersion: long}},
+	})
+
+	waitFor(t, func() bool { return f.agents.Lookup(string(pod.UID)).ServerVersion != "" })
+	if got := len(f.agents.Lookup(string(pod.UID)).ServerVersion); got != agentserver.ServerVersionMaxLength {
+		t.Errorf("the registry holds a %d-byte version, want it cut to %d", got, agentserver.ServerVersionMaxLength)
 	}
 }
 

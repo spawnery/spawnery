@@ -55,4 +55,26 @@ public interface HelloOrBuilder extends
    * @return The voicePluginLoaded.
    */
   boolean getVoicePluginLoaded();
+
+  /**
+   * <pre>
+   * Both agents: the platform's own version string, Bukkit.getVersion() or
+   * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+   * </pre>
+   *
+   * <code>string server_version = 5;</code>
+   * @return The serverVersion.
+   */
+  java.lang.String getServerVersion();
+  /**
+   * <pre>
+   * Both agents: the platform's own version string, Bukkit.getVersion() or
+   * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+   * </pre>
+   *
+   * <code>string server_version = 5;</code>
+   * @return The bytes for serverVersion.
+   */
+  com.google.protobuf.ByteString
+      getServerVersionBytes();
 }

@@ -162,4 +162,20 @@ class FeedTest {
 
         assertTrue(audience.sent.isEmpty(), "a stale window was delivered late: ${audience.sent}")
     }
+
+    @Test
+    fun `a stopped feed drops what it holds and buffers nothing more`() {
+        audience.online += alice
+        audience.permitted += alice
+        feed.onEvent(anEvent("lobby-a"))
+        feed.stopDelivering()
+        assertEquals(0, feed.pending())
+
+        feed.onEvent(anEvent("lobby-b"))
+        now = 1_000
+        feed.tick()
+
+        assertEquals(0, feed.pending())
+        assertTrue(audience.sent.isEmpty(), "a stopped feed delivered: ${audience.sent}")
+    }
 }

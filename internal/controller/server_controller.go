@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -87,6 +88,10 @@ const ReasonServerKeyMissing = "ServerKeyMissing"
 // spec the ServerGroup controller has refused or not judged yet.
 const ReasonGroupNotAccepted = "GroupNotAccepted"
 
+// ReasonSoftwareNotReady marks a member of an OnDemand group whose build is
+// not in the depot or does not match the group's spec.software.
+const ReasonSoftwareNotReady = "SoftwareNotReady"
+
 // These mirror the kubebuilder defaults on ServerGroupSpec, for a Server whose
 // group is gone. TestTheFallbackGroupCarriesEveryCrdDefault keeps them in step.
 const (
@@ -120,6 +125,7 @@ type ServerReconciler struct {
 	// AgentEndpoint is the address the in-game agent dials, e.g.
 	// "spawnery-operator.spawnery-system.svc:9443".
 	AgentEndpoint string
+	DepotEndpoint string
 	AOTCache      bool
 	WorldSync     bool
 	// WorldSyncInterval is how often a member of an ObjectStore group asks for a snapshot.
@@ -284,8 +290,12 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	// after them, so this check would hold their pods back a resync.
 	if createPod && group.IsOnDemand() {
 		if err := admission.Check(group); err != nil {
-			setAccepted(srv, false, ReasonGroupNotAccepted,
-				fmt.Sprintf("server group %q: %v; no pod is created until the group is accepted", group.Name, err))
+			reason := ReasonGroupNotAccepted
+			if refusal := (*admission.Refusal)(nil); errors.As(err, &refusal) && refusal.Software {
+				reason = ReasonSoftwareNotReady
+			}
+			setAccepted(srv, false, reason,
+				fmt.Sprintf("server group %q: %v; no pod is created until that clears", group.Name, err))
 			createPod = false
 		}
 	}
@@ -347,14 +357,19 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 
 	if createPod {
 		built, err := podspec.BuildServerPod(network, group, srv, r.AgentEndpoint)
+		if errors.Is(err, podspec.ErrSoftwareUnresolved) {
+			logger.Info("no pod yet: the group's software is not resolved", "group", group.Name)
+			return ctrl.Result{RequeueAfter: ResyncInterval}, nil
+		}
 		if err != nil {
 			return ctrl.Result{}, err
 		}
-		// After BuildServerPod, so DesiredServerHash leaves it out: turning the
-		// flag on must not restart every world.
+		// After BuildServerPod, so DesiredServerHash leaves them out: turning the
+		// flag on, or moving the depot, must not restart every world.
 		if r.AOTCache {
 			podspec.WithAOTCache(built)
 		}
+		podspec.WithDepot(built, r.DepotEndpoint)
 		if r.WorldSync && group.UsesObjectStore() {
 			podspec.WithWorldSyncInterval(built, r.WorldSyncInterval)
 		}
@@ -962,6 +977,8 @@ func (r *ServerReconciler) applyDecision(
 	snap := r.Agents.Lookup(podUID(pod, podFound))
 	r.mirrorPlayerCount(srv, snap, group.Spec.MaxPlayers, group.Spec.PlayableSlots, now)
 	r.checkHeap(srv, snap)
+	// Before the PodUID write below, which it compares against.
+	mirrorServerVersion(srv, podUID(pod, podFound), snap)
 
 	// Written wherever the pod is seen; see ServerStatus.PodUID.
 	if podFound {
@@ -1034,6 +1051,17 @@ func (r *ServerReconciler) mirrorPlayerCount(
 	srv.Status.Slots = slots
 	srv.Status.PlayableSlots = playable
 	srv.Status.PlayersUpdatedAt = &now
+}
+
+// mirrorServerVersion keeps status.serverVersion with the pod that reported
+// it; podUID is empty when no pod was seen.
+func mirrorServerVersion(srv *spawneryv1alpha1.Server, podUID string, snap agent.Snapshot) {
+	if podUID != "" && podUID != srv.Status.PodUID {
+		srv.Status.ServerVersion = ""
+	}
+	if snap.ServerVersion != "" {
+		srv.Status.ServerVersion = snap.ServerVersion
+	}
 }
 
 // syncOccupiedLabel keeps the label the group's PodDisruptionBudget selects on

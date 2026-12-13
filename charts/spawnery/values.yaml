@@ -21,8 +21,15 @@ tolerations: []
 affinity: {}
 
 networkPolicy:
-  # The ingress rule in front of the agent endpoint.
+  # The ingress rules in front of the agent endpoint and the depot, and the
+  # preparation pods' egress: DNS, the depot, and ports 80 and 443 on public
+  # addresses only.
   enabled: true
+  # NetworkPolicyEgressRules added to the preparation pods' policy as they
+  # are, for an httpsProxy in a private range or on a port other than 80 and
+  # 443 (3128 and 8080 are usual), say
+  # `[{to: [{ipBlock: {cidr: 10.0.0.5/32}}], ports: [{protocol: TCP, port: 3128}]}]`.
+  prepareEgressExtra: []
 
 metrics:
   # Both need the Prometheus Operator's CRDs, so both default to off.
@@ -84,6 +91,45 @@ operator:
 #       secrets:
 #         - velocity-forwarding-secret
 networkNamespaces: []
+
+# The depot holds prepared server builds (Paper and the like) in a claim of
+# its own, so a group's pods fetch them in-cluster instead of from the
+# vendor. Always installed.
+depot:
+  image:
+    repository: ghcr.io/spawnery/spawnery-depot
+    # Empty: the chart's appVersion.
+    tag: ""
+    digest: ""
+  # The claim is ReadWriteOnce, so the Deployment replaces its pod rather
+  # than rolling.
+  storage: 20Gi
+  # Empty: the cluster's default class.
+  storageClassName: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# What a group with spec.software and no spec.image runs. Both are part of
+# the pod, so a release that moves them rolls every such group; a group that
+# should not roll on upgrade names its own spec.image. images.server also
+# runs every preparation Job.
+images:
+  server: ghcr.io/spawnery/server:0.38.1
+  proxy: ghcr.io/spawnery/proxy:0.38.1
+
+software:
+  # How often a group with build latest asks upstream for a newer build.
+  refresh: 1h
+
+# Set on the operator and passed to every preparation Job, which download
+# from upstream. Empty: none. noProxy has to cover the cluster's own
+# addresses (the API server, .svc), or those calls go through the proxy too.
+httpsProxy: ""
+noProxy: ""
 
 # Worlds of groups with spec.storage.backend ObjectStore
 # (docs/guides/object-store-worlds.md). Off by default.

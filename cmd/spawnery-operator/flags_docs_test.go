@@ -32,6 +32,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agentserver"
 	"github.com/spawnery/spawnery/internal/controller"
 	"github.com/spawnery/spawnery/internal/rbacaudit"
+	"github.com/spawnery/spawnery/internal/software"
 	"github.com/spawnery/spawnery/internal/testenv"
 )
 
@@ -300,6 +301,9 @@ func expectedFlagDefaults(t *testing.T) []flagExpectation {
 		"orphan-interval":           {kind: "duration", dur: controller.DefaultOrphanInterval},
 		"permission-check-interval": {kind: "duration", dur: rbacaudit.DefaultCheckInterval},
 		"agent-bind-address":        {kind: "string", str: fmt.Sprintf(":%d", agentserver.DefaultPort)},
+		"upstream-fill":             {kind: "string", str: software.DefaultEndpoints().Fill},
+		"upstream-purpur":           {kind: "string", str: software.DefaultEndpoints().Purpur},
+		"upstream-canvas":           {kind: "string", str: software.DefaultEndpoints().Canvas},
 	}
 
 	var out []flagExpectation

@@ -295,3 +295,61 @@ Default: `5m`
 How often a member of an `ObjectStore` group asks for a snapshot of its world,
 and so the most play a node loss costs. A member takes a new value at its next
 start. Only read with `--world-sync`.
+
+## Server software
+
+A group with `spec.software` names its server software instead of an image
+that carries it. The operator looks the build up upstream, has a preparation
+Job put it into the depot once, and starts the group's pods only when the
+depot holds it.
+
+### `--server-image`
+
+Default: empty, which refuses to start
+
+The image a `ServerGroup` with `spec.software` and no `spec.image` runs, and
+the image every preparation Job runs, whatever the group names. The chart
+sets it from `images.server`, pinned to the release. It is part of the pod,
+so moving it rolls every such group.
+
+### `--proxy-image`
+
+Default: empty, which refuses to start
+
+The image a `ProxyGroup` with `spec.software` and no `spec.image` runs. The
+chart sets it from `images.proxy`. Moving it rolls every such group.
+
+### `--depot-endpoint`
+
+Default: empty, meaning `http://spawnery-depot.<operator-namespace>.svc:8080`
+
+Where the depot is reached: by the operator, which reads its manifests, by
+the preparation Jobs, which upload to it, and by every pod's
+`fetch-software` init container. Set explicitly to an empty value, it
+refuses to start. It is not part of the pod hash, so moving it rolls nothing.
+
+### `--software-refresh`
+
+Default: `1h`
+
+How often a group with `build: latest` asks upstream for a newer build. A
+newer one is prepared first; the group rolls onto it once the depot holds it.
+Zero or less refuses to start.
+
+### `--upstream-fill`
+
+Default: `https://fill.papermc.io/v3`
+
+PaperMC's Fill API, which answers for `paper`, `folia` and `velocity`.
+
+### `--upstream-purpur`
+
+Default: `https://api.purpurmc.org/v2`
+
+The Purpur API.
+
+### `--upstream-canvas`
+
+Default: `https://canvasmc.io/api/v2`
+
+The Canvas API.

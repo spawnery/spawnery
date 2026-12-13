@@ -4,6 +4,8 @@ CONTAINER ?= docker
 VELOCITY_IMAGE ?= $(shell nix eval --raw .#velocity-image.imageName):$(shell nix eval --raw .#velocity-image.imageTag)
 PURPUR_IMAGE ?= $(shell nix eval --raw .#purpur-image.imageName):$(shell nix eval --raw .#purpur-image.imageTag)
 CANVAS_IMAGE ?= $(shell nix eval --raw .#canvas-image.imageName):$(shell nix eval --raw .#canvas-image.imageTag)
+SERVER_IMAGE ?= $(shell nix eval --raw .#server-image.imageName):$(shell nix eval --raw .#server-image.imageTag)
+PROXY_IMAGE ?= $(shell nix eval --raw .#proxy-image.imageName):$(shell nix eval --raw .#proxy-image.imageTag)
 OPERATOR_IMAGE ?= $(shell nix eval --raw .#operator-image.imageName):$(shell nix eval --raw .#operator-image.imageTag)
 WORLDSYNC_IMAGE ?= $(shell nix eval --raw .#worldsync-image.imageName):$(shell nix eval --raw .#worldsync-image.imageTag)
 STUBOP ?= $(shell nix build .#spawnery-stubop --no-link --print-out-paths)/bin/spawnery-stubop
@@ -19,6 +21,7 @@ manifests:
 		output:crd:artifacts:config=config/crd/bases \
 		output:rbac:artifacts:config=config/rbac
 	./hack/chart-templates.sh
+	./hack/software-policy.sh
 	./hack/crd-docs.sh
 	./hack/chart-values-docs.sh
 	./hack/metrics-docs.sh
@@ -56,7 +59,7 @@ vet:
 .PHONY: test
 # -race unconditionally: a separate test-race target would go unrun. envtest
 # startup dominates the suite, so it costs about 20% rather than 2-10x.
-test: manifests generate fmt vet chart-lint toolchain-lint image-tag-lint chart-version-lint chart-version-lint-test docs-length-lint crd-docs-test chart-values-docs-test chart-worldsync-test metrics-docs-test image-version-bump-test paper-pin-test purpur-pin-test canvas-pin-test
+test: manifests generate fmt vet chart-lint toolchain-lint image-tag-lint chart-version-lint chart-version-lint-test docs-length-lint crd-docs-test chart-values-docs-test chart-worldsync-test chart-depot-test metrics-docs-test software-policy-test software-tree-test image-version-bump-test paper-pin-test purpur-pin-test canvas-pin-test
 	go test -race ./... -coverprofile cover.out
 
 # protoc and protoc-gen-grpc-java against the Gradle pins; see flake.nix.
@@ -110,6 +113,18 @@ crd-docs-test:
 .PHONY: chart-values-docs-test
 chart-values-docs-test:
 	hack/chart-values-docs-test.sh
+
+.PHONY: software-policy-test
+software-policy-test:
+	hack/software-policy-test.sh
+
+.PHONY: software-tree-test
+software-tree-test:
+	hack/software-tree-test.sh
+
+.PHONY: chart-depot-test
+chart-depot-test:
+	hack/chart-depot-test.sh
 
 .PHONY: chart-worldsync-test
 chart-worldsync-test:
@@ -187,8 +202,12 @@ agent:
 agent-deps:
 	"$$(nix build --no-link --print-out-paths .#agents.mitmCache.updateScript)"
 
+.PHONY: launch-parity-test
+launch-parity-test:
+	hack/launch-parity-test.sh
+
 .PHONY: image-test
-image-test: purpur-image-load velocity-image-load aot-train-test
+image-test: launch-parity-test purpur-image-load velocity-image-load aot-train-test
 	CONTAINER=$(CONTAINER) IMAGE=$(PURPUR_IMAGE) hack/image-test.sh
 	CONTAINER=$(CONTAINER) IMAGE=$(VELOCITY_IMAGE) hack/velocity-image-test.sh
 
@@ -243,6 +262,38 @@ velocity-image-load: velocity-image
 velocity-image-test: velocity-image-load
 	CONTAINER=$(CONTAINER) IMAGE=$(VELOCITY_IMAGE) hack/velocity-image-test.sh
 
+.PHONY: server-image
+server-image:
+	nix build .#server-image --out-link result-server
+
+.PHONY: server-image-load
+server-image-load: server-image
+	$(CONTAINER) load < result-server
+
+.PHONY: server-image-test
+server-image-test: server-image-load
+	CONTAINER=$(CONTAINER) IMAGE=$(SERVER_IMAGE) hack/generic-image-test.sh server
+
+.PHONY: proxy-image
+proxy-image:
+	nix build .#proxy-image --out-link result-proxy
+
+.PHONY: proxy-image-load
+proxy-image-load: proxy-image
+	$(CONTAINER) load < result-proxy
+
+# Prepares in the server image, where the preparation Job runs.
+.PHONY: proxy-image-test
+proxy-image-test: proxy-image-load server-image-load
+	CONTAINER=$(CONTAINER) IMAGE=$(PROXY_IMAGE) PREPARE_IMAGE=$(SERVER_IMAGE) hack/generic-image-test.sh proxy
+
+# GENERIC_PAIR="purpur 1.21.11 2568" picks another pinned server build.
+GENERIC_PAIR ?= purpur 26.3 2661
+.PHONY: generic-agent-test
+generic-agent-test: server-image-load proxy-image-load
+	CONTAINER=$(CONTAINER) IMAGE=$(SERVER_IMAGE) VELOCITY_IMAGE=$(PROXY_IMAGE) GENERIC_PAIR="$(GENERIC_PAIR)" \
+		STUBOP=$(STUBOP) VOICEPROBE=$(VOICEPROBE) LPSTANDIN=$(LPSTANDIN) hack/generic-agent-test.sh
+
 # Its own out-link: a shared ./result let a parallel `make -j` load the wrong image.
 .PHONY: operator-image
 operator-image:
@@ -255,6 +306,14 @@ operator-image-load: operator-image
 .PHONY: operator-image-test
 operator-image-test: operator-image-load
 	CONTAINER=$(CONTAINER) IMAGE=$(OPERATOR_IMAGE) hack/operator-image-test.sh
+
+.PHONY: depot-image
+depot-image:
+	nix build .#depot-image --out-link result-depot
+
+.PHONY: depot-image-load
+depot-image-load: depot-image
+	$(CONTAINER) load < result-depot
 
 .PHONY: worldsync-image
 worldsync-image:
@@ -280,6 +339,12 @@ image-repro:
 	nix build .#canvas-image --rebuild --no-link
 	nix build .#velocity-image --no-link
 	nix build .#velocity-image --rebuild --no-link
+	nix build .#server-image --no-link
+	nix build .#server-image --rebuild --no-link
+	nix build .#proxy-image --no-link
+	nix build .#proxy-image --rebuild --no-link
+	nix build .#depot-image --no-link
+	nix build .#depot-image --rebuild --no-link
 	nix build .#operator-image --no-link
 	nix build .#operator-image --rebuild --no-link
 	# Separately, so a non-reproducible jar is named rather than seen as a layer diff.
