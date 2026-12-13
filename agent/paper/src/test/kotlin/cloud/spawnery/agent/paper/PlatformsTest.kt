@@ -2,6 +2,7 @@ package cloud.spawnery.agent.paper
 
 import org.bukkit.Server
 import org.bukkit.plugin.Plugin
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
@@ -25,5 +26,25 @@ class PlatformsTest {
     @Test
     fun `without the Canvas marker the platform is Paper's`() {
         assertInstanceOf(PaperPlatform::class.java, Platforms.detect(plugin, withoutCanvas))
+    }
+
+    @Test
+    fun `every Canvas unload result maps as measured`() {
+        val expected = mapOf(
+            "SUCCESS" to WorldUnload.UNLOADED,
+            "FAIL_PLAYERS_JOINING" to WorldUnload.REFUSED,
+            "FAIL_PLAYERS_PRESENT" to WorldUnload.REFUSED,
+            "FAIL_ALREADY_UNLOADING" to WorldUnload.REFUSED,
+            "FAIL_IS_OVERWORLD" to WorldUnload.STOPPED,
+            "FAIL_UNLOAD_EVENT" to WorldUnload.REFUSED,
+            "FAIL_IS_SHUTDOWN" to WorldUnload.STOPPED,
+            "FAIL_UNKNOWN" to WorldUnload.REFUSED,
+        )
+        assertEquals(expected, expected.keys.associateWith(::canvasUnload))
+    }
+
+    @Test
+    fun `an unknown Canvas result is a refusal`() {
+        assertEquals(WorldUnload.REFUSED, canvasUnload("FAIL_SOMETHING_NEW"))
     }
 }
