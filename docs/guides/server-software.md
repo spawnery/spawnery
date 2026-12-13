@@ -95,8 +95,8 @@ Warning: Validation failed for ValidatingAdmissionPolicy 'spawnery-untested-soft
 After the apply, `status.software.tested` is `false`, the `SoftwareTested`
 condition is `False` with reason `Untested` and names the tested versions, and
 one Warning event `UntestedSoftware` is recorded per build the group resolves
-to. The group is not held back. Untested means just that: the agent may not
-work on that version, and nothing about the server is guaranteed.
+to. The group is not held back, but the agent may not work on that version,
+and nothing about the server is guaranteed.
 
 ## `SoftwareReady`
 
@@ -207,8 +207,8 @@ is kept for its logs for ten minutes, then deleted and created again:
 kubectl -n spawnery-system logs job/<name>
 ```
 
-A Job that finished is deleted once the depot holds its build. A Job that
-runs longer than 15 minutes, a download that stalls for instance, is stopped
+A Job that completed is deleted once the depot holds its build. A Job that
+runs longer than 15 minutes, for instance on a stalled download, is stopped
 and counts as failed.
 
 In the end-to-end run on the development VM (one-node kind, 2026-12-13), the
@@ -245,10 +245,11 @@ With `networkPolicy.enabled` (the default), the chart's `spawnery-prepare`
 policy lets the preparation pods reach cluster DNS, the depot, and ports 443
 and 80 on public addresses only: `10.0.0.0/8`, `172.16.0.0/12`,
 `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `fc00::/7` and
-`fe80::/10` are left out. A proxy inside one of those ranges is therefore
-blocked; the chart cannot derive a rule from the `httpsProxy` URL, so add one
-under `networkPolicy.prepareEgressExtra`, which takes NetworkPolicy egress
-rules as they are:
+`fe80::/10` are left out. A proxy inside one of those ranges, or one that
+listens on a port other than 80 and 443 (3128 and 8080 are usual), is
+therefore blocked. The chart cannot derive a rule from the `httpsProxy` URL,
+so add one under `networkPolicy.prepareEgressExtra`, which takes NetworkPolicy
+egress rules as they are:
 
 ```yaml
 networkPolicy:

@@ -26,7 +26,8 @@ networkPolicy:
   # addresses only.
   enabled: true
   # NetworkPolicyEgressRules added to the preparation pods' policy as they
-  # are, for what lies in a private range: an httpsProxy there, say
+  # are, for an httpsProxy in a private range or on a port other than 80 and
+  # 443 (3128 and 8080 are usual), say
   # `[{to: [{ipBlock: {cidr: 10.0.0.5/32}}], ports: [{protocol: TCP, port: 3128}]}]`.
   prepareEgressExtra: []
 

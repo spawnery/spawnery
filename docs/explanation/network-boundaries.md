@@ -103,10 +103,11 @@ never selected proxies.
 
 Backend egress is *written* against by the per-`Network` policy, whose egress
 half **admits** cluster DNS, the operator's agent port and the depot, and
-nothing else. Both policies name the depot the way they name the operator: one peer that
-selects the operator's namespace and the depot's pod labels together. They
-admit it whether or not a group sets `software`, because only a pod's
-`fetch-software` init container dials it and a pod without one never does.
+nothing else. Both policies name the depot the way they name the operator:
+one peer that selects the operator's namespace and the depot's pod labels
+together. They admit it whether or not a group sets `software`, because only
+a pod's `fetch-software` init container dials it and a pod without one never
+does.
 "Admits" is the honest verb, since whether anything is thereby restricted is
 the CNI's business. That narrowness is safe because a backend needs Mojang for
 nothing: `online-mode=false` by construction, so the Yggdrasil key fetch is
@@ -118,12 +119,12 @@ reachable: the server still reaches `Done` and answers a ping.
 ## Preparation egress, written by the chart
 
 The preparation Jobs run a downloaded jar outside any game pod: the bundler
-patches Mojang's server inside them. The chart's
-`spawnery-prepare` policy, rendered with `networkPolicy.enabled`, admits them
-cluster DNS, the depot on 8080, and 443 and 80 through the same kind of
-`ipBlock` as the proxies' Mojang rule, over `0.0.0.0/0` and `::/0` without the
-private, carrier-grade NAT and link-local ranges. Upstream is public, so that
-costs nothing but a proxy inside those ranges, which
+patches Mojang's server inside them. The chart's `spawnery-prepare` policy,
+rendered with `networkPolicy.enabled`, admits them cluster DNS, the depot on
+8080, and 443 and 80 through the same kind of `ipBlock` as the proxies' Mojang
+rule, over `0.0.0.0/0` and `::/0` without the private, carrier-grade NAT and
+link-local ranges. Upstream is public, so that costs nothing but a proxy
+inside those ranges or on another port (3128 and 8080 are usual), which
 `networkPolicy.prepareEgressExtra` admits.
 
 ## Whether a pod-selector egress rule survives Service DNAT
