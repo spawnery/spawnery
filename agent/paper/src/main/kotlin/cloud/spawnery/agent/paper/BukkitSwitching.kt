@@ -3,17 +3,16 @@ package cloud.spawnery.agent.paper
 import net.kyori.adventure.text.Component
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
+import org.bukkit.event.EventException
 import org.bukkit.event.HandlerList
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.plugin.Plugin
+import org.bukkit.plugin.RegisteredListener
 import java.util.UUID
 import java.util.logging.Level
 
 /**
- * The server's side of a switch. Nothing here throws: a failure is logged and
- * the switch goes on, since [MatchHosts] would otherwise leave the seat moving.
- *
  * @param onRegionOf runs a task on the player's region once they are alive;
  *   called on the global region.
  */
@@ -35,9 +34,17 @@ class BukkitSwitching(
     private fun deliver(player: UUID, name: String, handlers: HandlerList, build: (Player) -> Event) {
         try {
             val event = build(plugin.server.getPlayer(player) ?: return)
-            replay.deliver(name, handlers.registeredListeners.map { Heard(it.plugin.name, it.plugin::isEnabled) { it.callEvent(event) } })
+            replay.deliver(name, handlers.registeredListeners.map { Heard(it.plugin.name, it.plugin::isEnabled) { call(it, event) } })
         } catch (e: Throwable) {
             warn("could not replay $name to the other plugins for $player", e)
+        }
+    }
+
+    private fun call(listener: RegisteredListener, event: Event) {
+        try {
+            listener.callEvent(event)
+        } catch (e: EventException) {
+            throw e.cause ?: e
         }
     }
 
