@@ -123,24 +123,30 @@ func TestAnEndIsRecordedOnTheServerWithItsReason(t *testing.T) {
 
 	o.MatchEnded(skyduel(), match.EndFinished)
 
-	expectOne(t, rec, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatch",
+	expectOne(t, rec, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatchFinished",
 		"match skyduel-1 of skyduel ended: finished"})
 }
 
-func TestEveryEndIsNormal(t *testing.T) {
-	for _, reason := range []match.EndReason{match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired} {
+func TestEveryEndIsNormalWithAnActionForItsReason(t *testing.T) {
+	for reason, action := range map[match.EndReason]string{
+		match.EndFinished:    "EndMatchFinished",
+		match.EndRequested:   "EndMatchRequested",
+		match.EndServerLost:  "EndMatchServerLost",
+		match.EndRetired:     "EndMatchRetired",
+		match.EndReason("x"): "EndMatch",
+	} {
 		t.Run(string(reason), func(t *testing.T) {
 			o, rec := fixture(t, duelsGroup(), duelsServer())
 
 			o.MatchEnded(skyduel(), reason)
 
-			expectOne(t, rec, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatch",
+			expectOne(t, rec, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, action,
 				"match skyduel-1 of skyduel ended: " + string(reason)})
 		})
 	}
 }
 
-// The API server folds these into one series with a count; the observer does not.
+// client-go's broadcaster folds these into one series; the observer records each.
 func TestTwoEndsOnOneServerAreTwoEvents(t *testing.T) {
 	o, rec := fixture(t, duelsGroup(), duelsServer())
 	second := skyduel()
@@ -150,9 +156,9 @@ func TestTwoEndsOnOneServerAreTwoEvents(t *testing.T) {
 	o.MatchEnded(second, match.EndServerLost)
 
 	want := []recorded{
-		{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatch",
+		{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatchServerLost",
 			"match skyduel-1 of skyduel ended: server lost"},
-		{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatch",
+		{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatchServerLost",
 			"match skyduel-2 of skyduel ended: server lost"},
 	}
 	if !slices.Equal(rec.events, want) {
@@ -165,7 +171,7 @@ func TestWithTheServerGoneTheEventIsOnTheGroup(t *testing.T) {
 
 	o.MatchEnded(skyduel(), match.EndServerLost)
 
-	expectOne(t, rec, recorded{"ServerGroup", "duels", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatch",
+	expectOne(t, rec, recorded{"ServerGroup", "duels", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatchServerLost",
 		"match skyduel-1 of skyduel ended: server lost"})
 }
 

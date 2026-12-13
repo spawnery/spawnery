@@ -41,6 +41,21 @@ const (
 	actionEndMatch   = "EndMatch"
 )
 
+// client-go folds events that differ only in their note into one series, so each end reason has an action of its own.
+var endActions = map[match.EndReason]string{
+	match.EndFinished:   "EndMatchFinished",
+	match.EndRequested:  "EndMatchRequested",
+	match.EndServerLost: "EndMatchServerLost",
+	match.EndRetired:    "EndMatchRetired",
+}
+
+func endAction(reason match.EndReason) string {
+	if action, ok := endActions[reason]; ok {
+		return action
+	}
+	return actionEndMatch
+}
+
 // readTimeout bounds a read of the cached client, which waits only while its
 // informer has not synced.
 const readTimeout = time.Second
@@ -61,7 +76,7 @@ func (o Observer) MatchStarted(m match.Match) {
 // Normal for server lost too: a Warning prints in chat at every level, beside the server's PodLost.
 func (o Observer) MatchEnded(m match.Match, reason match.EndReason) {
 	Ended.WithLabelValues(string(reason)).Inc()
-	o.record(m, ReasonMatchEnded, actionEndMatch, "match %s of %s ended: %s", m.Name(), m.Game, reason)
+	o.record(m, ReasonMatchEnded, endAction(reason), "match %s of %s ended: %s", m.Name(), m.Game, reason)
 }
 
 func (o Observer) record(m match.Match, reason, action, note string, args ...any) {

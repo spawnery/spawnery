@@ -1323,8 +1323,8 @@ func serverLogOrFail(t *testing.T, server string) string {
 }
 
 const (
-	// The orphan sweep, which notices a vanished pod's matches, runs once a minute.
-	matchLostWithin   = 2 * time.Minute
+	// The orphan sweep, once a minute, takes a pod's matches only after its 60 s termination grace.
+	matchLostWithin   = 3 * time.Minute
 	matchStatusWithin = time.Minute
 	consoleWithin     = 30 * time.Second
 )
@@ -1379,7 +1379,7 @@ func TestMatchesCommandsStatusAndEvents(t *testing.T) {
 	})
 
 	waitMatchStatus(t, 1, free-1)
-	matchEvent(t, since, consoleWithin, "MatchStarted", m.GetName(),
+	matchEvent(t, since, consoleWithin, "MatchStarted", "StartMatch", m.GetName(),
 		fmt.Sprintf("match %s of %s started", m.GetName(), matchesGame), "Server/"+m.GetServer())
 
 	since = time.Now()
@@ -1393,7 +1393,7 @@ func TestMatchesCommandsStatusAndEvents(t *testing.T) {
 		return true, ""
 	})
 	gatewaySaid(t, gateway, from, "the answer to cloud match end "+m.GetName(), m.GetName(), "has ended")
-	matchEvent(t, since, consoleWithin, "MatchEnded", m.GetName(),
+	matchEvent(t, since, consoleWithin, "MatchEnded", "EndMatchRequested", m.GetName(),
 		fmt.Sprintf("match %s of %s ended: ended by request", m.GetName(), matchesGame), "Server/"+m.GetServer())
 	waitMatchStatus(t, 0, free)
 
@@ -1401,7 +1401,7 @@ func TestMatchesCommandsStatusAndEvents(t *testing.T) {
 	waitOpen(t, caller, lost)
 	since = time.Now()
 	deleteServerPod(t, lost.GetServer())
-	matchEvent(t, since, matchLostWithin, "MatchEnded", lost.GetName(),
+	matchEvent(t, since, matchLostWithin, "MatchEnded", "EndMatchServerLost", lost.GetName(),
 		fmt.Sprintf("match %s of %s ended: server lost", lost.GetName(), matchesGame),
 		"Server/"+lost.GetServer(), "ServerGroup/"+matchesGroup)
 }
@@ -1545,43 +1545,59 @@ func gatewaySaid(t *testing.T, gateway string, from int, what string, parts ...s
 	})
 }
 
-// matchEvent waits for an event of reason created at or after since, with
-// exactly note, on one of subjects ("Kind/name"). A fresh event of reason for
-// the same match with another note fails the test at once. A series update of
-// an older event does not count: each start and end is an event of its own.
-func matchEvent(t *testing.T, since time.Time, within time.Duration, reason, name, note string, subjects ...string) {
+// matchEvent waits for an event of reason and action on one of subjects
+// ("Kind/name") that records this match: one created at or after since with
+// exactly note, or a series observed again at or after since. client-go folds
+// events that differ only in their note into a series that keeps the first
+// one, so a series's note names an earlier match and is not compared. A
+// fresh event of reason for the same match with another note or action fails
+// the test at once.
+func matchEvent(t *testing.T, since time.Time, within time.Duration, reason, action, name, note string,
+	subjects ...string) {
 	t.Helper()
 	sameMatch := "match " + name + " of "
-	eventually(t, within, fmt.Sprintf("a %s event %q", reason, note), func() (bool, string) {
+	eventually(t, within, fmt.Sprintf("a %s event %s %q", reason, action, note), func() (bool, string) {
 		list, err := clientset.CoreV1().Events(testNamespace).List(ctx, metav1.ListOptions{
 			FieldSelector: "reason=" + reason,
 		})
 		if err != nil {
 			return false, err.Error()
 		}
-		var fresh, stale []string
+		found := false
+		var seen []string
 		for _, e := range list.Items {
 			subject := e.InvolvedObject.Kind + "/" + e.InvolvedObject.Name
-			if eventCreated(e).Before(since) {
-				if e.Message == note {
-					stale = append(stale, fmt.Sprintf("%s, created %s, series %v", subject,
-						eventCreated(e).Format(time.RFC3339Nano), e.Series))
-				}
-				continue
-			}
-			fresh = append(fresh, fmt.Sprintf("%s: %q", subject, e.Message))
+			fresh := !eventCreated(e).Before(since)
+			seen = append(seen, describeEvent(e))
 			switch {
-			case e.Message == note && slices.Contains(subjects, subject):
-				return true, ""
-			case e.Message == note:
+			case fresh && e.Message == note && !slices.Contains(subjects, subject):
 				t.Fatalf("the %s event %q was recorded on %s, want one of %v", reason, note, subject, subjects)
-			case strings.HasPrefix(e.Message, sameMatch):
+			case fresh && e.Message == note && e.Action != action:
+				t.Fatalf("the %s event %q has action %s, want %s", reason, note, e.Action, action)
+			case fresh && strings.HasPrefix(e.Message, sameMatch) && e.Message != note:
 				t.Fatalf("a %s event on %s reads %q, want %q", reason, subject, e.Message, note)
 			}
+			observedAgain := e.Series != nil && !e.Series.LastObservedTime.Time.Before(since)
+			if e.Action == action && slices.Contains(subjects, subject) && (fresh && e.Message == note || observedAgain) {
+				found = true
+			}
 		}
-		return false, fmt.Sprintf("%s events created since %s: %v; older ones with this note: %v",
-			reason, since.Format(time.RFC3339Nano), fresh, stale)
+		if found {
+			return true, ""
+		}
+		return false, fmt.Sprintf("none since %s among the %d %s events:\n%s", since.Format(time.RFC3339Nano),
+			len(seen), reason, strings.Join(seen, "\n"))
 	})
+}
+
+func describeEvent(e corev1.Event) string {
+	series := "no series"
+	if e.Series != nil {
+		series = fmt.Sprintf("series of %d, last observed %s", e.Series.Count,
+			e.Series.LastObservedTime.Format(time.RFC3339Nano))
+	}
+	return fmt.Sprintf("%s/%s %s, created %s, %s: %q", e.InvolvedObject.Kind, e.InvolvedObject.Name, e.Action,
+		eventCreated(e).Format(time.RFC3339Nano), series, e.Message)
 }
 
 // eventCreated is when an event was first recorded: the events.k8s.io API
