@@ -1,0 +1,80 @@
+package cloud.spawnery.agent.paper
+
+import net.kyori.adventure.text.Component
+import org.bukkit.entity.Player
+import org.bukkit.event.Event
+import org.bukkit.event.HandlerList
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.plugin.Plugin
+import java.util.UUID
+import java.util.logging.Level
+
+/**
+ * The server's side of a switch. Nothing here throws: a failure is logged and
+ * the switch goes on, since [MatchHosts] would otherwise leave the seat moving.
+ *
+ * @param onRegionOf runs a task on the player's region once they are alive;
+ *   called on the global region.
+ */
+class BukkitSwitching(
+    private val plugin: Plugin,
+    private val holding: HoldingWorld,
+    private val replay: SwitchReplay,
+    private val sight: VisibilityListener,
+    private val onRegionOf: (UUID, Runnable) -> Unit,
+) : Switching {
+    override fun replayQuit(player: UUID) = deliver(player, "PlayerQuitEvent", PlayerQuitEvent.getHandlerList()) {
+        PlayerQuitEvent(it, null as Component?, PlayerQuitEvent.QuitReason.DISCONNECTED)
+    }
+
+    override fun replayJoin(player: UUID) = deliver(player, "PlayerJoinEvent", PlayerJoinEvent.getHandlerList()) {
+        PlayerJoinEvent(it, null as Component?)
+    }
+
+    private fun deliver(player: UUID, name: String, handlers: HandlerList, build: (Player) -> Event) {
+        try {
+            val event = build(plugin.server.getPlayer(player) ?: return)
+            replay.deliver(name, handlers.registeredListeners.map { Heard(it.plugin.name, it.plugin::isEnabled) { it.callEvent(event) } })
+        } catch (e: Throwable) {
+            warn("could not replay $name to the other plugins for $player", e)
+        }
+    }
+
+    override fun toHolding(player: UUID, then: Runnable) {
+        val online = plugin.server.getPlayer(player) ?: return
+        if (holding.protects(online.world.name)) return then.run()
+        val teleport = try {
+            online.teleportAsync(holding.spawnAt())
+        } catch (e: Throwable) {
+            warn("could not teleport ${online.name} to the holding world for a match switch", e)
+            return arrived(player, then)
+        }
+        teleport.whenComplete { moved, error ->
+            if (error != null) {
+                warn("could not teleport ${online.name} to the holding world for a match switch", error)
+            } else if (moved != true) {
+                plugin.logger.warning("spawnery: the teleport of ${online.name} to the holding world for a match switch was refused")
+            }
+            try {
+                plugin.server.globalRegionScheduler.execute(plugin) { onRegionOf(player) { arrived(player, then) } }
+            } catch (e: Throwable) {
+                warn("could not finish the match switch of ${online.name}", e)
+            }
+        }
+    }
+
+    private fun arrived(player: UUID, then: Runnable) {
+        val online = plugin.server.getPlayer(player) ?: return
+        try {
+            sight.check(online)
+        } catch (e: Throwable) {
+            warn("could not recompute what ${online.name} sees after a match switch", e)
+        }
+        then.run()
+    }
+
+    private fun warn(message: String, error: Throwable) {
+        plugin.logger.log(Level.WARNING, "spawnery: $message", error)
+    }
+}

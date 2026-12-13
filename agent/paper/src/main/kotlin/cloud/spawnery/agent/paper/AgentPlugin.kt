@@ -83,6 +83,21 @@ class AgentPlugin : JavaPlugin(), Listener {
     @Volatile
     private var sight: VisibilityListener? = null
 
+    private val switchSkip = SwitchReplay.skipFrom(System.getenv(SwitchReplay.ENV_SKIP))
+
+    @Volatile
+    private var bukkitSwitching: Switching? = null
+
+    private val switching = object : Switching {
+        private fun now() = bukkitSwitching ?: Switching.NONE
+
+        override fun replayQuit(player: UUID) = now().replayQuit(player)
+
+        override fun toHolding(player: UUID, then: Runnable) = now().toHolding(player, then)
+
+        override fun replayJoin(player: UUID) = now().replayJoin(player)
+    }
+
     private val seatChanges = object : SeatChanges {
         override fun seatsChanged(players: Collection<UUID>) {
             sight?.seatsChanged(players)
@@ -135,7 +150,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         acceptsJoins = connector::acceptsJoins,
         worldsOf = { worldKeeper.namesOf(it) },
         seatChanges = seatChanges,
-        switching = Switching.NONE,
+        switching = switching,
     )
     private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
 
@@ -398,6 +413,11 @@ class AgentPlugin : JavaPlugin(), Listener {
         val sight = VisibilityListener(this, holding, matchHosts::seatOf, logger)
         this.sight = sight
         server.pluginManager.registerEvents(sight, this)
+        val replay = SwitchReplay(name, switchSkip) { message, error -> logger.log(Level.WARNING, message, error) }
+        bukkitSwitching = BukkitSwitching(this, holding, replay, sight, ::onRegionOf)
+        if (switchSkip.isNotEmpty()) {
+            logger.info("spawnery: a match switch replays quit and join to every plugin but this agent and ${switchSkip.sorted().joinToString(", ")}")
+        }
         val rules = HoldingWorldListener(
             this,
             holding,
@@ -470,6 +490,14 @@ class AgentPlugin : JavaPlugin(), Listener {
             logger.info("not ready yet, waiting for: ${waiting.joinToString(", ")}")
         }
         readiness.serverLoaded()
+        val loaded = server.pluginManager.plugins.mapTo(HashSet()) { it.name }
+        val unknown = switchSkip.filterNot(loaded::contains).sorted()
+        if (unknown.isNotEmpty()) {
+            logger.warning(
+                "spawnery: switchSkipPlugins names ${unknown.joinToString(", ")}, which no loaded plugin is called; " +
+                    "names are compared exactly as plugin.yml declares them",
+            )
+        }
     }
 
     private companion object {
