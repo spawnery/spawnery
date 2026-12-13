@@ -349,6 +349,15 @@ refused three start orders in a row for lack of heap (`minFreeHeap`). A
 heap-exhausted server is still asked for a match, but last, and counts again
 once it accepts one.
 
+The group's status shows both sides. `status.matches` counts the live matches
+on its servers, ordered and outdated ones included. `status.freeMatchPlaces`
+is the free places a removal is weighed against: it counts only servers that
+have arrived, are `Ready`, registered and open, and are neither retiring,
+held, heap-exhausted nor unheard from since the operator started, so it leaves
+out the starting servers that `places` credits. Right after a scale-up it can
+sit below `spareMatches` while the group grows. Both fields are absent on a
+group without `spec.matches`.
+
 A start goes to a server on the current spec first and falls back to an
 outdated one only when no current server has room, so during a rolling update
 the group builds its free places on current servers. Two rollout rules hold

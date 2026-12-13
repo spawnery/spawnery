@@ -329,6 +329,16 @@ reach proxies only, as the network picture does.
 and an agent older than one has to show it rather than fail to parse the
 message it arrived in. Match on the ones you know; pass the rest through.
 
+A match's start and end arrive as `MatchStarted` and `MatchEnded`, one event
+per match, and `warning()` is false for both. The `subject` is the match's
+server, or its group when the server is gone. The message reads `match skyduel-3 of skyduel
+started` and `match skyduel-3 of skyduel ended: finished`. The reason is the
+text after the last `: `, one of `finished`, `ended by request`, `server lost`
+and `retired`, and has no field of its own. A match that was ordered and never
+confirmed gets neither event, and a match the operator took back after its own
+restart gets no `MatchStarted`. [Matches](../guides/matches.md#events) says
+when each reason is given.
+
 **Your listener runs on a network callback thread.** Do not block it and do not
 touch the world from it. Hand the work to your platform's scheduler. A
 listener that throws is dropped from the next dispatch rather than taking the
@@ -938,3 +948,8 @@ for other plugins.
 
 Methods will be **added** to `SpawneryApi`, never changed: plugins consume this
 interface and do not implement it, so an addition breaks no caller.
+
+`CloudEventInfo` has no field for why a match ended; the reason is read from the
+end of the message, as [Hearing what happened](#hearing-what-happened) says.
+Nothing tells a plugin which match an event names other than its name in that
+message.

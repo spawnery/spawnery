@@ -109,6 +109,14 @@ group does not pile up series for every server it ever had.
   tick time, JVM heap in use and its maximum, and the phase
   (`spawnery_server_phase{phase=…} 1`).
 - **Proxies:** players and JVM heap.
+- **Matches:** live matches per group, game and state
+  (`spawnery_matches`). A group without a live match has no series.
+
+Two counters beside them say how matches end and why starts are refused,
+`spawnery_matches_ended_total` and `spawnery_match_starts_refused_total`.
+They are kept by the leader and start from zero in a new one.
+[Matches](matches.md#metrics-and-what-to-alert-on) explains their reasons and
+what is worth an alert; the chart ships none for them.
 
 A server whose agent has not reported yet, or whose agent is gone (crashed,
 restarting) or late, carries its phase and nothing else: a "lowest TPS"
