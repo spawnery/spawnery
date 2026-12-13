@@ -126,6 +126,13 @@ class PortalRuleTest {
     }
 
     @Test
+    fun `leaving an end that is being torn down keeps the server's respawn`() {
+        refused += setOf(ARENA, ARENA_NETHER, ARENA_END)
+        assertNull(exit(ARENA_END, HOLDING))
+        assertNull(exit(ARENA_END, ARENA))
+    }
+
+    @Test
     fun `leaving an end outside the matches is left alone`() {
         assertNull(exit("the_end", HOLDING))
         assertNull(exit("the_end", ARENA))

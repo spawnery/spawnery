@@ -50,10 +50,11 @@ class PortalRule(private val holding: String, private val refused: (String) -> B
      * The world whose spawn a player leaving [end] through its exit respawns at, or null to keep
      * [proposed], the server's choice (a bed or the main spawn). A proposal inside the set is kept;
      * one outside it goes to the set's overworld, or to the end itself when that leads nowhere,
-     * since a respawn cannot be cancelled.
+     * since a respawn cannot be cancelled. An end that is [refused] itself keeps the proposal.
      */
     fun exitEnd(end: String, proposed: String, loaded: (String) -> Boolean): String? {
         val set = MatchWorlds.setOf(end) ?: return null
+        if (refused(end)) return null
         val route = route(end, PortalKind.END, null, loaded)
         if (route == Route.Unchanged || (MatchWorlds.setOf(proposed) == set && !refused(proposed))) return null
         return (route as? Route.To)?.world ?: end
