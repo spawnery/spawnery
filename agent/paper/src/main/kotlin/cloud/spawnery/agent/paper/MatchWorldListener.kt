@@ -15,10 +15,12 @@ import java.util.UUID
 /** Registered only on a server whose group hosts matches. */
 class MatchWorldListener(private val keeper: MatchWorldKeeper) : Listener {
     @EventHandler(priority = EventPriority.MONITOR)
-    fun onInit(event: WorldInitEvent) = keeper.initialised(event.world.keyValue())
+    fun onInit(event: WorldInitEvent) = initialised(event.world)
 
     @EventHandler(priority = EventPriority.MONITOR)
-    fun onLoad(event: WorldLoadEvent) = keeper.initialised(event.world.keyValue())
+    fun onLoad(event: WorldLoadEvent) = initialised(event.world)
+
+    private fun initialised(world: World) = keeper.initialised(world.keyValue()) { world.isAutoSave = false }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onUnload(event: WorldUnloadEvent) = keeper.unloaded(event.world.keyValue())

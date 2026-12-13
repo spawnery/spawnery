@@ -54,6 +54,9 @@ class MatchWorldKeeper(
         var closing = false
         var waited = false
         var inFlight = false
+        var inFlightSince = 0L
+        var attempts = 0
+        var warnedUnanswered = false
         var failingSince = -1L
         var slow = false
         var abandoned = false
@@ -63,10 +66,11 @@ class MatchWorldKeeper(
     private val worlds = HashMap<String, Tracked>()
     private var shut = false
 
-    fun initialised(world: String) {
+    /** [autoSaveOff] acts on the world the caller holds, which the server may not list yet. */
+    fun initialised(world: String, autoSaveOff: () -> Unit) {
         val match = MatchWorlds.matchOf(world) ?: return
         if (synchronized(lock) { shut }) return
-        ops.setAutoSave(world, false)
+        autoSaveOff()
         val folder = ops.folder(world)
         synchronized(lock) {
             val known = worlds[world]
@@ -118,13 +122,23 @@ class MatchWorldKeeper(
         val now = clockMillis()
         val due = mutableListOf<Tracked>()
         val overdue = mutableListOf<Tracked>()
+        val unanswered = mutableListOf<Tracked>()
         synchronized(lock) {
             if (shut) return
             for (world in worlds.values) {
                 if (!world.closing || world.abandoned) continue
                 val waited = world.waited
                 world.waited = true
-                if (!waited || world.inFlight || world.slow) continue
+                if (!waited) continue
+                if (world.inFlight) {
+                    if (now - world.inFlightSince < UNANSWERED_MILLIS) continue
+                    world.inFlight = false
+                    if (!world.warnedUnanswered) {
+                        world.warnedUnanswered = true
+                        unanswered += world
+                    }
+                }
+                if (world.slow) continue
                 if (world.failingSince >= 0 && now - world.failingSince >= SLOW_AFTER_MILLIS) {
                     world.slow = true
                     overdue += world
@@ -132,6 +146,9 @@ class MatchWorldKeeper(
                     due += world
                 }
             }
+        }
+        for (world in unanswered) {
+            warn("spawnery has had no answer for ${UNANSWERED_MILLIS / 1000} s to unloading world ${world.name} of an ended match; it asks again", null)
         }
         if (due.isEmpty() && overdue.isEmpty()) return
         val loaded = ops.loaded().toSet()
@@ -152,7 +169,7 @@ class MatchWorldKeeper(
             if (shut) return
             loaded.filter { MatchWorlds.matchOf(it) != null && it !in worlds }
         }
-        untracked.forEach(::initialised)
+        untracked.forEach { initialised(it) { ops.setAutoSave(it, false) } }
         val loadedSet = loaded.toSet()
         val known = synchronized(lock) {
             worlds.values.removeIf { it.abandoned && it.name !in loadedSet }
@@ -234,25 +251,36 @@ class MatchWorldKeeper(
             return
         }
         val folder = ops.folder(world.name) ?: world.folder
-        synchronized(lock) { world.inFlight = true }
-        ops.unload(world.name) { result -> answered(world, folder, result) }
+        val now = clockMillis()
+        val attempt = synchronized(lock) {
+            world.inFlight = true
+            world.inFlightSince = now
+            ++world.attempts
+        }
+        ops.unload(world.name) { result -> answered(world, attempt, folder, result) }
     }
 
-    private fun answered(world: Tracked, folder: Path?, result: WorldUnload) {
+    // An attempt given up as unanswered may still answer; only its UNLOADED counts.
+    private fun answered(world: Tracked, attempt: Int, folder: Path?, result: WorldUnload) {
         when (result) {
             WorldUnload.UNLOADED -> {
-                forget(world)
-                if (folder != null && !synchronized(lock) { shut }) deleteOffTick(folder)
+                if (forget(world) && folder != null && !synchronized(lock) { shut }) deleteOffTick(folder)
             }
             WorldUnload.REFUSED -> {
-                synchronized(lock) { world.inFlight = false }
+                if (!synchronized(lock) { latest(world, attempt) }) return
                 failed(world)
             }
             WorldUnload.STOPPED -> synchronized(lock) {
-                world.inFlight = false
-                world.abandoned = true
+                if (latest(world, attempt)) world.abandoned = true
             }
         }
+    }
+
+    // Under the lock.
+    private fun latest(world: Tracked, attempt: Int): Boolean {
+        if (world.attempts != attempt) return false
+        world.inFlight = false
+        return true
     }
 
     private fun failed(world: Tracked) {
@@ -260,9 +288,7 @@ class MatchWorldKeeper(
         synchronized(lock) { if (world.failingSince < 0) world.failingSince = now }
     }
 
-    private fun forget(world: Tracked) {
-        synchronized(lock) { worlds.remove(world.name, world) }
-    }
+    private fun forget(world: Tracked): Boolean = synchronized(lock) { worlds.remove(world.name, world) }
 
     private fun deleteOffTick(folder: Path) {
         try {
@@ -282,6 +308,7 @@ class MatchWorldKeeper(
 
     companion object {
         private const val SLOW_AFTER_MILLIS = 30_000L
+        private const val UNANSWERED_MILLIS = 30_000L
         private const val SWEEP_SECONDS = 30
         const val SWEEP_TICKS = SWEEP_SECONDS * 20L
 

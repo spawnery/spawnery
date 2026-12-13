@@ -5,6 +5,9 @@ import org.bukkit.NamespacedKey
 import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerTeleportEvent
+import org.bukkit.event.world.WorldInitEvent
+import org.bukkit.event.world.WorldLoadEvent
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -43,10 +46,13 @@ class MatchWorldListenerTest {
         error("called Player.${method.name}")
     } as Player
 
+    private val autoSave = mutableMapOf<String, Boolean>()
+
     private fun world(keyValue: String): World =
         Proxy.newProxyInstance(javaClass.classLoader, arrayOf(World::class.java)) { proxy, method, args ->
             when (method.name) {
                 "getKey" -> NamespacedKey.minecraft(keyValue)
+                "setAutoSave" -> autoSave.put(keyValue, args[0] as Boolean).let {}
                 "equals" -> proxy === args[0]
                 "hashCode" -> System.identityHashCode(proxy)
                 "toString" -> keyValue
@@ -68,6 +74,20 @@ class MatchWorldListenerTest {
         assertFalse(teleport(arena, arena))
         assertFalse(teleport(world("${SKYDUEL_1}_arena_nether"), arena))
         assertFalse(teleport(arena, world("world")))
+    }
+
+    @Test
+    fun `autosave goes off on the event's own world, which the server does not list yet`() {
+        val arena = "${SKYDUEL_1}_arena"
+
+        listener.onInit(WorldInitEvent(world(arena)))
+        listener.onInit(WorldInitEvent(world("lobby")))
+
+        assertEquals(mapOf(arena to false), autoSave)
+
+        autoSave.clear()
+        listener.onLoad(WorldLoadEvent(world(arena)))
+        assertEquals(mapOf(arena to false), autoSave)
     }
 
     private companion object {

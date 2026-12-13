@@ -55,7 +55,7 @@ class MatchWorldKeeperTest {
 
         fun create(name: String, vararg players: UUID): String {
             worlds[name] = FakeWorld(folderOf(name)).also { it.players += players }
-            keeper.initialised(name)
+            keeper.initialised(name) { setAutoSave(name, false) }
             return name
         }
 
@@ -269,6 +269,41 @@ class MatchWorldKeeperTest {
 
         assertFalse(keeper.sendsOut(BOB, tower))
         assertFalse(keeper.sendsOut(BOB, "lobby"))
+    }
+
+    @Test
+    fun `an unload without an answer for 30 seconds is warned about once and asked again`() {
+        val arena = ops.create("${SKYDUEL_1}_arena")
+        ops.mode = Unload.HELD
+        end(SKYDUEL_1)
+        keeper.tick()
+        keeper.tick()
+        assertEquals(listOf(arena), ops.unloads)
+
+        now += 29_999
+        keeper.tick()
+        assertEquals(listOf(arena), ops.unloads)
+        assertEquals(emptyList<String>(), warnings)
+
+        now += 1
+        keeper.tick()
+        assertEquals(listOf(arena, arena), ops.unloads)
+        assertEquals(1, warnings.size)
+        assertTrue(arena in warnings.single(), warnings.single())
+
+        ops.finish(WorldUnload.REFUSED)
+        keeper.tick()
+        assertEquals(listOf(arena, arena), ops.unloads, "the late answer of the first attempt is not the second's")
+
+        now += 30_000
+        keeper.tick()
+        assertEquals(listOf(arena, arena, arena), ops.unloads)
+        assertEquals(1, warnings.size)
+
+        ops.finish(WorldUnload.UNLOADED)
+        ops.finish(WorldUnload.UNLOADED)
+        runOffTick()
+        assertEquals(listOf(folderOf(arena)), deleted)
     }
 
     @Test
