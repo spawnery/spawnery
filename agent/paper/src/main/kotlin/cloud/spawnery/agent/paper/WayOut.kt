@@ -8,9 +8,10 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * How a player without a seat leaves a match host: by a kick, which the
  * Velocity agent's rescue turns into a move to the proxy's fallback groups.
- * Only the proxy knows those, so this server kicks at once when its network
- * picture shows room somewhere a rescue could land, and otherwise waits
- * [WAIT_MILLIS] for room to appear before it kicks all the same.
+ * Only the proxy knows those, so this server kicks [GRACE_MILLIS] after it
+ * first sees the player without a seat when its network picture shows room
+ * somewhere a rescue could land, and otherwise once room appears, at the
+ * latest after [WAIT_MILLIS].
  *
  * [check] runs on each player's own region, so on several threads at once.
  */
@@ -28,8 +29,8 @@ class WayOut(private val clockMillis: () -> Long) {
             return false
         }
         val now = clockMillis()
-        val since = unseatedSince.putIfAbsent(player, now) ?: now
-        return somewhereToGo || now - since >= WAIT_MILLIS
+        val waited = now - (unseatedSince.putIfAbsent(player, now) ?: now)
+        return waited >= GRACE_MILLIS && (somewhereToGo || waited >= WAIT_MILLIS)
     }
 
     fun forget(player: UUID) {
@@ -41,6 +42,8 @@ class WayOut(private val clockMillis: () -> Long) {
     }
 
     companion object {
+        // Time for a host's own send from onEnd to land: the proxy disconnects a player kicked while a connect is in flight.
+        const val GRACE_MILLIS = 5_000L
         const val WAIT_MILLIS = 30_000L
 
         fun somewhereToGo(

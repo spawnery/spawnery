@@ -19,7 +19,33 @@ class WayOutTest {
     }
 
     @Test
-    fun `an unseated player with somewhere to go is kicked at once`() {
+    fun `an unseated player with somewhere to go is kicked 5 seconds after first seen unseated and not before`() {
+        assertFalse(wayOut.check(ALICE, seated = false, somewhereToGo = true))
+        now += 4_000
+        assertFalse(wayOut.check(ALICE, seated = false, somewhereToGo = true))
+        now += 999
+        assertFalse(wayOut.check(ALICE, seated = false, somewhereToGo = true))
+        now += 1
+        assertTrue(wayOut.check(ALICE, seated = false, somewhereToGo = true))
+    }
+
+    @Test
+    fun `room that appears after the 5 seconds kicks at once`() {
+        assertFalse(wayOut.check(ALICE, seated = false, somewhereToGo = false))
+        now += 12_000
+        assertFalse(wayOut.check(ALICE, seated = false, somewhereToGo = false))
+        assertTrue(wayOut.check(ALICE, seated = false, somewhereToGo = true))
+    }
+
+    @Test
+    fun `a seat at 3 seconds cancels the kick`() {
+        assertFalse(wayOut.check(ALICE, seated = false, somewhereToGo = true))
+        now += 3_000
+        assertFalse(wayOut.check(ALICE, seated = true, somewhereToGo = true))
+        now += 2_000
+        assertFalse(wayOut.check(ALICE, seated = true, somewhereToGo = true))
+        assertFalse(wayOut.check(ALICE, seated = false, somewhereToGo = true), "the grace began again at the new loss")
+        now += 5_000
         assertTrue(wayOut.check(ALICE, seated = false, somewhereToGo = true))
     }
 
@@ -55,6 +81,7 @@ class WayOutTest {
     @Test
     fun `nobody is kicked after shutdown`() {
         assertFalse(wayOut.check(ALICE, seated = false, somewhereToGo = false))
+        assertFalse(wayOut.check(BOB, seated = false, somewhereToGo = true))
         wayOut.shutDown()
         now += 60_000
         assertFalse(wayOut.check(ALICE, seated = false, somewhereToGo = false))
