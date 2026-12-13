@@ -53,6 +53,14 @@ class RespawnRuleTest {
         assertNull(rule.respawn(ALICE, death = true, proposed = "world"))
     }
 
+    @Test
+    fun `a player who quits takes their death along`() {
+        seats[ALICE] = SKYDUEL_1
+        rule.died(ALICE, ARENA)
+        rule.forget(ALICE)
+        assertNull(rule.respawn(ALICE, death = true, proposed = "world"))
+    }
+
     private companion object {
         const val SKYDUEL_1 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e01"
         const val TOWER_1 = "7a3b5d1e-9c2f-4e6a-8b10-2d4f6a8c0e01"

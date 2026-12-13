@@ -18,6 +18,10 @@ class RespawnRule(private val seatOf: (UUID) -> String?) {
         deaths[player] = world
     }
 
+    fun forget(player: UUID) {
+        deaths.remove(player)
+    }
+
     fun respawn(player: UUID, death: Boolean, proposed: String): String? {
         val diedIn = deaths.remove(player)
         if (!death) return null
