@@ -418,9 +418,12 @@ match number, so rounds fill up one at a time. The operator starts no match for
 a connect: with no open match that has room, the answer is `UNAVAILABLE`, and
 starting one is your decision.
 
-A player already on the match's server is not moved. Their seat changes where
-they are: the host of the match they were in, if any, gets `onLeave`, then the
-new one gets `onJoin`. A player has at most one seat on a server, so a seat in
+A player already on the match's server is answered `alreadyThere` and keeps
+their connection. When they are seated in another match there or in none, the
+agent
+[switches them inside the server](#switching-between-two-matches-on-one-server);
+a seat in the match they already hold changes nothing.
+A player has at most one seat on a server, so a seat in
 another match there ends the first. A seat in a match on another server ends
 once the player is seated: at once if they are away from that server, at their
 quit if they are still on it.
@@ -457,7 +460,9 @@ GameHosting hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
 
 `onJoin` comes once a seated player is on the server, after the platform's own
 join. `onLeave` comes when they quit, before quit listeners at a higher
-priority, and when they are seated in another match on the same server. Both
+priority, and when they are
+[switched to another match](#switching-between-two-matches-on-one-server) on
+the same server. Both
 run on the player's region. Players still in a match when it ends get no
 `onLeave`; [when a match ends](#when-a-match-ends) says where they go.
 
@@ -491,6 +496,133 @@ A plugin that sends a seated player back into the configuration phase with
 hears `onLeave` and `onJoin` for a player who never left. Under
 `rejoinSeconds: 0` that quit ends the seat, and the
 [seat check](#the-seat-check) kicks the player when they come back.
+
+### Switching between two matches on one server
+
+A seat given to a player who is already on the server, in a match other than
+the one they are in, is a switch: the client keeps its connection and sees a
+teleport. A `connect` to such a match on the player's own server is one,
+answered `alreadyThere`, and so is a seat for a player whose last match has
+ended and who waits in the holding world. A seat in the match the player
+already holds changes nothing.
+
+Other plugins on the server keep state per player and drop it when the player
+quits. The agent therefore replays the quit and the join that a move between
+two servers would have caused. On the player's region, in this order:
+
+1. `PlayerQuitEvent` goes to the listeners of every enabled plugin, in
+   priority order, except the agent's own and those of the plugins named in
+   `switchSkipPlugins`.
+2. The host of the match the player leaves gets `onLeave`. A player whose
+   last match has ended gets none.
+3. The player is teleported to the holding world's spawn, unless they stand
+   in the holding world already.
+4. The seat changes, and the agent works out again who sees the player.
+5. `PlayerJoinEvent` goes to the same listeners in the same way.
+6. The new match's host gets `onJoin` and puts the player where the match
+   wants them.
+
+Steps 4 to 6 come once the teleport has completed. A teleport that fails, or
+that another plugin cancels, is logged as a warning, and the switch goes on
+from where the player stands.
+
+`matchOf` answers the old match during the quit replay, or nothing if it has
+ended, and the new one during the join replay. From the order to step 4 the
+server and the network picture disagree: `MatchInfo.players()` in every
+agent's `matches()` lists the player under the new match from the order on,
+while `matchOf` and the old match's `players()` still name the old one.
+
+The replay differs from a real quit and join. The connection stays open, so a
+plugin that reads it during the quit finds it live. The agent builds both
+events and hands them to the listeners itself; they do not pass the server's
+event bus, so the server sends no quit or join message and removes nobody from
+the tab list. The quit carries the reason `DISCONNECTED` and no message, the
+join no message, and a message a listener sets on either is never sent. Login
+events are not replayed: `AsyncPlayerPreLoginEvent` carries a verdict nobody
+could act on, and `PlayerLoginEvent` has been deprecated since Paper 1.21.7.
+No other event of a real quit or join is replayed either,
+`PlayerConnectionCloseEvent` for example. A plugin that loads a player's state
+at login and drops it at quit therefore loses it at the replayed quit and does
+not get it back; name it in `switchSkipPlugins`, or have it listen to the
+match callbacks. A listener that throws is logged as a warning with its
+plugin's name, and the listeners after it and the host still hear the switch.
+
+The host plugin's own quit and join listeners hear the replay too. Nothing on
+the event or in the agent's API marks it as replayed, so a listener cannot
+tell it from a real quit or join. A host that eliminates a player or ends a
+match from its quit listener does so at every switch; that work belongs in
+`onLeave`. Other plugins can trip over the replay in three more ways:
+
+- The quit and the join replay are a tick or two apart, with the teleport
+  between them. A plugin that saves a player's data asynchronously at the quit
+  and loads it at the join can read the data before its own save has written
+  it. Name it in `switchSkipPlugins`, and it keeps what it holds through the
+  switch.
+- A join listener that teleports the player a tick later, to a spawn point for
+  example, runs after the host's `onJoin` and takes the player away from where
+  the match put them. Name it in `switchSkipPlugins`, and leave the placement
+  to `onJoin`.
+- A plugin that acts outward at a quit or a join, such as a chat bridge, a
+  playtime counter or one that broadcasts its own join line, does so at every
+  switch, and its broadcast reaches the players of every match on the server.
+  Name it in `switchSkipPlugins`, or let the host do that work in `onLeave`
+  and `onJoin`.
+
+`spec.matches.switchSkipPlugins` names the plugins whose listeners hear
+neither replay:
+
+```yaml
+spec:
+  matches:
+    games:
+      - name: skyduel
+        maxPlayers: 8
+    switchSkipPlugins:
+      - LuckPerms
+      - ProtocolLib
+```
+
+It belongs to plugins that tie their state to the connection or set it up at
+login: a permissions plugin, a protocol library, a version translator. A
+name is what the server calls the plugin, `Plugin.getName()`: the `name` in
+its `plugin.yml` with a space turned into `_` (read in the source of paper-api
+26.3 build 271). Names are compared exactly, case included. When the list is
+not empty, the agent logs it at startup, and once the server has loaded it
+warns about every name that matches no loaded plugin. At that point a match
+host also logs one line naming every enabled plugin other than the agent that
+listens to `PlayerQuitEvent` or `PlayerJoinEvent` and is not on the list.
+These are the plugins that hear the replay, and that line is the one to check
+`switchSkipPlugins` against; with no such plugin there is no line. A plugin
+that registers its listener after the server has loaded hears the replay too
+and is not in that line. The
+operator passes the list to the pods as `SPAWNERY_SWITCH_SKIP_PLUGINS`, so an
+edit rolls the group. No third-party plugin has heard a replay yet; see
+[known issues](../reference/known-issues.md#the-switch-between-two-matches-has-run-with-no-third-party-plugin).
+
+A player who is dead when the seat is given is switched once they have
+respawned. Until then `matchOf` and the old match's `players()` name the old
+match, while the network picture already lists them under the new one. When
+the new match has been torn down before the switch begins, nothing is
+replayed and the old match's host still hears `onLeave`; the player is then
+taken to the holding world and sent on like any player without a seat, as step
+4 of [when a match ends](#when-a-match-ends) describes. Every quit replay to
+a player who stays is answered by a join replay:
+
+- When the new match ends before step 6, the join replay still comes, without
+  `onJoin`. The player holds no seat once the match is torn down and is then
+  sent on like any player without one, as step 4 of
+  [when a match ends](#when-a-match-ends) describes.
+- A seat in a third match, ordered before the switch reaches step 4, changes
+  where it ends. The other plugins hear one quit replay and one join replay,
+  and only the third match's host gets `onJoin`.
+- A seat back in the old match, ordered before step 4, runs a full switch out
+  of it and into it again: both replays, `onLeave` and then `onJoin` from the
+  same host.
+
+A player who disconnects in the middle of a switch, while the teleport is on
+its way, hears no join replay and gets no `onJoin`. The other plugins then get
+the real `PlayerQuitEvent` after the replayed one, and the seat in the new
+match is kept for that match's rejoin time as after any quit.
 
 ### The seat check
 

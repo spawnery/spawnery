@@ -122,8 +122,11 @@ match code has run on Canvas once, by hand on 2026-12-13 with one client
 (`hack/matches-playground.sh`): a match started, its two worlds created, the
 join, a nether portal into the match's own nether, a death and respawn, the
 end, the kick to the lobby, and both worlds unloaded and their folders
-deleted. Everything else about matches on Canvas rests on the measurements
-below, which ran a test plugin that makes the same calls, and on unit tests.
+deleted. Nothing of the [switch between two matches on one
+server](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server)
+has run on Canvas. Everything else about matches on Canvas rests on the
+measurements below, which ran a test plugin that makes the same calls, and on
+unit tests.
 
 - Creating a world works only on the global tick. From any other thread
   Canvas throws `IllegalStateException: Cannot create worlds off global tick`.

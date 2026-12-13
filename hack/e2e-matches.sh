@@ -6,7 +6,9 @@
 # Velocity proxy, is seated in a match and moved there; the group is sized by
 # its free match places and a retired server stays until its last match has
 # ended; a match's world is deleted after it and its players are sent on to
-# the lobby. Not part of `make e2e`, whose images never resolve.
+# the lobby; a client seated in one match is switched to another on the same
+# server without a new login, and the stand-in hears its quit and join
+# replayed. Not part of `make e2e`, whose images never resolve.
 #
 # Under rootless podman:
 #
@@ -181,4 +183,4 @@ check_forwarding_secret_reader_subject minecraft
 kubectl -n "$OPERATOR_NAMESPACE" rollout status deployment/spawnery-operator --timeout="${DEADLINE}s"
 
 SPAWNERY_E2E_MATCHES=1 go test -tags e2e -count=1 -v -timeout 30m \
-	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds' ./test/e2e/...
+	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess' ./test/e2e/...

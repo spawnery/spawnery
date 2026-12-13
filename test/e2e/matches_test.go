@@ -996,6 +996,13 @@ func seatByGame(t *testing.T, caller *corev1.Pod, m *agentpb.MatchState, gateway
 		t.Fatalf("connect(%s, game %s) was answered %v, want ordered into %s (%s) on %s",
 			username, matchesGame, resp, m.GetName(), m.GetId(), m.GetServer())
 	}
+	inTheArena(t, caller, m, gateway, username, uuid, arrivals)
+}
+
+// inTheArena waits for the player to be seated in m, connected to its server,
+// and moved into its arena by the stand-in for the arrivals-th time.
+func inTheArena(t *testing.T, caller *corev1.Pod, m *agentpb.MatchState, gateway, username, uuid string, arrivals int) {
+	t.Helper()
 	moved := fmt.Sprintf("teleported player=%s to=%s_%s ok=true", uuid, m.GetId(), standInArena)
 	eventually(t, seatedWithin, username+" seated in "+m.GetName()+" and in its arena", func() (bool, string) {
 		picture := networkPicture(t, caller)
@@ -1146,4 +1153,170 @@ func onALobbyServer(t *testing.T, caller *corev1.Pod, j *heldJoin, before map[st
 		return false, "no new connection on any gateway pod"
 	})
 	return gateway, uuid
+}
+
+// TestMatchesSwitchInProcess seats a client in one match and connects it to
+// another match on the same server: the agent switches it inside the process,
+// the other plugins hear its quit and join replayed, and the client keeps the
+// connection it logged in with.
+func TestMatchesSwitchInProcess(t *testing.T) {
+	if os.Getenv(matchesGate) != "1" {
+		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
+			"hack/e2e.sh does not -- its images never resolve and this needs a real one",
+			matchesGate)
+	}
+	joinPath, err := exec.LookPath("spawnery-join")
+	if err != nil {
+		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
+	}
+
+	applyManifest(t, matchesManifest)
+	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
+	twoReadyServers(t)
+	waitForTheWayIn(t)
+	endEveryMatch(t, caller)
+
+	a, b := twoMatchesOnOneServer(t, caller)
+	host := a.GetServer()
+
+	const username = "switcher"
+	before := connectionCounts(t, username)
+	player := startHeldJoin(t, joinPath, username, 5*time.Minute)
+	defer player.stop()
+	gateway, uuid := onALobbyServer(t, caller, player, before)
+
+	seatedFrom := len(serverLogOrFail(t, host))
+	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
+		PlayerUuid: uuid,
+		Target:     &agentpb.ConnectRequest_Match{Match: a.GetId()},
+	})
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != a.GetId() || got.GetTarget() != host {
+		t.Fatalf("connect(%s, match %s) was answered %v, want ordered into %s on %s",
+			username, a.GetId(), resp, a.GetName(), host)
+	}
+	inTheArena(t, caller, a, gateway, username, uuid, 1)
+	connections := serverConnections(testNamespace, gateway, username)
+
+	intoA := fmt.Sprintf("teleported player=%s to=%s_%s ok=true", uuid, a.GetId(), standInArena)
+	log := serverLogOrFail(t, host)
+	switchFrom := strings.LastIndex(log, intoA)
+	if switchFrom < 0 {
+		t.Fatalf("%s's log lost the line %q it showed a moment ago", host, intoA)
+	}
+	switchFrom += len(intoA)
+
+	resp = askToConnect(t, caller, &agentpb.ConnectRequest{
+		PlayerUuid: uuid,
+		Target:     &agentpb.ConnectRequest_Match{Match: b.GetId()},
+	})
+	if got := resp.GetConnect(); !got.GetAlreadyThere() || got.GetOrdered() || got.GetMatch() != b.GetId() ||
+		got.GetTarget() != host {
+		t.Fatalf("connect(%s, match %s), with %s on %s in %s, was answered %v, want alreadyThere for %s on %s "+
+			"and no move order", username, b.GetId(), username, host, a.GetName(), resp, b.GetName(), host)
+	}
+
+	want := []string{
+		fmt.Sprintf("heard quit player=%s match=%s", uuid, a.GetId()),
+		fmt.Sprintf("onLeave match=%s player=%s", a.GetId(), uuid),
+		fmt.Sprintf("heard join player=%s match=%s", uuid, b.GetId()),
+		fmt.Sprintf("onJoin match=%s player=%s", b.GetId(), uuid),
+		fmt.Sprintf("teleported player=%s to=%s_%s ok=true", uuid, b.GetId(), standInArena),
+	}
+	eventually(t, seatedWithin, "the switch of "+username+" from "+a.GetName()+" to "+b.GetName()+
+		" in "+host+"'s log", func() (bool, string) {
+		stillConnected(t, player)
+		log, err := serverLog(t, host)
+		if err != nil {
+			return false, err.Error()
+		}
+		if len(log) < switchFrom {
+			t.Fatalf("%s's log is shorter than when %s was moved into %s's arena: its container restarted",
+				host, username, a.GetName())
+		}
+		if missing := firstMissingInOrder(log[switchFrom:], want); missing != "" {
+			since := log[switchFrom:]
+			var about []string
+			for _, line := range strings.Split(since, "\n") {
+				if strings.Contains(line, uuid) || strings.Contains(line, username) {
+					about = append(about, line)
+				}
+			}
+			return false, fmt.Sprintf("after the connect to %s, %s's log lacks %q (in this order: %s); its lines "+
+				"since then naming %s or %s:\n%s", b.GetName(), host, missing, strings.Join(want, " | "),
+				username, uuid, strings.Join(about, "\n"))
+		}
+		return true, ""
+	})
+
+	log = serverLogOrFail(t, host)
+	if len(log) < seatedFrom {
+		t.Fatalf("%s's log is shorter than before %s was seated in %s: its container restarted",
+			host, username, a.GetName())
+	}
+	logins := regexp.MustCompile(regexp.QuoteMeta(username)+`\[[^\]]*\] logged in with entity id`).
+		FindAllString(log[seatedFrom:], -1)
+	if len(logins) != 1 {
+		t.Fatalf("%s logged %d login(s) of %s since the seat in %s, want 1: a switch between two matches "+
+			"of one server keeps the player on it: %v", host, len(logins), username, a.GetName(), logins)
+	}
+	if now := serverConnections(testNamespace, gateway, username); !slices.Equal(now, connections) {
+		t.Fatalf("%s connected %s to %v by the end of the switch, against %v once seated in %s: a switch "+
+			"needs no new connection", gateway, username, now, connections, a.GetName())
+	}
+	eventually(t, seatedWithin, "the picture to seat "+username+" in "+b.GetName()+" and not in "+a.GetName(),
+		func() (bool, string) {
+			stillConnected(t, player)
+			picture := networkPicture(t, caller)
+			inA, inB := matchByID(picture, a.GetId()), matchByID(picture, b.GetId())
+			if inA == nil || inB == nil {
+				t.Fatalf("after the switch the picture lists %s as %v and %s as %v, want both listed",
+					a.GetName(), inA, b.GetName(), inB)
+			}
+			if !slices.Contains(inA.GetPlayers(), uuid) && slices.Contains(inB.GetPlayers(), uuid) {
+				return true, ""
+			}
+			return false, fmt.Sprintf("seats of %s: %v; seats of %s: %v", a.GetName(), inA.GetPlayers(),
+				b.GetName(), inB.GetPlayers())
+		})
+}
+
+// twoMatchesOnOneServer starts matches until two share a server and returns
+// those two; every match it starts is ended when the test is.
+func twoMatchesOnOneServer(t *testing.T, caller *corev1.Pod) (*agentpb.MatchState, *agentpb.MatchState) {
+	t.Helper()
+	byServer := map[string][]*agentpb.MatchState{}
+	var placed []string
+	for range 3 {
+		m := startMatch(t, caller)
+		t.Cleanup(func() { endMatch(t, caller, m.GetId()) })
+		waitOpen(t, caller, m)
+		placed = append(placed, m.GetName()+" on "+m.GetServer())
+		byServer[m.GetServer()] = append(byServer[m.GetServer()], m)
+		if on := byServer[m.GetServer()]; len(on) == 2 {
+			return on[0], on[1]
+		}
+	}
+	t.Fatalf("three starts of %s on two servers with a perServer of 2 placed %s, no two on one server",
+		matchesGame, strings.Join(placed, ", "))
+	return nil, nil
+}
+
+func firstMissingInOrder(log string, want []string) string {
+	for _, line := range want {
+		i := strings.Index(log, line)
+		if i < 0 {
+			return line
+		}
+		log = log[i+len(line):]
+	}
+	return ""
+}
+
+func serverLogOrFail(t *testing.T, server string) string {
+	t.Helper()
+	log, err := serverLog(t, server)
+	if err != nil {
+		t.Fatalf("read %s's log: %v", server, err)
+	}
+	return log
 }
