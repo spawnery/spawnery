@@ -4045,7 +4045,9 @@ spec:
                       a player between two matches on one server; see the plugin API guide.
                       Typically plugins that tie state to the connection: a permissions
                       plugin, a protocol library, a version translator. A name is what the
-                      plugin's plugin.yml declares. The operator passes the list to the pods
+                      server calls the plugin (Plugin.getName()): the name in its plugin.yml
+                      with a space turned into an underscore, compared case-sensitively. The
+                      operator passes the list to the pods
                       as SPAWNERY_SWITCH_SKIP_PLUGINS, so an edit restarts the group's
                       servers through a rolling update.
                     items:
