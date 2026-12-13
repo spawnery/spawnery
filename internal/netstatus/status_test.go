@@ -461,10 +461,10 @@ func TestStatusCountsAServersMatches(t *testing.T) {
 	c, reg := network(t)
 	withArena(t, c)
 	matches := match.New(func() time.Time { return t0 })
-	if _, err := matches.Reserve(ns, "uid-aa", "arena-a", "skyduel", nil, 8, match.Limits{}); err != nil {
+	if _, err := matches.Reserve(ns, "uid-aa", "arena-a", "arena", "skyduel", nil, 8, match.Limits{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := matches.Reserve(ns, "uid-la", "lobby-a", "skyduel", nil, 8, match.Limits{}); err != nil {
+	if _, err := matches.Reserve(ns, "uid-la", "lobby-a", "lobby", "skyduel", nil, 8, match.Limits{}); err != nil {
 		t.Fatal(err)
 	}
 	src := Source{Reader: c, Agents: reg, Matches: matches, Metrics: allMeasured(), Clock: func() time.Time { return t0 }}
