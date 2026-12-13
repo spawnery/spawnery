@@ -89,7 +89,27 @@ class AgentPlugin : JavaPlugin(), Listener {
                 val player = server.getPlayer(id) ?: continue
                 holding.send(this@AgentPlugin, player) { matchHosts.seatOf(id) != null }
             }
+            worldKeeper.retire(match)
         }
+    }
+
+    private val worldKeeper: MatchWorldKeeper by lazy {
+        MatchWorldKeeper(
+            ops = BukkitWorldOps(server, platform),
+            isLive = { matchHosts.isLive(it) },
+            toHolding = { id ->
+                val holding = holding
+                val player = server.getPlayer(id)
+                if (holding != null && player != null) {
+                    // Not the seat: a player seated elsewhere still leaves a world that is being torn down.
+                    holding.send(this, player) { !worldKeeper.refusesTeleportInto(player.world.keyValue()) }
+                }
+            },
+            offTick = { task -> server.asyncScheduler.runNow(this) { task.run() } },
+            deleteTree = ::deleteTree,
+            clockMillis = ::monotonicMillis,
+            warn = { message, error -> logger.log(Level.WARNING, message, error) },
+        )
     }
 
     private val matchHosts: MatchHosts = MatchHosts(
@@ -109,6 +129,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         changed = { matchMessages.report() },
         warn = { message, error -> logger.log(Level.WARNING, message, error) },
         acceptsJoins = connector::acceptsJoins,
+        worldsOf = { worldKeeper.namesOf(it) },
         seatChanges = seatChanges,
     )
     private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
@@ -270,6 +291,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                     server.pluginManager.registerEvents(SeatDoorListener(matchHosts, logger::info), this)
                     logger.info("spawnery: this server hosts matches; a login without a seat is refused")
                     holdIn(server.worlds[0])
+                    keepMatchWorlds(server.worlds[0])
                 }
 
                 scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
@@ -321,7 +343,17 @@ class AgentPlugin : JavaPlugin(), Listener {
                     feed.tick()
                     reportInterest(feed.wanted(events.size()))
                     matchHosts.tick()
+                    if (matchHosts.listsGames) worldKeeper.tick()
                 }, 1L, SAMPLE_TICKS)
+
+                if (matchHosts.listsGames) {
+                    server.globalRegionScheduler.runAtFixedRate(
+                        this,
+                        { worldKeeper.sweep() },
+                        MatchWorldKeeper.SWEEP_TICKS,
+                        MatchWorldKeeper.SWEEP_TICKS,
+                    )
+                }
 
                 // The timer's first run comes after onEnable returns, and the
                 // operator asks for a report at once; unsampled, a fresh server
@@ -354,6 +386,13 @@ class AgentPlugin : JavaPlugin(), Listener {
         logger.info("spawnery: ${main.name} is the holding world; a player without a seat is kicked for the proxy to move on")
     }
 
+    // No match is live before the session starts, so every folder with a match prefix is a leftover.
+    private fun keepMatchWorlds(main: World) {
+        worldKeeper.sweepFolders(main.worldFolder.toPath().resolve("dimensions"))
+        server.pluginManager.registerEvents(MatchWorldListener(worldKeeper), this)
+        logger.info("spawnery: a match's worlds are not saved, and are unloaded and deleted after the match")
+    }
+
     /** Sent only when the answer changes: EventInterest is a state. */
     private fun reportInterest(wanted: Boolean) {
         if (lastInterest == wanted) return
@@ -371,6 +410,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         // would throw and take the agent down.
         Spawnery.uninstall()
         wayOut.shutDown()
+        if (matchHosts.listsGames) worldKeeper.shutDown()
         matchHosts.shutDown()
         loop?.stop()
         if (::scheduler.isInitialized) {

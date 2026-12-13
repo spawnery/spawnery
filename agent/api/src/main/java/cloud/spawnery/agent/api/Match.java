@@ -106,7 +106,7 @@ public interface Match {
      * sorted: every world whose name {@link #worldName} could have returned
      * for this match, whoever created it. The list is unmodifiable and empty
      * once the match's worlds have been unloaded, which follows
-     * {@link MatchHost#onEnd}.
+     * {@link MatchHost#onEnd}. It may be called from any thread.
      */
     List<String> worldNames();
 }
