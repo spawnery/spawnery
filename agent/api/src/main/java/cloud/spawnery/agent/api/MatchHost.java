@@ -77,14 +77,16 @@ public interface MatchHost {
      *
      * <p>A player who is given a seat in this match while on the server is
      * switched without leaving the server. On their region, a
-     * {@code PlayerQuitEvent} is replayed to the other plugins' listeners, the
-     * host of the match they were in, if any, gets {@link #onLeave}, the
-     * player is teleported to the spawn of the main world, the seat changes, a
-     * {@code PlayerJoinEvent} is replayed, and then this method runs;
-     * {@link SpawneryApi#matchOf} answers this match from the join replay on.
-     * The agent hands the replayed events to the listeners itself, without
-     * the server's event bus, and leaves out the plugins named in
-     * {@code switchSkipPlugins} in the group's {@code spec.matches}. When this
+     * {@code PlayerQuitEvent} is replayed, the host of the match they were in,
+     * if any, gets {@link #onLeave}, the player is teleported to the spawn of
+     * the main world, the seat changes, a {@code PlayerJoinEvent} is
+     * replayed, and then this method runs; {@link SpawneryApi#matchOf}
+     * answers this match from the join replay on. The agent hands the
+     * replayed events itself, without the server's event bus, to the listeners
+     * of every enabled plugin other than the agent, this host's own included,
+     * and leaves out the plugins named in {@code switchSkipPlugins} in the
+     * group's {@code spec.matches}. A listener cannot tell a replayed event
+     * from a real one. When this
      * match ends before this method runs, the join replay still comes and
      * this method does not.
      *
@@ -102,9 +104,10 @@ public interface MatchHost {
      * another server.
      *
      * <p>When the player is switched to another match on this server, the
-     * replayed {@code PlayerQuitEvent} has reached the other plugins'
-     * listeners before this method runs, and the player is still on the
-     * server; see {@link #onJoin}.
+     * replayed {@code PlayerQuitEvent} has reached the listeners of every
+     * enabled plugin other than the agent, this host's own included, before
+     * this method runs, and the player is still on the server; see
+     * {@link #onJoin}.
      *
      * <p>It does not come for the players still in a match that ends; see
      * {@link #onEnd}.

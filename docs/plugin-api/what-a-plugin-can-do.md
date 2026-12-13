@@ -547,6 +547,27 @@ not get it back; name it in `switchSkipPlugins`, or have it listen to the
 match callbacks. A listener that throws is logged as a warning with its
 plugin's name, and the listeners after it and the host still hear the switch.
 
+The host plugin's own quit and join listeners hear the replay too. Nothing on
+the event or in the agent's API marks it as replayed, so a listener cannot
+tell it from a real quit or join. A host that eliminates a player or ends a
+match from its quit listener does so at every switch; that work belongs in
+`onLeave`. Other plugins can trip over the replay in three more ways:
+
+- The quit and the join replay are a tick or two apart, with the teleport
+  between them. A plugin that saves a player's data asynchronously at the quit
+  and loads it at the join can read the data before its own save has written
+  it. Name it in `switchSkipPlugins`, and it keeps what it holds through the
+  switch.
+- A join listener that teleports the player a tick later, to a spawn point for
+  example, runs after the host's `onJoin` and takes the player away from where
+  the match put them. Name it in `switchSkipPlugins`, and leave the placement
+  to `onJoin`.
+- A plugin that acts outward at a quit or a join, such as a chat bridge, a
+  playtime counter or one that broadcasts its own join line, does so at every
+  switch, and its broadcast reaches the players of every match on the server.
+  Name it in `switchSkipPlugins`, or let the host do that work in `onLeave`
+  and `onJoin`.
+
 `spec.matches.switchSkipPlugins` names the plugins whose listeners hear
 neither replay:
 
@@ -562,19 +583,27 @@ spec:
 ```
 
 It belongs to plugins that tie their state to the connection or set it up at
-login: a permissions plugin, a protocol library, a version translator. Names
-are compared exactly as the plugin's `plugin.yml` spells them, case included.
-When the list is not empty, the agent logs it at startup, and once the server
-has loaded it warns about every name that matches no loaded plugin. The operator passes the
-list to the pods as `SPAWNERY_SWITCH_SKIP_PLUGINS`, so an edit rolls the
-group. No third-party plugin has heard a replay yet; see
+login: a permissions plugin, a protocol library, a version translator. A
+name is what the server calls the plugin, `Plugin.getName()`: the `name` in
+its `plugin.yml` with a space turned into `_` (read in the source of paper-api
+26.3 build 271). Names are compared exactly, case included. When the list is
+not empty, the agent logs it at startup, and once the server has loaded it
+warns about every name that matches no loaded plugin. At that point a match
+host also logs one line naming every enabled plugin other than the agent that
+listens to `PlayerQuitEvent` or `PlayerJoinEvent` and is not on the list.
+These are the plugins that hear the replay, and that line is the one to check
+`switchSkipPlugins` against; with no such plugin there is no line. The
+operator passes the list to the pods as `SPAWNERY_SWITCH_SKIP_PLUGINS`, so an
+edit rolls the group. No third-party plugin has heard a replay yet; see
 [known issues](../reference/known-issues.md#the-switch-between-two-matches-has-run-with-no-third-party-plugin).
 
 A player who is dead when the seat is given is switched once they have
 respawned. Until then `matchOf` and the old match's `players()` name the old
 match, while the network picture already lists them under the new one. When
 the new match has been torn down before the switch begins, nothing is
-replayed, and the old match's host still hears `onLeave`. Every quit replay to
+replayed and the old match's host still hears `onLeave`; the player is then
+taken to the holding world and sent on like any player without a seat, as step
+4 of [when a match ends](#when-a-match-ends) describes. Every quit replay to
 a player who stays is answered by a join replay:
 
 - When the new match ends before step 6, the join replay still comes, without

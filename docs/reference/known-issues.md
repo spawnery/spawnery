@@ -190,6 +190,7 @@ unloaded and deleted, the startup sweep, every login landing at the holding
 world's spawn, a player of an ended match reaching the lobby through the kick
 and the proxy's rescue,
 and a client switched between two matches of one server without a new login.
+All five of its tests passed on 2026-12-13.
 
 The rest ran by hand on 2026-12-13 with two real clients, on the network
 `hack/matches-playground.sh` brings up: on Purpur, two matches on one server,
@@ -209,15 +210,47 @@ players on different regions of a Canvas server.
 
 At a [switch between two matches on one
 server](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server)
-the agent replays `PlayerQuitEvent` and `PlayerJoinEvent` to the other
-plugins' listeners. Unit tests cover the six steps and the choice of
+the agent replays `PlayerQuitEvent` and `PlayerJoinEvent` to the listeners of
+every plugin but its own. Unit tests cover the six steps and the choice of
 listeners, and `make e2e-matches` switches a client between two matches of one
 Purpur server and checks that the stand-in game plugin hears both replays. No
 other plugin has heard one. The ones likely to need `switchSkipPlugins` set up
 a player's state at login, which is not replayed, or tie it to the connection,
 and drop it at quit: permissions plugins, protocol libraries and version
 translators. What a given plugin does with the replay has to be tried on a
-group before players rely on it. Nothing of the switch has run on Canvas.
+group before players rely on it.
+
+LuckPerms is one of them as far as its source reads; this was read and not
+run. Its quit handler removes what it injected into the player at login, so a
+switched player would be without any LuckPerms permission until they
+reconnect, unless `LuckPerms` is in `switchSkipPlugins`.
+
+None of the following has been checked by hand since the switch replays quit
+and join. Each item says what a run should show, with two matches on one
+server of `hack/matches-playground.sh`, on Purpur unless it says otherwise:
+
+1. Two clients in one match, one of them switched to the other match: the one
+   who stays loses sight of the switched player and drops them from the tab
+   list once they reach the holding world, the switched player sees nobody
+   there and the new match's players in its arena, and their chat reaches the
+   old match until the seat changes.
+2. LuckPerms with a permission that a command needs: the command is refused
+   after a switch without the skip list and still works with `LuckPerms` on
+   it, the line logged at load names it only in the first case, and a
+   misspelt name draws the warning.
+3. A player who dies, is seated in the other match on the death screen and
+   respawns ten seconds later is switched after the respawn. With the new
+   match ended while they are dead and a respawn point inside the old match's
+   arena, they reach the holding world.
+4. A player who disconnects right after the connect and rejoins within the
+   new game's `rejoinSeconds` gets a real join into the new match with
+   `onJoin`, after a replayed and a real quit.
+5. An economy or stats plugin with a database keeps a balance changed in one
+   match through a switch and through a reconnect.
+6. On Canvas, where nothing of the switch has run: one switch with one
+   client completes the teleport to the holding world, runs steps 4 to 6 on
+   the player's region, and shows the new match's players within a second of
+   arriving in its arena.
 
 ## `/me` and a few other paths reach players of every match
 
