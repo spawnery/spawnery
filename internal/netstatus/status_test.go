@@ -36,6 +36,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/podspec"
 )
@@ -435,5 +436,63 @@ func TestStatusCarriesThePlayableFigure(t *testing.T) {
 	gw := res.GetInstances()[0]
 	if gw.GetPlayableSlots() != gw.GetSlots() {
 		t.Errorf("a proxy's playable = %d, want its slots %d", gw.GetPlayableSlots(), gw.GetSlots())
+	}
+}
+
+// withArena adds the match group arena (perServer 2) and its server arena-a
+// on the pod uid-aa.
+func withArena(t *testing.T, c client.Client) {
+	t.Helper()
+	arena := &spawneryv1alpha1.ServerGroup{ObjectMeta: metav1.ObjectMeta{Name: "arena", Namespace: ns}}
+	arena.Spec.Type = spawneryv1alpha1.ServerGroupEphemeral
+	arena.Spec.Matches = &spawneryv1alpha1.MatchesSpec{PerServer: 2,
+		Games: []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 8}}}
+	srv := &spawneryv1alpha1.Server{ObjectMeta: metav1.ObjectMeta{Name: "arena-a", Namespace: ns}}
+	srv.Spec.GroupRef.Name = "arena"
+	srv.Status.Phase, srv.Status.PodName, srv.Status.PodUID = "Ready", "arena-a", "uid-aa"
+	for _, o := range []client.Object{arena, srv} {
+		if err := c.Create(context.Background(), o); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStatusCountsAServersMatches(t *testing.T) {
+	c, reg := network(t)
+	withArena(t, c)
+	matches := match.New(func() time.Time { return t0 })
+	if _, err := matches.Reserve(ns, "uid-aa", "arena-a", "skyduel", nil, 8, match.Limits{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := matches.Reserve(ns, "uid-la", "lobby-a", "skyduel", nil, 8, match.Limits{}); err != nil {
+		t.Fatal(err)
+	}
+	src := Source{Reader: c, Agents: reg, Matches: matches, Metrics: allMeasured(), Clock: func() time.Time { return t0 }}
+	for _, tc := range []struct {
+		target          string
+		matches, places int32
+	}{{"arena-a", 1, 2}, {"lobby-a", 0, 0}, {"arena", 1, 2}} {
+		res, err := src.Status(context.Background(), ns, netstate.ForProxies, tc.target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in := res.GetInstances()[0]
+		if in.GetMatches() != tc.matches || in.GetMatchPlaces() != tc.places {
+			t.Errorf("%s: %s matches %d / %d, want %d / %d", tc.target,
+				in.GetName(), in.GetMatches(), in.GetMatchPlaces(), tc.matches, tc.places)
+		}
+	}
+}
+
+func TestStatusWithoutAMatchRegistry(t *testing.T) {
+	c, reg := network(t)
+	withArena(t, c)
+	res, err := Source{Reader: c, Agents: reg, Metrics: allMeasured(), Clock: func() time.Time { return t0 }}.
+		Status(context.Background(), ns, netstate.ForProxies, "arena-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in := res.GetInstances()[0]; in.GetMatches() != 0 || in.GetMatchPlaces() != 2 {
+		t.Errorf("matches %d / %d, want 0 / 2", in.GetMatches(), in.GetMatchPlaces())
 	}
 }

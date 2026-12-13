@@ -1067,6 +1067,63 @@ class CloudCommandTest {
         assertTrue(plain(players).contains("14 / 12 · max 100"), players)
         assertTrue(players.contains("<dark_gray></dark_gray>"), "the bar is not full: $players")
     }
+
+    @Test
+    fun `status of a match host shows its matches against its places`() {
+        run("cloud status arena-a", api(aNetworkWithProxies()))
+        statusAnswer {
+            metricsAvailable = true
+            total = usage(400, 500, 1L shl 30, 2L shl 30, 1, 1).build()
+            addInstances(
+                cloud.spawnery.agent.pb.InstanceStatus.newBuilder().setName("arena-a").setGroup("arena")
+                    .setPhase("Ready").setPlayers(3).setSlots(20).setMatches(1).setMatchPlaces(2)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+        }
+        val matches = sent.single { plain(it).trimStart().startsWith("Matches") }
+        assertTrue(plain(matches).contains("1 / 2") && matches.contains("|"), matches)
+    }
+
+    @Test
+    fun `status of a server that hosts no matches shows none`() {
+        run("cloud status lobby-r", api(aNetworkWithProxies()))
+        statusAnswer {
+            metricsAvailable = true
+            total = usage(400, 500, 1L shl 30, 2L shl 30, 1, 1).build()
+            addInstances(
+                cloud.spawnery.agent.pb.InstanceStatus.newBuilder().setName("lobby-r").setGroup("lobby")
+                    .setPhase("Ready").setPlayers(3).setSlots(20)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+        }
+        assertTrue(sent.none { plain(it).contains("Matches") }, "$sent")
+    }
+
+    @Test
+    fun `status of a match group shows each member's matches`() {
+        run("cloud status arena", api(aNetworkWithProxies()))
+        statusAnswer {
+            metricsAvailable = true
+            total = usage(400, 500, 1L shl 30, 2L shl 30, 1, 1).build()
+            addGroups(
+                cloud.spawnery.agent.pb.GroupStatus.newBuilder().setName("arena").setKind(GroupState.Kind.EPHEMERAL)
+                    .setPhase("Ready").setReplicas(1).setReadyReplicas(1).setPlayers(3)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+            addInstances(
+                cloud.spawnery.agent.pb.InstanceStatus.newBuilder().setName("arena-a").setGroup("arena")
+                    .setPhase("Ready").setPlayers(3).setSlots(20).setMatches(0).setMatchPlaces(2)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+            addInstances(
+                cloud.spawnery.agent.pb.InstanceStatus.newBuilder().setName("arena-b").setGroup("arena")
+                    .setPhase("Ready").setPlayers(3).setSlots(20)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+        }
+        assertTrue(plain(sent.single { it.contains("arena-a") }).contains("matches 0/2"), "$sent")
+        assertFalse(plain(sent.single { it.contains("arena-b") }).contains("matches"), "$sent")
+    }
 }
 
 class CloudCompletionTest {

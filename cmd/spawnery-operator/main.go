@@ -544,6 +544,7 @@ func main() {
 		Status: netstatus.Source{
 			Reader:  mgr.GetClient(),
 			Agents:  registry,
+			Matches: matches,
 			Metrics: netstatus.APIMetrics{REST: clientset.Discovery().RESTClient()},
 			Clock:   time.Now,
 			Log:     ctrl.Log.WithName("netstatus"),

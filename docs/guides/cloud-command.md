@@ -123,8 +123,10 @@ against what they requested, one line per group with the lowest TPS among its
 servers, and a line for the namespace's other pods. `/cloud status <group>`
 lists the group's servers or proxies with TPS, MSPT, usage and age;
 `/cloud status <server|proxy>` shows one of them against its requests and
-limits. It asks the operator, so it answers only while the agent is
-connected.
+limits. A server of a group that hosts matches also shows how many it runs
+against the group's `perServer`, ordered ones included: `matches 1/2` in the
+group's list, a bar and `1 / 2` on its own. It asks the operator, so it
+answers only while the agent is connected.
 
 Usage comes from the cluster's metrics API (metrics-server). Without one the
 answer still arrives, with `–` where usage would be. A pod started within the

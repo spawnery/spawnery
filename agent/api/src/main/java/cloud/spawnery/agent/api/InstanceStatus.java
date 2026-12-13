@@ -25,12 +25,15 @@ import java.util.OptionalDouble;
  * {@code mspt} are empty for a proxy and for a server that has not reported.
  * {@code node} is the Kubernetes node the pod runs on, empty while it is not
  * scheduled. {@code playableSlots} is how many of {@code slots} count as
- * capacity, equal to {@code slots} when nothing narrowed it.
+ * capacity, equal to {@code slots} when nothing narrowed it. {@code matches}
+ * is the server's live matches, ordered ones included, and
+ * {@code matchPlaces} how many its group lets one server carry; both are 0
+ * for a proxy and for a server whose group hosts no matches.
  */
 public record InstanceStatus(String name, String group, boolean proxy, String phase, boolean ready,
                              int players, int slots, OptionalDouble tps, OptionalDouble mspt, Duration age,
                              boolean retiring, boolean held, boolean draining, ResourceUsage usage,
-                             String node, int playableSlots) {
+                             String node, int playableSlots, int matches, int matchPlaces) {
     public InstanceStatus {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(group, "group");
@@ -43,6 +46,15 @@ public record InstanceStatus(String name, String group, boolean proxy, String ph
         if (playableSlots <= 0 || playableSlots > slots) {
             playableSlots = slots;
         }
+    }
+
+    /** The record as it was before {@code matches}, which it reads as hosting none. */
+    public InstanceStatus(String name, String group, boolean proxy, String phase, boolean ready,
+                          int players, int slots, OptionalDouble tps, OptionalDouble mspt, Duration age,
+                          boolean retiring, boolean held, boolean draining, ResourceUsage usage,
+                          String node, int playableSlots) {
+        this(name, group, proxy, phase, ready, players, slots, tps, mspt, age, retiring, held, draining, usage, node,
+                playableSlots, 0, 0);
     }
 
     /** The record as it was before {@code playableSlots}, which it reads as every seat. */

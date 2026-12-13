@@ -74,6 +74,9 @@ members with TPS, MSPT, age and markers (`InstanceStatus`). TPS and MSPT are
 `OptionalDouble`, empty where nothing was reported. `metricsAvailable()` is
 false on a cluster without a metrics API. A target is looked up as a server
 group, a proxy group, a server, then a proxy; an unknown one fails.
+`InstanceStatus.matches()` counts a server's live matches, ordered ones
+included, and `matchPlaces()` is its group's `perServer`; both are 0 for a
+proxy and for a server whose group hosts no matches.
 
 `ServerInfo.node()`, `ProxyInfo.node()` and `InstanceStatus.node()` name the
 Kubernetes node the pod runs on, empty while it is not scheduled.
