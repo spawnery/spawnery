@@ -59,7 +59,7 @@ class MatchHosts(
     private val seats = MatchSeats(clockMillis)
     private val here = HashSet<UUID>()
     private val heardJoin = HashMap<UUID, Hosted>()
-    private val inFlight = HashSet<UUID>()
+    private val inFlight = HashMap<UUID, Any>()
 
     val listsGames: Boolean get() = games.isNotEmpty()
 
@@ -192,7 +192,7 @@ class MatchHosts(
         var present = false
         val gone = synchronized(lock) {
             here -= player
-            inFlight -= player
+            inFlight.remove(player)
             present = seats.presentIn(player) != null
             val seat = seats.heldHere(player)
             val match = seat?.let(live::get)
@@ -233,29 +233,40 @@ class MatchHosts(
      * seat left moving, a host the player was taken from still hears `onLeave`.
      */
     private fun switch(player: UUID) {
+        val token = Any()
         var moving = false
         val leave = synchronized(lock) {
             moving = seats.moving(player)
-            if (moving && !inFlight.add(player)) return
+            if (moving && inFlight.putIfAbsent(player, token) != null) return
             if (moving) heardJoin.remove(player) else null
         }
         if (!moving) return settle(player)
-        switching.replayQuit(player)
+        callSwitching(player, "replayQuit") { switching.replayQuit(player) }
         if (leave != null) callHost(leave, "onLeave") { leave.host.onLeave(leave, player) }
-        switching.toHolding(player) { switched(player) }
+        val teleported = callSwitching(player, "toHolding") { switching.toHolding(player) { switched(player, token) } }
+        if (!teleported) switched(player, token)
     }
 
-    private fun switched(player: UUID) {
+    private fun switched(player: UUID, token: Any) {
         val join = synchronized(lock) {
-            if (!inFlight.remove(player) || player !in here) return
+            if (!inFlight.remove(player, token)) return
             seats.moved(player)?.let(live::get)?.also { heardJoin[player] = it }
         }
         tell { seatsChanged(listOf(player)) }
-        switching.replayJoin(player)
+        callSwitching(player, "replayJoin") { switching.replayJoin(player) }
         if (join != null && synchronized(lock) { join.state != MatchInfo.State.ENDED }) {
             callHost(join, "onJoin") { join.host.onJoin(join, player) }
         }
     }
+
+    private fun callSwitching(player: UUID, step: String, call: () -> Unit): Boolean =
+        try {
+            call()
+            true
+        } catch (e: Throwable) {
+            warn("the switch of player $player between matches failed in $step", e)
+            false
+        }
 
     private fun callHost(match: Hosted, callback: String, call: () -> Unit) {
         try {
@@ -378,11 +389,12 @@ class MatchHosts(
         try {
             onGlobal { afterEnd(match) }
         } catch (e: Exception) {
-            synchronized(lock) {
-                seats.drop(match.reported.id)
+            val unseated = synchronized(lock) {
                 ending -= match.reported.id
+                seats.drop(match.reported.id)
             }
             warn("match ${match.name} ended, but its host cannot be told now; its seats are dropped", e)
+            if (unseated.isNotEmpty()) tell { seatsChanged(unseated) }
         }
     }
 
