@@ -4524,7 +4524,7 @@ func TestGroupStatusCarriesMatches(t *testing.T) {
 	}
 	name := servers[0].Name
 	uid := bringUpNamed(t, f, name)
-	r.Matches.Report(f.ns, uid, name, match.Report{
+	r.Matches.Report(f.ns, uid, name, f.group.Name, match.Report{
 		Games:   []string{"skyduel"},
 		Matches: []match.Match{{ID: "m1", Game: "skyduel", Number: 1, State: match.Open}},
 	})
