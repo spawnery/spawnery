@@ -76,13 +76,18 @@ class Visibility(private val viewers: Viewers) {
         }
     }
 
-    /** The server showed [target] to [viewer]; a pair the record holds hidden is hidden again. */
+    /**
+     * The server showed [target] to [viewer]; a pair the record holds hidden
+     * is hidden again, always later on the viewer's thread: the server may
+     * still be changing what a hide depends on while it tells of the show.
+     */
     fun shown(viewer: UUID, target: UUID) {
-        synchronized(lock) {
-            if (viewer !in places || (viewer to target) !in hidden) return
-            enqueue(viewer, target, false)
+        viewers.later(viewer) {
+            synchronized(lock) {
+                if (viewer in places && (viewer to target) in hidden) enqueue(viewer, target, false)
+            }
+            drain(viewer)
         }
-        runFor(setOf(viewer))
     }
 
     private fun settle(player: UUID): Set<UUID> {

@@ -19,6 +19,9 @@ class VisibilityTest {
     // Players who have left the server while a call for them was still queued.
     private val gone = mutableSetOf<UUID>()
 
+    // Another plugin made these invisible by default: a hide of them only withdraws this plugin's reveal.
+    private val invisibleByDefault = mutableSetOf<UUID>()
+
     private val visibility = Visibility(object : Viewers {
         override fun owns(viewer: UUID) = viewer !in notOwned
 
@@ -32,7 +35,7 @@ class VisibilityTest {
             if (visible) {
                 assertTrue(hiddenOnServer.remove(viewer to target), "shown, but never hidden: $viewer -> $target")
                 shows += viewer to target
-            } else {
+            } else if (target !in invisibleByDefault) {
                 hiddenOnServer += viewer to target
             }
             true
@@ -43,7 +46,7 @@ class VisibilityTest {
         while (scheduled.isNotEmpty()) scheduled.removeAt(0).second.run()
     }
 
-    private fun sees(viewer: UUID, target: UUID) = (viewer to target) !in hiddenOnServer
+    private fun sees(viewer: UUID, target: UUID) = target !in invisibleByDefault && (viewer to target) !in hiddenOnServer
 
     private fun seesEachOther(a: UUID, b: UUID) = sees(a, b) && sees(b, a)
 
@@ -218,16 +221,21 @@ class VisibilityTest {
         visibility.placed(BOB, Place("m2", holding = false))
         visibility.placed(CAROL, Place("m1", holding = false))
 
-        // Entity.setVisibleByDefault on Bob: every plugin's hide of him is gone, and each viewer hears a show.
+        // Another plugin's Entity.setVisibleByDefault(false), then (true), on Bob. Each clears every plugin's hide
+        // of him; the second tells each viewer of a show before it changes the flag.
         hiddenOnServer.removeIf { it.second == BOB }
+        invisibleByDefault += BOB
         visibility.shown(ALICE, BOB)
         visibility.shown(CAROL, BOB)
+        invisibleByDefault -= BOB
+        runScheduled()
         assertFalse(sees(ALICE, BOB))
         assertFalse(sees(CAROL, BOB))
 
         calls.clear()
         visibility.shown(ALICE, CAROL)
         visibility.shown(BOB, BOB)
+        runScheduled()
         assertEquals(emptyList<Triple<UUID, UUID, Boolean>>(), calls, "only hides, and only of pairs the rule hides")
     }
 

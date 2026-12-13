@@ -56,7 +56,8 @@ class VisibilityListener(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onWorldChanged(event: PlayerChangedWorldEvent) = check(event.player)
 
-    // Entity.setVisibleByDefault clears every plugin's hide of that entity, then fires this event.
+    // Entity.setVisibleByDefault clears every plugin's hide of that entity and fires this event before it
+    // changes the flag, so a hide inside the event would still find the entity invisible by default and do nothing.
     @EventHandler(priority = EventPriority.MONITOR)
     fun onShown(event: PlayerShowEntityEvent) {
         val target = event.entity as? Player ?: return
