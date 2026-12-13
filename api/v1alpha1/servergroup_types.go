@@ -173,6 +173,21 @@ type MatchesSpec struct {
 	// +kubebuilder:validation:MinItems=1
 	// +kubebuilder:validation:MaxItems=32
 	Games []GameSpec `json:"games"`
+
+	// SwitchSkipPlugins names plugins whose listeners do not hear the
+	// PlayerQuitEvent and PlayerJoinEvent the agent replays when it switches
+	// a player between two matches on one server; see the plugin API guide.
+	// Typically plugins that tie state to the connection: a permissions
+	// plugin, a protocol library, a version translator. A name is what the
+	// plugin's plugin.yml declares. The operator passes the list to the pods
+	// as SPAWNERY_SWITCH_SKIP_PLUGINS, so an edit restarts the group's
+	// servers through a rolling update.
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=64
+	// +kubebuilder:validation:items:Pattern=`^[A-Za-z0-9_.-]+$`
+	// +optional
+	SwitchSkipPlugins []string `json:"switchSkipPlugins,omitempty"`
 }
 
 // GameSpec describes one game a group hosts matches of.
