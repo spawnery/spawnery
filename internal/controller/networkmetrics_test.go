@@ -33,6 +33,7 @@ import (
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/podspec"
 )
 
@@ -152,7 +153,7 @@ spawnery_proxy_heap_max_bytes{group="gateway",namespace="mc",network="production
 func TestNetworkCollectorEmitsWhatTheNetworkIs(t *testing.T) {
 	c, reg := networkMetricsFixture(t)
 	col := &NetworkCollector{}
-	col.Bind(c, reg)
+	col.Bind(c, reg, nil)
 
 	if err := testutil.CollectAndCompare(col, strings.NewReader(networkMetricsExpected)); err != nil {
 		t.Fatal(err)
@@ -163,7 +164,7 @@ func TestNetworkCollectorEmitsWhatTheNetworkIs(t *testing.T) {
 func TestNetworkCollectorForgetsADeletedServer(t *testing.T) {
 	c, reg := networkMetricsFixture(t)
 	col := &NetworkCollector{}
-	col.Bind(c, reg)
+	col.Bind(c, reg, nil)
 	if n := testutil.CollectAndCount(col, "spawnery_server_phase"); n != 2 {
 		t.Fatalf("phase series = %d before the delete, want 2", n)
 	}
@@ -177,6 +178,45 @@ func TestNetworkCollectorForgetsADeletedServer(t *testing.T) {
 	}
 	if n := testutil.CollectAndCount(col, "spawnery_server_tps"); n != 0 {
 		t.Fatalf("tps series = %d after the delete, want 0", n)
+	}
+}
+
+func TestNetworkCollectorEmitsLiveMatches(t *testing.T) {
+	c, reg := networkMetricsFixture(t)
+	duels := &spawneryv1alpha1.ServerGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "duels", Namespace: "mc"},
+		Spec:       spawneryv1alpha1.ServerGroupSpec{NetworkRef: spawneryv1alpha1.ObjectRef{Name: "production"}},
+	}
+	if err := c.Create(context.Background(), duels); err != nil {
+		t.Fatal(err)
+	}
+	matches := match.New(time.Now)
+	running := func(id, game string, number int32, state match.State) match.Match {
+		return match.Match{ID: id, Game: game, Number: number, State: state, MaxPlayers: 8}
+	}
+	matches.Report("mc", "d1", "duels-a", "duels", match.Report{Games: []string{"skyduel", "tower"}, Matches: []match.Match{
+		running("m1", "skyduel", 1, match.Open), running("m2", "skyduel", 2, match.Open),
+		running("m3", "skyduel", 3, match.Running), running("m4", "tower", 1, match.Running),
+	}})
+	if _, err := matches.Reserve("mc", "d1", "duels-a", "duels", "tower", nil, 8, match.Limits{}); err != nil {
+		t.Fatal(err)
+	}
+	matches.Report("mc", "v1", "vanished-a", "vanished", match.Report{Games: []string{"skyduel"}, Matches: []match.Match{
+		running("m5", "skyduel", 9, match.Open),
+	}})
+	col := &NetworkCollector{}
+	col.Bind(c, reg, matches)
+
+	const want = `
+# HELP spawnery_matches Live matches, by game and state.
+# TYPE spawnery_matches gauge
+spawnery_matches{game="skyduel",group="duels",namespace="mc",network="production",state="open"} 2
+spawnery_matches{game="skyduel",group="duels",namespace="mc",network="production",state="running"} 1
+spawnery_matches{game="tower",group="duels",namespace="mc",network="production",state="running"} 1
+spawnery_matches{game="tower",group="duels",namespace="mc",network="production",state="starting"} 1
+`
+	if err := testutil.CollectAndCompare(col, strings.NewReader(want), "spawnery_matches"); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -195,7 +235,7 @@ func TestNetworkCollectorDropsTheFiguresOfADisconnectedAgent(t *testing.T) {
 	reg.Disconnect("u1")
 	reg.Disconnect("p1")
 	col := &NetworkCollector{}
-	col.Bind(c, reg)
+	col.Bind(c, reg, nil)
 
 	for _, name := range []string{"spawnery_server_players", "spawnery_server_tps", "spawnery_server_heap_used_bytes",
 		"spawnery_proxy_players", "spawnery_proxy_heap_used_bytes", "spawnery_network_players"} {

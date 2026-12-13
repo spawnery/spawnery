@@ -134,43 +134,52 @@ func (s *Server) answerStartMatch(
 	reqID uint64,
 	req *agentpb.StartMatchRequest,
 ) *agentpb.CloudResponse {
+	refused := func(cause string, reason agentpb.RequestError_Reason, message string) *agentpb.CloudResponse {
+		MatchStartsRefused.WithLabelValues(cause).Inc()
+		return refuse(reqID, reason, message)
+	}
+	unreadable := func() *agentpb.CloudResponse {
+		return refused(startRefusedUnavailable, agentpb.RequestError_UNAVAILABLE,
+			"the operator could not read this network just now")
+	}
 	if s.opts.Matches == nil {
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "this operator does not run matches")
+		return refused(startRefusedUnavailable, agentpb.RequestError_UNAVAILABLE, "this operator does not run matches")
 	}
 	var groups spawneryv1alpha1.ServerGroupList
 	if err := s.opts.State.Reader.List(ctx, &groups, client.InNamespace(id.Namespace)); err != nil {
 		logger.V(1).Info("could not list server groups for a match start", "reason", err.Error())
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
+		return unreadable()
 	}
 	group, game := gameOwner(groups.Items, req.GetGame())
 	if game == nil {
-		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no group of this network hosts a game by that name")
+		return refused(startRefusedUnknownGame, agentpb.RequestError_NOT_FOUND,
+			"no group of this network hosts a game by that name")
 	}
 	if message, ok := matchAttributesRefusal(req.GetAttributes()); !ok {
-		return refuse(reqID, agentpb.RequestError_REFUSED, message)
+		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
 	}
 
 	state, err := s.opts.State.Build(ctx, id.Namespace, netstate.ForProxies)
 	if err != nil {
 		logger.V(1).Info("could not read the network for a match start", "reason", err.Error())
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
+		return unreadable()
 	}
 	leaving, err := s.leavingServers(ctx, id.Namespace)
 	if err != nil {
 		logger.V(1).Info("could not list servers for a match start", "reason", err.Error())
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
+		return unreadable()
 	}
 
 	members := readyMembers(state, group.Name)
 	if s.awaitingReports(members) {
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
+		return refused(startRefusedAwaitingReports, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
 	}
 	limits := match.Limits{
 		PerServer:  int(group.Spec.Matches.PerServer),
 		MaxMatches: int(ptr.Deref(game.MaxMatches, 0)),
 	}
 	gameFull := func() *agentpb.CloudResponse {
-		return refuse(reqID, agentpb.RequestError_REFUSED,
+		return refused(startRefusedGameFull, agentpb.RequestError_REFUSED,
 			fmt.Sprintf("that game has its maxMatches of %d live matches; one has to end first", limits.MaxMatches))
 	}
 	if limits.MaxMatches > 0 && s.opts.Matches.Live(id.Namespace, game.Name) >= limits.MaxMatches {
@@ -192,7 +201,7 @@ func (s *Server) answerStartMatch(
 		}
 	}
 	if len(cands) == 0 {
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+		return refused(startRefusedNoServer, agentpb.RequestError_UNAVAILABLE,
 			"no server of that game's group is ready and hosting it with room for another match; "+
 				"the same request works once one is")
 	}
@@ -217,7 +226,7 @@ func (s *Server) answerStartMatch(
 			}
 		}
 	}
-	return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+	return refused(startRefusedAllRefused, agentpb.RequestError_UNAVAILABLE,
 		"no server of that game's group could take a match now; the same request may work in a moment")
 }
 

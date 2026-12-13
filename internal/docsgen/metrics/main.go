@@ -48,6 +48,7 @@ import (
 	_ "github.com/spawnery/spawnery/internal/controller"
 	_ "github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/leaderonly"
+	_ "github.com/spawnery/spawnery/internal/matchevents"
 	_ "github.com/spawnery/spawnery/internal/proxyreg"
 	_ "github.com/spawnery/spawnery/internal/rbacaudit"
 	_ "github.com/spawnery/spawnery/internal/serverreg"
