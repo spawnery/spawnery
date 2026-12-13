@@ -183,11 +183,12 @@ its players on itself in `onEnd` avoids this.
 
 ## Part of the match isolation is checked only by hand, and part not at all
 
-`make e2e-matches` runs two Purpur servers with a stand-in game plugin and a
-test client that neither moves, dies nor reads chat or the tab list. It shows
-a match's world created, kept from autosave, unloaded and deleted, the
-startup sweep, every login landing at the holding world's spawn, a player
-of an ended match reaching the lobby through the kick and the proxy's rescue,
+`make e2e-matches` runs two match servers and a lobby, all Purpur, with a
+stand-in game plugin and a test client that neither moves, dies nor reads chat
+or the tab list. It shows a match's world created, kept from autosave,
+unloaded and deleted, the startup sweep, every login landing at the holding
+world's spawn, a player of an ended match reaching the lobby through the kick
+and the proxy's rescue,
 and a client switched between two matches of one server without a new login.
 
 The rest ran by hand on 2026-12-13 with two real clients, on the network
@@ -216,9 +217,7 @@ other plugin has heard one. The ones likely to need `switchSkipPlugins` set up
 a player's state at login, which is not replayed, or tie it to the connection,
 and drop it at quit: permissions plugins, protocol libraries and version
 translators. What a given plugin does with the replay has to be tried on a
-group before players rely on it.
-
-Nothing of the switch has run on Canvas.
+group before players rely on it. Nothing of the switch has run on Canvas.
 
 ## `/me` and a few other paths reach players of every match
 

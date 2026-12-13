@@ -1610,9 +1610,10 @@ func (*ConnectRequest_Game) isConnectRequest_Target() {}
 //
 // `already_there`: nothing was ordered because the player was on the target.
 // For a match or a game that is the match's server, and the player has the
-// seat. Nothing moves them: their seat changes in place, the host of a match
-// they leave hears onLeave and the new match's host onJoin. For the match they
-// are already in, nothing happens.
+// seat. Nothing is ordered, and the player keeps their connection: the server
+// switches them into the match, with a replayed quit and join for the other
+// plugins, and the host of the match they leave hears onLeave and the new
+// match's host onJoin. For the match they are already in, nothing happens.
 type ConnectResult struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Ordered      bool                   `protobuf:"varint,1,opt,name=ordered,proto3" json:"ordered,omitempty"`

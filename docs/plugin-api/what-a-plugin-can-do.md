@@ -418,9 +418,11 @@ match number, so rounds fill up one at a time. The operator starts no match for
 a connect: with no open match that has room, the answer is `UNAVAILABLE`, and
 starting one is your decision.
 
-A player already on the match's server keeps their connection: the answer is
-`alreadyThere`, and the agent
-[switches them inside the server](#switching-between-two-matches-on-one-server).
+A player already on the match's server is answered `alreadyThere` and keeps
+their connection. When they are seated in another match there or in none, the
+agent
+[switches them inside the server](#switching-between-two-matches-on-one-server);
+a seat in the match they already hold changes nothing.
 A player has at most one seat on a server, so a seat in
 another match there ends the first. A seat in a match on another server ends
 once the player is seated: at once if they are away from that server, at their
@@ -497,10 +499,12 @@ hears `onLeave` and `onJoin` for a player who never left. Under
 
 ### Switching between two matches on one server
 
-Every seat given to a player who is already on the server is a switch: the
-client keeps its connection and sees a teleport. A `connect` to a match on the
-player's own server is one, answered `alreadyThere`, and so is a seat for a
-player whose last match has ended and who waits in the holding world.
+A seat given to a player who is already on the server, in a match other than
+the one they are in, is a switch: the client keeps its connection and sees a
+teleport. A `connect` to such a match on the player's own server is one,
+answered `alreadyThere`, and so is a seat for a player whose last match has
+ended and who waits in the holding world. A seat in the match the player
+already holds changes nothing.
 
 Other plugins on the server keep state per player and drop it when the player
 quits. The agent therefore replays the quit and the join that a move between
@@ -560,19 +564,23 @@ spec:
 It belongs to plugins that tie their state to the connection or set it up at
 login: a permissions plugin, a protocol library, a version translator. Names
 are compared exactly as the plugin's `plugin.yml` spells them, case included.
-The agent logs the list when it starts, and once the server has loaded it
-warns about every name that matches no loaded plugin. The operator passes the
+When the list is not empty, the agent logs it at startup, and once the server
+has loaded it warns about every name that matches no loaded plugin. The operator passes the
 list to the pods as `SPAWNERY_SWITCH_SKIP_PLUGINS`, so an edit rolls the
 group. No third-party plugin has heard a replay yet; see
 [known issues](../reference/known-issues.md#the-switch-between-two-matches-has-run-with-no-third-party-plugin).
 
 A player who is dead when the seat is given is switched once they have
-respawned, and until then is still in the old match. Every quit replay to a
-player who stays is answered by a join replay:
+respawned. Until then `matchOf` and the old match's `players()` name the old
+match, while the network picture already lists them under the new one. When
+the new match has been torn down before the switch begins, nothing is
+replayed, and the old match's host still hears `onLeave`. Every quit replay to
+a player who stays is answered by a join replay:
 
-- When the new match ends before step 4, the join replay still comes, without
-  `onJoin`. The player then holds no seat and is sent on like any player
-  without one, as step 4 of [when a match ends](#when-a-match-ends) describes.
+- When the new match ends before step 6, the join replay still comes, without
+  `onJoin`. The player holds no seat once the match is torn down and is then
+  sent on like any player without one, as step 4 of
+  [when a match ends](#when-a-match-ends) describes.
 - A seat in a third match, ordered before the switch reaches step 4, changes
   where it ends. The other plugins hear one quit replay and one join replay,
   and only the third match's host gets `onJoin`.

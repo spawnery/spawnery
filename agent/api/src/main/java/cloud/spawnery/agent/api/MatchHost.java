@@ -76,16 +76,17 @@ public interface MatchHost {
      * the player where the match wants them.
      *
      * <p>A player who is given a seat in this match while on the server is
-     * switched without leaving it. On their region, a {@code PlayerQuitEvent}
-     * is replayed to the other plugins' listeners, the host of the match they
-     * were in, if any, gets {@link #onLeave}, the player is teleported to the
-     * spawn of the main world, the seat changes, a {@code PlayerJoinEvent} is
-     * replayed, and then this method runs; {@link SpawneryApi#matchOf}
-     * answers this match from the join replay on. The agent hands the
-     * replayed events to the listeners itself, without the server's event
-     * bus, and leaves out the plugins named in {@code switchSkipPlugins} in
-     * the group's {@code spec.matches}. When this match ends before the seat
-     * changes, the join replay still comes and this method does not.
+     * switched without leaving the server. On their region, a
+     * {@code PlayerQuitEvent} is replayed to the other plugins' listeners, the
+     * host of the match they were in, if any, gets {@link #onLeave}, the
+     * player is teleported to the spawn of the main world, the seat changes, a
+     * {@code PlayerJoinEvent} is replayed, and then this method runs;
+     * {@link SpawneryApi#matchOf} answers this match from the join replay on.
+     * The agent hands the replayed events to the listeners itself, without
+     * the server's event bus, and leaves out the plugins named in
+     * {@code switchSkipPlugins} in the group's {@code spec.matches}. When this
+     * match ends before this method runs, the join replay still comes and
+     * this method does not.
      *
      * @param match the match they are seated in.
      * @param player their UUID.
