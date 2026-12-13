@@ -56,6 +56,15 @@ class RecordCompatibilityTest {
     }
 
     @Test
+    void thePreMatchesConstructorStillBuildsAndReadsNoMatches() {
+        InstanceStatus instance = new InstanceStatus("lobby-a", "lobby", false, "Ready", true, 1, 20,
+                OptionalDouble.empty(), OptionalDouble.empty(), Duration.ZERO, false, false, false, NONE, "node-1", 12);
+        assertEquals(12, instance.playableSlots());
+        assertEquals(0, instance.matches());
+        assertEquals(0, instance.matchPlaces());
+    }
+
+    @Test
     void aPlayableFigureOutsideOneToSlotsReadsAsEverySeat() {
         assertEquals(20, new ServerInfo("a", "g", ServerPhase.READY, 1, 20, true, "", Map.of(), "", 0, false, "", 0).playableSlots());
         assertEquals(20, new ServerInfo("a", "g", ServerPhase.READY, 1, 20, true, "", Map.of(), "", 0, false, "", 50).playableSlots());

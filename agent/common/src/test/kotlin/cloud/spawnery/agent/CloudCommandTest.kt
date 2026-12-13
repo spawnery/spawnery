@@ -3,7 +3,13 @@ package cloud.spawnery.agent
 import cloud.spawnery.agent.api.ProxySelf
 import cloud.spawnery.agent.api.SpawneryApi
 import cloud.spawnery.agent.pb.CloudRequest
+import cloud.spawnery.agent.pb.ConnectResult as PbConnectResult
+import cloud.spawnery.agent.pb.EndMatchResult
 import cloud.spawnery.agent.pb.ExecuteOutcome
+import cloud.spawnery.agent.pb.GameState
+import cloud.spawnery.agent.pb.MatchState
+import cloud.spawnery.agent.pb.RosterEntry
+import cloud.spawnery.agent.pb.StartMatchResult
 import cloud.spawnery.agent.pb.ExecuteResult
 import cloud.spawnery.agent.pb.ForceStopResult
 import cloud.spawnery.agent.pb.ScaleResult as PbScaleResult
@@ -72,6 +78,38 @@ private fun aNetworkWithNode(node: String): NetworkState =
         )
         .build()
 
+private const val SKYDUEL_1 = "3f6b1c2e-0d4a-4c1e-9a57-1b2c3d4e5f60"
+private const val TOWER_1 = "8a0e7d91-55c2-4f0b-b3e8-6c7d8e9f0a12"
+private val ALEX: UUID = UUID.nameUUIDFromBytes("alex".toByteArray())
+private val STEVE: UUID = UUID.nameUUIDFromBytes("steve".toByteArray())
+
+private fun aMatchNetwork(): NetworkState =
+    NetworkState.newBuilder()
+        .addGroups(
+            GroupState.newBuilder().setName("duels").setKind(GroupState.Kind.EPHEMERAL).setHostsMatches(true)
+                .addGames(GameState.newBuilder().setName("skyduel").setMaxPlayers(2))
+                .addGames(GameState.newBuilder().setName("tower").setMaxPlayers(8)),
+        )
+        .addServers(ServerState.newBuilder().setName("duels-a").setGroup("duels").setPhase("Ready").setRegistered(true))
+        .addServers(ServerState.newBuilder().setName("duels-b").setGroup("duels").setPhase("Ready").setRegistered(true))
+        .addPlayers(RosterEntry.newBuilder().setUuid(ALEX.toString()).setName("Alex").setServer("lobby-a"))
+        .addPlayers(RosterEntry.newBuilder().setUuid(STEVE.toString()).setName("Steve").setServer("duels-a"))
+        .addMatches(
+            MatchState.newBuilder().setId(SKYDUEL_1).setName("skyduel-1").setGame("skyduel").setNumber(1)
+                .setServer("duels-a").setState(MatchState.State.OPEN).addPlayers(STEVE.toString()).setMaxPlayers(2),
+        )
+        .addMatches(
+            MatchState.newBuilder().setId(TOWER_1).setName("tower-1").setGame("tower").setNumber(1)
+                .setServer("duels-b").setState(MatchState.State.RUNNING).setMaxPlayers(8),
+        )
+        .build()
+
+private val aProxySelf = object : ProxySelf {
+    override fun name(): String = "gateway-0"
+    override fun group(): String = "gateway"
+    override fun network(): String = "production"
+}
+
 class CloudCommandTest {
     private val sent = mutableListOf<String>()
     private var permissions =
@@ -114,15 +152,25 @@ class CloudCommandTest {
         CloudEvents(),
     )
 
-    private fun run(command: String, api: SpawneryApi = api()): Int {
-        val dispatcher = CommandDispatcher<Int>()
-        dispatcher.register(cloudCommand(api, adapter, levels, { format }))
-        return dispatcher.execute(command, 0)
+    private var games: () -> List<String> = { emptyList() }
+
+    private fun matchApi(state: NetworkState = aMatchNetwork()): SpawneryApi {
+        val mirror = NetworkMirror().also { it.apply(state) }
+        games = mirror::games
+        return MirrorApi(mirror, aProxySelf, connector, CloudEvents())
     }
 
-    private fun answer(build: CloudResponse.Builder.() -> Unit) {
-        val id = requested.single().id
-        connector.answer(CloudResponse.newBuilder().setId(id).apply(build).build())
+    private var now = 0L
+
+    private fun tree(api: SpawneryApi): CommandDispatcher<Int> =
+        CommandDispatcher<Int>().also { it.register(cloudCommand(api, adapter, levels, { format }, games = games, clock = { now })) }
+
+    private fun run(command: String, api: SpawneryApi = api()): Int = tree(api).execute(command, 0)
+
+    private fun answer(build: CloudResponse.Builder.() -> Unit) = answerTo(requested.single(), build)
+
+    private fun answerTo(request: CloudRequest, build: CloudResponse.Builder.() -> Unit) {
+        connector.answer(CloudResponse.newBuilder().setId(request.id).apply(build).build())
     }
 
     @Test
@@ -264,15 +312,25 @@ class CloudCommandTest {
     @Test
     fun `the tree asks the platform for nothing but the permissions it declares`() {
         // What this really guards is SourceAdapter staying two methods.
+        permissions = permissions + PERMISSION_MATCH_JOIN + PERMISSION_MATCH_MANAGE
         run("cloud list")
         run("cloud info lobby-a")
         run("cloud retire lobby-a")
         run("cloud scale lobby 1")
         run("cloud scale lobby reset")
         run("cloud events off")
+        val api = matchApi()
+        run("cloud match list", api)
+        run("cloud match join skyduel-1", api)
+        run("cloud match start skyduel", api)
+        run("cloud match end skyduel-1", api)
+        run("cloud match send skyduel-1 Alex", api)
 
         assertEquals(
-            setOf(PERMISSION_READ, PERMISSION_RETIRE, PERMISSION_SCALE, PERMISSION_EVENTS),
+            setOf(
+                PERMISSION_READ, PERMISSION_RETIRE, PERMISSION_SCALE, PERMISSION_EVENTS,
+                PERMISSION_MATCH_JOIN, PERMISSION_MATCH_MANAGE,
+            ),
             asked.toSet(),
         )
     }
@@ -1067,6 +1125,507 @@ class CloudCommandTest {
         assertTrue(plain(players).contains("14 / 12 · max 100"), players)
         assertTrue(players.contains("<dark_gray></dark_gray>"), "the bar is not full: $players")
     }
+
+    @Test
+    fun `status of a match host shows its matches against its places`() {
+        run("cloud status arena-a", api(aNetworkWithProxies()))
+        statusAnswer {
+            metricsAvailable = true
+            total = usage(400, 500, 1L shl 30, 2L shl 30, 1, 1).build()
+            addInstances(
+                cloud.spawnery.agent.pb.InstanceStatus.newBuilder().setName("arena-a").setGroup("arena")
+                    .setPhase("Ready").setPlayers(3).setSlots(20).setMatches(1).setMatchPlaces(2)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+        }
+        val matches = sent.single { plain(it).trimStart().startsWith("Matches") }
+        assertTrue(plain(matches).contains("1 / 2") && matches.contains("|"), matches)
+    }
+
+    @Test
+    fun `status of a server that hosts no matches shows none`() {
+        run("cloud status lobby-r", api(aNetworkWithProxies()))
+        statusAnswer {
+            metricsAvailable = true
+            total = usage(400, 500, 1L shl 30, 2L shl 30, 1, 1).build()
+            addInstances(
+                cloud.spawnery.agent.pb.InstanceStatus.newBuilder().setName("lobby-r").setGroup("lobby")
+                    .setPhase("Ready").setPlayers(3).setSlots(20)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+        }
+        assertTrue(sent.none { plain(it).contains("Matches") }, "$sent")
+    }
+
+    @Test
+    fun `status of a match group shows each member's matches`() {
+        run("cloud status arena", api(aNetworkWithProxies()))
+        statusAnswer {
+            metricsAvailable = true
+            total = usage(400, 500, 1L shl 30, 2L shl 30, 1, 1).build()
+            addGroups(
+                cloud.spawnery.agent.pb.GroupStatus.newBuilder().setName("arena").setKind(GroupState.Kind.EPHEMERAL)
+                    .setPhase("Ready").setReplicas(1).setReadyReplicas(1).setPlayers(3)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+            addInstances(
+                cloud.spawnery.agent.pb.InstanceStatus.newBuilder().setName("arena-a").setGroup("arena")
+                    .setPhase("Ready").setPlayers(3).setSlots(20).setMatches(0).setMatchPlaces(2)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+            addInstances(
+                cloud.spawnery.agent.pb.InstanceStatus.newBuilder().setName("arena-b").setGroup("arena")
+                    .setPhase("Ready").setPlayers(3).setSlots(20)
+                    .setUsage(usage(400, 500, 1L shl 30, 2L shl 30, 1, 1)),
+            )
+        }
+        assertTrue(plain(sent.single { it.contains("arena-a") }).contains("matches 0/2"), "$sent")
+        assertFalse(plain(sent.single { it.contains("arena-b") }).contains("matches"), "$sent")
+    }
+
+    @Test
+    fun `match list shows every match with its game, state, server and players`() {
+        val result = run("cloud match list", matchApi())
+
+        assertEquals(2, result)
+        assertTrue(requested.isEmpty(), "a list from the mirror asked the operator: $requested")
+        assertTrue(plain(sent[0]).contains("2 matches"), sent[0])
+        val line = plain(sent.single { plain(it).contains("skyduel-1") })
+        for (part in listOf("skyduel", "open", "duels-a", "1 / 2 players")) {
+            assertTrue(line.contains(part), "$part is missing: $line")
+        }
+        assertTrue(sent.any { plain(it).contains("tower-1") && plain(it).contains("running") }, "$sent")
+    }
+
+    @Test
+    fun `match list of a game shows that game's matches only`() {
+        run("cloud match list tower", matchApi())
+
+        assertTrue(sent.any { plain(it).contains("tower-1") }, "$sent")
+        assertTrue(sent.none { plain(it).contains("skyduel-1") }, "$sent")
+    }
+
+    @Test
+    fun `match list of a game no group lists says so`() {
+        val result = run("cloud match list chess", matchApi())
+
+        assertEquals(0, result)
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("no game named chess"), line)
+    }
+
+    @Test
+    fun `match list needs only the read node`() {
+        permissions = setOf(PERMISSION_READ)
+
+        run("cloud match list", matchApi())
+
+        assertTrue(sent.any { plain(it).contains("skyduel-1") }, "$sent")
+    }
+
+    @Test
+    fun `match start asks for a match of the game and names it and its server`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        run("cloud match start tower", matchApi())
+
+        val request = requested.single().startMatch
+        assertEquals("tower", request.game)
+        assertTrue(request.attributesMap.isEmpty(), "${request.attributesMap}")
+        assertTrue(sent.isEmpty(), "the command answered before the operator did: $sent")
+
+        answer {
+            setStartMatch(
+                StartMatchResult.newBuilder().setMatch(
+                    MatchState.newBuilder().setId("e1d2c3b4").setName("tower-2").setGame("tower").setNumber(2)
+                        .setServer("duels-b").setState(MatchState.State.STARTING).setMaxPlayers(8),
+                ),
+            )
+        }
+
+        val line = sent.single()
+        assertTrue(line.startsWith("<green>✔</green> "), line)
+        assertTrue(plain(line).contains("tower-2") && plain(line).contains("duels-b"), line)
+    }
+
+    @Test
+    fun `match start says why the operator refused`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        run("cloud match start tower", matchApi())
+        answer {
+            setError(RequestError.newBuilder().setReason(RequestError.Reason.REFUSED)
+                .setMessage("tower has 4 matches, its maxMatches"))
+        }
+
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("tower has 4 matches, its maxMatches"), line)
+    }
+
+    @Test
+    fun `match end sends the id of the match it names`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        run("cloud match end skyduel-1", matchApi())
+
+        assertEquals(SKYDUEL_1, requested.single().endMatch.matchId)
+        assertTrue(sent.isEmpty(), "the command answered before the operator did: $sent")
+
+        answer { setEndMatch(EndMatchResult.getDefaultInstance()) }
+
+        val line = sent.single()
+        assertTrue(line.startsWith("<green>✔</green> ") && plain(line).contains("skyduel-1 has ended"), line)
+    }
+
+    @Test
+    fun `match end takes an id as well`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        run("cloud match end $TOWER_1", matchApi())
+
+        assertEquals(TOWER_1, requested.single().endMatch.matchId)
+    }
+
+    @Test
+    fun `match end says why the operator could not end it`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        run("cloud match end skyduel-1", matchApi())
+        answer {
+            setError(RequestError.newBuilder().setReason(RequestError.Reason.UNAVAILABLE)
+                .setMessage("duels-a did not answer in time"))
+        }
+
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("could not end skyduel-1"), line)
+        assertTrue(plain(line).contains("duels-a did not answer in time"), line)
+    }
+
+    @Test
+    fun `match join seats the player in the match it names`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        run("cloud match join skyduel-1", matchApi())
+
+        val request = requested.single().connect
+        assertEquals(sourcePlayer.toString(), request.playerUuid)
+        assertEquals(SKYDUEL_1, request.match)
+        assertTrue(sent.isEmpty(), "the command answered before the operator did: $sent")
+
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        val line = sent.single()
+        assertTrue(line.startsWith("<green>✔</green> "), line)
+        assertTrue(plain(line).contains("skyduel-1") && plain(line).contains("duels-a"), line)
+    }
+
+    @Test
+    fun `match join of a game lets the operator pick and names the match it picked`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        run("cloud match join tower", matchApi())
+
+        val request = requested.single().connect
+        assertEquals("tower", request.game)
+        assertEquals("", request.match)
+
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-b").setMatch(TOWER_1)) }
+
+        assertTrue(plain(sent.single()).contains("tower-1"), sent.single())
+    }
+
+    @Test
+    fun `match join on the server already says nobody is moved`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        run("cloud match join skyduel-1", matchApi())
+        answer {
+            setConnect(PbConnectResult.newBuilder().setAlreadyThere(true).setTarget("duels-a").setMatch(SKYDUEL_1))
+        }
+
+        val line = plain(sent.single())
+        assertTrue(line.contains("skyduel-1") && line.contains("already on duels-a"), line)
+    }
+
+    @Test
+    fun `match join says why it was refused`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        run("cloud match join skyduel-1", matchApi())
+        answer {
+            setError(RequestError.newBuilder().setReason(RequestError.Reason.REFUSED).setMessage("that match is full"))
+        }
+
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("that match is full"), line)
+    }
+
+    @Test
+    fun `match join from the console says only a player can join and asks nothing`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        sourcePlayer = null
+
+        val result = run("cloud match join skyduel-1", matchApi())
+
+        assertEquals(0, result)
+        assertTrue(requested.isEmpty(), "the console's join reached the operator: $requested")
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("only a player can join a match"), line)
+    }
+
+    private fun seated() = answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+    @Test
+    fun `a second join within two seconds asks nothing and says to wait`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        seated()
+        sent.clear()
+        requested.clear()
+        now += 1_999
+
+        val result = tree.execute("cloud match join tower", 0)
+
+        assertEquals(0, result)
+        assertTrue(requested.isEmpty(), "a join inside the pause reached the operator: $requested")
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("wait a moment before joining again"), line)
+    }
+
+    @Test
+    fun `a join two seconds after the last goes out`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        seated()
+        requested.clear()
+        now += 2_000
+
+        tree.execute("cloud match join tower", 0)
+
+        assertEquals("tower", requested.single().connect.game)
+    }
+
+    @Test
+    fun `a join while the last is unanswered asks nothing, and the answer frees the next`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        now += 5_000
+
+        tree.execute("cloud match join tower", 0)
+
+        assertEquals(1, requested.size, "$requested")
+        assertTrue(plain(sent.single()).contains("wait a moment before joining again"), "$sent")
+
+        seated()
+        requested.clear()
+        tree.execute("cloud match join tower", 0)
+
+        assertEquals("tower", requested.single().connect.game)
+    }
+
+    @Test
+    fun `one player's pause does not hold back another`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        sourcePlayer = ALEX
+
+        tree.execute("cloud match join skyduel-1", 0)
+
+        assertEquals(2, requested.size, "$requested")
+        assertEquals(ALEX.toString(), requested[1].connect.playerUuid)
+    }
+
+    @Test
+    fun `match join of a word that names neither a match nor a game asks nothing`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+
+        val result = run("cloud match join chess", matchApi())
+
+        assertEquals(0, result)
+        assertTrue(requested.isEmpty(), "an unknown word reached the operator: $requested")
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("no match or game named chess on this network"), line)
+    }
+
+    @Test
+    fun `match join with no games in the picture still sends the word as a game`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+
+        run("cloud match join skyduel", matchApi(aNetwork()))
+
+        assertEquals("skyduel", requested.single().connect.game)
+    }
+
+    @Test
+    fun `match send with a name that is not online says so and asks nothing`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        val result = run("cloud match send skyduel-1 Herobrine", matchApi())
+
+        assertEquals(0, result)
+        assertTrue(requested.isEmpty(), "a player nobody found reached the operator: $requested")
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("Herobrine is not online"), line)
+    }
+
+    @Test
+    fun `match end of a name that matches nothing says so and asks nothing`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        val result = run("cloud match end skyduel-9", matchApi())
+
+        assertEquals(0, result)
+        assertTrue(requested.isEmpty(), "an unknown match reached the operator: $requested")
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("no match named skyduel-9"), line)
+    }
+
+    @Test
+    fun `match send to a match that matches nothing asks nothing`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-9 Alex", matchApi())
+
+        assertTrue(requested.isEmpty(), "$requested")
+        assertTrue(plain(sent.single()).contains("no match named skyduel-9"), sent.single())
+    }
+
+    @Test
+    fun `match send seats each named player and answers once per name`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-1 alex STEVE Herobrine", matchApi())
+
+        assertEquals(2, requested.size, "$requested")
+        assertEquals(listOf(ALEX.toString(), STEVE.toString()), requested.map { it.connect.playerUuid })
+        assertTrue(requested.all { it.connect.match == SKYDUEL_1 }, "$requested")
+        assertTrue(plain(sent.single()).contains("Herobrine is not online"), "$sent")
+
+        answerTo(requested[0]) {
+            setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1))
+        }
+        answerTo(requested[1]) {
+            setConnect(PbConnectResult.newBuilder().setAlreadyThere(true).setTarget("duels-a").setMatch(SKYDUEL_1))
+        }
+
+        assertEquals(3, sent.size, "$sent")
+        val alex = sent[1]
+        assertTrue(alex.startsWith("<green>✔</green> ") && plain(alex).contains("Alex is seated in skyduel-1"), alex)
+        assertTrue(plain(alex).contains("on the way to duels-a"), alex)
+        val steve = sent[2]
+        assertTrue(steve.startsWith("<green>✔</green> ") && plain(steve).contains("Steve is seated in skyduel-1"), steve)
+        assertTrue(plain(steve).contains("already on duels-a"), steve)
+    }
+
+    @Test
+    fun `match send says why the operator refused a player`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        run("cloud match send skyduel-1 Alex", matchApi())
+        answer {
+            setError(RequestError.newBuilder().setReason(RequestError.Reason.REFUSED).setMessage("that match is full"))
+        }
+
+        val line = sent.single()
+        assertTrue(line.startsWith("<red>✘</red> ") && plain(line).contains("could not send Alex"), line)
+        assertTrue(plain(line).contains("that match is full"), line)
+    }
+
+    @Test
+    fun `each match verb is visible with its node and invisible with the other two`() {
+        val api = matchApi()
+        val nodes = setOf(PERMISSION_READ, PERMISSION_MATCH_JOIN, PERMISSION_MATCH_MANAGE)
+        for ((verb, node) in listOf(
+            "list" to PERMISSION_READ,
+            "join skyduel-1" to PERMISSION_MATCH_JOIN,
+            "start tower" to PERMISSION_MATCH_MANAGE,
+            "end skyduel-1" to PERMISSION_MATCH_MANAGE,
+            "send skyduel-1 Alex" to PERMISSION_MATCH_MANAGE,
+        )) {
+            permissions = setOf(node)
+            val before = sent.size + requested.size
+            run("cloud match $verb", api)
+            assertTrue(sent.size + requested.size > before, "$verb with $node did nothing")
+
+            permissions = nodes - node
+            val after = sent.size + requested.size
+            assertFailsWith<CommandSyntaxException>("$verb without $node") { run("cloud match $verb", api) }
+            assertEquals(after, sent.size + requested.size, "$verb without $node still acted: $sent $requested")
+        }
+    }
+
+    @Test
+    fun `holding only spawnery_cloud_match_join still opens the root`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+
+        run("cloud match join skyduel-1", matchApi())
+
+        assertEquals(SKYDUEL_1, requested.single().connect.match)
+        assertFailsWith<CommandSyntaxException> { run("cloud match list", matchApi()) }
+    }
+
+    @Test
+    fun `holding only spawnery_cloud_match_manage still opens the root`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match end skyduel-1", matchApi())
+
+        assertEquals(SKYDUEL_1, requested.single().endMatch.matchId)
+        assertFailsWith<CommandSyntaxException> { run("cloud match list", matchApi()) }
+        assertFailsWith<CommandSyntaxException> { run("cloud match join skyduel-1", matchApi()) }
+    }
+
+    private fun aCrowd(size: Int): NetworkState =
+        aMatchNetwork().toBuilder().apply {
+            for (n in 1..size) {
+                addPlayers(
+                    RosterEntry.newBuilder().setUuid(UUID.nameUUIDFromBytes("p$n".toByteArray()).toString())
+                        .setName("p$n").setServer("lobby-a"),
+                )
+            }
+        }.build()
+
+    @Test
+    fun `match send asks for at most eight names and says how many it left`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-1 " + (1..50).joinToString(" ") { "p$it" }, matchApi(aCrowd(50)))
+
+        assertEquals(8, requested.size, "$requested")
+        assertEquals(
+            (1..8).map { UUID.nameUUIDFromBytes("p$it".toByteArray()).toString() },
+            requested.map { it.connect.playerUuid },
+        )
+        val left = plain(sent.single())
+        assertTrue(left.contains("42 names not sent") && left.contains("/cloud match send"), left)
+    }
+
+    @Test
+    fun `match send of exactly eight names leaves none`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-1 " + (1..8).joinToString(" ") { "p$it" }, matchApi(aCrowd(8)))
+
+        assertEquals(8, requested.size, "$requested")
+        assertTrue(sent.isEmpty(), "$sent")
+    }
+
+    @Test
+    fun `match send asks once for a name typed three ways`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-1 Alex alex ALEX", matchApi())
+
+        assertEquals(listOf(ALEX.toString()), requested.map { it.connect.playerUuid })
+    }
+
+    @Test
+    fun `a seat that was neither ordered nor already there claims no move`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE, PERMISSION_MATCH_JOIN)
+        run("cloud match send skyduel-1 Alex", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setTarget("duels-a").setMatch(SKYDUEL_1)) }
+        requested.clear()
+        run("cloud match join skyduel-1", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        assertEquals(2, sent.size, "$sent")
+        assertTrue(plain(sent[0]).endsWith("Alex is seated in skyduel-1"), sent[0])
+        assertTrue(plain(sent[1]).endsWith("you are seated in skyduel-1"), sent[1])
+    }
 }
 
 class CloudCompletionTest {
@@ -1159,4 +1718,47 @@ class CloudCompletionTest {
         assertEquals(emptyList(), completions("cloud info zzz"))
     }
 
+    private fun matchSuggestions(command: String): List<com.mojang.brigadier.suggestion.Suggestion> {
+        val mirror = NetworkMirror().also { it.apply(aMatchNetwork()) }
+        val api = MirrorApi(
+            mirror, aProxySelf,
+            CloudConnector(Requests(timeoutMillis = 1_000, clock = System::currentTimeMillis)) { },
+            CloudEvents(),
+        )
+        val dispatcher = CommandDispatcher<Int>()
+        dispatcher.register(cloudCommand(api, adapter, FeedLevels(null), { Feed.MESSAGE_TOKEN }, games = mirror::games))
+        return dispatcher.getCompletionSuggestions(dispatcher.parse(command, 0)).join().list
+    }
+
+    private fun matchCompletions(command: String): List<String> = matchSuggestions(command).map { it.text }.sorted()
+
+    @Test
+    fun `match list and start offer games`() {
+        assertEquals(listOf("skyduel", "tower"), matchCompletions("cloud match list "))
+        assertEquals(listOf("skyduel", "tower"), matchCompletions("cloud match start "))
+        assertEquals(listOf("tower"), matchCompletions("cloud match start TO"))
+    }
+
+    @Test
+    fun `match join offers matches and games`() {
+        assertEquals(listOf("skyduel", "skyduel-1", "tower", "tower-1"), matchCompletions("cloud match join "))
+    }
+
+    @Test
+    fun `match end and the first word of send offer matches`() {
+        assertEquals(listOf("skyduel-1", "tower-1"), matchCompletions("cloud match end "))
+        assertEquals(listOf("skyduel-1", "tower-1"), matchCompletions("cloud match send "))
+    }
+
+    @Test
+    fun `send offers online players for each further name, not those already given`() {
+        assertEquals(listOf("Alex", "Steve"), matchCompletions("cloud match send skyduel-1 "))
+        assertEquals(listOf("Steve"), matchCompletions("cloud match send skyduel-1 alex "))
+        assertEquals(emptyList(), matchCompletions("cloud match send skyduel-1 alex steve "))
+
+        val command = "cloud match send skyduel-1 Alex st"
+        val second = matchSuggestions(command).single()
+        assertEquals("Steve", second.text)
+        assertEquals(command.length - 2, second.range.start, "the suggestion does not replace the last word alone")
+    }
 }

@@ -40,6 +40,7 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
         val matches: List<MatchInfo> = emptyList(),
         val matchesById: Map<String, MatchInfo> = emptyMap(),
         val matchGroups: Set<String> = emptySet(),
+        val games: List<String> = emptyList(),
     )
 
     // Swapped whole and never locked, so a read never mixes two states and never blocks.
@@ -60,6 +61,7 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
             matches = matches.unmodifiable(),
             matchesById = matches.associateBy { it.id() },
             matchGroups = state.groupsList.filter { it.hostsMatches }.mapTo(HashSet()) { it.name },
+            games = state.groupsList.flatMap { g -> g.gamesList.map { it.name } }.distinct().sorted().unmodifiable(),
             feedFormat = state.feedFormat,
             admissions = state.groupsList.associate { it.name to GroupAdmission(it.playableSlots, it.enforcePlayableSlots) },
             closedDoors = state.serversList.filter { it.joinsClosed }.mapTo(mutableSetOf()) { it.name },
@@ -137,6 +139,9 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
     fun match(id: String): MatchInfo? = snapshot.matchesById[id]
 
     fun hostsMatches(group: String): Boolean = group in snapshot.matchGroups
+
+    /** Not published through the plugin API. */
+    fun games(): List<String> = snapshot.games
 
     fun feedFormat(): String = snapshot.feedFormat
 

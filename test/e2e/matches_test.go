@@ -32,6 +32,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -1319,4 +1320,299 @@ func serverLogOrFail(t *testing.T, server string) string {
 		t.Fatalf("read %s's log: %v", server, err)
 	}
 	return log
+}
+
+const (
+	// The orphan sweep, once a minute, takes a pod's matches only after its 60 s termination grace.
+	matchLostWithin   = 3 * time.Minute
+	matchStatusWithin = time.Minute
+	consoleWithin     = 30 * time.Second
+)
+
+// TestMatchesCommandsStatusAndEvents starts, lists and ends a match from the
+// console of a real proxy and follows it into the group's status and into
+// Kubernetes events, then loses a match with its server's pod.
+func TestMatchesCommandsStatusAndEvents(t *testing.T) {
+	if os.Getenv(matchesGate) != "1" {
+		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
+			"hack/e2e.sh does not -- its images never resolve and this needs a real one",
+			matchesGate)
+	}
+
+	applyManifest(t, matchesManifest)
+	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
+	twoReadyServers(t)
+	waitForTheWayIn(t)
+	endEveryMatch(t, caller)
+	t.Cleanup(func() {
+		endEveryMatch(t, caller)
+		matchGroupSettled(t)
+	})
+	free := matchGroupSettled(t)
+	gateway := readyGatewayPod(t)
+
+	since := time.Now()
+	m, from := consoleStart(t, caller, gateway)
+	if m.GetGame() != matchesGame || !strings.HasPrefix(m.GetName(), matchesGame+"-") || m.GetServer() == "" {
+		t.Fatalf("cloud match start %s put %v in the picture, want a match of %s named %s-<number> on a server",
+			matchesGame, m, matchesGame, matchesGame)
+	}
+	waitOpen(t, caller, m)
+	gatewaySaid(t, gateway, from, "the answer to cloud match start "+matchesGame,
+		m.GetName(), "is starting", m.GetServer())
+
+	from = gatewayLogLen(t, gateway)
+	// The gateway lists from its own picture, which the operator's push reaches a moment after the caller's fresh session.
+	var typed time.Time
+	eventually(t, consoleWithin, "cloud match list's line for "+m.GetName()+" in "+gateway+"'s log", func() (bool, string) {
+		if time.Since(typed) > 5*time.Second {
+			velocityConsoleIn(t, testNamespace, gateway, "cloud match list")
+			typed = time.Now()
+		}
+		since := gatewayLogSince(t, gateway, from)
+		for _, line := range strings.Split(since, "\n") {
+			if strings.Contains(line, m.GetName()) && strings.Contains(line, m.GetServer()) && strings.Contains(line, "players") {
+				return true, ""
+			}
+		}
+		return false, "no line naming the match, its server and its players; the log since the first list:\n" + tailLines(since, 20)
+	})
+
+	waitMatchStatus(t, 1, free-1)
+	matchEvent(t, since, consoleWithin, "MatchStarted", "StartMatch", m.GetName(),
+		fmt.Sprintf("match %s of %s started", m.GetName(), matchesGame), "Server/"+m.GetServer())
+
+	since = time.Now()
+	from = gatewayLogLen(t, gateway)
+	velocityConsoleIn(t, testNamespace, gateway, "cloud match end "+m.GetName())
+	eventually(t, consoleWithin, m.GetName()+" to leave the picture after cloud match end", func() (bool, string) {
+		if listed := matchByID(networkPicture(t, caller), m.GetId()); listed != nil {
+			return false, fmt.Sprintf("still listed as %v on %s; the gateway's log since the command:\n%s",
+				listed.GetState(), listed.GetServer(), tailLines(gatewayLogSince(t, gateway, from), 20))
+		}
+		return true, ""
+	})
+	gatewaySaid(t, gateway, from, "the answer to cloud match end "+m.GetName(), m.GetName(), "has ended")
+	matchEvent(t, since, consoleWithin, "MatchEnded", "EndMatchRequested", m.GetName(),
+		fmt.Sprintf("match %s of %s ended: ended by request", m.GetName(), matchesGame), "Server/"+m.GetServer())
+	waitMatchStatus(t, 0, free)
+
+	lost := startMatch(t, caller)
+	waitOpen(t, caller, lost)
+	since = time.Now()
+	deleteServerPod(t, lost.GetServer())
+	matchEvent(t, since, matchLostWithin, "MatchEnded", "EndMatchServerLost", lost.GetName(),
+		fmt.Sprintf("match %s of %s ended: server lost", lost.GetName(), matchesGame),
+		"Server/"+lost.GetServer(), "ServerGroup/"+matchesGroup)
+}
+
+// matchGroupSettled waits until duels has no live match and every server it
+// keeps is Ready, registered and staying, its status saying so, and returns
+// its free match places.
+func matchGroupSettled(t *testing.T) int32 {
+	t.Helper()
+	var free int32
+	eventually(t, serverReplacedWithin, matchesGroup+" whole and without a live match", func() (bool, string) {
+		var g spawneryv1alpha1.ServerGroup
+		if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesGroup}, &g); err != nil {
+			return false, err.Error()
+		}
+		if g.Spec.Matches == nil {
+			t.Fatalf("ServerGroup %s has no matches block", matchesGroup)
+		}
+		var hosts int32
+		staying := true
+		var seen []string
+		for _, srv := range nonFailedServersInGroup(t, matchesGroup) {
+			if srv.Status.Phase == string(phase.Ready) && srv.Status.Registered && !srv.Spec.Retire {
+				hosts++
+			} else {
+				staying = false
+			}
+			seen = append(seen, fmt.Sprintf("%s %s, registered %t, retire %t", srv.Name, srv.Status.Phase,
+				srv.Status.Registered, srv.Spec.Retire))
+		}
+		detail := fmt.Sprintf("status.matches %s, status.freeMatchPlaces %s, observedGeneration %d of %d; %s",
+			pinnedString(g.Status.Matches), pinnedString(g.Status.FreeMatchPlaces), g.Status.ObservedGeneration,
+			g.Generation, strings.Join(seen, " | "))
+		if !staying || hosts < 2 || g.Status.ObservedGeneration != g.Generation ||
+			g.Status.Matches == nil || *g.Status.Matches != 0 ||
+			g.Status.FreeMatchPlaces == nil || *g.Status.FreeMatchPlaces != hosts*g.Spec.Matches.PerServer {
+			return false, detail
+		}
+		free = *g.Status.FreeMatchPlaces
+		return true, ""
+	})
+	return free
+}
+
+func waitMatchStatus(t *testing.T, matches, free int32) {
+	t.Helper()
+	eventually(t, matchStatusWithin, fmt.Sprintf("%s's status to show %d live match(es) and %d free match place(s)",
+		matchesGroup, matches, free), func() (bool, string) {
+		var g spawneryv1alpha1.ServerGroup
+		if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesGroup}, &g); err != nil {
+			return false, err.Error()
+		}
+		if g.Status.Matches != nil && *g.Status.Matches == matches &&
+			g.Status.FreeMatchPlaces != nil && *g.Status.FreeMatchPlaces == free {
+			return true, ""
+		}
+		return false, fmt.Sprintf("status.matches %s, status.freeMatchPlaces %s",
+			pinnedString(g.Status.Matches), pinnedString(g.Status.FreeMatchPlaces))
+	})
+}
+
+// consoleStart types cloud match start into the gateway's console, again after
+// a refusal as startMatch asks again, and returns the match the picture then
+// lists and where in the gateway's log the taken command's answer begins.
+func consoleStart(t *testing.T, caller *corev1.Pod, gateway string) (*agentpb.MatchState, int) {
+	t.Helper()
+	line := "cloud match start " + matchesGame
+	from := gatewayLogLen(t, gateway)
+	velocityConsoleIn(t, testNamespace, gateway, line)
+	typed := time.Now()
+	var started *agentpb.MatchState
+	eventually(t, 2*time.Minute, "the console's "+line+" to put a match in the picture", func() (bool, string) {
+		switch listed := networkPicture(t, caller).GetMatches(); len(listed) {
+		case 0:
+		case 1:
+			started = listed[0]
+			return true, ""
+		default:
+			t.Fatalf("one %s put %d matches in the picture: %v", line, len(listed), listed)
+		}
+		since := gatewayLogSince(t, gateway, from)
+		refused := linesContaining(since, "could not start a match of")
+		if len(refused) == 0 {
+			return false, "no match listed; the gateway's log since the command:\n" + tailLines(since, 20)
+		}
+		if time.Since(typed) >= 5*time.Second {
+			from = gatewayLogLen(t, gateway)
+			velocityConsoleIn(t, testNamespace, gateway, line)
+			typed = time.Now()
+		}
+		return false, "refused: " + refused[len(refused)-1]
+	})
+	return started, from
+}
+
+func readyGatewayPod(t *testing.T) string {
+	t.Helper()
+	pods, err := gatewayPods()
+	if err != nil {
+		t.Fatalf("list the pods of %s: %v", matchesGatewayGroup, err)
+	}
+	for i := range pods {
+		if podReady(&pods[i]) && pods[i].DeletionTimestamp.IsZero() {
+			return pods[i].Name
+		}
+	}
+	t.Fatalf("no Ready pod of proxy group %s among %d", matchesGatewayGroup, len(pods))
+	return ""
+}
+
+func gatewayLogLen(t *testing.T, gateway string) int {
+	t.Helper()
+	return len(gatewayLogSince(t, gateway, 0))
+}
+
+func gatewayLogSince(t *testing.T, gateway string, from int) string {
+	t.Helper()
+	log, err := readPodLog(testNamespace, gateway, &corev1.PodLogOptions{Container: podspec.ProxyContainerName})
+	if err != nil {
+		t.Fatalf("read %s's log: %v", gateway, err)
+	}
+	if len(log) < from {
+		t.Fatalf("%s's log is shorter than when this test typed into its console: its container restarted", gateway)
+	}
+	return log[from:]
+}
+
+// gatewaySaid waits for a line of the gateway's log after from that names
+// every one of parts.
+func gatewaySaid(t *testing.T, gateway string, from int, what string, parts ...string) {
+	t.Helper()
+	eventually(t, consoleWithin, what+" in "+gateway+"'s log", func() (bool, string) {
+		since := gatewayLogSince(t, gateway, from)
+		for _, line := range strings.Split(since, "\n") {
+			if !slices.ContainsFunc(parts, func(p string) bool { return !strings.Contains(line, p) }) {
+				return true, ""
+			}
+		}
+		return false, fmt.Sprintf("no line naming all of %q; the log since the command:\n%s",
+			parts, tailLines(since, 20))
+	})
+}
+
+// matchEvent waits for an event of reason and action on one of subjects
+// ("Kind/name") that records this match: one created at or after since with
+// exactly note, or a series observed again at or after since. client-go folds
+// events that differ only in their note into a series that keeps the first
+// one, so a series's note names an earlier match and is not compared. A
+// fresh event of reason for the same match with another note or action fails
+// the test at once.
+func matchEvent(t *testing.T, since time.Time, within time.Duration, reason, action, name, note string,
+	subjects ...string) {
+	t.Helper()
+	sameMatch := "match " + name + " of "
+	eventually(t, within, fmt.Sprintf("a %s event %s %q", reason, action, note), func() (bool, string) {
+		list, err := clientset.CoreV1().Events(testNamespace).List(ctx, metav1.ListOptions{
+			FieldSelector: "reason=" + reason,
+		})
+		if err != nil {
+			return false, err.Error()
+		}
+		found := false
+		var seen []string
+		for _, e := range list.Items {
+			subject := e.InvolvedObject.Kind + "/" + e.InvolvedObject.Name
+			fresh := !eventCreated(e).Before(since)
+			seen = append(seen, describeEvent(e))
+			switch {
+			case fresh && e.Message == note && !slices.Contains(subjects, subject):
+				t.Fatalf("the %s event %q was recorded on %s, want one of %v", reason, note, subject, subjects)
+			case fresh && e.Message == note && e.Action != action:
+				t.Fatalf("the %s event %q has action %s, want %s", reason, note, e.Action, action)
+			case fresh && strings.HasPrefix(e.Message, sameMatch) && e.Message != note:
+				t.Fatalf("a %s event on %s reads %q, want %q", reason, subject, e.Message, note)
+			}
+			observedAgain := e.Series != nil && !e.Series.LastObservedTime.Time.Before(since)
+			if e.Action == action && slices.Contains(subjects, subject) && (fresh && e.Message == note || observedAgain) {
+				found = true
+			}
+		}
+		if found {
+			return true, ""
+		}
+		return false, fmt.Sprintf("none since %s among the %d %s events:\n%s", since.Format(time.RFC3339Nano),
+			len(seen), reason, strings.Join(seen, "\n"))
+	})
+}
+
+func describeEvent(e corev1.Event) string {
+	series := "no series"
+	if e.Series != nil {
+		series = fmt.Sprintf("series of %d, last observed %s", e.Series.Count,
+			e.Series.LastObservedTime.Format(time.RFC3339Nano))
+	}
+	return fmt.Sprintf("%s/%s %s, created %s, %s: %q", e.InvolvedObject.Kind, e.InvolvedObject.Name, e.Action,
+		eventCreated(e).Format(time.RFC3339Nano), series, e.Message)
+}
+
+// eventCreated is when an event was first recorded: the events.k8s.io API
+// sets eventTime, the core one firstTimestamp.
+func eventCreated(e corev1.Event) time.Time {
+	if !e.EventTime.IsZero() {
+		return e.EventTime.Time
+	}
+	return e.FirstTimestamp.Time
+}
+
+func tailLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
 }

@@ -55,6 +55,7 @@ if [ "${#manifests[@]}" -eq 0 ]; then
     "$root/config/samples/ondemand.yaml"
     "$root/docs/guides/expose-strategies.md"
     "$root/docs/guides/on-demand-servers.md"
+    "$root/docs/guides/matches.md"
     "$root/docs/guides/persistent-worlds.md"
     "$root/docs/guides/object-store-worlds.md"
     "$root/docs/guides/scaling-and-boosts.md"

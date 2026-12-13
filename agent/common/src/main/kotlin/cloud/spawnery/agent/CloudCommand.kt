@@ -1,11 +1,15 @@
 package cloud.spawnery.agent
 
+import cloud.spawnery.agent.api.CloudPlayer
+import cloud.spawnery.agent.api.ConnectResult
 import cloud.spawnery.agent.api.Group
+import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.NetworkStatus
 import cloud.spawnery.agent.api.ProxyInfo
 import cloud.spawnery.agent.api.ServerInfo
 import cloud.spawnery.agent.api.ServerPhase
 import cloud.spawnery.agent.api.SpawneryApi
+import cloud.spawnery.agent.api.Target
 import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
@@ -30,6 +34,15 @@ const val PERMISSION_EXECUTE: String = "spawnery.cloud.execute"
 
 internal const val EXECUTE_MAX_COMMAND: Int = 256
 
+/** `/cloud match join`, which moves only the player who types it. */
+const val PERMISSION_MATCH_JOIN: String = "spawnery.cloud.match.join"
+
+/** `/cloud match start`, `end` and `send`: matches and other players. */
+const val PERMISSION_MATCH_MANAGE: String = "spawnery.cloud.match.manage"
+
+/** The smallest request burst the operator grants a pod, a server's. */
+internal const val SEND_MAX_NAMES: Int = 8
+
 /** `/cloud status`, which asks the operator and so is not part of reading the mirror. */
 const val PERMISSION_STATUS: String = "spawnery.cloud.status"
 
@@ -48,6 +61,8 @@ fun <S> cloudCommand(
     /** A lambda so a Network edit lands at the next resync, not the next pod. */
     format: () -> String = { Feed.DEFAULT_FORMAT },
     proxy: ProxyCommands<S>? = null,
+    games: () -> List<String> = { emptyList() },
+    clock: () -> Long = ::monotonicMillis,
 ): LiteralArgumentBuilder<S> {
     val root = LiteralArgumentBuilder.literal<S>("cloud")
         // Any branch's permission opens the root; the branches gate themselves.
@@ -219,6 +234,7 @@ fun <S> cloudCommand(
                 ),
         )
 
+        .then(matchBranch(api, adapter, format, games, JoinLimiter(clock)))
         .then(eventsBranch(adapter, format, levels))
 
     if (proxy != null) {
@@ -229,8 +245,229 @@ fun <S> cloudCommand(
 
 /** Read first, so a reader is asked one question, as before. */
 private fun rootNodes(onProxy: Boolean): List<String> =
-    listOf(PERMISSION_READ, PERMISSION_RETIRE, PERMISSION_SCALE, PERMISSION_STATUS, PERMISSION_EVENTS) +
-        if (onProxy) listOf(PERMISSION_FORCESTOP, PERMISSION_EXECUTE) else emptyList()
+    listOf(
+        PERMISSION_READ, PERMISSION_RETIRE, PERMISSION_SCALE, PERMISSION_STATUS, PERMISSION_EVENTS,
+        PERMISSION_MATCH_JOIN, PERMISSION_MATCH_MANAGE,
+    ) + if (onProxy) listOf(PERMISSION_FORCESTOP, PERMISSION_EXECUTE) else emptyList()
+
+private val MATCH_NODES = listOf(PERMISSION_READ, PERMISSION_MATCH_JOIN, PERMISSION_MATCH_MANAGE)
+
+private fun <S> matchBranch(
+    api: SpawneryApi,
+    adapter: SourceAdapter<S>,
+    format: () -> String,
+    games: () -> List<String>,
+    joins: JoinLimiter,
+): LiteralArgumentBuilder<S> {
+    val matchNames = suggesting<S> { api.matches().map(MatchInfo::name) }
+    return LiteralArgumentBuilder.literal<S>("match")
+        .requires { source -> MATCH_NODES.any { adapter.hasPermission(source, it) } }
+        .then(
+            LiteralArgumentBuilder.literal<S>("list")
+                .requires { adapter.hasPermission(it, PERMISSION_READ) }
+                .executes { ctx -> listMatches(api, adapter, format, ctx.source, games, null) }
+                .then(
+                    RequiredArgumentBuilder.argument<S, String>("game", StringArgumentType.word())
+                        .suggests(suggesting(games))
+                        .executes { ctx ->
+                            listMatches(api, adapter, format, ctx.source, games, StringArgumentType.getString(ctx, "game"))
+                        },
+                ),
+        )
+        .then(
+            LiteralArgumentBuilder.literal<S>("start")
+                .requires { adapter.hasPermission(it, PERMISSION_MATCH_MANAGE) }
+                .then(
+                    RequiredArgumentBuilder.argument<S, String>("game", StringArgumentType.word())
+                        .suggests(suggesting(games))
+                        .executes { ctx ->
+                            startMatch(api, adapter, format, ctx.source, StringArgumentType.getString(ctx, "game"))
+                        },
+                ),
+        )
+        .then(
+            LiteralArgumentBuilder.literal<S>("end")
+                .requires { adapter.hasPermission(it, PERMISSION_MATCH_MANAGE) }
+                .then(
+                    RequiredArgumentBuilder.argument<S, String>("match", StringArgumentType.word())
+                        .suggests(matchNames)
+                        .executes { ctx ->
+                            endMatch(api, adapter, format, ctx.source, StringArgumentType.getString(ctx, "match"))
+                        },
+                ),
+        )
+        .then(
+            LiteralArgumentBuilder.literal<S>("join")
+                .requires { adapter.hasPermission(it, PERMISSION_MATCH_JOIN) }
+                .then(
+                    RequiredArgumentBuilder.argument<S, String>("target", StringArgumentType.word())
+                        .suggests(suggesting { api.matches().map(MatchInfo::name) + games() })
+                        .executes { ctx ->
+                            joinMatch(api, adapter, format, ctx.source, games, joins, StringArgumentType.getString(ctx, "target"))
+                        },
+                ),
+        )
+        .then(
+            LiteralArgumentBuilder.literal<S>("send")
+                .requires { adapter.hasPermission(it, PERMISSION_MATCH_MANAGE) }
+                .then(
+                    RequiredArgumentBuilder.argument<S, String>("match", StringArgumentType.word())
+                        .suggests(matchNames)
+                        .then(
+                            RequiredArgumentBuilder.argument<S, String>("players", StringArgumentType.greedyString())
+                                .suggests(suggestingLastWord { api.players().map(CloudPlayer::name) })
+                                .executes { ctx ->
+                                    sendToMatch(
+                                        api, adapter, format, ctx.source,
+                                        StringArgumentType.getString(ctx, "match"),
+                                        StringArgumentType.getString(ctx, "players"),
+                                    )
+                                },
+                        ),
+                ),
+        )
+}
+
+private fun <S> listMatches(
+    api: SpawneryApi,
+    adapter: SourceAdapter<S>,
+    format: () -> String,
+    source: S,
+    games: () -> List<String>,
+    game: String?,
+): Int {
+    val matches = api.matches()
+    if (game != null && game !in games() && matches.none { it.game() == game }) {
+        replyFail(adapter, format, source, Style.bad("no game named") + " " + Style.name(game) + Style.quiet(" on this network"))
+        return 0
+    }
+    matchLines(matches, game).forEach { reply(adapter, format, source, it) }
+    return if (game == null) matches.size else matches.count { it.game() == game }
+}
+
+private fun <S> startMatch(api: SpawneryApi, adapter: SourceAdapter<S>, format: () -> String, source: S, game: String): Int {
+    api.startMatch(game, emptyMap()).whenComplete { match, failure ->
+        if (failure != null) {
+            replyFail(adapter, format, source,
+                Style.bad("could not start a match of") + " " + Style.name(game) + Style.quiet(": ") + Style.bad(reason(failure)))
+        } else {
+            replyOk(adapter, format, source,
+                Style.name(match.name()) + Style.good(" is starting") + Style.quiet(" on ") + Style.name(match.server()) +
+                    Style.quiet(". It can be joined once the game there opens it."))
+        }
+    }
+    return 1
+}
+
+private fun <S> endMatch(api: SpawneryApi, adapter: SourceAdapter<S>, format: () -> String, source: S, word: String): Int {
+    val match = findMatch(api.matches(), word) ?: return noMatch(adapter, format, source, word)
+    api.endMatch(match.id()).whenComplete { _, failure ->
+        if (failure != null) {
+            replyFail(adapter, format, source,
+                Style.bad("could not end") + " " + Style.name(match.name()) + Style.quiet(": ") + Style.bad(reason(failure)))
+        } else {
+            replyOk(adapter, format, source,
+                Style.name(match.name()) + Style.good(" has ended") + Style.quiet(" and its server no longer runs it"))
+        }
+    }
+    return 1
+}
+
+private fun <S> joinMatch(
+    api: SpawneryApi,
+    adapter: SourceAdapter<S>,
+    format: () -> String,
+    source: S,
+    games: () -> List<String>,
+    joins: JoinLimiter,
+    word: String,
+): Int {
+    val player = adapter.playerId(source)
+    if (player == null) {
+        replyFail(adapter, format, source,
+            Style.bad("only a player can join a match") + Style.quiet(". To move players in, use ") +
+                Style.number("/cloud match send"))
+        return 0
+    }
+    val match = findMatch(api.matches(), word)
+    val known = games()
+    // Empty before the first picture and under an operator that predates games.
+    if (match == null && known.isNotEmpty() && word !in known) {
+        replyFail(adapter, format, source,
+            Style.bad("no match or game named") + " " + Style.name(word) + Style.quiet(" on this network"))
+        return 0
+    }
+    if (!joins.tryStart(player)) {
+        replyFail(adapter, format, source, Style.bad("wait a moment before joining again"))
+        return 0
+    }
+    val target = if (match != null) Target.match(match.id()) else Target.game(word)
+    api.connect(player, target).whenComplete { result, failure ->
+        joins.answered(player)
+        if (failure != null) {
+            val what = if (match != null) Style.name(match.name()) else Style.quiet("a match of ") + Style.name(word)
+            replyFail(adapter, format, source,
+                Style.bad("could not join") + " " + what + Style.quiet(": ") + Style.bad(reason(failure)))
+            return@whenComplete
+        }
+        val seat = match?.name() ?: api.match(result.match()).map(MatchInfo::name).orElse(result.match())
+        replyOk(adapter, format, source,
+            Style.good("you are seated in ") + Style.name(seat) + whereabouts(result))
+    }
+    return 1
+}
+
+private fun <S> sendToMatch(
+    api: SpawneryApi,
+    adapter: SourceAdapter<S>,
+    format: () -> String,
+    source: S,
+    word: String,
+    names: String,
+): Int {
+    val match = findMatch(api.matches(), word) ?: return noMatch(adapter, format, source, word)
+    val online = api.players()
+    val distinct = names.split(' ').filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    var asked = 0
+    for (typed in distinct.take(SEND_MAX_NAMES)) {
+        val player = online.firstOrNull { it.name().equals(typed, ignoreCase = true) }
+        if (player == null) {
+            replyFail(adapter, format, source, Style.name(typed) + Style.bad(" is not online"))
+            continue
+        }
+        asked++
+        api.connect(player.id(), Target.match(match.id())).whenComplete { result, failure ->
+            if (failure != null) {
+                replyFail(adapter, format, source,
+                    Style.bad("could not send") + " " + Style.name(player.name()) + Style.quiet(": ") + Style.bad(reason(failure)))
+            } else {
+                replyOk(adapter, format, source,
+                    Style.name(player.name()) + Style.good(" is seated in ") + Style.name(match.name()) + whereabouts(result))
+            }
+        }
+    }
+    val left = distinct.size - SEND_MAX_NAMES
+    if (left > 0) {
+        replyFail(adapter, format, source,
+            Style.number(left) + Style.bad(if (left == 1) " name not sent" else " names not sent") +
+                Style.quiet(": at most ") + Style.number(SEND_MAX_NAMES) + Style.quiet(" per command. Send the rest with another ") +
+                Style.number("/cloud match send") + Style.quiet("."))
+    }
+    return if (asked > 0) 1 else 0
+}
+
+/** Ordered is not arrived: the proxy does not wait for the connection to finish. */
+private fun whereabouts(result: ConnectResult): String =
+    when {
+        result.alreadyThere() -> Style.quiet(", already on ") + Style.name(result.target())
+        result.ordered() -> Style.quiet(", on the way to ") + Style.name(result.target())
+        else -> ""
+    }
+
+private fun <S> noMatch(adapter: SourceAdapter<S>, format: () -> String, source: S, word: String): Int {
+    replyFail(adapter, format, source, Style.bad("no match named") + " " + Style.name(word) + Style.quiet(" on this network"))
+    return 0
+}
 
 private val LEVEL_WORDS = listOf("minimal", "normal", "verbose", "off", "on")
 
@@ -510,4 +747,19 @@ private fun <S> suggesting(names: () -> List<String>): SuggestionProvider<S> =
             if (name.lowercase().startsWith(typed)) builder.suggest(name)
         }
         builder.buildFuture()
+    }
+
+/** For a greedy argument, where [suggesting] would compare the whole rest of the line. */
+private fun <S> suggestingLastWord(names: () -> List<String>): SuggestionProvider<S> =
+    SuggestionProvider { _, builder ->
+        val remaining = builder.remaining
+        val wordStart = remaining.lastIndexOf(' ') + 1
+        val given = remaining.substring(0, wordStart).split(' ').filter { it.isNotEmpty() }.mapTo(HashSet()) { it.lowercase() }
+        val typed = remaining.substring(wordStart).lowercase()
+        val last = builder.createOffset(builder.start + wordStart)
+        for (name in names()) {
+            val lower = name.lowercase()
+            if (lower !in given && lower.startsWith(typed)) last.suggest(name)
+        }
+        last.buildFuture()
     }

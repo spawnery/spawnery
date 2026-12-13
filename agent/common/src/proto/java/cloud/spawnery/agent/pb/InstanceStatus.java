@@ -384,6 +384,36 @@ private static final long serialVersionUID = 0L;
     return playableSlots_;
   }
 
+  public static final int MATCHES_FIELD_NUMBER = 17;
+  private int matches_ = 0;
+  /**
+   * <pre>
+   * The server's live matches, ordered ones included.
+   * </pre>
+   *
+   * <code>int32 matches = 17;</code>
+   * @return The matches.
+   */
+  @java.lang.Override
+  public int getMatches() {
+    return matches_;
+  }
+
+  public static final int MATCH_PLACES_FIELD_NUMBER = 18;
+  private int matchPlaces_ = 0;
+  /**
+   * <pre>
+   * The group's perServer; 0 on a server whose group hosts no matches.
+   * </pre>
+   *
+   * <code>int32 match_places = 18;</code>
+   * @return The matchPlaces.
+   */
+  @java.lang.Override
+  public int getMatchPlaces() {
+    return matchPlaces_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -445,6 +475,12 @@ private static final long serialVersionUID = 0L;
     }
     if (playableSlots_ != 0) {
       output.writeInt32(16, playableSlots_);
+    }
+    if (matches_ != 0) {
+      output.writeInt32(17, matches_);
+    }
+    if (matchPlaces_ != 0) {
+      output.writeInt32(18, matchPlaces_);
     }
     getUnknownFields().writeTo(output);
   }
@@ -510,6 +546,14 @@ private static final long serialVersionUID = 0L;
       size += com.google.protobuf.CodedOutputStream
         .computeInt32Size(16, playableSlots_);
     }
+    if (matches_ != 0) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeInt32Size(17, matches_);
+    }
+    if (matchPlaces_ != 0) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeInt32Size(18, matchPlaces_);
+    }
     return size;
   }
   @java.lang.Override
@@ -571,6 +615,10 @@ private static final long serialVersionUID = 0L;
         .equals(other.getNode())) return false;
     if (getPlayableSlots()
         != other.getPlayableSlots()) return false;
+    if (getMatches()
+        != other.getMatches()) return false;
+    if (getMatchPlaces()
+        != other.getMatchPlaces()) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -624,6 +672,10 @@ private static final long serialVersionUID = 0L;
     hash = (53 * hash) + getNode().hashCode();
     hash = (37 * hash) + PLAYABLE_SLOTS_FIELD_NUMBER;
     hash = (53 * hash) + getPlayableSlots();
+    hash = (37 * hash) + MATCHES_FIELD_NUMBER;
+    hash = (53 * hash) + getMatches();
+    hash = (37 * hash) + MATCH_PLACES_FIELD_NUMBER;
+    hash = (53 * hash) + getMatchPlaces();
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -781,6 +833,8 @@ private static final long serialVersionUID = 0L;
       }
       node_ = "";
       playableSlots_ = 0;
+      matches_ = 0;
+      matchPlaces_ = 0;
       return this;
     }
 
@@ -866,6 +920,12 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00008000) != 0)) {
         result.playableSlots_ = playableSlots_;
       }
+      if (((from_bitField0_ & 0x00010000) != 0)) {
+        result.matches_ = matches_;
+      }
+      if (((from_bitField0_ & 0x00020000) != 0)) {
+        result.matchPlaces_ = matchPlaces_;
+      }
       result.bitField0_ |= to_bitField0_;
     }
 
@@ -936,6 +996,12 @@ private static final long serialVersionUID = 0L;
       }
       if (other.getPlayableSlots() != 0) {
         setPlayableSlots(other.getPlayableSlots());
+      }
+      if (other.getMatches() != 0) {
+        setMatches(other.getMatches());
+      }
+      if (other.getMatchPlaces() != 0) {
+        setMatchPlaces(other.getMatchPlaces());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -1045,6 +1111,16 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00008000;
               break;
             } // case 128
+            case 136: {
+              matches_ = input.readInt32();
+              bitField0_ |= 0x00010000;
+              break;
+            } // case 136
+            case 144: {
+              matchPlaces_ = input.readInt32();
+              bitField0_ |= 0x00020000;
+              break;
+            } // case 144
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1895,6 +1971,94 @@ private static final long serialVersionUID = 0L;
     public Builder clearPlayableSlots() {
       bitField0_ = (bitField0_ & ~0x00008000);
       playableSlots_ = 0;
+      onChanged();
+      return this;
+    }
+
+    private int matches_ ;
+    /**
+     * <pre>
+     * The server's live matches, ordered ones included.
+     * </pre>
+     *
+     * <code>int32 matches = 17;</code>
+     * @return The matches.
+     */
+    @java.lang.Override
+    public int getMatches() {
+      return matches_;
+    }
+    /**
+     * <pre>
+     * The server's live matches, ordered ones included.
+     * </pre>
+     *
+     * <code>int32 matches = 17;</code>
+     * @param value The matches to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMatches(int value) {
+
+      matches_ = value;
+      bitField0_ |= 0x00010000;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The server's live matches, ordered ones included.
+     * </pre>
+     *
+     * <code>int32 matches = 17;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMatches() {
+      bitField0_ = (bitField0_ & ~0x00010000);
+      matches_ = 0;
+      onChanged();
+      return this;
+    }
+
+    private int matchPlaces_ ;
+    /**
+     * <pre>
+     * The group's perServer; 0 on a server whose group hosts no matches.
+     * </pre>
+     *
+     * <code>int32 match_places = 18;</code>
+     * @return The matchPlaces.
+     */
+    @java.lang.Override
+    public int getMatchPlaces() {
+      return matchPlaces_;
+    }
+    /**
+     * <pre>
+     * The group's perServer; 0 on a server whose group hosts no matches.
+     * </pre>
+     *
+     * <code>int32 match_places = 18;</code>
+     * @param value The matchPlaces to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMatchPlaces(int value) {
+
+      matchPlaces_ = value;
+      bitField0_ |= 0x00020000;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The group's perServer; 0 on a server whose group hosts no matches.
+     * </pre>
+     *
+     * <code>int32 match_places = 18;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMatchPlaces() {
+      bitField0_ = (bitField0_ & ~0x00020000);
+      matchPlaces_ = 0;
       onChanged();
       return this;
     }

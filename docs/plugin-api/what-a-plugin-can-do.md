@@ -74,6 +74,9 @@ members with TPS, MSPT, age and markers (`InstanceStatus`). TPS and MSPT are
 `OptionalDouble`, empty where nothing was reported. `metricsAvailable()` is
 false on a cluster without a metrics API. A target is looked up as a server
 group, a proxy group, a server, then a proxy; an unknown one fails.
+`InstanceStatus.matches()` counts a server's live matches, ordered ones
+included, and `matchPlaces()` is its group's `perServer`; both are 0 for a
+proxy and for a server whose group hosts no matches.
 
 `ServerInfo.node()`, `ProxyInfo.node()` and `InstanceStatus.node()` name the
 Kubernetes node the pod runs on, empty while it is not scheduled.
@@ -325,6 +328,17 @@ reach proxies only, as the network picture does.
 **`kind` is a string and not an enum.** The operator's vocabulary gains values,
 and an agent older than one has to show it rather than fail to parse the
 message it arrived in. Match on the ones you know; pass the rest through.
+
+A match's start and end arrive as `MatchStarted` and `MatchEnded`, one event
+per match, and `warning()` is false for both. The `subject` is the match's
+server, or its group when the server is gone. The message reads `match skyduel-3 of skyduel
+started` and `match skyduel-3 of skyduel ended: finished`. The reason is the
+text after the last `: `, one of `finished`, `ended by request`, `server lost`
+and `retired`, and has no field of its own. A match that was ordered and never
+confirmed gets neither event, a match the operator took back after its own
+restart gets no `MatchStarted`, and one that ended while no operator led gets
+no `MatchEnded`. [Matches](../guides/matches.md#events) says
+when each reason is given.
 
 **Your listener runs on a network callback thread.** Do not block it and do not
 touch the world from it. Hand the work to your platform's scheduler. A
@@ -935,3 +949,8 @@ for other plugins.
 
 Methods will be **added** to `SpawneryApi`, never changed: plugins consume this
 interface and do not implement it, so an addition breaks no caller.
+
+`CloudEventInfo` has no field for why a match ended; the reason is read from the
+end of the message, as [Hearing what happened](#hearing-what-happened) says.
+Nothing tells a plugin which match an event names other than its name in that
+message.

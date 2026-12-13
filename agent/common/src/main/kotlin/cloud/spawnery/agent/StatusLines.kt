@@ -137,6 +137,7 @@ private fun memberLine(i: InstanceStatus): String = Layout.joined(
     Style.name(i.name()),
     if (i.proxy()) (if (i.ready()) Style.good("ready") else Style.bad("not ready")) else Style.number(i.phase()),
     Style.number(seatsText(i.players(), i.playableSlots(), i.slots(), spaced = false)),
+    if (i.matchPlaces() > 0) Style.quiet("matches ") + Style.number("${i.matches()}/${i.matchPlaces()}") else "",
     if (i.proxy()) "" else tpsText(i.tps()),
     if (i.proxy()) "" else Style.quiet("MSPT ") + Style.number(if (i.mspt().isEmpty) "–" else one(i.mspt().asDouble)),
     cpuRam(i.usage()),
@@ -163,6 +164,13 @@ private fun instanceLines(i: InstanceStatus, metrics: Boolean): List<String> {
         (if (i.slots() > 0) Layout.bar(fill, Layout.fillColour(fill)) + "  " else "") +
             Style.number(seatsText(i.players(), i.playableSlots(), i.slots(), spaced = true)),
     )
+    if (i.matchPlaces() > 0) {
+        val taken = i.matches().toDouble() / i.matchPlaces()
+        lines += Layout.field(
+            "Matches",
+            Layout.bar(taken, Layout.fillColour(taken)) + "  " + Style.number("${i.matches()} / ${i.matchPlaces()}"),
+        )
+    }
     if (!i.proxy()) {
         val tps = i.tps()
         val mspt = if (i.mspt().isEmpty) "–" else one(i.mspt().asDouble)

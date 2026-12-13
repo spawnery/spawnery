@@ -30,6 +30,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
@@ -41,6 +42,7 @@ var ErrUnknownTarget = errors.New("no group, server or proxy by that name")
 type Source struct {
 	Reader  client.Reader
 	Agents  *agent.Registry
+	Matches *match.Registry
 	Metrics MetricsReader
 	Clock   func() time.Time
 	// MetricsTimeout bounds the live metrics call, which runs on the asking
@@ -60,6 +62,7 @@ type view struct {
 	usage        map[string]Usage
 	available    bool
 	now          time.Time
+	matches      *match.Registry
 }
 
 func (s Source) Status(ctx context.Context, namespace string, audience netstate.Audience, target string) (*agentpb.StatusResult, error) {
@@ -97,7 +100,7 @@ func (s Source) Status(ctx context.Context, namespace string, audience netstate.
 
 // read never drops pods: hiding a name must not hide its usage from the total.
 func (s Source) read(ctx context.Context, namespace string, audience netstate.Audience) (*view, error) {
-	v := &view{pods: map[string]*corev1.Pod{}, now: s.Clock()}
+	v := &view{pods: map[string]*corev1.Pod{}, now: s.Clock(), matches: s.Matches}
 	var sgs spawneryv1alpha1.ServerGroupList
 	if err := s.Reader.List(ctx, &sgs, client.InNamespace(namespace)); err != nil {
 		return nil, fmt.Errorf("list server groups in %s: %w", namespace, err)
@@ -207,6 +210,12 @@ func (v *view) server(agents *agent.Registry, srv *spawneryv1alpha1.Server) *age
 		Draining: srv.Status.Phase == string(phase.Draining),
 		Usage:    &agentpb.ResourceUsage{},
 	}
+	if g := v.serverGroupNamed(srv.Spec.GroupRef.Name); g != nil && g.HostsMatches() {
+		in.MatchPlaces = g.Spec.Matches.PerServer
+		if v.matches != nil && srv.Status.PodUID != "" {
+			in.Matches = int32(v.matches.OnPod(srv.Status.PodUID))
+		}
+	}
 	started := srv.CreationTimestamp.Time
 	if p, ok := v.pods[srv.Name]; ok {
 		v.add(in.Usage, p)
@@ -215,6 +224,15 @@ func (v *view) server(agents *agent.Registry, srv *spawneryv1alpha1.Server) *age
 	}
 	in.AgeSeconds = int64(v.now.Sub(started) / time.Second)
 	return in
+}
+
+func (v *view) serverGroupNamed(name string) *spawneryv1alpha1.ServerGroup {
+	for i := range v.serverGroups {
+		if v.serverGroups[i].Name == name {
+			return &v.serverGroups[i]
+		}
+	}
+	return nil
 }
 
 func (v *view) proxy(agents *agent.Registry, p *corev1.Pod) *agentpb.InstanceStatus {

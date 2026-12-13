@@ -53,6 +53,7 @@ import (
 	"github.com/spawnery/spawnery/internal/leaderonly"
 	"github.com/spawnery/spawnery/internal/leaseguard"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/matchevents"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/netstatus"
 	"github.com/spawnery/spawnery/internal/phase"
@@ -462,6 +463,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	cloudEvents := cloudevent.Fanout{Backends: servers, Proxies: proxies}
+	matches.Observe(matchevents.Observer{
+		Reader:   mgr.GetClient(),
+		Recorder: cloudevent.Recorder{Inner: mgr.GetEventRecorder("matches"), Sink: cloudEvents},
+		Log:      ctrl.Log.WithName("matchevents"),
+	})
+
 	statePush := statepush.New(statepush.Options{Proxies: proxies, Servers: servers})
 	if err := mgr.Add(statePush); err != nil {
 		setupLog.Error(err, "unable to add the state push")
@@ -544,6 +552,7 @@ func main() {
 		Status: netstatus.Source{
 			Reader:  mgr.GetClient(),
 			Agents:  registry,
+			Matches: matches,
 			Metrics: netstatus.APIMetrics{REST: clientset.Discovery().RESTClient()},
 			Clock:   time.Now,
 			Log:     ctrl.Log.WithName("netstatus"),
@@ -577,7 +586,7 @@ func main() {
 		Agents:               registry,
 		Matches:              matches,
 		MatchEnder:           agentServer,
-		Events:               cloudevent.Fanout{Backends: servers, Proxies: proxies},
+		Events:               cloudEvents,
 		AllowPluginVolumes:   allowPluginVolumes,
 		AllowFileVolumes:     allowFileVolumes,
 		AllowMountVolumes:    allowMountVolumes,

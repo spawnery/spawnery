@@ -166,4 +166,24 @@ public interface InstanceStatusOrBuilder extends
    * @return The playableSlots.
    */
   int getPlayableSlots();
+
+  /**
+   * <pre>
+   * The server's live matches, ordered ones included.
+   * </pre>
+   *
+   * <code>int32 matches = 17;</code>
+   * @return The matches.
+   */
+  int getMatches();
+
+  /**
+   * <pre>
+   * The group's perServer; 0 on a server whose group hosts no matches.
+   * </pre>
+   *
+   * <code>int32 match_places = 18;</code>
+   * @return The matchPlaces.
+   */
+  int getMatchPlaces();
 }

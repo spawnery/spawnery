@@ -79,6 +79,7 @@ nav:
       - Persistent worlds: guides/persistent-worlds.md
       - Worlds in an object store: guides/object-store-worlds.md
       - Private servers: guides/on-demand-servers.md
+      - Matches: guides/matches.md
       - Plugins from a volume: guides/plugins-from-a-volume.md
       - Mounts and files: guides/mounts-and-files.md
       - Canvas servers: guides/canvas.md

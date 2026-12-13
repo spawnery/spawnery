@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -208,7 +209,7 @@ func newStartRig(t *testing.T, group *spawneryv1alpha1.ServerGroup, servers ...*
 }
 
 func (r *startRig) host(podUID, server string, matches ...match.Match) {
-	r.matches.Report("ns", podUID, server, match.Report{Games: []string{"skyduel"}, Matches: matches})
+	r.matches.Report("ns", podUID, server, "duels", match.Report{Games: []string{"skyduel"}, Matches: matches})
 }
 
 func (r *startRig) sentTo(podUID string) []*agentpb.OperatorToServer {
@@ -393,7 +394,7 @@ func TestASilentServerIsRevokedAndToldToEndTheMatch(t *testing.T) {
 	if end := sent[1].GetEndMatch(); end.GetMatchId() != silent || end.GetId() != 0 {
 		t.Errorf("end = %v, want match %s under order id 0", end, silent)
 	}
-	if toEnd, _, _ := rig.matches.Report("ns", "pod-a", "duels-a",
+	if toEnd, _, _ := rig.matches.Report("ns", "pod-a", "duels-a", "duels",
 		match.Report{Games: []string{"skyduel"}, Matches: []match.Match{runningMatch(silent, 1)}}); !reflect.DeepEqual(toEnd, []string{silent}) {
 		t.Errorf("a late report of the silent match was answered with %v, want it ended: its id is revoked", toEnd)
 	}
@@ -790,7 +791,7 @@ func TestThreeExhaustedServersDoNotHideAFourth(t *testing.T) {
 
 func TestAServerThatDoesNotHostTheGameIsNoCandidate(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
-	rig.matches.Report("ns", "pod-a", "duels-a", match.Report{})
+	rig.matches.Report("ns", "pod-a", "duels-a", "duels", match.Report{})
 	rig.host("pod-b", "duels-b")
 	rig.answer(acceptStarts)
 
@@ -871,9 +872,85 @@ func TestEndingAMatchReachesItsServer(t *testing.T) {
 	}
 }
 
+type matchEvents struct {
+	mu  sync.Mutex
+	got []string
+}
+
+func observeMatches(registry *match.Registry) *matchEvents {
+	o := &matchEvents{}
+	registry.Observe(o)
+	return o
+}
+
+func (o *matchEvents) MatchStarted(m match.Match) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.got = append(o.got, fmt.Sprintf("started %s of %s", m.Name(), m.Group))
+}
+
+func (o *matchEvents) MatchEnded(m match.Match, reason match.EndReason) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.got = append(o.got, fmt.Sprintf("ended %s of %s: %s", m.Name(), m.Group, reason))
+}
+
+func (o *matchEvents) seen() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.got)
+}
+
+func TestAStartedMatchIsObservedWithItsGroup(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(acceptStarts)
+	events := observeMatches(rig.matches)
+
+	resp := askStartMatch(rig.s, proxyCaller, "skyduel", nil)
+
+	if resp.GetStartMatch() == nil {
+		t.Fatalf("answer = %v, want a started match", resp.GetResult())
+	}
+	if got, want := events.seen(), []string{"started skyduel-1 of duels"}; !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+}
+
+func TestAMatchEndedByRequestIsObservedOnce(t *testing.T) {
+	for name, reportFirst := range map[string]bool{
+		"the answer removes it":                 false,
+		"the report lacks it before the answer": true,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+			rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+			events := observeMatches(rig.matches)
+			rig.answer(func(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+				if msg.GetEndMatch() == nil {
+					return nil
+				}
+				if reportFirst {
+					rig.host("pod-a", "duels-a")
+				}
+				return &agentpb.MatchOutcome{Id: msg.GetEndMatch().GetId(), Ok: true}
+			})
+
+			if resp := askEndMatch(rig.s, serverCaller, matchOne); resp.GetEndMatch() == nil {
+				t.Fatalf("answer = %v, want the match ended", resp.GetResult())
+			}
+			rig.host("pod-a", "duels-a")
+
+			if got, want := events.seen(), []string{"ended skyduel-1 of duels: ended by request"}; !slices.Equal(got, want) {
+				t.Errorf("events = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestEndingAnUnknownMatchIsNotFound(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
-	rig.matches.Report("elsewhere", "pod-x", "duels-x",
+	rig.matches.Report("elsewhere", "pod-x", "duels-x", "duels",
 		match.Report{Games: []string{"skyduel"}, Matches: []match.Match{runningMatch(matchTwo, 1)}})
 
 	refusedWith(t, askEndMatch(rig.s, proxyCaller, matchOne), agentpb.RequestError_NOT_FOUND, "match")
