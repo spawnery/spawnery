@@ -7,6 +7,7 @@ import cloud.spawnery.agent.pb.ReportedMatch
 import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.StartMatch
 import net.kyori.adventure.text.Component
+import org.bukkit.scoreboard.Team
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -21,7 +22,26 @@ class MatchChatTest {
     private fun chat(
         seatOf: (UUID) -> String? = seats::get,
         presentIn: (String) -> List<UUID> = { match -> seats.filterValues { it == match }.keys.toList() },
-    ) = MatchChat(seatOf, presentIn, tell = { player, message -> told += player to message }, console = { logged += it })
+    ) = MatchChat(
+        seatOf,
+        presentIn,
+        nameOf = NAMES::get,
+        tell = { player, message -> told += player to message },
+        console = { logged += it },
+    )
+
+    // Alice dies in skyduel-1 next to Bob (her team) and Carol and Erin (no team); Dave (her team) plays tower-1.
+    private fun deathIn(team: DeathTeam?, message: Component = DIED): Set<UUID> {
+        seats[ALICE] = SKYDUEL_1
+        seats[BOB] = SKYDUEL_1
+        seats[CAROL] = SKYDUEL_1
+        seats[ERIN] = SKYDUEL_1
+        seats[DAVE] = TOWER_1
+        chat().died(ALICE, message, team)
+        return told.map { it.first }.toSet()
+    }
+
+    private fun team(visibility: Team.OptionStatus) = DeathTeam(visibility, setOf("alice", "bob", "dave"))
 
     @Test
     fun `players of one match hear each other`() {
@@ -107,6 +127,41 @@ class MatchChatTest {
         assertFalse(chat.hearing(ALICE)(BOB), "the seats go after onEnd")
     }
 
+    @Test
+    fun `a death without a team rule reaches the whole match and the console`() {
+        assertEquals(setOf(ALICE, BOB, CAROL, ERIN), deathIn(null))
+        assertEquals(listOf(DIED), logged)
+
+        told.clear()
+        logged.clear()
+        assertEquals(setOf(ALICE, BOB, CAROL, ERIN), deathIn(team(Team.OptionStatus.ALWAYS)))
+        assertEquals(listOf(DIED), logged)
+    }
+
+    @Test
+    fun `an empty death message reaches nobody`() {
+        assertEquals(emptySet<UUID>(), deathIn(null, Component.empty()))
+        assertEquals(emptyList<Component>(), logged)
+    }
+
+    @Test
+    fun `a team whose death messages never show tells nobody`() {
+        assertEquals(emptySet<UUID>(), deathIn(team(Team.OptionStatus.NEVER)))
+        assertEquals(emptyList<Component>(), logged)
+    }
+
+    @Test
+    fun `a team that hides death messages from other teams tells its other members in the match`() {
+        assertEquals(setOf(BOB), deathIn(team(Team.OptionStatus.FOR_OTHER_TEAMS)))
+        assertEquals(emptyList<Component>(), logged)
+    }
+
+    @Test
+    fun `a team that hides death messages from its own team tells the rest of the match`() {
+        assertEquals(setOf(CAROL, ERIN), deathIn(team(Team.OptionStatus.FOR_OWN_TEAM)))
+        assertEquals(emptyList<Component>(), logged)
+    }
+
     private fun start(): StartMatch =
         StartMatch.newBuilder()
             .setId(11)
@@ -130,6 +185,9 @@ class MatchChatTest {
         val ALICE: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-00000000a11c")
         val BOB: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-000000000b0b")
         val CAROL: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-0000000ca201")
+        val DAVE: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-00000000da7e")
+        val ERIN: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-00000000e121")
+        val NAMES = mapOf(ALICE to "alice", BOB to "bob", CAROL to "carol", DAVE to "dave", ERIN to "erin")
         val DIED: Component = Component.text("alice fell from a high place")
     }
 }
