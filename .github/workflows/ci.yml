@@ -203,6 +203,11 @@ jobs:
       - name: Fetch the dev shell
         run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
 
+      # Maven Central answers the parallel dependency downloads with an
+      # occasional 429, which Nix does not retry.
+      - name: Build the generic images
+        run: for _ in 1 2 3; do nix develop -c make server-image proxy-image </dev/null && exit 0; sleep 60; done; exit 1
+
       - name: Start every pinned build in the generic images
         run: nix develop -c make server-image-test proxy-image-test </dev/null
 
@@ -232,6 +237,11 @@ jobs:
 
       - name: Fetch the dev shell
         run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
+
+      # Maven Central answers the parallel dependency downloads with an
+      # occasional 429, which Nix does not retry.
+      - name: Build the generic images
+        run: for _ in 1 2 3; do nix develop -c make server-image proxy-image </dev/null && exit 0; sleep 60; done; exit 1
 
       - name: The agent against the generic images
         env:
