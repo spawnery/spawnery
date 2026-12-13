@@ -832,8 +832,8 @@ const (
 	controlWorld  = "e2e-control"
 	// MC 26 keeps a world created at runtime inside the main world's folder.
 	matchWorldsDir = "/data/world/dimensions/minecraft"
-	// The name the stand-in passes to Match.worldName.
-	standInArena = "arena"
+	claimWorldsDir = podspec.FileSourceMountPath + "/world/dimensions/minecraft"
+	standInArena   = "arena"
 
 	tornDownWithin = 30 * time.Second
 )
@@ -841,12 +841,13 @@ const (
 // TestMatchesIsolateWorlds follows a match's world and its player: the world
 // carries the match's id and no autosave, every login on the match host
 // lands at the holding world's spawn, a returning one too, and once the match
-// ends its player is sent on to the lobby and the world's folder is deleted.
-// A folder named like a match world that a server starts with is gone once it
-// is up. Visibility, messages, respawn and portals are covered by unit tests
-// only, since spawnery-join decodes neither the player list nor chat, and
-// Canvas by the unit tests of its seam and docs/guides/canvas.md's
-// measurements: this runs on Purpur.
+// ends its player is sent on to the lobby, the world unloaded and its folder
+// deleted. A folder named like a match world that a server starts with is gone
+// once it is up. Visibility, messages, respawn and portals are covered by unit
+// tests only, since spawnery-join decodes neither the player list nor chat,
+// and Canvas by the unit tests of its seam and docs/guides/canvas.md's
+// measurements: this runs on Purpur. Every log line it reads names this run's
+// match, so it can run again on a kept cluster.
 func TestMatchesIsolateWorlds(t *testing.T) {
 	if os.Getenv(matchesGate) != "1" {
 		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
@@ -869,10 +870,16 @@ func TestMatchesIsolateWorlds(t *testing.T) {
 	host := m.GetServer()
 	arena := m.GetId() + "_" + standInArena
 
-	folders := matchFolders(t, host)
+	listed := listDirs(t, host, claimWorldsDir, matchWorldsDir)
+	planted, folders := listed[0], listed[1]
+	if !slices.Contains(planted, leftoverWorld) || !slices.Contains(planted, controlWorld) {
+		t.Fatalf("%s's extraFiles claim, mounted at %s, holds %v, want %s and %s: without both nothing "+
+			"shows that the server started with a leftover to delete", host, claimWorldsDir, planted,
+			leftoverWorld, controlWorld)
+	}
 	if !slices.Contains(folders, controlWorld) {
-		t.Fatalf("%s's %s holds %v, without %s, which duels' extraFiles claim copies in before every "+
-			"start: without it nothing shows that the server started with a leftover to delete",
+		t.Fatalf("%s's %s holds %v, without %s, which the entrypoint copies from the claim before the "+
+			"server starts: the copy did not happen, or the startup sweep took a folder it must leave",
 			host, matchWorldsDir, folders, controlWorld)
 	}
 	if slices.Contains(folders, leftoverWorld) {
@@ -895,29 +902,18 @@ func TestMatchesIsolateWorlds(t *testing.T) {
 	if names := created[4]; names != arena {
 		t.Fatalf("worldNames() of %s was [%s] right after %s was created, want [%s]", m.GetName(), names, arena, arena)
 	}
-	if folders := matchFolders(t, host); !slices.Contains(folders, arena) {
+	if folders := listDirs(t, host, matchWorldsDir)[0]; !slices.Contains(folders, arena) {
 		t.Fatalf("%s's %s holds %v while %s runs, without %s", host, matchWorldsDir, folders, m.GetName(), arena)
 	}
 
 	const username = "isolated"
+	before := connectionCounts(t, username)
 	player := startHeldJoin(t, joinPath, username, 5*time.Minute)
 	defer player.stop()
-	gateway, landed := whereIs(t, player, gatewayPods)
-	if group := groupOfServer(t, landed); group != matchesLobbyGroup {
-		t.Fatalf("%s's login landed on %s of group %s, want group %s", username, landed, group, matchesLobbyGroup)
-	}
-	var uuid string
-	eventually(t, 30*time.Second, username+" in the roster on "+landed, func() (bool, string) {
-		p := rosterEntry(networkPicture(t, caller), username)
-		if p == nil {
-			return false, "not listed"
-		}
-		uuid = p.GetUuid()
-		return p.GetServer() == landed, "on " + p.GetServer()
-	})
+	gateway, uuid := onALobbyServer(t, caller, player, before)
 
 	seatByGame(t, caller, m, gateway, username, uuid, 1)
-	landedAtTheSpawn(t, host, uuid, 1)
+	landedAtTheSpawn(t, host, m.GetId(), uuid, 1)
 
 	// The quit saves the player's position in the arena, which is still
 	// loaded: only the agent puts the next login anywhere else.
@@ -929,31 +925,18 @@ func TestMatchesIsolateWorlds(t *testing.T) {
 		}
 		return !slices.Contains(listed.GetPlayers(), uuid), "still listed"
 	})
-	before := len(serverConnections(testNamespace, gateway, username))
+	before = connectionCounts(t, username)
 	again := startHeldJoin(t, joinPath, username, 5*time.Minute)
 	defer again.stop()
-	eventually(t, 30*time.Second, username+"'s second login on a "+matchesLobbyGroup+" server", func() (bool, string) {
-		stillConnected(t, again)
-		servers := serverConnections(testNamespace, gateway, username)
-		if len(servers) <= before {
-			return false, "not connected again yet"
-		}
-		last := servers[len(servers)-1]
-		if group := groupOfServer(t, last); group != matchesLobbyGroup {
-			t.Fatalf("%s's second login landed on %s of group %s, want group %s",
-				username, last, group, matchesLobbyGroup)
-		}
-		p := rosterEntry(networkPicture(t, caller), username)
-		if p == nil {
-			return false, "not in the roster"
-		}
-		return p.GetServer() == last, "in the roster on " + p.GetServer()
-	})
+	gateway, _ = onALobbyServer(t, caller, again, before)
 	seatByGame(t, caller, m, gateway, username, uuid, 2)
-	landedAtTheSpawn(t, host, uuid, 2)
+	landedAtTheSpawn(t, host, m.GetId(), uuid, 2)
 
 	endMatch(t, caller, m.GetId())
-	eventually(t, tornDownWithin, username+" on a "+matchesLobbyGroup+" server and "+arena+"'s folder gone",
+	unloadedAt := regexp.MustCompile(`unloaded world=` + regexp.QuoteMeta(arena) +
+		` loaded=(\S+) owner=(\S+) worldNames=\[(.*)\]`)
+	var unloaded []string
+	eventually(t, tornDownWithin, username+" on a "+matchesLobbyGroup+" server and "+arena+" unloaded and its folder gone",
 		func() (bool, string) {
 			stillConnected(t, again)
 			var on string
@@ -961,14 +944,22 @@ func TestMatchesIsolateWorlds(t *testing.T) {
 				on = p.GetServer()
 			}
 			connected := lastServerConnection(testNamespace, gateway, username)
-			folders := matchFolders(t, host)
+			folders := listDirs(t, host, matchWorldsDir)[0]
+			log, err := serverLog(t, host)
+			if err == nil {
+				unloaded = unloadedAt.FindStringSubmatch(log)
+			}
 			if on != "" && on != host && groupOfServer(t, on) == matchesLobbyGroup && connected == on &&
-				!slices.Contains(folders, arena) {
+				unloaded != nil && !slices.Contains(folders, arena) {
 				return true, ""
 			}
-			return false, fmt.Sprintf("roster: on %q; the proxy last connected them to %q; %s holds %v",
-				on, connected, matchWorldsDir, folders)
+			return false, fmt.Sprintf("roster: on %q; the proxy last connected them to %q; the stand-in saw "+
+				"the unload: %t; %s holds %v", on, connected, unloaded != nil, matchWorldsDir, folders)
 		})
+	if loaded, owner, names := unloaded[1], unloaded[2], unloaded[3]; loaded != "false" || owner != "none" || names != "" {
+		t.Fatalf("a tick after %s's unload the stand-in found it loaded=%s, matchOfWorld naming %s and "+
+			"worldNames() [%s], want false, none and []", arena, loaded, owner, names)
+	}
 
 	log, err := serverLog(t, host)
 	if err != nil {
@@ -981,7 +972,7 @@ func TestMatchesIsolateWorlds(t *testing.T) {
 			"players and the worlds are still there while onEnd runs", m.GetName(), ended, arena, uuid)
 	}
 	for _, refusal := range []string{"could not unload world", "could not delete the folder", "could not schedule the deletion"} {
-		if lines := linesContaining(log, refusal); len(lines) > 0 {
+		if lines := linesContaining(strings.Join(linesContaining(log, arena), "\n"), refusal); len(lines) > 0 {
 			t.Fatalf("%s's log says the teardown of %s failed: %s", host, m.GetName(), strings.Join(lines, " | "))
 		}
 	}
@@ -1031,9 +1022,9 @@ func seatByGame(t *testing.T, caller *corev1.Pod, m *agentpb.MatchState, gateway
 
 // landedAtTheSpawn checks where the stand-in found the player at its
 // login-th onJoin of them: at the holding world's spawn.
-func landedAtTheSpawn(t *testing.T, server, uuid string, login int) {
+func landedAtTheSpawn(t *testing.T, server, matchID, uuid string, login int) {
 	t.Helper()
-	at := regexp.MustCompile(`landed player=` + regexp.QuoteMeta(uuid) +
+	at := regexp.MustCompile(`landed match=` + regexp.QuoteMeta(matchID) + ` player=` + regexp.QuoteMeta(uuid) +
 		` world=(\S+) block=(-?\d+),(-?\d+),(-?\d+) holding=(\S+) spawn=(-?\d+),(-?\d+),(-?\d+)`)
 	log, err := serverLog(t, server)
 	if err != nil {
@@ -1078,8 +1069,8 @@ func stillConnected(t *testing.T, j *heldJoin) {
 	}
 }
 
-// matchFolders lists the world folders a server keeps beside its main world's.
-func matchFolders(t *testing.T, server string) []string {
+// listDirs lists each of dirs in the server's game container, in one exec.
+func listDirs(t *testing.T, server string, dirs ...string) [][]string {
 	t.Helper()
 	var srv spawneryv1alpha1.Server
 	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: server}, &srv); err != nil {
@@ -1088,10 +1079,70 @@ func matchFolders(t *testing.T, server string) []string {
 	if srv.Status.PodName == "" {
 		t.Fatalf("server %s names no pod", server)
 	}
-	out, err := exec.Command("kubectl", "-n", testNamespace, "exec", srv.Status.PodName,
-		"-c", podspec.ContainerName, "--", "ls", "-1", matchWorldsDir).CombinedOutput()
+	const sep = "--spawnery-e2e--"
+	script := `for d in "$@"; do ls -1 "$d" || exit 1; echo ` + sep + `; done`
+	args := append([]string{"-n", testNamespace, "exec", srv.Status.PodName, "-c", podspec.ContainerName,
+		"--", "sh", "-c", script, "sh"}, dirs...)
+	out, err := exec.Command("kubectl", args...).CombinedOutput()
 	if err != nil {
-		t.Fatalf("list %s in %s: %v\n%s", matchWorldsDir, srv.Status.PodName, err, out)
+		t.Fatalf("list %v in %s: %v\n%s", dirs, srv.Status.PodName, err, out)
 	}
-	return strings.Fields(string(out))
+	parts := strings.Split(string(out), sep)
+	if len(parts) != len(dirs)+1 {
+		t.Fatalf("listing %v in %s gave %d parts, want %d:\n%s", dirs, srv.Status.PodName, len(parts)-1, len(dirs), out)
+	}
+	listed := make([][]string, len(dirs))
+	for i := range dirs {
+		listed[i] = strings.Fields(parts[i])
+	}
+	return listed
+}
+
+// connectionCounts counts, per gateway pod, the backends it has connected
+// username to so far.
+func connectionCounts(t *testing.T, username string) map[string]int {
+	t.Helper()
+	pods, err := gatewayPods()
+	if err != nil {
+		t.Fatalf("list the pods of %s: %v", matchesGatewayGroup, err)
+	}
+	counts := map[string]int{}
+	for _, p := range pods {
+		counts[p.Name] = len(serverConnections(testNamespace, p.Name, username))
+	}
+	return counts
+}
+
+// onALobbyServer waits for the held join's first connection after before to
+// a backend, which must be a lobby server, and for the roster to show it
+// there. It returns the gateway pod and the player's UUID.
+func onALobbyServer(t *testing.T, caller *corev1.Pod, j *heldJoin, before map[string]int) (string, string) {
+	t.Helper()
+	var gateway, uuid string
+	eventually(t, 30*time.Second, j.username+" on a "+matchesLobbyGroup+" server", func() (bool, string) {
+		stillConnected(t, j)
+		pods, err := gatewayPods()
+		if err != nil {
+			return false, err.Error()
+		}
+		for _, p := range pods {
+			servers := serverConnections(testNamespace, p.Name, j.username)
+			if len(servers) <= before[p.Name] {
+				continue
+			}
+			landed := servers[before[p.Name]]
+			if group := groupOfServer(t, landed); group != matchesLobbyGroup {
+				t.Fatalf("%s's login landed on %s of group %s, want group %s",
+					j.username, landed, group, matchesLobbyGroup)
+			}
+			entry := rosterEntry(networkPicture(t, caller), j.username)
+			if entry == nil || entry.GetServer() != landed {
+				return false, "connected to " + landed + ", not in the roster there yet"
+			}
+			gateway, uuid = p.Name, entry.GetUuid()
+			return true, ""
+		}
+		return false, "no new connection on any gateway pod"
+	})
+	return gateway, uuid
 }

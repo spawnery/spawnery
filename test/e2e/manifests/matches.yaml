@@ -140,9 +140,10 @@ spec:
       storage: 1Mi
 ---
 # Copied into every duels server's working directory before the server
-# starts, the way a world restored from a snapshot would arrive: a folder named
-# like a match world, which the agent's startup sweep must delete, beside one
-# that is not, which it must leave. hack/e2e-matches.sh writes both.
+# starts, the one way besides the image that a folder can be there at a match
+# host's start: a folder named like a match world, which the agent's startup
+# sweep must delete, beside one that is not, which it must leave.
+# hack/e2e-matches.sh writes both.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
