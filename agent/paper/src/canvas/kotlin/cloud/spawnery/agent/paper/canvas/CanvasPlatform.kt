@@ -2,6 +2,7 @@ package cloud.spawnery.agent.paper.canvas
 
 import cloud.spawnery.agent.paper.RegionSave
 import cloud.spawnery.agent.paper.RegionTicks
+import cloud.spawnery.agent.paper.RespawnListener
 import cloud.spawnery.agent.paper.ServerPlatform
 import cloud.spawnery.agent.paper.TickSample
 import cloud.spawnery.agent.paper.WarnOnce
@@ -51,6 +52,10 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     // the unload writes the world's chunks.
     override fun unloadWorld(world: World, done: (WorldUnload) -> Unit) = containUnload(world, unloadFailures, done) { answer ->
         server.unloadWorldAsync(world, false) { result -> answer { canvasUnload(result.name, unknownResults) } }
+    }
+
+    override fun listenToRespawns(plugin: Plugin, respawns: RespawnListener) {
+        server.pluginManager.registerEvents(CanvasRespawnListener(respawns), plugin)
     }
 
     // A region holds one save ticket at a time and save-all has just handed

@@ -300,6 +300,10 @@ class AgentPlugin : JavaPlugin(), Listener {
                     keepMatchWorlds(server.worlds[0])
                     server.pluginManager.registerEvents(MatchChatListener(this, matchHosts::seatOf, matchHosts::presentIn), this)
                     logger.info("spawnery: chat, deaths and advancements reach the sender's match only; joins and quits are not announced")
+                    val respawns = RespawnListener(RespawnRule(matchHosts::seatOf))
+                    server.pluginManager.registerEvents(respawns, this)
+                    platform.listenToRespawns(this, respawns)
+                    logger.info("spawnery: a respawn that would leave the player's match lands at the spawn of the world they died in")
                 }
 
                 scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->

@@ -34,6 +34,9 @@ interface ServerPlatform {
      * handing on to a scheduler. An exception from [done] is logged and goes no further.
      */
     fun unloadWorld(world: World, done: (WorldUnload) -> Unit)
+
+    /** Registers what this server fires on a death respawn beyond [respawns]' own `PlayerRespawnEvent`. */
+    fun listenToRespawns(plugin: Plugin, respawns: RespawnListener) {}
 }
 
 // Keyed by world names, which never repeat across matches, so the oldest key is forgotten.
