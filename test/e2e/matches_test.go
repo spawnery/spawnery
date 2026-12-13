@@ -1362,8 +1362,21 @@ func TestMatchesCommandsStatusAndEvents(t *testing.T) {
 		m.GetName(), "is starting", m.GetServer())
 
 	from = gatewayLogLen(t, gateway)
-	velocityConsoleIn(t, testNamespace, gateway, "cloud match list")
-	gatewaySaid(t, gateway, from, "cloud match list's line for "+m.GetName(), m.GetName(), m.GetServer(), "players")
+	// The gateway lists from its own picture, which the operator's push reaches a moment after the caller's fresh session.
+	var typed time.Time
+	eventually(t, consoleWithin, "cloud match list's line for "+m.GetName()+" in "+gateway+"'s log", func() (bool, string) {
+		if time.Since(typed) > 5*time.Second {
+			velocityConsoleIn(t, testNamespace, gateway, "cloud match list")
+			typed = time.Now()
+		}
+		since := gatewayLogSince(t, gateway, from)
+		for _, line := range strings.Split(since, "\n") {
+			if strings.Contains(line, m.GetName()) && strings.Contains(line, m.GetServer()) && strings.Contains(line, "players") {
+				return true, ""
+			}
+		}
+		return false, "no line naming the match, its server and its players; the log since the first list:\n" + tailLines(since, 20)
+	})
 
 	waitMatchStatus(t, 1, free-1)
 	matchEvent(t, since, consoleWithin, "MatchStarted", m.GetName(),
