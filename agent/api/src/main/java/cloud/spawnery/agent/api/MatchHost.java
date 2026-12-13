@@ -51,10 +51,11 @@ public interface MatchHost {
      * sent to its main world and kicked, which the proxy turns into a move to
      * its fallback groups; a player for whom those have no room is
      * disconnected. No {@link #onLeave} comes for them. A host that wants
-     * them somewhere else sends them there from this method or earlier. Its worlds, see
-     * {@link Match#worldName}, are unloaded and deleted after that. On a server with
-     * regions, an {@link #onJoin} that is already running on the player's
-     * region when the match ends can still overlap or follow this method.
+     * them somewhere else sends them there from this method or earlier. Its
+     * worlds, see {@link Match#worldName}, are unloaded and deleted after
+     * that. On a server with regions, an {@link #onJoin} that is already
+     * running on the player's region when the match ends can still overlap
+     * or follow this method.
      *
      * @param match the match {@link #onStart} was given; its state is
      *     {@link MatchInfo.State#ENDED}.

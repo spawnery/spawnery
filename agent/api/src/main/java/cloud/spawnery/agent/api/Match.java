@@ -93,9 +93,10 @@ public interface Match {
      *
      * <p>The name is also available after the match has ended; a world made
      * under it then is unloaded and deleted at the next sweep. On a server
-     * that hosts matches every world whose name starts with a lowercase UUID
-     * and an underscore is treated as a match world, so a plugin names none of
-     * its own worlds that way.
+     * that hosts matches every world whose key value
+     * ({@code World.getKey().value()}) starts with a lowercase UUID and an
+     * underscore is treated as a match world, so a plugin gives none of its
+     * own worlds such a key.
      *
      * @param name one to 32 characters of {@code a-z}, {@code 0-9}, {@code _}
      *     and {@code -}, the first of them a letter or a digit.
