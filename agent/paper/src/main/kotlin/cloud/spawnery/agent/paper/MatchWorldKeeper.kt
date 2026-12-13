@@ -30,16 +30,19 @@ interface WorldOps {
  * world, the world unloaded and its folder deleted.
  *
  * [initialised], [retire], [tick] and [sweep] run on the global region,
- * [sweepFoldersOf] at enable; [unloaded], [namesOf] and the teleport checks
- * on any thread. No call goes out under [lock].
+ * [sweepFoldersOf] at enable; [unloaded], [namesOf], [sendsOut] and the
+ * teleport checks on any thread. No call goes out under [lock].
  *
  * [isLive] decides teleports and who may stay; [held] (live, or ended and not
- * yet torn down) decides what the sweep leaves to [retire].
+ * yet torn down) decides what the sweep leaves to [retire]. A player whose
+ * present seat ([seatOf]) is in another live match stays in a closing world,
+ * since that match's host is placing them, and the unload waits.
  */
 class MatchWorldKeeper(
     private val ops: WorldOps,
     private val isLive: (String) -> Boolean,
     private val held: (String) -> Boolean,
+    private val seatOf: (UUID) -> String?,
     private val toHolding: (UUID) -> Unit,
     private val offTick: (Runnable) -> Unit,
     private val deleteTree: (Path) -> Unit,
@@ -93,6 +96,15 @@ class MatchWorldKeeper(
         val match = MatchWorlds.matchOf(to) ?: return false
         return MatchWorlds.matchOf(from) != match && refusesTeleportInto(to)
     }
+
+    /** Whether [player], standing in [world], goes to the holding world. */
+    fun sendsOut(player: UUID, world: String): Boolean {
+        val match = MatchWorlds.matchOf(world) ?: return false
+        return refusesTeleportInto(world) && !placedElsewhere(player, match)
+    }
+
+    private fun placedElsewhere(player: UUID, match: String): Boolean =
+        seatOf(player)?.let { it != match && isLive(it) } == true
 
     fun retire(match: String) {
         val closed = synchronized(lock) {
@@ -202,7 +214,11 @@ class MatchWorldKeeper(
     }
 
     private fun sendOut(worlds: List<Tracked>) {
-        for (world in worlds) ops.playersIn(world.name).forEach(toHolding)
+        for (world in worlds) sendOut(world, ops.playersIn(world.name))
+    }
+
+    private fun sendOut(world: Tracked, players: List<UUID>) {
+        players.filterNot { placedElsewhere(it, world.match) }.forEach(toHolding)
     }
 
     private fun attempt(world: Tracked, loaded: Set<String>) {
@@ -213,7 +229,7 @@ class MatchWorldKeeper(
         }
         val players = ops.playersIn(world.name)
         if (players.isNotEmpty()) {
-            players.forEach(toHolding)
+            sendOut(world, players)
             failed(world)
             return
         }

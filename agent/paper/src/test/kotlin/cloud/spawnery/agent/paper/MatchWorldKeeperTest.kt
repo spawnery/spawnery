@@ -26,11 +26,13 @@ class MatchWorldKeeperTest {
     private val warnings = mutableListOf<String>()
     private var isLive: (String) -> Boolean = { it in live }
     private var held: (String) -> Boolean = { it in live }
+    private val seats = mutableMapOf<UUID, String>()
 
     private val keeper = MatchWorldKeeper(
         ops = ops,
         isLive = { isLive(it) },
         held = { held(it) },
+        seatOf = { seats[it] },
         toHolding = { sent += it },
         offTick = { offTick.addLast(it) },
         deleteTree = { deleted.add(it) },
@@ -221,6 +223,52 @@ class MatchWorldKeeperTest {
         runOffTick()
         assertEquals(listOf(folderOf(arena)), deleted)
         assertEquals(1, warnings.size)
+    }
+
+    @Test
+    fun `a player seated in another live match stays in a closing world and the unload waits for them`() {
+        val arena = ops.create("${SKYDUEL_1}_arena", ALICE, BOB, CAROL)
+        seats[ALICE] = SKYDUEL_2
+        seats[BOB] = SKYDUEL_1
+
+        end(SKYDUEL_1)
+        assertEquals(listOf(BOB, CAROL), sent, "unseated, or seated in the ended match only: sent")
+
+        ops.worlds.getValue(arena).players -= setOf(BOB, CAROL)
+        keeper.tick()
+        repeat(30) {
+            keeper.tick()
+            now += 1_000
+        }
+        assertEquals(listOf(BOB, CAROL), sent, "ALICE's host places her")
+        assertEquals(emptyList<String>(), ops.unloads)
+        assertEquals(0, warnings.size)
+
+        keeper.tick()
+        assertEquals(1, warnings.size)
+        assertTrue(ALICE.toString() in warnings.single(), warnings.single())
+
+        ops.worlds.getValue(arena).players.clear()
+        keeper.sweep()
+        assertEquals(listOf(arena), ops.unloads)
+    }
+
+    @Test
+    fun `a player is sent out of a closing world unless another live match holds their present seat`() {
+        val arena = ops.create("${SKYDUEL_1}_arena")
+        val tower = ops.create("${TOWER_1}_arena")
+        end(SKYDUEL_1)
+
+        assertTrue(keeper.sendsOut(ALICE, arena))
+        seats[ALICE] = SKYDUEL_1
+        assertTrue(keeper.sendsOut(ALICE, arena), "the ended match's own seat")
+        seats[ALICE] = SKYDUEL_2
+        assertFalse(keeper.sendsOut(ALICE, arena))
+        live -= SKYDUEL_2
+        assertTrue(keeper.sendsOut(ALICE, arena), "a seat in a match that is not live either")
+
+        assertFalse(keeper.sendsOut(BOB, tower))
+        assertFalse(keeper.sendsOut(BOB, "lobby"))
     }
 
     @Test
@@ -569,6 +617,7 @@ class MatchWorldKeeperTest {
         ops = ops,
         isLive = { false },
         held = { false },
+        seatOf = { null },
         toHolding = { sent += it },
         offTick = { offTick.addLast(it) },
         deleteTree = ::deleteTree,

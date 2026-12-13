@@ -30,6 +30,7 @@ class MatchWorldListenerTest {
             ops = ops,
             isLive = { false },
             held = { false },
+            seatOf = { null },
             toHolding = {},
             offTick = {},
             deleteTree = {},

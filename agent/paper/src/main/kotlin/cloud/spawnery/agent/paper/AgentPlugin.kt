@@ -103,12 +103,12 @@ class AgentPlugin : JavaPlugin(), Listener {
             ops = BukkitWorldOps(server, platform),
             isLive = { matchHosts.isLive(it) },
             held = { matchHosts.holds(it) },
+            seatOf = { matchHosts.seatOf(it) },
             toHolding = { id ->
                 val holding = holding
                 val player = server.getPlayer(id)
                 if (holding != null && player != null) {
-                    // Not the seat: a player seated elsewhere still leaves a world that is being torn down.
-                    holding.send(this, player) { !worldKeeper.refusesTeleportInto(player.world.keyValue()) }
+                    holding.send(this, player) { !worldKeeper.sendsOut(id, player.world.keyValue()) }
                 }
             },
             offTick = { task -> server.asyncScheduler.runNow(this) { task.run() } },
