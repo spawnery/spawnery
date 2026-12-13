@@ -121,6 +121,12 @@ jobs:
           body="$RUNNER_TEMP/body.md"
           target="$(cat "$RUNNER_TEMP/target" 2>/dev/null || echo resolve)"
           touch "$RUNNER_TEMP/check.log"
+          # A zero-width space after every @ keeps the log from mentioning anyone.
+          excerpt="$RUNNER_TEMP/excerpt.log"
+          tail -n 100 "$RUNNER_TEMP/check.log" | cut -c1-400 | sed 's/@/@\xe2\x80\x8b/g' >"$excerpt"
+          # The fence outruns every backtick run in the log, so none can close it.
+          longest="$({ grep -o '`\+' "$excerpt" || true; } | awk '{ if (length > m) m = length } END { print m + 0 }')"
+          fence="$(printf '%*s' "$((longest < 3 ? 3 : longest + 1))" '' | tr ' ' '`')"
           {
             if [ "$target" = resolve ]; then
               echo "The weekly check ([run]($RUN_URL)) could not resolve the newest build of $TYPE $VERSION, which is how upstream refusing its own latest build looks."
@@ -139,9 +145,9 @@ jobs:
             echo
             echo "Last 100 lines of the output:"
             echo
-            echo '````'
-            tail -n 100 "$RUNNER_TEMP/check.log" | cut -c1-400
-            echo '````'
+            echo "$fence"
+            cat "$excerpt"
+            echo "$fence"
           } >"$body"
 
           # gh issue create refuses a label that does not exist yet.
