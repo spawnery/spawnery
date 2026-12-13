@@ -592,7 +592,9 @@ warns about every name that matches no loaded plugin. At that point a match
 host also logs one line naming every enabled plugin other than the agent that
 listens to `PlayerQuitEvent` or `PlayerJoinEvent` and is not on the list.
 These are the plugins that hear the replay, and that line is the one to check
-`switchSkipPlugins` against; with no such plugin there is no line. The
+`switchSkipPlugins` against; with no such plugin there is no line. A plugin
+that registers its listener after the server has loaded hears the replay too
+and is not in that line. The
 operator passes the list to the pods as `SPAWNERY_SWITCH_SKIP_PLUGINS`, so an
 edit rolls the group. No third-party plugin has heard a replay yet; see
 [known issues](../reference/known-issues.md#the-switch-between-two-matches-has-run-with-no-third-party-plugin).

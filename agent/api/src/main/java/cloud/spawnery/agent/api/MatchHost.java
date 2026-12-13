@@ -86,9 +86,8 @@ public interface MatchHost {
      * of every enabled plugin other than the agent, this host's own included,
      * and leaves out the plugins named in {@code switchSkipPlugins} in the
      * group's {@code spec.matches}. A listener cannot tell a replayed event
-     * from a real one. When this
-     * match ends before this method runs, the join replay still comes and
-     * this method does not.
+     * from a real one. When this match ends after the quit replay and before
+     * this method runs, the join replay still comes and this method does not.
      *
      * @param match the match they are seated in.
      * @param player their UUID.
