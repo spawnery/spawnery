@@ -19,6 +19,7 @@ package matchevents
 import (
 	"context"
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 
@@ -99,11 +100,13 @@ func expectOne(t *testing.T, rec *fakeRecorder, want recorded) {
 	}
 }
 
-// First in the file: the tests after it create the series themselves.
-func TestEveryReasonIsThereBeforeTheFirstEnd(t *testing.T) {
+// Before m.Run, since the tests create the series themselves.
+func TestMain(m *testing.M) {
 	if n := testutil.CollectAndCount(Ended); n != 4 {
-		t.Errorf("%d reason series, want the four end reasons from the start", n)
+		fmt.Fprintf(os.Stderr, "%d end reason series at init, want the four end reasons\n", n)
+		os.Exit(1)
 	}
+	os.Exit(m.Run())
 }
 
 func TestAStartIsRecordedOnTheServer(t *testing.T) {
@@ -124,13 +127,37 @@ func TestAnEndIsRecordedOnTheServerWithItsReason(t *testing.T) {
 		"match skyduel-1 of skyduel ended: finished"})
 }
 
-func TestAServerLostIsAWarning(t *testing.T) {
+func TestEveryEndIsNormal(t *testing.T) {
+	for _, reason := range []match.EndReason{match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired} {
+		t.Run(string(reason), func(t *testing.T) {
+			o, rec := fixture(t, duelsGroup(), duelsServer())
+
+			o.MatchEnded(skyduel(), reason)
+
+			expectOne(t, rec, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatch",
+				"match skyduel-1 of skyduel ended: " + string(reason)})
+		})
+	}
+}
+
+// The API server folds these into one series with a count; the observer does not.
+func TestTwoEndsOnOneServerAreTwoEvents(t *testing.T) {
 	o, rec := fixture(t, duelsGroup(), duelsServer())
+	second := skyduel()
+	second.ID, second.Number = "m2", 2
 
 	o.MatchEnded(skyduel(), match.EndServerLost)
+	o.MatchEnded(second, match.EndServerLost)
 
-	expectOne(t, rec, recorded{"Server", "duels-a", corev1.EventTypeWarning, ReasonMatchEnded, "EndMatch",
-		"match skyduel-1 of skyduel ended: server lost"})
+	want := []recorded{
+		{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatch",
+			"match skyduel-1 of skyduel ended: server lost"},
+		{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatch",
+			"match skyduel-2 of skyduel ended: server lost"},
+	}
+	if !slices.Equal(rec.events, want) {
+		t.Errorf("events = %+v, want %+v", rec.events, want)
+	}
 }
 
 func TestWithTheServerGoneTheEventIsOnTheGroup(t *testing.T) {
@@ -138,7 +165,7 @@ func TestWithTheServerGoneTheEventIsOnTheGroup(t *testing.T) {
 
 	o.MatchEnded(skyduel(), match.EndServerLost)
 
-	expectOne(t, rec, recorded{"ServerGroup", "duels", corev1.EventTypeWarning, ReasonMatchEnded, "EndMatch",
+	expectOne(t, rec, recorded{"ServerGroup", "duels", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatch",
 		"match skyduel-1 of skyduel ended: server lost"})
 }
 
@@ -195,7 +222,7 @@ func TestTheCloudEventNamesTheServerOrTheGroup(t *testing.T) {
 
 	want := []string{
 		"MatchStarted duels-a/duels false: match skyduel-1 of skyduel started",
-		"MatchEnded duels/duels true: match skyduel-1 of skyduel ended: server lost",
+		"MatchEnded duels/duels false: match skyduel-1 of skyduel ended: server lost",
 	}
 	var got []string
 	for _, ev := range published.events {

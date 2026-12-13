@@ -17,13 +17,22 @@ limitations under the License.
 package agentserver_test
 
 import (
+	"fmt"
 	"os"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/spawnery/spawnery/internal/agentserver"
 	"github.com/spawnery/spawnery/internal/testenv"
 )
 
 func TestMain(m *testing.M) {
+	// Before m.Run, since the tests create the series themselves.
+	if n := testutil.CollectAndCount(agentserver.MatchStartsRefused); n != 7 {
+		fmt.Fprintf(os.Stderr, "%d match start refusal series at init, want the seven reasons\n", n)
+		os.Exit(1)
+	}
 	code := m.Run()
 	_ = testenv.Stop()
 	os.Exit(code)

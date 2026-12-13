@@ -55,21 +55,17 @@ type Observer struct {
 }
 
 func (o Observer) MatchStarted(m match.Match) {
-	o.record(m, corev1.EventTypeNormal, ReasonMatchStarted, actionStartMatch,
-		"match %s of %s started", m.Name(), m.Game)
+	o.record(m, ReasonMatchStarted, actionStartMatch, "match %s of %s started", m.Name(), m.Game)
 }
 
+// Normal for server lost too: a Warning prints in chat at every level, beside the server's PodLost.
 func (o Observer) MatchEnded(m match.Match, reason match.EndReason) {
 	Ended.WithLabelValues(string(reason)).Inc()
-	eventtype := corev1.EventTypeNormal
-	if reason == match.EndServerLost {
-		eventtype = corev1.EventTypeWarning
-	}
-	o.record(m, eventtype, ReasonMatchEnded, actionEndMatch,
-		"match %s of %s ended: %s", m.Name(), m.Game, reason)
+	o.record(m, ReasonMatchEnded, actionEndMatch, "match %s of %s ended: %s", m.Name(), m.Game, reason)
 }
 
-func (o Observer) record(m match.Match, eventtype, reason, action, note string, args ...any) {
+func (o Observer) record(m match.Match, reason, action, note string, args ...any) {
+	const eventtype = corev1.EventTypeNormal
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
 
