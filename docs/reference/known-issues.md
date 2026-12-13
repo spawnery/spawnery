@@ -139,15 +139,6 @@ pod. This is read from the code and has not been seen happen. Closing it needs
 the agent registry to know when a session began, so that a host can be held as
 unreported for one report interval of its new session.
 
-## A player whose match has ended stays on its server without a seat
-
-A match ends when its host ends it, when `endMatch` is called or when its
-`maxSeconds` run out. Its players stay where they are, and nothing moves
-them. They get no `onLeave`, they no longer hold a seat, and the server they
-are on would turn away their login. A host plugin sends them on with
-`connect`, to another match or to a group without matches, before it ends the
-match or in `onEnd`. Otherwise they stay until they leave on their own.
-
 ## Some seats outlive a connect because the operator cannot give them back
 
 The operator waits 2.5 seconds for a server to grant a seat and gives back one
@@ -177,10 +168,66 @@ Until such a seat lapses it counts against `maxPlayers`, is listed in
 [seat check](../plugin-api/what-a-plugin-can-do.md#the-seat-check), so a small
 match can read as full with nobody on it.
 
-## Matches on one server share its worlds, chat and players
+## A player whose match ends can be disconnected although another group has room
 
-The Paper agent keeps nothing apart between the matches of one server. They
-load into the same worlds unless the host plugin makes its own, every player
-sees every other one, and chat, death, advancement, join and quit messages
-reach the whole server. The host plugin has to separate them, or the group
-sets `perServer: 1`.
+When a match ends, the agent kicks each of its players with
+`spawnery.match.ended` for the proxy to move them to its `fallbackGroups`. The
+agent decides whether there is somewhere to go from its picture of the whole
+network: a registered server with a free slot in any group without matches.
+Only the proxy knows its own fallback groups. If those are full while another
+group has room, the agent kicks at once and the proxy, with nowhere to send
+the player, disconnects them. A host that sends its players on itself in
+`onEnd` avoids this.
+
+## `/me` and a few other paths reach players of every match
+
+`/me` sends to every player on the server and fires no chat event, so the
+agent cannot keep it inside a match. A group that hosts matches should deny
+`minecraft.command.me`. The same holds for `/say`, which needs operator
+rights, for `/teammsg` with a scoreboard team whose members play in several
+matches, and for chat plugins that cancel the chat event and send their own
+lines. [What players of different matches see and
+hear](../plugin-api/what-a-plugin-can-do.md#what-players-of-different-matches-see-and-hear)
+lists every path.
+
+## Quit messages reach every match while a match host shuts down
+
+A server disables its plugins before it disconnects its players. While it
+stops, the agent no longer clears quit messages, so the players still
+connected see "X left the game" for players of every match. Read from the
+server's code (Purpur 26.3 build 2661), not seen in a run.
+
+## The holding world's spawn is read once
+
+The agent reads the main world's spawn when it is enabled, and every login
+lands there. A `/setworldspawn` while the server runs moves where vanilla
+spawns respawning players but not where the agent puts a login, until the
+server restarts.
+
+## A player of another match can be visible for a tick
+
+Another plugin's `Entity.setVisibleByDefault` lifts every plugin's hide of
+that player at once. The agent hides each pair again on the viewer's next
+tick, so for one tick players of other matches see each other, on Purpur and
+Canvas alike. On Canvas a viewer on another region than a newcomer also sees
+the newcomer's tab entry for up to one tick after the login, until the hide
+runs on the viewer's region.
+
+## On Canvas, a hide across regions touches another region's tracker
+
+The agent hides and shows a player on the viewer's region. When two players
+stand on different regions, the call reaches the other player's entity
+tracker from the viewer's thread. Read from the bytecode of Canvas 26.3 build
+991 and not measured: two players of one match standing in two of its worlds
+at nearby x and z, for example the arena and its nether, could race on that
+tracker or leave a ghost body of one in the other's world. Nobody has run
+that case yet.
+
+## On Canvas, a match world is written to disk before its folder is deleted
+
+Canvas's `unloadWorldAsync` saves the world's chunks although the agent asks
+it not to: a void world measured several MB of region files on 2026-12-12,
+written in the 0.4 to 1.7 s the unload takes, and deleted by the agent right
+after. Every match on a Canvas server pays those writes for each of its
+worlds. Whether a Canvas setting or another call avoids them was not
+investigated. See [Canvas servers](../guides/canvas.md#match-worlds).

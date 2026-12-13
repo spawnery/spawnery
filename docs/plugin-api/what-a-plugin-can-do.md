@@ -459,8 +459,12 @@ GameHosting hosting = Spawnery.api().hostGame("skyduel", new MatchHost() {
 join. `onLeave` comes when they quit, before quit listeners at a higher
 priority, and when they are seated in another match on the same server. Both
 run on the player's region. Players still in a match when it ends get no
-`onLeave` and stay on the server without a seat, so send them on before you end
-it.
+`onLeave`; [when a match ends](#when-a-match-ends) says where they go.
+
+Every login on a match host lands at the [holding world](#the-holding-world)'s
+spawn, a player returning inside the rejoin time too, whatever position the
+server saved for them. `onJoin` therefore puts every arrival where the match
+wants them.
 
 `Match.players()` names the players of the match who are on the server now.
 `MatchInfo.players()`, in every agent's `matches()`, names every seat, also
@@ -509,10 +513,220 @@ session quits before the second joins, so the host hears `onLeave` and then
 `onJoin`. Under `rejoinSeconds: 0` that quit ends the seat, and the second
 login is turned away.
 
-## What is not here yet
+### The worlds of a match
 
-Nothing keeps the matches on one server apart: they share its worlds, its chat,
-its tab list and its player limit, and the host plugin has to separate them.
+```java
+public void onStart(Match match) {
+    World arena = new WorldCreator(match.worldName("arena"))
+        .generator(new OneBlockGenerator())
+        .createWorld();
+    buildArena(arena);
+    match.open();
+}
+```
+
+`worldName(name)` returns the match's id, an underscore and `name`, for
+example `6f1c…_arena`. The name is 1 to 32 characters of `a-z`, `0-9`, `_` and
+`-`, starting with a letter or a digit, and the result is also the world's key
+in the `minecraft` namespace. The world's folder is
+`world/dimensions/minecraft/<name>`, inside the main world's folder, as for
+every world on Minecraft 26.
+
+The host plugin creates its worlds; the agent never does. Create them on the
+global region, where `onStart` already runs: Canvas refuses `createWorld`
+anywhere else ("Cannot create worlds off global tick"). A world with normal
+terrain blocks that thread for 0.7 to 2.5 seconds while it generates, a
+nether for about 0.4 to 0.5 and an end for 0.1 to 0.2 (measured on Purpur 26.3
+build 2661 and Canvas 26.3 build 991, 2026-12-12/13, ten worlds each, idle
+server). A world from a void generator took 20 to 45 milliseconds. Starting a
+match with three normal dimensions stalls the server's main thread or global
+tick for 1.5 to 3 seconds, so a game that starts often uses void or
+pre-generated worlds.
+
+`worldNames()` lists the match's worlds that are loaded now, sorted, from any
+thread. `matchOfWorld(name)` on the server returns the live match a world
+belongs to, empty for any other world and for one whose match has ended; it
+throws on a proxy. It takes the name `worldName` gave. For a world created
+under a key of your plugin's own namespace, pass `World.getKey().value()`; a
+full key such as `minecraft:<id>_arena` finds nothing.
+
+The agent turns a match world's autosave off as soon as the world exists.
+That keeps chunks from being saved while the match runs. It does not keep the
+folder unwritten: Purpur rewrites the world's small `data/*.dat` files, about
+2 KB, at every autosave and at the unload; Canvas writes the chunks when it
+unloads the world; a server that stops saves every world it never unloaded;
+and a [world sync](../guides/object-store-worlds.md) snapshot saves every
+world, match worlds included. The folder is deleted after the match all the
+same, so a game that wants a result kept writes it elsewhere before the match
+ends.
+
+**On a match host the prefix `<lowercase UUID>_` is reserved.** Every world
+whose key value begins with a lowercase UUID and an underscore is taken for a
+match world: its autosave goes off, it is torn down by the sweep that runs
+every 30 seconds once no match of that id is running, and its folder is
+deleted when the server next starts. Do not name a world of your own that way,
+`<player uuid>_home` for example.
+
+### When a match ends
+
+Whoever ends a match, the server then works through these steps:
+
+1. The match is `ENDED` and reported. It takes no new seat and leaves every
+   agent's `matches()` about a second later.
+2. `onEnd` runs on the global region. `players()` still lists the players
+   present, they still see and hear each other, and `worldNames()` still lists
+   the worlds. A teleport within one of the match's worlds still goes through.
+3. The seats go. Everybody still seated, and everybody standing in one of the
+   match's worlds whatever their seat, is sent to the holding world's spawn.
+   No `onLeave` comes for them.
+4. A player on the server without a seat is kicked with the translatable
+   message `spawnery.match.ended`, fallback "Your match has ended.". The proxy
+   turns that kick into a move to its `fallbackGroups`, passing over groups that
+   host matches, the way it rescues any kicked player. When the agent's own
+   picture of the network shows no registered server with a free slot in a
+   group without matches, it waits up to 30 seconds for one and then kicks
+   anyway; with nowhere to go the proxy disconnects the player with "You were
+   kicked from <server>: Your match has ended.".
+5. The match's worlds are unloaded, the first attempt one to two seconds after
+   step 3, and their folders deleted off the tick. An unload refused because
+   somebody is still inside sends them out again and is retried every second;
+   after 30 seconds of refusals the server logs a warning naming the world and
+   the players inside, and tries again every 30 seconds.
+
+A host that wants its players somewhere else, in the next round or in another
+group, sends them there from `onEnd` or earlier. A teleport from another world
+into a world of a match that has ended is cancelled. A world created under the
+match's name after the end goes at the next 30-second sweep, and a folder that
+outlived its world, because the server stopped first, goes at the next start.
+
+### The holding world
+
+The server's main world is the holding world of a match host: the waiting room
+between matches. Every login lands at its spawn, read once when the agent is
+enabled, and the respawn radius there is 0. A player without a seat is checked
+once a second and sent on by step 4 above. A seated player whom the host
+leaves there stays there; that is the host's business.
+
+In the holding world the agent cancels, at `LOWEST`, damage of every cause
+(`/kill` included), hunger, breaking and placing blocks, buckets, breaking
+hangings, interacting with blocks and items and with entities, dropping and
+picking up items. A player who falls out of the world is put back at the spawn.
+A portal there leads nowhere. A listener at a later priority may uncancel
+any of these on purpose. A listener with `ignoreCancelled = true`, the usual
+form for a hot-bar menu item, never sees a click in the holding world, because
+`PlayerInteractEvent` counts as cancelled once its block use is denied; listen
+without `ignoreCancelled` there, or uncancel first.
+
+### What players of different matches see and hear
+
+Two players see each other, in the world and in the tab list, only when both
+are seated in the same match and present, and neither stands in the holding
+world. The agent hides the others with `hidePlayer` under its own name, so a
+`showPlayer` by another plugin does not lift its hide, and it shows again only
+pairs it hid itself; a player another plugin made invisible by default stays
+invisible. One call lifts every plugin's hide at once,
+`Entity.setVisibleByDefault`: the agent hides such a pair again on the
+viewer's next tick. Entering or leaving the holding world counts at once on
+Purpur and within a second on Canvas.
+
+Chat reaches the sender's match only. The agent takes every player outside it
+off the viewers of `AsyncChatEvent` and leaves the console and other audiences;
+a player without a seat reaches only themselves. Seated players of one match
+who wait in the holding world hear each other but do not see each other. Death
+and advancement messages go to the dying or advancing player's match, as far
+as the world's game rules allow, and death messages follow the scoreboard
+team's death message visibility within the match; the console gets one where
+the server would have broadcast it. An empty death message is
+sent to nobody. Join and quit messages are cleared. Purpur's
+`death-message-only-broadcast-to-affected-player` and
+`advancement-only-broadcast-to-affected-player` are not read. `/msg` to a
+player of another match fails, because a player the sender cannot see is not
+found.
+
+These are not filtered, and are yours to handle:
+
+- **`/me` reaches every player on the server** and fires no chat event. Deny
+  `minecraft.command.me` in a group that hosts matches.
+- `/say`, which needs operator rights, and `/teammsg` for a scoreboard team
+  whose members play in several matches.
+- A plugin that uncancels the chat event at `MONITOR`, or adds viewers after
+  `HIGHEST`. Viewers can be added but not replaced.
+- A chat plugin that cancels the event and sends its own lines, and a plugin
+  that broadcasts with `Bukkit.broadcast` or to every online player.
+- An audience that forwards to several others is kept whole; one that wraps a
+  single player is judged by that player.
+- A `MONITOR` listener that sets a join, quit, death or advancement message
+  again, which brings back the server-wide broadcast. Send such lines to
+  `Match.players()` yourself.
+
+### Respawn and portals
+
+A player who dies in a world of their own match and would respawn outside the
+match, in a bed elsewhere or in the holding world, respawns at the spawn of the
+world they died in. Every other respawn is left alone, and so is a respawn
+point the host set inside the match. A player without a seat whose bed lies in
+a running match's world respawns there and is sent on by the way out.
+
+A portal stays inside its match. In a world named `worldName(base)`, a nether
+portal leads to `worldName(base + "_nether")` and back, an end portal to
+`worldName(base + "_the_end")`, and the end's exit to the base world's spawn.
+A portal whose target is not loaded, a nether portal in the end and an end
+portal in the nether lead nowhere; leaving an end that way respawns the player
+at the end's own spawn. Mobs follow the same rule. On Purpur the agent builds
+vanilla's 5 by 5 obsidian platform where a player arrives in a match's end,
+because Paper builds it only in the server's own end; whatever the game put at
+x 98 to 102, y 48 to 51, z −2 to 2 in that end is overwritten on each arrival.
+Canvas builds the platform itself. End gateways stay in their world. Worlds
+that belong to no match keep vanilla portals.
+
+### Worlds from a datapack
+
+A world created at runtime takes its terrain from the world preset its
+`WorldType` names. A datapack that overrides a preset therefore gives that
+terrain to every world created with it: with `minecraft:amplified` overridden,
+`new WorldCreator(name).type(WorldType.AMPLIFIED)` generates the datapack's
+terrain, while `NORMAL` worlds on the same server stay vanilla. The datapack
+has to be server-wide, in the main world's `datapacks/` through
+[`extraFiles`](../guides/plugins-from-a-volume.md#files-from-a-volume); one in
+a runtime world's own `datapacks/` folder is ignored. Every game on the group
+then loses that preset's vanilla meaning. A dimension the datapack defines
+exists once, as a world loaded at startup, and cannot be created again per
+match, so a game that needs it takes a match group of its own. Measured on
+Purpur 26.3 build 2661 and Canvas 26.3 build 991 on 2026-12-12/13, with a
+datapack that put solid ground below y 100.
+
+### Every event the agent listens to on a match host
+
+On a server whose group lists no games none of these is registered.
+
+| Event | Priority | What the agent does |
+|---|---|---|
+| `AsyncPlayerPreLoginEvent` | `HIGH` | refuses a login without a seat (the seat check) |
+| `AsyncPlayerSpawnLocationEvent` | `LOWEST` | sets the login position to the holding world's spawn |
+| `PlayerJoinEvent` | `LOWEST` | takes up the seat, or kicks a player whose seat has gone |
+| `PlayerJoinEvent` | `HIGHEST` | clears the join message |
+| `PlayerJoinEvent` | `MONITOR` | calls `onJoin`, starts the once-a-second check, works out who sees the player |
+| `PlayerQuitEvent` | `LOWEST` | calls `onLeave` and keeps the seat for the rejoin time |
+| `PlayerQuitEvent` | `HIGHEST` | clears the quit message |
+| `PlayerQuitEvent` | `MONITOR` | reads only: forgets the player's checks |
+| `EntityDamageEvent`, `FoodLevelChangeEvent`, `BlockBreakEvent`, `BlockPlaceEvent`, `PlayerBucketEmptyEvent`, `PlayerBucketFillEvent`, `HangingBreakByEntityEvent`, `PlayerInteractEvent`, `PlayerInteractEntityEvent`, `PlayerDropItemEvent`, `EntityPickupItemEvent` | `LOWEST` | cancels them in the holding world |
+| `WorldInitEvent`, `WorldLoadEvent` | `MONITOR` | turns a match world's autosave off |
+| `WorldUnloadEvent` | `MONITOR`, ignoring cancelled | reads only: drops the world from `worldNames()` |
+| `PlayerTeleportEvent` | `HIGHEST`, ignoring cancelled | cancels a teleport from another world into a world of a match that is not running |
+| `PlayerChangedWorldEvent` | `MONITOR` | reads only: whether the player is in the holding world |
+| `PlayerShowEntityEvent` | `MONITOR` | hides again, on the viewer's next tick, a pair it holds hidden |
+| `AsyncChatEvent` | `HIGHEST`, ignoring cancelled | removes viewers outside the sender's match |
+| `PlayerDeathEvent` | `HIGHEST`, ignoring cancelled | takes the death message and sends it to the match; keeps it on the death screen |
+| `PlayerDeathEvent` | `MONITOR`, ignoring cancelled | reads only: the world the player died in |
+| `PlayerAdvancementDoneEvent` | `HIGHEST` | takes the message and sends it to the match |
+| `PlayerRespawnEvent` (Paper, Purpur), `PlayerRespawnAsyncEvent` (Canvas) | `HIGHEST` | changes only a location that would leave the match, and an end exit |
+| `EntityPortalReadyEvent` (nether), `PlayerPortalEvent` and `EntityPortalEvent` (end), on Paper and Purpur | `HIGHEST`, ignoring cancelled | sends the traversal to the sibling world or cancels it |
+| `EntityPortalAsyncEvent` (Canvas) | `HIGHEST`, ignoring cancelled | the same |
+
+Visibility changes fire `PlayerHideEntityEvent` and `PlayerShowEntityEvent`
+for other plugins.
+
+## What is not here yet
 
 Methods will be **added** to `SpawneryApi`, never changed: plugins consume this
 interface and do not implement it, so an addition breaks no caller.

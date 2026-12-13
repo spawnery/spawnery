@@ -108,6 +108,65 @@ Global data (scoreboards, maps, command storage) has its own autosave on
 Canvas. The snapshot's autosave freeze does not stop it, so those files can
 change while a snapshot is copied.
 
+## Match worlds
+
+A Canvas group can host [matches](../plugin-api/what-a-plugin-can-do.md#running-matches),
+each in worlds of its own, as a Purpur group can. The agent finds Canvas's own
+calls and events at runtime; what differs was measured on the development VM
+on 2026-12-12 and 2026-12-13 with Canvas 26.3 build 991 beside Purpur 26.3
+build 2661, both started as plain `java` processes with a test plugin and a
+client that holds a connection but never moves. The test plugin created,
+entered, unloaded and deleted worlds, ten cycles of each kind. The
+end-to-end run of matches, `make e2e-matches`, uses Purpur only; on Canvas the
+agent's side is covered by the unit tests of its Canvas seam and by these
+measurements.
+
+- Creating a world works only on the global tick. From any other thread
+  Canvas throws `IllegalStateException: Cannot create worlds off global tick`.
+  A void world took 20 to 44 ms, a normal one 0.7 to 1.3 s, the same as on
+  Purpur.
+- Unloading through `Bukkit.unloadWorld` always throws
+  `UnsupportedOperationException: Unsupported in region threading`. Canvas has
+  its own `Server.unloadWorldAsync(world, save, callback)`, which the agent
+  calls. It returns at once, and the callback runs 0.4 to 1.7 s later on a
+  thread of its own named `<world> shutdown thread`. With a player inside it
+  answers `FAIL_PLAYERS_PRESENT` and throws nothing. Ten cycles left no world
+  object reachable and the heap no higher than before.
+- The unload writes the chunks although `save` is false: a void world's
+  folder held only its two configuration files before the unload and four
+  region files of 0.9 to 2.8 MB after it. Autosave off held until then. The
+  agent deletes the folder in the callback, so nothing stays, but every match
+  world costs those writes. Purpur writes no chunks at its unload.
+- `PlayerChangedWorldEvent` does not fire for `teleportAsync` into or out
+  of a world; on Purpur it does. The agent's once-a-second check per player
+  notices a player entering or leaving the holding world instead, so on Canvas
+  that takes up to a second to change who sees whom.
+- Portals fire none of Paper's portal events and no `PlayerTeleportEvent`.
+  Every traversal, a player's or a mob's, nether or end, fires Canvas's
+  `EntityPortalAsyncEvent` on the entity's region thread, which the agent
+  answers. Setting its target to `null` throws in the entity tick and
+  disconnects the player, so the agent cancels instead. Canvas builds the end
+  platform in the target world itself. On the way back from a match's nether
+  Canvas built a new portal rather than finding the one the player came
+  through; Purpur found it. Leaving an end is a respawn through
+  `PlayerRespawnAsyncEvent`, after the end credits the first time.
+- A respawn after death fires only `PlayerRespawnAsyncEvent`, never
+  `PlayerRespawnEvent`. Read from the server's code, not measured.
+
+Also read from the server's code and not measured: that a login fires
+`AsyncPlayerSpawnLocationEvent`, which puts every login at the holding world's
+spawn; that `PlayerJoinEvent` fires on the newcomer's region, so the hides a
+login decides for the newcomer run before the server sends the tab list; that
+a teleport into a world fires `PlayerTeleportEvent`, which the agent uses to
+keep players out of an ended match's worlds. The agent hides and shows a player
+on the viewer's region. A viewer on another region can see a newcomer's tab
+entry for up to one tick, and a hide or show between two regions touches the
+other player's tracker from the viewer's thread, which may race; see
+[known issues](../reference/known-issues.md).
+
+`unloadWorldAsync`'s answers are an enum the agent maps by name. When the
+Canvas pin moves, measure them again.
+
 ## What is not there
 
 - No startup cache. `--aot-cache` is Purpur's: a Canvas group starts as it does
