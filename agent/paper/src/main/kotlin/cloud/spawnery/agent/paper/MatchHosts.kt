@@ -230,7 +230,8 @@ class MatchHosts(
      * Every seat given to a player on the server is a switch, also when their
      * last match has ended and they stand in the holding world: the other
      * plugins still hold that player's state from the match before. With no
-     * seat left moving, a host the player was taken from still hears `onLeave`.
+     * seat left moving, a host the player was taken from still hears `onLeave`,
+     * and a player left without any seat goes to the holding world.
      */
     private fun switch(player: UUID) {
         val token = Any()
@@ -240,7 +241,13 @@ class MatchHosts(
             if (moving && inFlight.putIfAbsent(player, token) != null) return
             if (moving) heardJoin.remove(player) else null
         }
-        if (!moving) return settle(player)
+        if (!moving) {
+            settle(player)
+            if (synchronized(lock) { player in here && seats.heldHere(player) == null }) {
+                callSwitching(player, "toHolding") { switching.toHolding(player) {} }
+            }
+            return
+        }
         callSwitching(player, "replayQuit") { switching.replayQuit(player) }
         if (leave != null) callHost(leave, "onLeave") { leave.host.onLeave(leave, player) }
         val teleported = callSwitching(player, "toHolding") { switching.toHolding(player) { switched(player, token) } }

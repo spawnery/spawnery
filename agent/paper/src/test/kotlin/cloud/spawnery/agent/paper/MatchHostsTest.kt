@@ -1698,7 +1698,7 @@ class MatchHostsTest {
     }
 
     @Test
-    fun `the new match torn down before the switch begins tells the old host and replays nothing`() {
+    fun `the new match torn down before the switch begins tells the old host and sends the player to the holding world`() {
         openMatch()
         val tower = openMatch(game = "tower", matchId = TOWER_1)
         onServerIn(SKYDUEL_1)
@@ -1710,9 +1710,30 @@ class MatchHostsTest {
         runPlayers()
 
         assertEquals(listOf("skyduel-1 leave alice"), heard)
+        assertEquals(listOf("skyduel-1 leave alice", "toHolding alice"), steps.takeLast(2))
         assertTrue(steps.none { it.startsWith("replay") }, "steps: $steps")
         assertNull(hosts.seatOf(ALICE))
         assertFalse(hosts.seatedHere(ALICE))
+    }
+
+    @Test
+    fun `a switch task that finds the seat already moved sends nobody to the holding world`() {
+        val host = RecordingHost()
+        openMatch(host)
+        openMatch(game = "tower", matchId = TOWER_1)
+        assertTrue(hosts.start(order(id = 13, matchId = SKYDUEL_2, number = 2)).ok)
+        runGlobal()
+        host.started.last().open()
+        onServerIn(SKYDUEL_1)
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        hosts.seat(seat(ALICE, matchId = SKYDUEL_2, id = 23))
+
+        playerTasks.removeFirst().second.run()
+        teleports.removeFirst().run()
+        playerTasks.removeFirst().second.run()
+
+        assertEquals(1, steps.count { it == "toHolding alice" }, "steps: $steps")
+        assertEquals(SKYDUEL_2, hosts.seatOf(ALICE))
     }
 
     @Test
