@@ -23,6 +23,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -822,4 +823,275 @@ func readyReason(t *testing.T, server string) string {
 		return c.Reason
 	}
 	return ""
+}
+
+const (
+	// hack/e2e-matches.sh puts both into duels' extraFiles claim, so every
+	// duels server starts with them beside its own worlds.
+	leftoverWorld = "e2e00000-0000-4000-8000-000000000001_leftover"
+	controlWorld  = "e2e-control"
+	// MC 26 keeps a world created at runtime inside the main world's folder.
+	matchWorldsDir = "/data/world/dimensions/minecraft"
+	// The name the stand-in passes to Match.worldName.
+	standInArena = "arena"
+
+	tornDownWithin = 30 * time.Second
+)
+
+// TestMatchesIsolateWorlds follows a match's world and its player: the world
+// carries the match's id and no autosave, every login on the match host
+// lands at the holding world's spawn, a returning one too, and once the match
+// ends its player is sent on to the lobby and the world's folder is deleted.
+// A folder named like a match world that a server starts with is gone once it
+// is up. Visibility, messages, respawn and portals are covered by unit tests
+// only, since spawnery-join decodes neither the player list nor chat, and
+// Canvas by the unit tests of its seam and docs/guides/canvas.md's
+// measurements: this runs on Purpur.
+func TestMatchesIsolateWorlds(t *testing.T) {
+	if os.Getenv(matchesGate) != "1" {
+		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
+			"hack/e2e.sh does not -- its images never resolve and this needs a real one",
+			matchesGate)
+	}
+	joinPath, err := exec.LookPath("spawnery-join")
+	if err != nil {
+		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
+	}
+
+	applyManifest(t, matchesManifest)
+	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
+	twoReadyServers(t)
+	waitForTheWayIn(t)
+	endEveryMatch(t, caller)
+
+	m := startMatch(t, caller)
+	waitOpen(t, caller, m)
+	host := m.GetServer()
+	arena := m.GetId() + "_" + standInArena
+
+	folders := matchFolders(t, host)
+	if !slices.Contains(folders, controlWorld) {
+		t.Fatalf("%s's %s holds %v, without %s, which duels' extraFiles claim copies in before every "+
+			"start: without it nothing shows that the server started with a leftover to delete",
+			host, matchWorldsDir, folders, controlWorld)
+	}
+	if slices.Contains(folders, leftoverWorld) {
+		t.Fatalf("%s started with %s in %s and still has it now that it is Ready: no folder named "+
+			"like a match world survives a start (%v)", host, leftoverWorld, matchWorldsDir, folders)
+	}
+
+	created := standInLine(t, host, regexp.MustCompile(`world=`+regexp.QuoteMeta(arena)+
+		` folder=(\S+) owner=(\S+) autosave=(\S+) worldNames=\[(.*)\]`))
+	if folder, want := created[1], "world/dimensions/minecraft/"+arena; !strings.HasSuffix(folder, want) {
+		t.Fatalf("the stand-in created %s in %s, want a folder ending in %s", arena, folder, want)
+	}
+	if owner := created[2]; owner != m.GetId() {
+		t.Fatalf("matchOfWorld(%s) named %s, want %s, whose worldName gave the name", arena, owner, m.GetId())
+	}
+	if autosave := created[3]; autosave != "false" {
+		t.Fatalf("%s's autosave was %s right after createWorld returned, want false: the agent turns it "+
+			"off as the world is created", arena, autosave)
+	}
+	if names := created[4]; names != arena {
+		t.Fatalf("worldNames() of %s was [%s] right after %s was created, want [%s]", m.GetName(), names, arena, arena)
+	}
+	if folders := matchFolders(t, host); !slices.Contains(folders, arena) {
+		t.Fatalf("%s's %s holds %v while %s runs, without %s", host, matchWorldsDir, folders, m.GetName(), arena)
+	}
+
+	const username = "isolated"
+	player := startHeldJoin(t, joinPath, username, 5*time.Minute)
+	defer player.stop()
+	gateway, landed := whereIs(t, player, gatewayPods)
+	if group := groupOfServer(t, landed); group != matchesLobbyGroup {
+		t.Fatalf("%s's login landed on %s of group %s, want group %s", username, landed, group, matchesLobbyGroup)
+	}
+	var uuid string
+	eventually(t, 30*time.Second, username+" in the roster on "+landed, func() (bool, string) {
+		p := rosterEntry(networkPicture(t, caller), username)
+		if p == nil {
+			return false, "not listed"
+		}
+		uuid = p.GetUuid()
+		return p.GetServer() == landed, "on " + p.GetServer()
+	})
+
+	seatByGame(t, caller, m, gateway, username, uuid, 1)
+	landedAtTheSpawn(t, host, uuid, 1)
+
+	// The quit saves the player's position in the arena, which is still
+	// loaded: only the agent puts the next login anywhere else.
+	player.stop()
+	eventually(t, matchesRejoin+30*time.Second, m.GetName()+" to stop listing "+username, func() (bool, string) {
+		listed := matchByID(networkPicture(t, caller), m.GetId())
+		if listed == nil {
+			t.Fatalf("%s left the picture after %s quit", m.GetName(), username)
+		}
+		return !slices.Contains(listed.GetPlayers(), uuid), "still listed"
+	})
+	before := len(serverConnections(testNamespace, gateway, username))
+	again := startHeldJoin(t, joinPath, username, 5*time.Minute)
+	defer again.stop()
+	eventually(t, 30*time.Second, username+"'s second login on a "+matchesLobbyGroup+" server", func() (bool, string) {
+		stillConnected(t, again)
+		servers := serverConnections(testNamespace, gateway, username)
+		if len(servers) <= before {
+			return false, "not connected again yet"
+		}
+		last := servers[len(servers)-1]
+		if group := groupOfServer(t, last); group != matchesLobbyGroup {
+			t.Fatalf("%s's second login landed on %s of group %s, want group %s",
+				username, last, group, matchesLobbyGroup)
+		}
+		p := rosterEntry(networkPicture(t, caller), username)
+		if p == nil {
+			return false, "not in the roster"
+		}
+		return p.GetServer() == last, "in the roster on " + p.GetServer()
+	})
+	seatByGame(t, caller, m, gateway, username, uuid, 2)
+	landedAtTheSpawn(t, host, uuid, 2)
+
+	endMatch(t, caller, m.GetId())
+	eventually(t, tornDownWithin, username+" on a "+matchesLobbyGroup+" server and "+arena+"'s folder gone",
+		func() (bool, string) {
+			stillConnected(t, again)
+			var on string
+			if p := rosterEntry(networkPicture(t, caller), username); p != nil {
+				on = p.GetServer()
+			}
+			connected := lastServerConnection(testNamespace, gateway, username)
+			folders := matchFolders(t, host)
+			if on != "" && on != host && groupOfServer(t, on) == matchesLobbyGroup && connected == on &&
+				!slices.Contains(folders, arena) {
+				return true, ""
+			}
+			return false, fmt.Sprintf("roster: on %q; the proxy last connected them to %q; %s holds %v",
+				on, connected, matchWorldsDir, folders)
+		})
+
+	log, err := serverLog(t, host)
+	if err != nil {
+		t.Fatalf("read %s's log: %v", host, err)
+	}
+	ended := regexp.MustCompile(`onEnd match=` + regexp.QuoteMeta(m.GetId()) + ` worldNames=\[(.*)\] players=\[(.*)\]`).
+		FindStringSubmatch(log)
+	if ended == nil || ended[1] != arena || ended[2] != uuid {
+		t.Fatalf("the stand-in's onEnd line for %s is %q, want worldNames [%s] and players [%s]: the "+
+			"players and the worlds are still there while onEnd runs", m.GetName(), ended, arena, uuid)
+	}
+	for _, refusal := range []string{"could not unload world", "could not delete the folder", "could not schedule the deletion"} {
+		if lines := linesContaining(log, refusal); len(lines) > 0 {
+			t.Fatalf("%s's log says the teardown of %s failed: %s", host, m.GetName(), strings.Join(lines, " | "))
+		}
+	}
+	left := fmt.Sprintf("onLeave match=%s player=%s", m.GetId(), uuid)
+	if n := strings.Count(log, left); n != 1 {
+		t.Fatalf("the stand-in logged onLeave for %s in %s %d times, want once, for the first quit: "+
+			"no onLeave comes for a player still in a match that ends", username, m.GetName(), n)
+	}
+}
+
+// seatByGame connects the player by game, which must seat them in m, and waits
+// for the stand-in to have moved them into m's arena for the arrivals-th time.
+func seatByGame(t *testing.T, caller *corev1.Pod, m *agentpb.MatchState, gateway, username, uuid string, arrivals int) {
+	t.Helper()
+	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
+		PlayerUuid: uuid,
+		Target:     &agentpb.ConnectRequest_Game{Game: matchesGame},
+	})
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != m.GetId() || got.GetTarget() != m.GetServer() {
+		t.Fatalf("connect(%s, game %s) was answered %v, want ordered into %s (%s) on %s",
+			username, matchesGame, resp, m.GetName(), m.GetId(), m.GetServer())
+	}
+	moved := fmt.Sprintf("teleported player=%s to=%s_%s ok=true", uuid, m.GetId(), standInArena)
+	eventually(t, seatedWithin, username+" seated in "+m.GetName()+" and in its arena", func() (bool, string) {
+		picture := networkPicture(t, caller)
+		var on string
+		if p := rosterEntry(picture, username); p != nil {
+			on = p.GetServer()
+		}
+		var seats []string
+		if listed := matchByID(picture, m.GetId()); listed != nil {
+			seats = listed.GetPlayers()
+		}
+		connected := lastServerConnection(testNamespace, gateway, username)
+		log, err := serverLog(t, m.GetServer())
+		teleports := 0
+		if err == nil {
+			teleports = strings.Count(log, moved)
+		}
+		if on == m.GetServer() && slices.Contains(seats, uuid) && connected == m.GetServer() && teleports >= arrivals {
+			return true, ""
+		}
+		return false, fmt.Sprintf("roster: on %q; seats of %s: %v; the proxy last connected them to %q; "+
+			"moved into the arena %d time(s), want %d", on, m.GetName(), seats, connected, teleports, arrivals)
+	})
+}
+
+// landedAtTheSpawn checks where the stand-in found the player at its
+// login-th onJoin of them: at the holding world's spawn.
+func landedAtTheSpawn(t *testing.T, server, uuid string, login int) {
+	t.Helper()
+	at := regexp.MustCompile(`landed player=` + regexp.QuoteMeta(uuid) +
+		` world=(\S+) block=(-?\d+),(-?\d+),(-?\d+) holding=(\S+) spawn=(-?\d+),(-?\d+),(-?\d+)`)
+	log, err := serverLog(t, server)
+	if err != nil {
+		t.Fatalf("read %s's log: %v", server, err)
+	}
+	lines := at.FindAllStringSubmatch(log, -1)
+	if len(lines) < login {
+		t.Fatalf("the stand-in logged where it found %s %d time(s), want at least %d", uuid, len(lines), login)
+	}
+	l := lines[login-1]
+	if l[1] != l[5] || l[2] != l[6] || l[4] != l[8] {
+		t.Fatalf("login %d of %s landed in %s at %s,%s,%s, want the holding world %s at its spawn %s,%s,%s: "+
+			"every login on a match host lands there, whatever position the server saved",
+			login, uuid, l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8])
+	}
+}
+
+// standInLine waits for a line of the stand-in's matching want and returns its
+// submatches.
+func standInLine(t *testing.T, server string, want *regexp.Regexp) []string {
+	t.Helper()
+	var found []string
+	eventually(t, 30*time.Second, "the stand-in's line "+want.String()+" on "+server, func() (bool, string) {
+		log, err := serverLog(t, server)
+		if err != nil {
+			return false, err.Error()
+		}
+		found = want.FindStringSubmatch(log)
+		return found != nil, "not logged"
+	})
+	return found
+}
+
+func stillConnected(t *testing.T, j *heldJoin) {
+	t.Helper()
+	select {
+	case err := <-j.done:
+		j.done <- err
+		t.Fatalf("spawnery-join as %s was disconnected (%v), want it moved on by the proxy:\n%s",
+			j.username, err, j.out.String())
+	default:
+	}
+}
+
+// matchFolders lists the world folders a server keeps beside its main world's.
+func matchFolders(t *testing.T, server string) []string {
+	t.Helper()
+	var srv spawneryv1alpha1.Server
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: server}, &srv); err != nil {
+		t.Fatalf("get server %s: %v", server, err)
+	}
+	if srv.Status.PodName == "" {
+		t.Fatalf("server %s names no pod", server)
+	}
+	out, err := exec.Command("kubectl", "-n", testNamespace, "exec", srv.Status.PodName,
+		"-c", podspec.ContainerName, "--", "ls", "-1", matchWorldsDir).CombinedOutput()
+	if err != nil {
+		t.Fatalf("list %s in %s: %v\n%s", matchWorldsDir, srv.Status.PodName, err, out)
+	}
+	return strings.Fields(string(out))
 }

@@ -1,6 +1,7 @@
-# Test-only and in no image: a Paper plugin that hosts the game skyduel, opens
-# every match it is given and logs who joins and leaves one, for
-# test/e2e/matches_test.go. Compiled against the plugin API's sources, which
+# Test-only and in no image: a Paper plugin that hosts the game skyduel, gives
+# every match it is given a one-block world and opens it, sends each player
+# who joins into that world, and logs what it did and what the agent told it,
+# for test/e2e/matches_test.go. Compiled against the plugin API's sources, which
 # stay out of the jar: the agent provides them at runtime, and a second copy
 # would be a second SpawneryApi type.
 { lib
