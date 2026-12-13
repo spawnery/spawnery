@@ -67,12 +67,14 @@ func newFake(t *testing.T, routes map[string]string) *fake {
 		}
 		if strings.HasPrefix(body, "STATUS ") {
 			var code int
-			fmt.Sscanf(body, "STATUS %d", &code)
+			if _, err := fmt.Sscanf(body, "STATUS %d", &code); err != nil {
+				t.Errorf("fixture %q: %v", body, err)
+			}
 			http.Error(w, "boom", code)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, body)
+		_, _ = fmt.Fprint(w, body)
 	}))
 	t.Cleanup(f.Close)
 	return f
