@@ -334,7 +334,7 @@ page.
 ## What has run
 
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
-stand-in game plugin, and all six of its tests passed on 2026-12-14. One of
+stand-in game plugin, and all six of its tests passed on 2026-12-13. One of
 them starts, lists and ends a match through `/cloud match` on the proxy's
 console, follows `status.matches` and `status.freeMatchPlaces`, and sees the
 `MatchStarted` and `MatchEnded` events for an end by request and for a lost

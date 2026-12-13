@@ -185,7 +185,7 @@ The server gets a `ForceStopped` event naming the issuer and the proxy.
 hosts them, and sends players into one. A match is named by its name or its
 id, typed exactly. `list` reads the agent's picture of the network; `start`
 answers while the match is still starting; `join` works for a player only,
-moves nobody else and goes out at most once every 2 seconds per player;
+moves nobody else and goes out one at a time and at most once every 2 seconds per player;
 `send` takes at most eight names per command and says how many it left out.
 [Matches](matches.md#the-cloud-match-commands) has what each
 one does.

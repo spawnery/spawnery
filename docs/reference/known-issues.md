@@ -258,7 +258,7 @@ and a client switched between two matches of one server without a new login.
 It also starts, lists and ends a match through `/cloud match` on the proxy's
 console, follows `status.matches` and `status.freeMatchPlaces`, and sees the
 `MatchStarted` and `MatchEnded` events for an end by request and for a lost
-server. All six of its tests passed on 2026-12-14. `join` and `send` are not
+server. All six of its tests passed on 2026-12-13. `join` and `send` are not
 in the run.
 
 The rest ran by hand on 2026-12-13 with two real clients, on the network
