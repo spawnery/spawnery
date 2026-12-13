@@ -128,9 +128,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         // the bytecode of Paper 26.3 build 271), so getPlayer is not safe off
         // the main thread, and this order arrives on a gRPC thread.
         onPlayer = { player, task ->
-            server.globalRegionScheduler.execute(this) {
-                server.getPlayer(player)?.scheduler?.run(this, { task.run() }, null)
-            }
+            server.globalRegionScheduler.execute(this) { onRegionOf(player, task) }
         },
         changed = { matchMessages.report() },
         warn = { message, error -> logger.log(Level.WARNING, message, error) },
@@ -383,6 +381,14 @@ class AgentPlugin : JavaPlugin(), Listener {
         }
     }
 
+    // On the global region. The server drops a task that comes due while its player is dead and not yet
+    // respawned, so it is offered again each second until they respawn or leave.
+    private fun onRegionOf(player: UUID, task: Runnable) {
+        server.getPlayer(player)?.scheduler?.run(this, { task.run() }) {
+            server.globalRegionScheduler.runDelayed(this, { onRegionOf(player, task) }, 20L)
+        }
+    }
+
     private fun holdIn(main: World) {
         // The spawn is a block position; vanilla stands a player in the middle of it.
         val holding = HoldingWorld(main.name, main.spawnLocation.add(0.5, 0.0, 0.5))
@@ -391,18 +397,17 @@ class AgentPlugin : JavaPlugin(), Listener {
         val sight = VisibilityListener(this, holding, matchHosts::seatOf, logger)
         this.sight = sight
         server.pluginManager.registerEvents(sight, this)
-        server.pluginManager.registerEvents(
-            HoldingWorldListener(
-                this,
-                holding,
-                wayOut,
-                seated = { matchHosts.seatOf(it) != null },
-                somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror.closedDoors(), mirror::hostsMatches) },
-                log = logger::info,
-                eachSecond = sight::check,
-            ),
+        val rules = HoldingWorldListener(
             this,
+            holding,
+            wayOut,
+            seated = { matchHosts.seatOf(it) != null },
+            somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror.closedDoors(), mirror::hostsMatches) },
+            log = logger::info,
+            eachSecond = sight::check,
         )
+        server.pluginManager.registerEvents(rules, this)
+        server.globalRegionScheduler.runAtFixedRate(this, { rules.everySecond() }, 20L, 20L)
         logger.info("spawnery: ${main.name} is the holding world; a player without a seat is kicked for the proxy to move on")
         logger.info("spawnery: players see only those seated in their own match")
     }

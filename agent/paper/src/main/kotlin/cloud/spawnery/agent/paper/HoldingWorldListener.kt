@@ -18,7 +18,6 @@ import org.bukkit.event.player.PlayerBucketFillEvent
 import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
-import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.plugin.Plugin
 import java.util.UUID
@@ -28,8 +27,8 @@ import java.util.UUID
  * rules and the login's spawn are set at LOWEST, so a later listener may
  * deliberately uncancel or move the player elsewhere.
  *
- * Every player is checked once a second on their own region for [WayOut],
- * and handed to [eachSecond] there.
+ * [everySecond] checks every player on their own region for [WayOut] and
+ * hands them to [eachSecond] there.
  */
 class HoldingWorldListener(
     private val plugin: Plugin,
@@ -113,24 +112,28 @@ class HoldingWorldListener(
         if (holds(event.entity.world)) event.isCancelled = true
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
-    fun onJoined(event: PlayerJoinEvent) {
-        val player = event.player
-        player.scheduler.runAtFixedRate(plugin, { task ->
-            eachSecond(player)
-            if (sendOn(player)) task.cancel()
-        }, null, 20L, 20L)
+    /**
+     * On the global region, once a second. A repeating task on the player
+     * would end at their first death: the server drops a player's task that
+     * comes due between the death and the respawn.
+     */
+    fun everySecond() {
+        for (player in plugin.server.onlinePlayers) {
+            player.scheduler.run(plugin, { _ ->
+                eachSecond(player)
+                sendOn(player)
+            }, null)
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) = wayOut.forget(event.player.uniqueId)
 
-    private fun sendOn(player: Player): Boolean {
+    private fun sendOn(player: Player) {
         val id = player.uniqueId
         val seated = seated(id)
-        if (!wayOut.check(id, seated, !seated && somewhereToGo())) return false
+        if (!wayOut.check(id, seated, !seated && somewhereToGo())) return
         player.kick(MatchEnded.message())
         log("spawnery: kicked '${player.name}' for the proxy to move on: they hold no seat in a match here")
-        return true
     }
 }

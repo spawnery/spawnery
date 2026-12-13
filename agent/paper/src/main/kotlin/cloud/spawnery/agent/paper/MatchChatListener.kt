@@ -36,7 +36,8 @@ class MatchChatListener(
         if (plugin.server.isOwnedByCurrentRegion(target)) {
             target.sendMessage(message)
         } else {
-            target.scheduler.run(plugin, { target.sendMessage(message) }, null)
+            // The server retires instead of running a task that comes due while its player is dead and not yet respawned.
+            target.scheduler.run(plugin, { target.sendMessage(message) }) { target.sendMessage(message) }
         }
     }
 

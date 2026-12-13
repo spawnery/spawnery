@@ -11,6 +11,7 @@ import org.bukkit.event.player.PlayerShowEntityEvent
 import org.bukkit.plugin.Plugin
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -31,6 +32,7 @@ class VisibilityListener(
 ) : Listener, Viewers {
     private val online = ConcurrentHashMap<UUID, Player>()
     private val visibility = Visibility(this)
+    private val missed = ConcurrentHashMap<UUID, ConcurrentLinkedQueue<Runnable>>()
 
     /** Any thread. */
     fun seatsChanged(players: Collection<UUID>) {
@@ -39,6 +41,8 @@ class VisibilityListener(
 
     /** On [player]'s region. */
     fun check(player: Player) {
+        val late = missed[player.uniqueId]
+        while (late != null) (late.poll() ?: break).run()
         val inHolding = holding.protects(player.world.name)
         visibility.moved(player.uniqueId) { it.copy(holding = inHolding) }
     }
@@ -69,12 +73,16 @@ class VisibilityListener(
         val player = event.player
         visibility.left(player.uniqueId)
         online.remove(player.uniqueId, player)
+        missed.remove(player.uniqueId)
     }
 
     override fun owns(viewer: UUID): Boolean = online[viewer]?.let(plugin.server::isOwnedByCurrentRegion) == true
 
     override fun later(viewer: UUID, task: Runnable) {
-        online[viewer]?.scheduler?.run(plugin, { task.run() }, null)
+        // The server drops a task that comes due while its player is dead and not yet respawned; [check] runs it then.
+        online[viewer]?.scheduler?.run(plugin, { task.run() }) {
+            missed.computeIfAbsent(viewer) { ConcurrentLinkedQueue() }.add(task)
+        }
     }
 
     override fun call(viewer: UUID, target: UUID, visible: Boolean): () -> Boolean {
