@@ -61,6 +61,12 @@ jobs:
       - name: Fetch the dev shell
         run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
 
+      # Before any upstream build is involved: a failure here, such as a 429
+      # from Maven Central while the agents' dependencies download, is not
+      # upstream's and opens no issue. Six pairs start at once, so it happens.
+      - name: Build the generic images
+        run: for _ in 1 2 3; do nix develop -c make server-image proxy-image </dev/null && exit 0; sleep 60; done; exit 1
+
       # The operator's own resolution, so Fill's STABLE/BETA choice, Purpur's
       # SUCCESS and Canvas's stable channel are decided in one place. Upstream
       # breaking its own newest build fails here, so a refusal is reported too,
