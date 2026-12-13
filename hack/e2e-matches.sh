@@ -5,7 +5,8 @@
 # the network picture that session receives; a client logs in through a real
 # Velocity proxy, is seated in a match and moved there; the group is sized by
 # its free match places and a retired server stays until its last match has
-# ended. Not part of `make e2e`, whose images never resolve.
+# ended; a match's world is deleted after it and its players are sent on to
+# the lobby. Not part of `make e2e`, whose images never resolve.
 #
 # Under rootless podman:
 #
@@ -22,8 +23,12 @@ RUNTIME="${KIND_EXPERIMENTAL_PROVIDER:-docker}"
 # test/e2e's helpers look the operator up in this namespace.
 OPERATOR_NAMESPACE=platform-system
 
-# The hostPath of the PersistentVolume in test/e2e/manifests/matches.yaml.
+# The hostPaths of the PersistentVolumes in test/e2e/manifests/matches.yaml.
 PLUGIN_DIR=/var/lib/spawnery-e2e/match-plugins
+FILES_DIR=/var/lib/spawnery-e2e/match-files
+# test/e2e/matches_test.go's leftoverWorld and controlWorld.
+LEFTOVER_WORLD=world/dimensions/minecraft/e2e00000-0000-4000-8000-000000000001_leftover
+CONTROL_WORLD=world/dimensions/minecraft/e2e-control
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
@@ -101,6 +106,10 @@ if ! grep -q "path: ${PLUGIN_DIR}$" "$manifest"; then
 	echo "$manifest does not mount ${PLUGIN_DIR}, where this run puts the stand-in plugin." >&2
 	exit 1
 fi
+if ! grep -q "path: ${FILES_DIR}$" "$manifest"; then
+	echo "$manifest does not mount ${FILES_DIR}, where this run puts the leftover match folder." >&2
+	exit 1
+fi
 
 # dockerTools emits a gzipped archive; `kind load image-archive` wants a plain tar.
 archive() {
@@ -127,6 +136,11 @@ echo "putting the stand-in plugin into ${node}:${PLUGIN_DIR}"
 "$RUNTIME" exec "$node" mkdir -p "$PLUGIN_DIR"
 "$RUNTIME" cp "$standin" "${node}:${PLUGIN_DIR}/match-standin.jar"
 "$RUNTIME" exec "$node" ls -l "$PLUGIN_DIR"
+echo "putting a leftover match folder and a control folder into ${node}:${FILES_DIR}"
+"$RUNTIME" exec "$node" sh -c "mkdir -p '${FILES_DIR}/${LEFTOVER_WORLD}' '${FILES_DIR}/${CONTROL_WORLD}' &&
+	echo leftover >'${FILES_DIR}/${LEFTOVER_WORLD}/marker' &&
+	echo control >'${FILES_DIR}/${CONTROL_WORLD}/marker'"
+"$RUNTIME" exec "$node" find "$FILES_DIR"
 
 # image.digest is cleared because the chart prefers a non-empty digest over the tag.
 # startupDeadline stays at 5m: a real server generating a world needs more than e2e.sh's 20s.
@@ -137,7 +151,8 @@ helm install spawnery charts/spawnery \
 	--set image.tag="$operator_tag" \
 	--set image.digest="" \
 	--set image.pullPolicy=Never \
-	--set operator.allowPluginVolumes=true
+	--set operator.allowPluginVolumes=true \
+	--set operator.allowFileVolumes=true
 
 installed_image="$(kubectl -n "$OPERATOR_NAMESPACE" get deployment spawnery-operator \
 	-o jsonpath='{.spec.template.spec.containers[0].image}')"
@@ -166,4 +181,4 @@ check_forwarding_secret_reader_subject minecraft
 kubectl -n "$OPERATOR_NAMESPACE" rollout status deployment/spawnery-operator --timeout="${DEADLINE}s"
 
 SPAWNERY_E2E_MATCHES=1 go test -tags e2e -count=1 -v -timeout 30m \
-	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire' ./test/e2e/...
+	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds' ./test/e2e/...

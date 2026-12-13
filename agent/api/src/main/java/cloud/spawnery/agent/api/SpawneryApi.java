@@ -39,7 +39,7 @@ import java.util.concurrent.CompletionStage;
  * backend's mirror is refreshed by that resync and by such a change of
  * matches. Each stage-returning method says
  * how it can fail; {@link #holdReadiness}, {@link #hostGame} and
- * {@link #matchOf} are local and throw on a proxy.
+ * {@link #matchOf} and {@link #matchOfWorld} are local and throw on a proxy.
  *
  * <p><b>Consume this interface; do not implement it.</b> New methods break
  * implementors but no caller. The agent supplies the implementation; a plugin
@@ -581,7 +581,8 @@ public interface SpawneryApi {
 
     /**
      * The match this player is in on this server. Empty for a player without a
-     * seat here, and for one who holds a seat and is not on the server.
+     * seat here, for one who holds a seat and is not on the server, and for
+     * one whose match has ended.
      *
      * <p>Local, with no stage to wait for. Servers only.
      *
@@ -590,6 +591,25 @@ public interface SpawneryApi {
      * @throws UnsupportedOperationException on a proxy
      */
     Optional<Match> matchOf(UUID player);
+
+    /**
+     * The live match a world belongs to on this server. Empty for any other
+     * world, and for a world of a match that has ended.
+     *
+     * <p>The argument is the name {@link Match#worldName} gave, which is also
+     * the value of the world's key. A plugin that creates the world under a key
+     * of its own namespace passes {@code World.getKey().value()}, the part
+     * after the colon, since the world's name then carries the namespace. A
+     * full key such as {@code minecraft:<id>_arena} finds nothing.
+     *
+     * <p>Local, with no stage to wait for. Servers only.
+     *
+     * @param worldName a name made by {@link Match#worldName}, or the value
+     *     of a world's key.
+     * @return the same kind of handle {@link MatchHost#onStart} is given.
+     * @throws UnsupportedOperationException on a proxy
+     */
+    Optional<Match> matchOfWorld(String worldName);
 
     /**
      * Opens or closes this server's own door.

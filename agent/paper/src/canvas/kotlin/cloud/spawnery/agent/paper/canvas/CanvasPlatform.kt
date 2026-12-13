@@ -1,11 +1,18 @@
 package cloud.spawnery.agent.paper.canvas
 
+import cloud.spawnery.agent.paper.PortalListener
 import cloud.spawnery.agent.paper.RegionSave
 import cloud.spawnery.agent.paper.RegionTicks
+import cloud.spawnery.agent.paper.RespawnListener
 import cloud.spawnery.agent.paper.ServerPlatform
 import cloud.spawnery.agent.paper.TickSample
+import cloud.spawnery.agent.paper.WarnOnce
+import cloud.spawnery.agent.paper.WorldUnload
+import cloud.spawnery.agent.paper.canvasUnload
+import cloud.spawnery.agent.paper.containUnload
 import io.canvasmc.canvas.region.RegionTickData.Frame
 import io.canvasmc.canvas.region.WorldRegionizer.ChunkRegion
+import org.bukkit.World
 import org.bukkit.plugin.Plugin
 import java.util.concurrent.CompletableFuture
 import java.util.logging.Level
@@ -13,6 +20,8 @@ import java.util.logging.Level
 class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     private val server get() = plugin.server
     private var skipNoted = false
+    private val unloadFailures = WarnOnce(plugin.logger)
+    private val unknownResults = WarnOnce(plugin.logger)
 
     override fun ticks(): TickSample {
         val regions = mutableListOf<TickSample>()
@@ -38,6 +47,20 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
         val saves = mutableListOf<CompletableFuture<*>>()
         forEachLiveRegion { region -> saves += RegionSave("${region.id}").also { offer(region, it) } }
         return saves
+    }
+
+    // Bukkit.unloadWorld only throws on Canvas, and save=false is ignored:
+    // the unload writes the world's chunks.
+    override fun unloadWorld(world: World, done: (WorldUnload) -> Unit) = containUnload(world, unloadFailures, done) { answer ->
+        server.unloadWorldAsync(world, false) { result -> answer { canvasUnload(result.name, unknownResults) } }
+    }
+
+    override fun listenToRespawns(plugin: Plugin, respawns: RespawnListener) {
+        server.pluginManager.registerEvents(CanvasRespawnListener(respawns), plugin)
+    }
+
+    override fun listenToPortals(plugin: Plugin, portals: PortalListener) {
+        server.pluginManager.registerEvents(CanvasPortalListener(portals), plugin)
     }
 
     // A region holds one save ticket at a time and save-all has just handed

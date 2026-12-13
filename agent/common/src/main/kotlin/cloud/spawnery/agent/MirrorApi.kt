@@ -77,6 +77,9 @@ class MirrorApi(
 
     override fun matchOf(player: UUID): Optional<Match> = Optional.ofNullable(hosting().matchOf(player))
 
+    override fun matchOfWorld(worldName: String): Optional<Match> =
+        Optional.ofNullable(hosting().matchOfWorld(worldName))
+
     private fun hosting(): MatchHosting =
         hosting ?: throw UnsupportedOperationException("this is a proxy; a proxy hosts no match")
 
