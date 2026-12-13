@@ -66,7 +66,8 @@ func (r *Refusal) SoftwarePending() bool {
 	return r.Software && (r.Reason == spawneryv1alpha1.ReasonSoftwarePreparing ||
 		r.Reason == spawneryv1alpha1.ReasonUpstreamUnreachable ||
 		r.Reason == spawneryv1alpha1.ReasonDepotUnreachable ||
-		r.Reason == spawneryv1alpha1.ReasonPreparationRefused)
+		r.Reason == spawneryv1alpha1.ReasonPreparationRefused ||
+		r.Reason == spawneryv1alpha1.ReasonPreparationFailed)
 }
 
 // Check returns nil when servers may be created for g, ErrNotJudged, or a
