@@ -9,9 +9,25 @@ data class Place(val seat: String?, val holding: Boolean)
 fun visible(viewer: Place, target: Place): Boolean =
     viewer.seat != null && viewer.seat == target.seat && !viewer.holding && !target.holding
 
+/** What [Visibility] needs of the server. */
+interface Viewers {
+    /** True when the current thread may act for [viewer] now. */
+    fun owns(viewer: UUID): Boolean
+
+    /** Runs [task] later on [viewer]'s thread, or never once they have left. */
+    fun later(viewer: UUID, task: Runnable)
+
+    /**
+     * Called at the decision, under [Visibility]'s lock: the hide or show to
+     * run on [viewer]'s thread. It returns false when a show found [target]
+     * gone and did nothing.
+     */
+    fun call(viewer: UUID, target: UUID, visible: Boolean): () -> Boolean
+}
+
 /**
  * Who sees whom among the players on a match host. A change of one player's
- * place applies every pair it changes, both directions, through [apply].
+ * place hides or shows every pair it changes, both directions.
  *
  * Only pairs this class hid are ever shown again, so a hide of another plugin
  * is never lifted. A hide is the viewer's and lasts until the viewer leaves,
@@ -19,51 +35,98 @@ fun visible(viewer: Place, target: Place): Boolean =
  * those in which they are the target: a viewer still on the server holds
  * that hide when the player comes back.
  *
- * Any thread. [apply] and [moved]'s change run under a lock, in order, and
- * must only read or schedule.
+ * Any thread. Each viewer's calls are queued in the order they were decided
+ * and run on a thread that owns the viewer: at once when the deciding thread
+ * does, else through [Viewers.later]. Only an owning thread takes calls off
+ * a viewer's queue, so a pair's last decision is its last call to run.
  */
-class Visibility(private val apply: (viewer: UUID, target: UUID, visible: Boolean) -> Unit) {
+class Visibility(private val viewers: Viewers) {
+    private class Call(val target: UUID, val run: () -> Boolean)
+
     private val lock = Any()
     private val places = HashMap<UUID, Place>()
     private val hidden = HashSet<Pair<UUID, UUID>>()
+    private val queues = HashMap<UUID, ArrayDeque<Call>>()
 
     fun placed(player: UUID, place: Place) {
-        synchronized(lock) {
+        val touched = synchronized(lock) {
             places[player] = place
             settle(player)
         }
+        runFor(touched)
     }
 
     /** Nothing for a player not placed: one who left stays gone until placed again. */
     fun moved(player: UUID, change: (Place) -> Place) {
-        synchronized(lock) {
+        val touched = synchronized(lock) {
             val place = places[player] ?: return
             val next = change(place)
             if (next == place) return
             places[player] = next
             settle(player)
         }
+        runFor(touched)
     }
 
     fun left(player: UUID) {
         synchronized(lock) {
             places.remove(player)
             hidden.removeIf { (viewer, _) -> viewer == player }
+            queues.remove(player)
         }
     }
 
-    private fun settle(player: UUID) {
+    /** The server showed [target] to [viewer]; a pair the record holds hidden is hidden again. */
+    fun shown(viewer: UUID, target: UUID) {
+        synchronized(lock) {
+            if (viewer !in places || (viewer to target) !in hidden) return
+            enqueue(viewer, target, false)
+        }
+        runFor(setOf(viewer))
+    }
+
+    private fun settle(player: UUID): Set<UUID> {
+        val touched = HashSet<UUID>()
         for (other in places.keys) {
             if (other == player) continue
-            pair(player, other)
-            pair(other, player)
+            if (pair(player, other)) touched += player
+            if (pair(other, player)) touched += other
+        }
+        return touched
+    }
+
+    private fun pair(viewer: UUID, target: UUID): Boolean {
+        val wanted = visible(places.getValue(viewer), places.getValue(target))
+        val pair = viewer to target
+        val change = if (wanted) hidden.remove(pair) else hidden.add(pair)
+        if (change) enqueue(viewer, target, wanted)
+        return change
+    }
+
+    private fun enqueue(viewer: UUID, target: UUID, visible: Boolean) {
+        queues.getOrPut(viewer) { ArrayDeque() } +=Call(target, viewers.call(viewer, target, visible))
+    }
+
+    private fun runFor(touched: Set<UUID>) {
+        for (viewer in touched) {
+            if (viewers.owns(viewer)) drain(viewer) else viewers.later(viewer) { drain(viewer) }
         }
     }
 
-    private fun pair(viewer: UUID, target: UUID) {
-        val wanted = visible(places.getValue(viewer), places.getValue(target))
-        val pair = viewer to target
-        if (wanted && hidden.remove(pair)) apply(viewer, target, true)
-        if (!wanted && hidden.add(pair)) apply(viewer, target, false)
+    private fun drain(viewer: UUID) {
+        while (true) {
+            val call = synchronized(lock) { queues[viewer]?.removeFirstOrNull() } ?: return
+            if (!call.run()) missed(viewer, call.target)
+        }
+    }
+
+    // The server still holds the hide the show was to lift: record it, and show the target if they are back.
+    private fun missed(viewer: UUID, target: UUID) {
+        val again = synchronized(lock) {
+            if (viewer !in places) return
+            hidden += viewer to target
+            target in places && pair(viewer, target)
+        }
+        if (again) runFor(setOf(viewer))
     }
 }

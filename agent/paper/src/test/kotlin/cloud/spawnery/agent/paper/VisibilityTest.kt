@@ -13,14 +13,34 @@ class VisibilityTest {
     // What the server holds: the pairs this plugin hid, viewer first.
     private val hiddenOnServer = mutableSetOf<Pair<UUID, UUID>>()
 
-    private val visibility = Visibility { viewer, target, visible ->
-        calls += Triple(viewer, target, visible)
-        if (visible) {
-            assertTrue(hiddenOnServer.remove(viewer to target), "shown, but never hidden: $viewer -> $target")
-            shows += viewer to target
-        } else {
-            hiddenOnServer += viewer to target
+    private val notOwned = mutableSetOf<UUID>()
+    private val scheduled = mutableListOf<Pair<UUID, Runnable>>()
+
+    // Players who have left the server while a call for them was still queued.
+    private val gone = mutableSetOf<UUID>()
+
+    private val visibility = Visibility(object : Viewers {
+        override fun owns(viewer: UUID) = viewer !in notOwned
+
+        override fun later(viewer: UUID, task: Runnable) {
+            scheduled += viewer to task
         }
+
+        override fun call(viewer: UUID, target: UUID, visible: Boolean): () -> Boolean = call@{
+            if (visible && target in gone) return@call false
+            calls += Triple(viewer, target, visible)
+            if (visible) {
+                assertTrue(hiddenOnServer.remove(viewer to target), "shown, but never hidden: $viewer -> $target")
+                shows += viewer to target
+            } else {
+                hiddenOnServer += viewer to target
+            }
+            true
+        }
+    })
+
+    private fun runScheduled() {
+        while (scheduled.isNotEmpty()) scheduled.removeAt(0).second.run()
     }
 
     private fun sees(viewer: UUID, target: UUID) = (viewer to target) !in hiddenOnServer
@@ -148,6 +168,87 @@ class VisibilityTest {
         visibility.placed(ALICE, Place("m1", holding = false))
         assertTrue(seesNeither(ALICE, BOB), "the new Alice hides Bob again")
         assertTrue(seesNeither(ALICE, CAROL))
+    }
+
+    @Test
+    fun `at a login every hide of a viewer this thread owns has run when the placing returns`() {
+        visibility.placed(ALICE, Place("m1", holding = false))
+        visibility.placed(CAROL, Place("m1", holding = false))
+        visibility.placed(BOB, Place("m2", holding = false))
+
+        assertTrue(seesNeither(BOB, ALICE))
+        assertTrue(seesNeither(BOB, CAROL))
+        assertEquals(emptyList<Pair<UUID, Runnable>>(), scheduled)
+    }
+
+    @Test
+    fun `a viewer this thread does not own hides on their own thread`() {
+        notOwned += CAROL
+        visibility.placed(ALICE, Place("m1", holding = false))
+        visibility.placed(CAROL, Place("m1", holding = false))
+        visibility.placed(BOB, Place("m2", holding = false))
+
+        assertFalse(sees(BOB, CAROL), "the newcomer's own hides run in the join")
+        assertFalse(sees(ALICE, BOB))
+        assertTrue(sees(CAROL, BOB), "not yet: Carol's region has not run")
+        assertEquals(listOf(CAROL), scheduled.map { it.first })
+
+        runScheduled()
+        assertTrue(seesNeither(CAROL, BOB))
+    }
+
+    @Test
+    fun `the calls of one viewer run in the order they were decided`() {
+        notOwned += BOB
+        visibility.placed(ALICE, Place("m1", holding = false))
+        visibility.placed(BOB, Place("m1", holding = false))
+        visibility.moved(BOB) { it.copy(seat = "m2") }
+
+        notOwned -= BOB
+        visibility.moved(BOB) { it.copy(seat = "m1") }
+        runScheduled()
+
+        assertEquals(listOf(false, true), calls.filter { it.first == BOB }.map { it.third })
+        assertTrue(seesEachOther(ALICE, BOB))
+    }
+
+    @Test
+    fun `a pair another plugin's reset showed is hidden again, and no other`() {
+        visibility.placed(ALICE, Place("m1", holding = false))
+        visibility.placed(BOB, Place("m2", holding = false))
+        visibility.placed(CAROL, Place("m1", holding = false))
+
+        // Entity.setVisibleByDefault on Bob: every plugin's hide of him is gone, and each viewer hears a show.
+        hiddenOnServer.removeIf { it.second == BOB }
+        visibility.shown(ALICE, BOB)
+        visibility.shown(CAROL, BOB)
+        assertFalse(sees(ALICE, BOB))
+        assertFalse(sees(CAROL, BOB))
+
+        calls.clear()
+        visibility.shown(ALICE, CAROL)
+        visibility.shown(BOB, BOB)
+        assertEquals(emptyList<Triple<UUID, UUID, Boolean>>(), calls, "only hides, and only of pairs the rule hides")
+    }
+
+    @Test
+    fun `a show that found the target gone keeps the pair hidden for their return`() {
+        notOwned += BOB
+        visibility.placed(ALICE, Place("m1", holding = false))
+        visibility.placed(BOB, Place("m2", holding = false))
+        runScheduled()
+        assertTrue(seesNeither(ALICE, BOB))
+
+        visibility.moved(ALICE) { it.copy(seat = "m2") }
+        gone += ALICE
+        quit(ALICE)
+        runScheduled()
+        assertFalse(sees(BOB, ALICE), "the server kept Bob's hide of Alice")
+
+        gone -= ALICE
+        visibility.placed(ALICE, Place("m2", holding = false))
+        runScheduled()
+        assertTrue(seesEachOther(ALICE, BOB), "a rejoin straight into the match, not through the holding world")
     }
 
     private companion object {

@@ -7,24 +7,30 @@ import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerShowEntityEvent
 import org.bukkit.plugin.Plugin
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.logging.Level
+import java.util.logging.Logger
 
 /**
  * Registered only on a server whose group hosts matches. Feeds [Visibility]
  * from the seats, from [check] (the holding world, once a second on each
- * player's region) and from the events below, and hides or shows on the
- * viewer's region with the plugin-keyed calls, which another plugin's
- * `showPlayer` cannot lift.
+ * player's region) and from the events below, and hides or shows with the
+ * plugin-keyed calls, which another plugin's `showPlayer` cannot lift.
+ *
+ * The server sends a newcomer's tab list after PlayerJoinEvent, so the hides
+ * a join decides run in the join itself wherever this thread owns the viewer.
  */
 class VisibilityListener(
     private val plugin: Plugin,
     private val holding: HoldingWorld,
     private val seatOf: (UUID) -> String?,
-) : Listener {
+    private val log: Logger,
+) : Listener, Viewers {
     private val online = ConcurrentHashMap<UUID, Player>()
-    private val visibility = Visibility(::apply)
+    private val visibility = Visibility(this)
 
     /** Any thread. */
     fun seatsChanged(players: Collection<UUID>) {
@@ -50,6 +56,13 @@ class VisibilityListener(
     @EventHandler(priority = EventPriority.MONITOR)
     fun onWorldChanged(event: PlayerChangedWorldEvent) = check(event.player)
 
+    // Entity.setVisibleByDefault clears every plugin's hide of that entity, then fires this event.
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onShown(event: PlayerShowEntityEvent) {
+        val target = event.entity as? Player ?: return
+        visibility.shown(event.player.uniqueId, target.uniqueId)
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
         val player = event.player
@@ -57,16 +70,29 @@ class VisibilityListener(
         online.remove(player.uniqueId, player)
     }
 
-    private fun apply(viewer: UUID, target: UUID, visible: Boolean) {
-        val seer = online[viewer] ?: return
-        val seen = online[target] ?: return
-        seer.scheduler.run(plugin, { _ ->
-            when {
-                !visible -> seer.hidePlayer(plugin, seen)
-                // A hide is kept by UUID, so it holds for a player who has left and comes back. A show would put
-                // one who has left back in the tab list, and reveal one another plugin made invisible by default.
-                online[target] === seen && seen.isVisibleByDefault -> seer.showPlayer(plugin, seen)
+    override fun owns(viewer: UUID): Boolean = online[viewer]?.let(plugin.server::isOwnedByCurrentRegion) == true
+
+    override fun later(viewer: UUID, task: Runnable) {
+        online[viewer]?.scheduler?.run(plugin, { task.run() }, null)
+    }
+
+    override fun call(viewer: UUID, target: UUID, visible: Boolean): () -> Boolean {
+        val seer = online[viewer] ?: return { true }
+        val seen = online[target] ?: return { true }
+        return run@{
+            // A hide is kept by UUID, so it holds for a player who has left and comes back. A show would put
+            // one who has left back in the tab list, and reveal one another plugin made invisible by default.
+            if (visible && online[target] !== seen) return@run false
+            try {
+                if (!visible) {
+                    seer.hidePlayer(plugin, seen)
+                } else if (seen.isVisibleByDefault) {
+                    seer.showPlayer(plugin, seen)
+                }
+            } catch (e: Exception) {
+                log.log(Level.WARNING, "spawnery could not ${if (visible) "show" else "hide"} ${seen.name} to ${seer.name}", e)
             }
-        }, null)
+            true
+        }
     }
 }
