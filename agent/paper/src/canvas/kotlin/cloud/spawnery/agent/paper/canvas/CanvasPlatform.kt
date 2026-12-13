@@ -4,8 +4,10 @@ import cloud.spawnery.agent.paper.RegionSave
 import cloud.spawnery.agent.paper.RegionTicks
 import cloud.spawnery.agent.paper.ServerPlatform
 import cloud.spawnery.agent.paper.TickSample
+import cloud.spawnery.agent.paper.WarnOnce
 import cloud.spawnery.agent.paper.WorldUnload
 import cloud.spawnery.agent.paper.canvasUnload
+import cloud.spawnery.agent.paper.containUnload
 import io.canvasmc.canvas.region.RegionTickData.Frame
 import io.canvasmc.canvas.region.WorldRegionizer.ChunkRegion
 import org.bukkit.World
@@ -16,6 +18,8 @@ import java.util.logging.Level
 class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     private val server get() = plugin.server
     private var skipNoted = false
+    private val unloadFailures = WarnOnce(plugin.logger)
+    private val unknownResults = WarnOnce(plugin.logger)
 
     override fun ticks(): TickSample {
         val regions = mutableListOf<TickSample>()
@@ -45,8 +49,8 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
 
     // Bukkit.unloadWorld only throws on Canvas, and save=false is ignored:
     // the unload writes the world's chunks.
-    override fun unloadWorld(world: World, done: (WorldUnload) -> Unit) {
-        server.unloadWorldAsync(world, false) { done(canvasUnload(it.name)) }
+    override fun unloadWorld(world: World, done: (WorldUnload) -> Unit) = containUnload(world, unloadFailures, done) { answer ->
+        server.unloadWorldAsync(world, false) { answer(canvasUnload(it.name, unknownResults)) }
     }
 
     // A region holds one save ticket at a time and save-all has just handed
