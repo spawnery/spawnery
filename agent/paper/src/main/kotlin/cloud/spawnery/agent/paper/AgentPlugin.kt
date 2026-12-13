@@ -298,6 +298,8 @@ class AgentPlugin : JavaPlugin(), Listener {
                     logger.info("spawnery: this server hosts matches; a login without a seat is refused")
                     holdIn(server.worlds[0])
                     keepMatchWorlds(server.worlds[0])
+                    server.pluginManager.registerEvents(MatchChatListener(this, matchHosts::seatOf, matchHosts::presentIn), this)
+                    logger.info("spawnery: chat, deaths and advancements reach the sender's match only; joins and quits are not announced")
                 }
 
                 scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
