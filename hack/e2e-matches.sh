@@ -8,7 +8,9 @@
 # ended; a match's world is deleted after it and its players are sent on to
 # the lobby; a client seated in one match is switched to another on the same
 # server without a new login, and the stand-in hears its quit and join
-# replayed. Not part of `make e2e`, whose images never resolve.
+# replayed; a match started, listed and ended from the proxy's console shows
+# in the group's status and in Kubernetes events, as does one lost with its
+# server's pod. Not part of `make e2e`, whose images never resolve.
 #
 # Under rootless podman:
 #
@@ -182,5 +184,5 @@ check_forwarding_secret_reader_subject minecraft
 
 kubectl -n "$OPERATOR_NAMESPACE" rollout status deployment/spawnery-operator --timeout="${DEADLINE}s"
 
-SPAWNERY_E2E_MATCHES=1 go test -tags e2e -count=1 -v -timeout 30m \
-	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess' ./test/e2e/...
+SPAWNERY_E2E_MATCHES=1 go test -tags e2e -count=1 -v -timeout 40m \
+	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents' ./test/e2e/...
