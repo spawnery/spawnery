@@ -28,9 +28,9 @@ class RespawnRule(private val seatOf: (UUID) -> String?) {
         return respawnWorld(seatOf(player), diedIn, proposed)
     }
 
-    /** A player leaving [end] through its exit is not a death respawn; [exit] decides, as [PortalRule.exitEnd] does. */
-    fun leaveEnd(player: UUID, end: String, proposed: String, exit: (end: String, proposed: String) -> String?): String? {
+    /** A player leaving an end through its exit is not a death respawn; [exit] decides, as [PortalRule.exitEnd] does. */
+    fun leaveEnd(player: UUID, proposed: String, exit: (proposed: String) -> String?): String? {
         deaths.remove(player)
-        return exit(end, proposed)
+        return exit(proposed)
     }
 }

@@ -36,7 +36,7 @@ class RespawnListener(private val rule: RespawnRule, private val portals: Portal
     fun respawnAt(player: Player, proposed: Location, reason: PlayerRespawnEvent.RespawnReason): Location? {
         val from = player.world
         if (reason == PlayerRespawnEvent.RespawnReason.END_PORTAL) {
-            return rule.leaveEnd(player.uniqueId, from.keyValue(), proposed.world.keyValue()) { _, to -> portals.exitEnd(from, to) }
+            return rule.leaveEnd(player.uniqueId, proposed.world.keyValue()) { portals.exitEnd(from, it) }
                 ?.let { portals.spawnIn(from, it) }
         }
         val target = rule.respawn(player.uniqueId, reason == PlayerRespawnEvent.RespawnReason.DEATH, proposed.world.keyValue())

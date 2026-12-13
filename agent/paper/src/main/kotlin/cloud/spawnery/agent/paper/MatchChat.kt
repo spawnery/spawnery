@@ -11,9 +11,8 @@ fun hears(senderSeat: String?, sender: UUID, viewerSeat: String?, viewer: UUID):
 class DeathTeam(val visibility: Team.OptionStatus, val entries: Set<String>)
 
 /**
- * Who receives a player's chat, death and advancement messages on a match
- * host. [seatOf] is the present seat [VisibilityListener] reads too, which
- * lasts through the match's `onEnd`.
+ * [seatOf] is the present seat [VisibilityListener] reads too, which lasts
+ * through the match's `onEnd`.
  *
  * Any thread: [tell] must take the message to the player's own region.
  */
