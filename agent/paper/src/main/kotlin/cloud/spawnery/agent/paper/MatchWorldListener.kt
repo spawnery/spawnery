@@ -25,8 +25,8 @@ class MatchWorldListener(private val keeper: MatchWorldKeeper) : Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onTeleport(event: PlayerTeleportEvent) {
-        val world = event.to.world ?: return
-        if (keeper.refusesTeleportInto(world.keyValue())) event.isCancelled = true
+        val to = event.to.world ?: return
+        if (keeper.refusesTeleport(event.from.world?.keyValue() ?: "", to.keyValue())) event.isCancelled = true
     }
 }
 

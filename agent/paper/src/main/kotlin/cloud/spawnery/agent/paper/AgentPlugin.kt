@@ -97,6 +97,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         MatchWorldKeeper(
             ops = BukkitWorldOps(server, platform),
             isLive = { matchHosts.isLive(it) },
+            held = { matchHosts.holds(it) },
             toHolding = { id ->
                 val holding = holding
                 val player = server.getPlayer(id)
@@ -388,7 +389,7 @@ class AgentPlugin : JavaPlugin(), Listener {
 
     // No match is live before the session starts, so every folder with a match prefix is a leftover.
     private fun keepMatchWorlds(main: World) {
-        worldKeeper.sweepFolders(main.worldFolder.toPath().resolve("dimensions"))
+        worldKeeper.sweepFoldersOf(main.worldFolder.toPath())
         server.pluginManager.registerEvents(MatchWorldListener(worldKeeper), this)
         logger.info("spawnery: a match's worlds are not saved, and are unloaded and deleted after the match")
     }

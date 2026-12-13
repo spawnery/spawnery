@@ -840,6 +840,33 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a match is held from the accepted start until its teardown`() {
+        hosts.host("skyduel", RecordingHost(whenEnded = { told += "held at onEnd ${hosts.holds(SKYDUEL_1)}" }))
+        assertFalse(hosts.holds(SKYDUEL_1))
+        assertTrue(hosts.start(order()).ok)
+        assertTrue(hosts.holds(SKYDUEL_1), "before onStart")
+        runGlobal()
+
+        assertTrue(hosts.end(end(SKYDUEL_1)).ok)
+        assertFalse(hosts.isLive(SKYDUEL_1))
+        assertTrue(hosts.holds(SKYDUEL_1), "ended, not torn down")
+        runGlobal()
+
+        assertEquals(listOf("held at onEnd true", "gone $SKYDUEL_1 []"), told)
+        assertFalse(hosts.holds(SKYDUEL_1))
+    }
+
+    @Test
+    fun `a match whose end cannot be scheduled is not held`() {
+        openMatch()
+        globalRefuses = true
+
+        hosts.end(end(SKYDUEL_1))
+
+        assertFalse(hosts.holds(SKYDUEL_1))
+    }
+
+    @Test
     fun `a match names its worlds and lists the loaded ones sorted`() {
         val match = openMatch()
         assertEquals("${SKYDUEL_1}_arena", match.worldName("arena"))

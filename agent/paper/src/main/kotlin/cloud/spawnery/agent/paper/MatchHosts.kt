@@ -51,6 +51,7 @@ class MatchHosts(
     private val lock = Any()
     private val hosts = mutableMapOf<String, Registration>()
     private val live = linkedMapOf<String, Hosted>()
+    private val ending = HashSet<String>()
     private var shuttingDown = false
     private val seats = MatchSeats(clockMillis)
     private val here = HashSet<UUID>()
@@ -75,6 +76,9 @@ class MatchHosts(
         MatchWorlds.matchOf(worldName)?.let { id -> synchronized(lock) { live[id] } }
 
     fun isLive(matchId: String): Boolean = synchronized(lock) { matchId in live }
+
+    /** Live, or ended and not yet torn down: `matchGone` has not been told. */
+    fun holds(matchId: String): Boolean = synchronized(lock) { matchId in live || matchId in ending }
 
     /** The match of a present seat; that of an ended match too, until its teardown after `onEnd`. */
     fun seatOf(player: UUID): String? = synchronized(lock) { seats.presentIn(player) }
@@ -319,13 +323,17 @@ class MatchHosts(
             if (match.state == MatchInfo.State.ENDED) return
             match.state = MatchInfo.State.ENDED
             live.remove(match.reported.id)
+            ending += match.reported.id
             heardJoin.values.removeIf { it === match }
         }
         changed()
         try {
             onGlobal { afterEnd(match) }
         } catch (e: Exception) {
-            synchronized(lock) { seats.drop(match.reported.id) }
+            synchronized(lock) {
+                seats.drop(match.reported.id)
+                ending -= match.reported.id
+            }
             warn("match ${match.name} ended, but its host cannot be told now; its seats are dropped", e)
         }
     }
@@ -354,6 +362,7 @@ class MatchHosts(
     private fun tearDown(match: Hosted) {
         val id = match.reported.id
         val present = synchronized(lock) {
+            ending -= id
             seats.present(id).also { seats.drop(id) }
         }
         if (present.isNotEmpty()) tell { seatsChanged(present) }

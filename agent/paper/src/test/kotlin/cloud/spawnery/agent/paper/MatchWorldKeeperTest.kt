@@ -25,10 +25,12 @@ class MatchWorldKeeperTest {
     private val deleted = mutableListOf<Path>()
     private val warnings = mutableListOf<String>()
     private var isLive: (String) -> Boolean = { it in live }
+    private var held: (String) -> Boolean = { it in live }
 
     private val keeper = MatchWorldKeeper(
         ops = ops,
         isLive = { isLive(it) },
+        held = { held(it) },
         toHolding = { sent += it },
         offTick = { offTick.addLast(it) },
         deleteTree = { deleted.add(it) },
@@ -274,6 +276,48 @@ class MatchWorldKeeperTest {
     }
 
     @Test
+    fun `only a teleport from another world into an ended match's world is refused`() {
+        val arena = ops.create("${SKYDUEL_1}_arena")
+        val nether = ops.create("${SKYDUEL_1}_arena_nether")
+        assertFalse(keeper.refusesTeleport("lobby", arena))
+
+        live -= SKYDUEL_1
+        assertFalse(keeper.refusesTeleport(arena, arena), "within the world, as onEnd may move its players")
+        assertTrue(keeper.refusesTeleport("lobby", arena))
+        assertTrue(keeper.refusesTeleport(nether, arena))
+        assertTrue(keeper.refusesTeleport("", arena))
+        assertFalse(keeper.refusesTeleport(arena, "lobby"))
+
+        keeper.retire(SKYDUEL_1)
+        assertFalse(keeper.refusesTeleport(arena, arena))
+        assertTrue(keeper.refusesTeleport("lobby", arena))
+    }
+
+    @Test
+    fun `a sweep between the end and onEnd moves nobody and unloads nothing`() {
+        val hosts = hostsWithWorlds()
+        val heardAtEnd = mutableListOf<UUID>()
+        val match = startedMatch(hosts, onEnd = { heardAtEnd += sent }) { ops.create(it.worldName("arena"), ALICE) }
+
+        match.end()
+        keeper.sweep()
+        repeat(3) { keeper.tick() }
+        keeper.sweep()
+
+        assertEquals(emptyList<UUID>(), sent)
+        assertEquals(emptyList<String>(), ops.unloads)
+
+        while (pendingGlobal.isNotEmpty()) pendingGlobal.removeFirst().run()
+
+        assertEquals(emptyList<UUID>(), heardAtEnd, "nobody was moved before onEnd")
+        assertEquals(listOf(ALICE), sent)
+        ops.worlds.getValue("${SKYDUEL_1}_arena").players.clear()
+        keeper.tick()
+        keeper.tick()
+        assertEquals(listOf("${SKYDUEL_1}_arena"), ops.unloads)
+    }
+
+    @Test
     fun `such a world gets autosave off at init and is torn down by the next sweep, not at creation`() {
         live -= SKYDUEL_2
         val late = ops.create("${SKYDUEL_2}_arena", ALICE)
@@ -313,18 +357,20 @@ class MatchWorldKeeperTest {
         val hosts = hostsWithWorlds()
         hosts.host("skyduel", object : MatchHost {
             override fun onStart(match: Match) {
-                ops.create(match.worldName("arena"))
+                ops.create(match.worldName("arena"), ALICE)
+                keeper.sweep()
+                repeat(3) { keeper.tick() }
             }
 
             override fun onEnd(match: Match) = Unit
         })
 
         assertTrue(hosts.start(start(SKYDUEL_1)).ok)
-        keeper.sweep()
         while (pendingGlobal.isNotEmpty()) pendingGlobal.removeFirst().run()
         keeper.sweep()
         repeat(3) { keeper.tick() }
 
+        assertEquals(emptyList<UUID>(), sent)
         assertEquals(emptyList<String>(), ops.unloads)
         assertEquals(listOf("${SKYDUEL_1}_arena"), keeper.namesOf(SKYDUEL_1))
         assertFalse(keeper.refusesTeleportInto("${SKYDUEL_1}_arena"))
@@ -384,15 +430,7 @@ class MatchWorldKeeperTest {
         Files.writeString(Files.createDirectories(arena.resolve("region")).resolve("r.0.0.mca"), "chunks")
         val other = Files.createDirectories(dimensions.resolve("other/${TOWER_1}_x"))
         val lobby = Files.createDirectories(dimensions.resolve("minecraft/lobby"))
-        val sweeper = MatchWorldKeeper(
-            ops = ops,
-            isLive = { false },
-            toHolding = { sent += it },
-            offTick = { offTick.addLast(it) },
-            deleteTree = ::deleteTree,
-            clockMillis = { now },
-            warn = { message, _ -> warnings += message },
-        )
+        val sweeper = deletingKeeper()
 
         sweeper.sweepFolders(dimensions)
 
@@ -427,15 +465,7 @@ class MatchWorldKeeperTest {
             Files.createSymbolicLink(dimensions.resolve("linked"), outsideMatch.parent),
             Files.writeString(dimensions.resolve("${SKYDUEL_1}_top"), "a file"),
         )
-        val sweeper = MatchWorldKeeper(
-            ops = ops,
-            isLive = { false },
-            toHolding = { sent += it },
-            offTick = { offTick.addLast(it) },
-            deleteTree = ::deleteTree,
-            clockMillis = { now },
-            warn = { message, _ -> warnings += message },
-        )
+        val sweeper = deletingKeeper()
 
         sweeper.sweepFolders(dimensions)
 
@@ -452,15 +482,7 @@ class MatchWorldKeeperTest {
         val loaded = Files.createDirectories(dimensions.resolve("minecraft/${SKYDUEL_1}_arena"))
         val leftover = Files.createDirectories(dimensions.resolve("minecraft/${SKYDUEL_1}_old"))
         ops.worlds["${SKYDUEL_1}_arena"] = FakeWorld(loaded)
-        val sweeper = MatchWorldKeeper(
-            ops = ops,
-            isLive = { false },
-            toHolding = { sent += it },
-            offTick = { offTick.addLast(it) },
-            deleteTree = ::deleteTree,
-            clockMillis = { now },
-            warn = { message, _ -> warnings += message },
-        )
+        val sweeper = deletingKeeper()
 
         sweeper.sweepFolders(dimensions)
 
@@ -474,6 +496,62 @@ class MatchWorldKeeperTest {
 
         assertEquals(emptyList<String>(), warnings)
     }
+
+    @Test
+    fun `the dimensions directory is the nearest one above the main world`() {
+        assertEquals(Path.of("world/dimensions"), MatchWorldKeeper.dimensionsOf(Path.of("world/dimensions/minecraft/overworld")))
+        assertEquals(Path.of("./world/dimensions"), MatchWorldKeeper.dimensionsOf(Path.of("./world/dimensions/minecraft/overworld")))
+        assertEquals(
+            Path.of("/data/survival/dimensions"),
+            MatchWorldKeeper.dimensionsOf(Path.of("/data/survival/dimensions/minecraft/overworld")),
+        )
+        assertEquals(
+            Path.of("dimensions/dimensions"),
+            MatchWorldKeeper.dimensionsOf(Path.of("dimensions/dimensions/minecraft/overworld")),
+        )
+        assertEquals(null, MatchWorldKeeper.dimensionsOf(Path.of("world")))
+        assertEquals(null, MatchWorldKeeper.dimensionsOf(Path.of("/data/world/minecraft/overworld")))
+    }
+
+    @Test
+    fun `the startup sweep finds the leftovers from the main world's folder`(@TempDir root: Path) {
+        val overworld = Files.createDirectories(root.resolve("survival/dimensions/minecraft/overworld"))
+        Files.writeString(overworld.resolve("keep.dat"), "keep")
+        val leftover = Files.createDirectories(root.resolve("survival/dimensions/minecraft/${SKYDUEL_1}_arena"))
+        val nether = Files.createDirectories(root.resolve("survival/dimensions/minecraft/the_nether"))
+
+        deletingKeeper().sweepFoldersOf(overworld)
+
+        assertFalse(Files.exists(leftover))
+        assertEquals("keep", Files.readString(overworld.resolve("keep.dat")))
+        assertTrue(Files.isDirectory(nether))
+        assertEquals(emptyList<String>(), warnings)
+    }
+
+    @Test
+    fun `without a dimensions directory above the main world the startup sweep warns and deletes nothing`(@TempDir root: Path) {
+        val main = Files.createDirectories(root.resolve("world"))
+        val beside = Files.createDirectories(root.resolve("${SKYDUEL_1}_arena"))
+        val inside = Files.createDirectories(main.resolve("minecraft/${SKYDUEL_1}_arena"))
+
+        deletingKeeper().sweepFoldersOf(main)
+
+        assertTrue(Files.isDirectory(beside))
+        assertTrue(Files.isDirectory(inside))
+        assertEquals(1, warnings.size)
+        assertTrue(main.toString() in warnings.single(), warnings.single())
+    }
+
+    private fun deletingKeeper() = MatchWorldKeeper(
+        ops = ops,
+        isLive = { false },
+        held = { false },
+        toHolding = { sent += it },
+        offTick = { offTick.addLast(it) },
+        deleteTree = ::deleteTree,
+        clockMillis = { now },
+        warn = { message, _ -> warnings += message },
+    )
 
     @Test
     fun `deleteTree deletes a link inside a world and not what it points to`(@TempDir root: Path) {
@@ -543,10 +621,11 @@ class MatchWorldKeeperTest {
             },
         )
         isLive = hosts::isLive
+        held = hosts::holds
         return hosts
     }
 
-    private fun startedMatch(hosts: MatchHosts, onStart: (Match) -> Unit = {}): Match {
+    private fun startedMatch(hosts: MatchHosts, onEnd: (Match) -> Unit = {}, onStart: (Match) -> Unit = {}): Match {
         var started: Match? = null
         hosts.host("skyduel", object : MatchHost {
             override fun onStart(match: Match) {
@@ -554,7 +633,7 @@ class MatchWorldKeeperTest {
                 onStart(match)
             }
 
-            override fun onEnd(match: Match) = Unit
+            override fun onEnd(match: Match) = onEnd(match)
         })
         assertTrue(hosts.start(start(SKYDUEL_1)).ok)
         while (pendingGlobal.isNotEmpty()) pendingGlobal.removeFirst().run()

@@ -30,12 +30,16 @@ interface WorldOps {
  * world, the world unloaded and its folder deleted.
  *
  * [initialised], [retire], [tick] and [sweep] run on the global region,
- * [sweepFolders] at enable; [unloaded], [namesOf] and [refusesTeleportInto]
+ * [sweepFoldersOf] at enable; [unloaded], [namesOf] and the teleport checks
  * on any thread. No call goes out under [lock].
+ *
+ * [isLive] decides teleports and who may stay; [held] (live, or ended and not
+ * yet torn down) decides what the sweep leaves to [retire].
  */
 class MatchWorldKeeper(
     private val ops: WorldOps,
     private val isLive: (String) -> Boolean,
+    private val held: (String) -> Boolean,
     private val toHolding: (UUID) -> Unit,
     private val offTick: (Runnable) -> Unit,
     private val deleteTree: (Path) -> Unit,
@@ -84,6 +88,8 @@ class MatchWorldKeeper(
         if (synchronized(lock) { worlds[world]?.closing == true }) return true
         return !isLive(match)
     }
+
+    fun refusesTeleport(from: String, to: String): Boolean = from != to && refusesTeleportInto(to)
 
     fun retire(match: String) {
         val closed = synchronized(lock) {
@@ -138,7 +144,7 @@ class MatchWorldKeeper(
             worlds.values.forEach { if (it.name !in loadedSet) it.loaded = false }
             worlds.values.toList()
         }
-        val notLive = known.map { it.match }.distinct().filterNot(isLive).toSet()
+        val notLive = known.map { it.match }.distinct().filterNot(held).toSet()
         val (closed, slow) = synchronized(lock) {
             if (shut) return
             val current = known.filter { worlds[it.name] === it }
@@ -147,6 +153,15 @@ class MatchWorldKeeper(
         }
         sendOut(closed)
         slow.forEach { attempt(it, loadedSet) }
+    }
+
+    fun sweepFoldersOf(mainWorld: Path) {
+        val dimensions = dimensionsOf(mainWorld)
+        if (dimensions == null) {
+            warn("spawnery found no directory named dimensions above the main world's folder $mainWorld; folders of ended matches are not deleted at startup", null)
+            return
+        }
+        sweepFolders(dimensions)
     }
 
     fun sweepFolders(dimensions: Path) {
@@ -250,6 +265,14 @@ class MatchWorldKeeper(
         private const val SLOW_AFTER_MILLIS = 30_000L
         private const val SWEEP_SECONDS = 30
         const val SWEEP_TICKS = SWEEP_SECONDS * 20L
+
+        /**
+         * The main world's folder is `<level-name>/dimensions/minecraft/overworld`, and every
+         * world's lies under the same `dimensions` (read in Purpur 2661 and Canvas 991:
+         * `DimensionType.getStorageFolder`).
+         */
+        fun dimensionsOf(mainWorld: Path): Path? =
+            generateSequence(mainWorld.parent) { it.parent }.firstOrNull { it.fileName?.toString() == "dimensions" }
     }
 }
 
