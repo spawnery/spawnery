@@ -84,14 +84,18 @@ public interface Match {
      * and the end of a world named {@code name} are the worlds named
      * {@code worldName(name + "_nether")} and
      * {@code worldName(name + "_the_end")}, which is where a portal in the set
-     * leads. A name ending in {@code _nether} or {@code _the_end} is always
-     * read as that sibling of the name before the suffix, so two sets of one
-     * match are not named {@code arena} and {@code arena_nether}. A sibling
-     * name has to fit the pattern too: a set with a nether needs a base name
-     * of 25 characters at most, a set with an end 24.
+     * leads; a portal whose sibling is not loaded leads nowhere. A name
+     * ending in {@code _nether} or {@code _the_end} is always read as that
+     * sibling of the name before the suffix, so two sets of one match are not
+     * named {@code arena} and {@code arena_nether}. A sibling name has to fit
+     * the pattern too: a set with a nether needs a base name of 25 characters
+     * at most, a set with an end 24.
      *
      * <p>The name is also available after the match has ended; a world made
-     * under it then is unloaded and deleted at the next sweep.
+     * under it then is unloaded and deleted at the next sweep. On a server
+     * that hosts matches every world whose name starts with a lowercase UUID
+     * and an underscore is treated as a match world, so a plugin names none of
+     * its own worlds that way.
      *
      * @param name one to 32 characters of {@code a-z}, {@code 0-9}, {@code _}
      *     and {@code -}, the first of them a letter or a digit.

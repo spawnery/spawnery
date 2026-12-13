@@ -48,9 +48,10 @@ public interface MatchHost {
      * <p>{@link Match#players()} still lists the players who are in the match
      * when it ends, and they still see and hear each other. They lose their
      * seats once this method has returned. Those still on the server are then
-     * sent to its main world and on to the proxy's fallback groups; no
-     * {@link #onLeave} comes for them. A host that wants them somewhere else
-     * sends them there from this method or earlier. Its worlds, see
+     * sent to its main world and kicked, which the proxy turns into a move to
+     * its fallback groups; a player for whom those have no room is
+     * disconnected. No {@link #onLeave} comes for them. A host that wants
+     * them somewhere else sends them there from this method or earlier. Its worlds, see
      * {@link Match#worldName}, are unloaded and deleted after that. On a server with
      * regions, an {@link #onJoin} that is already running on the player's
      * region when the match ends can still overlap or follow this method.
@@ -64,7 +65,10 @@ public interface MatchHost {
      * A player seated in the match is on this server. For one who arrives from
      * elsewhere it follows the platform's join of them, and it comes again for
      * one who disconnects and returns inside the game's rejoin time
-     * ({@code rejoinSeconds} in the group's {@code spec.matches}).
+     * ({@code rejoinSeconds} in the group's {@code spec.matches}). Every login
+     * on a server that hosts matches lands at the spawn of its main world,
+     * whatever position the server saved for the player, so this method puts
+     * the player where the match wants them.
      *
      * <p>A player who is given a seat in this match while on the server changes
      * seats in place: the host of the match they were in, if any, gets
