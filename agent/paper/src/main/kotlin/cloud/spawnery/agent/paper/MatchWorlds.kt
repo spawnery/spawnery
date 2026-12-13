@@ -17,6 +17,7 @@ object MatchWorlds {
 
     fun matchOf(keyValue: String): String? = PREFIX.find(keyValue)?.groupValues?.get(1)
 
+    /** A name ending in [NETHER] or [END] is always read as that sibling, so `arena_nether` is never a set of its own. */
     fun setOf(keyValue: String): String? {
         if (matchOf(keyValue) == null) return null
         return keyValue.removeSuffix(NETHER).takeIf { it != keyValue } ?: keyValue.removeSuffix(END)

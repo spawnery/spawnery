@@ -75,15 +75,20 @@ public interface Match {
      * agent never creates one. It turns the world's autosave off as soon as it
      * exists. After {@link MatchHost#onEnd} has returned it moves anybody who is
      * still in the world to the server's main world, unloads the world and
-     * deletes its folder. Nothing of a match world is kept, so a game that
-     * wants a result saved writes it elsewhere before it ends.
+     * deletes its folder. The folder is gone after the match, but the server
+     * may write to it until then: the chunks when the world is unloaded, a
+     * server that stops saves a world it never unloaded. A game that wants a
+     * result kept writes it elsewhere before it ends.
      *
      * <p>A match's worlds form a set that a portal does not leave. The nether
      * and the end of a world named {@code name} are the worlds named
      * {@code worldName(name + "_nether")} and
      * {@code worldName(name + "_the_end")}, which is where a portal in the set
-     * leads. A sibling name has to fit the pattern too, so a world that has a
-     * nether or an end is named with 25 characters at most, 24 for the end.
+     * leads. A name ending in {@code _nether} or {@code _the_end} is always
+     * read as that sibling of the name before the suffix, so two sets of one
+     * match are not named {@code arena} and {@code arena_nether}. A sibling
+     * name has to fit the pattern too: a set with a nether needs a base name
+     * of 25 characters at most, a set with an end 24.
      *
      * <p>The name is also available after the match has ended; a world made
      * under it then is unloaded and deleted at the next sweep.

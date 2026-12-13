@@ -36,6 +36,25 @@ class MatchWorldsTest {
     }
 
     @Test
+    fun `a key with a namespace names none`() {
+        for (key in listOf("minecraft:${ID_A}_arena", "tower:${ID_A}_arena", "tower_${ID_A}_arena")) {
+            assertNull(MatchWorlds.matchOf(key), key)
+            assertNull(MatchWorlds.setOf(key), key)
+        }
+        assertEquals(ID_A, MatchWorlds.matchOf("${ID_A}_arena"))
+    }
+
+    @Test
+    fun `a name ending in nether or the end is read as that sibling`() {
+        assertEquals(ID_A, MatchWorlds.setOf("${ID_A}_nether"))
+        assertEquals(ID_A, MatchWorlds.setOf("${ID_A}_the_end"))
+        assertEquals(
+            MatchWorlds.setOf(MatchWorlds.name(ID_A, "arena")),
+            MatchWorlds.setOf(MatchWorlds.name(ID_A, "arena_nether")),
+        )
+    }
+
+    @Test
     fun `the nether and end of a set belong to the set`() {
         val set = MatchWorlds.name(ID_A, "arena")
 

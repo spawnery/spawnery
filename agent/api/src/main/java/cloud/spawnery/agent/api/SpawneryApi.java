@@ -592,15 +592,19 @@ public interface SpawneryApi {
     Optional<Match> matchOf(UUID player);
 
     /**
-     * The live match a world belongs to on this server, by the world's name or
-     * by its key's value ({@code World.getKey().value()}): a name made by
-     * {@link Match#worldName}, or the key of a world a plugin created under it
-     * in its own namespace. Empty for any other world, and for a world of a
-     * match that has ended.
+     * The live match a world belongs to on this server. Empty for any other
+     * world, and for a world of a match that has ended.
+     *
+     * <p>The argument is the name {@link Match#worldName} gave, which is also
+     * the value of the world's key. A plugin that creates the world under a key
+     * of its own namespace passes {@code World.getKey().value()}, the part
+     * after the colon, since the world's name then carries the namespace. A
+     * full key such as {@code minecraft:<id>_arena} finds nothing.
      *
      * <p>Local, with no stage to wait for. Servers only.
      *
-     * @param worldName a world's name or the value of its key.
+     * @param worldName a name made by {@link Match#worldName}, or the value
+     *     of a world's key.
      * @return the same kind of handle {@link MatchHost#onStart} is given.
      * @throws UnsupportedOperationException on a proxy
      */
