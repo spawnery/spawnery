@@ -107,9 +107,12 @@ public interface Match {
     String worldName(String name);
 
     /**
-     * The names of this match's worlds that are loaded on this server now,
-     * sorted: every world whose name {@link #worldName} could have returned
-     * for this match, whoever created it. The list is unmodifiable and empty
+     * The key values ({@code World.getKey().value()}) of this match's worlds
+     * that are loaded on this server now, sorted: every loaded world whose key
+     * value starts with this match's id and an underscore, whoever created it.
+     * For a world made from {@link #worldName} that is also its name; for one
+     * created under a key of a plugin's own namespace the name differs, so
+     * look such a world up by its key. The list is unmodifiable and empty
      * once the match's worlds have been unloaded, which follows
      * {@link MatchHost#onEnd}. It may be called from any thread.
      */
