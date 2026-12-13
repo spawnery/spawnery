@@ -33,6 +33,7 @@ class MatchHostsTest {
     private var globalRefuses = false
     private val playerTasks = ArrayDeque<Pair<UUID, Runnable>>()
     private var now = 1_000_000L
+    private var clockStep = 0L
     private var freeHeap = 4L shl 30
     private var changes = 0
     private var doorOpen = true
@@ -56,7 +57,7 @@ class MatchHostsTest {
     private val hosts = MatchHosts(
         games = setOf("skyduel", "tower"),
         server = "arena-3",
-        clockMillis = { now },
+        clockMillis = { now.also { now += clockStep } },
         freeHeapBytes = { freeHeap },
         onGlobal = {
             if (globalRefuses) throw IllegalStateException("plugin is disabled")
@@ -1303,6 +1304,58 @@ class MatchHostsTest {
 
         assertEquals(List(4) { "seats [alice]" } + "gone $SKYDUEL_1 []", told)
         assertEquals(listOf("skyduel-1 join alice", "skyduel-1 leave alice", "skyduel-1 join alice"), heard)
+    }
+
+    @Test
+    fun `a seat whose time runs out during the arrival is not taken up`() {
+        val match = openMatch()
+        hosts.seat(seat(ALICE))
+        now += MatchSeats.PENDING_MILLIS - 1
+        clockStep = 1
+
+        val arrived = hosts.arrived(ALICE)
+        clockStep = 0
+
+        assertNull(arrived, "a player was let in on a seat that is not present")
+        assertEquals(emptyList<UUID>(), match.players())
+        assertEquals(emptyList<String>(), told)
+    }
+
+    @Test
+    fun `a match whose end cannot be scheduled drops its seats at once`() {
+        val host = RecordingHost()
+        val match = openMatch(host)
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        told.clear()
+        globalRefuses = true
+
+        match.end()
+
+        assertEquals(emptyList<UUID>(), match.players())
+        assertEquals(emptyList<UUID>(), match.info().players())
+        assertNull(hosts.seatOf(ALICE))
+        assertTrue(host.ended.isEmpty())
+        assertEquals(emptyList<String>(), told)
+        assertTrue(warnings.single().first.contains(match.info().name()), "warnings: $warnings")
+    }
+
+    @Test
+    fun `an Error in seatsChanged still lets matchGone come`() {
+        val match = openMatch()
+        hosts.seat(seat(ALICE))
+        hosts.arrived(ALICE)
+        hosts.joined(ALICE)
+        told.clear()
+        val failure = Error("the rule broke")
+        whenTold = { if (told.last().startsWith("seats")) throw failure }
+
+        match.end()
+        runGlobal()
+
+        assertEquals(listOf("seats [alice]", "gone $SKYDUEL_1 [alice]"), told)
+        assertEquals(failure, warnings.single().second)
     }
 
     @Test

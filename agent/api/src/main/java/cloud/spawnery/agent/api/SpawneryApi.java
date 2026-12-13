@@ -581,7 +581,8 @@ public interface SpawneryApi {
 
     /**
      * The match this player is in on this server. Empty for a player without a
-     * seat here, and for one who holds a seat and is not on the server.
+     * seat here, for one who holds a seat and is not on the server, and for
+     * one whose match has ended.
      *
      * <p>Local, with no stage to wait for. Servers only.
      *

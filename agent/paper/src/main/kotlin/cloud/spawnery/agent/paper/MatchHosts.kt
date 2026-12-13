@@ -161,7 +161,7 @@ class MatchHosts(
     fun arrived(player: UUID): Match? {
         val match = synchronized(lock) {
             here += player
-            seats.awaitedIn(player)?.let(live::get)?.also { seats.arrived(player) }
+            seats.awaitedIn(player)?.takeIf(live::containsKey)?.let { seats.arrived(player) }?.let(live::get)
         }
         if (match != null) tell { seatsChanged(listOf(player)) }
         return match
@@ -325,7 +325,8 @@ class MatchHosts(
         try {
             onGlobal { afterEnd(match) }
         } catch (e: Exception) {
-            warn("match ${match.name} ended, but its host cannot be told now", e)
+            synchronized(lock) { seats.drop(match.reported.id) }
+            warn("match ${match.name} ended, but its host cannot be told now; its seats are dropped", e)
         }
     }
 
@@ -362,7 +363,7 @@ class MatchHosts(
     private fun tell(call: SeatChanges.() -> Unit) {
         try {
             seatChanges.call()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             warn("a rule that follows the seats failed", e)
         }
     }
