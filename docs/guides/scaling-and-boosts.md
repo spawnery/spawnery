@@ -20,7 +20,7 @@ spec:
   networkRef:
     name: production
   type: Ephemeral
-  image: ghcr.io/spawnery/purpur:26.3-0.38.1
+  image: ghcr.io/spawnery/purpur:26.3-0.39.0
   maxPlayers: 50
   drain:
     timeoutSeconds: 60
