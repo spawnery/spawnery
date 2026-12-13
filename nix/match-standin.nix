@@ -8,16 +8,18 @@
 , stdenvNoCC
 , jdk25_headless
 , paper
+  # hack/match-playground is built the same way, for the checks by hand.
+, plugin ? "match-standin"
 }:
 
 stdenvNoCC.mkDerivation {
-  pname = "match-standin";
+  pname = plugin;
   version = "0.1.0";
 
   src = lib.fileset.toSource {
     root = ../.;
     fileset = lib.fileset.unions [
-      ../hack/match-standin
+      (../hack + "/${plugin}")
       ../agent/api/src/main/java
     ];
   };
@@ -30,15 +32,15 @@ stdenvNoCC.mkDerivation {
     mkdir -p classes/api classes/standin
     javac --release 21 -d classes/api $(find agent/api/src/main/java -name '*.java')
     javac --release 21 -d classes/standin -cp "classes/api:$paperClasspath" \
-      $(find hack/match-standin -name '*.java')
-    cp hack/match-standin/paper-plugin.yml classes/standin/
+      $(find hack/${plugin} -name '*.java')
+    cp hack/${plugin}/paper-plugin.yml classes/standin/
     runHook postBuild
   '';
 
   installPhase = ''
     runHook preInstall
     mkdir -p $out
-    jar --create --file $out/match-standin.jar -C classes/standin .
+    jar --create --file $out/${plugin}.jar -C classes/standin .
     runHook postInstall
   '';
 
