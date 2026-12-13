@@ -55,7 +55,8 @@ const (
 )
 
 // Observer hears of every match the registry confirms or loses. Calls come
-// outside the registry's lock, in the order the changes were made.
+// outside the registry's lock, in the order the changes were made, on the
+// goroutine of whichever caller made a change, so it must not block.
 type Observer interface {
 	MatchStarted(m Match)
 	MatchEnded(m Match, reason EndReason)
@@ -143,7 +144,7 @@ func New(clock func() time.Time) *Registry {
 	}
 }
 
-// Observe makes o the one observer; nil removes it.
+// Observe(nil) removes the observer.
 func (r *Registry) Observe(o Observer) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

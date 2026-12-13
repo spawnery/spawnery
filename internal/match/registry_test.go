@@ -931,6 +931,65 @@ func TestTheObserverIsCalledOutsideTheLock(t *testing.T) {
 	}
 }
 
+type hooked struct {
+	recorder
+	onStart func(m Match)
+}
+
+func (o *hooked) MatchStarted(m Match) {
+	o.recorder.MatchStarted(m)
+	o.onStart(m)
+}
+
+func TestEventsQueuedDuringADeliveryAreDeliveredBeforeItReturns(t *testing.T) {
+	r, _ := newTestRegistry()
+	m2 := confirmed(t, r, "uid-b", "arena-b", "tower")
+	m1 := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+	o := &hooked{onStart: func(m Match) {
+		if m.ID == m1.ID {
+			r.Release(m2.ID)
+		}
+	}}
+	r.Observe(o)
+
+	r.Confirm(m1.ID)
+
+	expectEvents(t, &o.recorder, "Confirm", "started skyduel-1", "ended tower-1: ended by request")
+}
+
+func TestASecondCallersEventsWaitForTheFirstDelivery(t *testing.T) {
+	r, _ := newTestRegistry()
+	m2 := confirmed(t, r, "uid-b", "arena-b", "tower")
+	m1 := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+	inside, proceed := make(chan struct{}), make(chan struct{})
+	o := &hooked{onStart: func(Match) {
+		close(inside)
+		<-proceed
+	}}
+	r.Observe(o)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r.Confirm(m1.ID)
+	}()
+	select {
+	case <-inside:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the observer never heard of the first match")
+	}
+	r.Release(m2.ID)
+	expectEvents(t, &o.recorder, "while the first delivery is blocked", "started skyduel-1")
+
+	close(proceed)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first delivery never returned")
+	}
+	expectEvents(t, &o.recorder, "after the first delivery", "ended tower-1: ended by request")
+}
+
 func TestNoObserverHearsNothing(t *testing.T) {
 	r, o := observed()
 	r.Observe(nil)
