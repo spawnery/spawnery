@@ -117,10 +117,13 @@ on 2026-12-12 and 2026-12-13 with Canvas 26.3 build 991 beside Purpur 26.3
 build 2661, both started as plain `java` processes with a test plugin and a
 client that holds a connection but never moves. The test plugin created,
 entered, unloaded and deleted worlds, ten cycles of each kind. The
-end-to-end run of matches, `make e2e-matches`, uses Purpur only. None of the
-agent's match code has run on Canvas: the measurements below ran a test
-plugin that makes the same calls, and the agent's Canvas classes are covered
-by unit tests only.
+end-to-end run of matches, `make e2e-matches`, uses Purpur only. The agent's
+match code has run on Canvas once, by hand on 2026-12-13 with one client
+(`hack/matches-playground.sh`): a match started, its two worlds created, the
+join, a nether portal into the match's own nether, a death and respawn, the
+end, the kick to the lobby, and both worlds unloaded and their folders
+deleted. Everything else about matches on Canvas rests on the measurements
+below, which ran a test plugin that makes the same calls, and on unit tests.
 
 - Creating a world works only on the global tick. From any other thread
   Canvas throws `IllegalStateException: Cannot create worlds off global tick`.

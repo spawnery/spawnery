@@ -179,32 +179,27 @@ group has room, the agent kicks once its 5 seconds of grace are over, and the
 proxy, with nowhere to send the player, disconnects them. A host that sends
 its players on itself in `onEnd` avoids this.
 
-## Most of the match isolation has never run on a real server
+## Part of the match isolation is checked only by hand, and part not at all
 
 `make e2e-matches` runs one Purpur server with a stand-in game plugin and a
-test client that neither moves nor reads chat or the tab list. It shows a
-match's world created, kept from autosave, unloaded and deleted, the startup
-sweep, every login landing at the holding world's spawn, and a player of an
-ended match reaching the lobby through the kick and the proxy's rescue. It
-does not show, and nothing else has run with the agent: who sees whom in the
-world and the tab list; chat, death and advancement messages staying inside a
-match; the respawn rule, the end exit, the portal rule and the teleport guard
-(the end platform ran only as a port in a test plugin); the holding world's
-protections and the 30-second way out when no group has room; an unload
-refused because somebody is inside; a host sending its players on around the
-end of a match. On Canvas none of the agent's match code has run at all.
+test client that neither moves, dies nor reads chat or the tab list. It shows
+a match's world created, kept from autosave, unloaded and deleted, the
+startup sweep, every login landing at the holding world's spawn, and a player
+of an ended match reaching the lobby through the kick and the proxy's rescue.
 
-Before a release, three checks by hand with real clients would cover the
-most:
+The rest ran by hand on 2026-12-13 with two real clients, on the network
+`hack/matches-playground.sh` brings up: on Purpur, two matches on one server,
+who sees whom in the world and the tab list, chat and death messages staying
+inside a match, a respawn inside the match, a switch between the two matches,
+the kick after the end, and a host that connects its players to the lobby
+from `onEnd`; on Canvas, one match cycle with a nether portal, a death and
+the kick. No automated run repeats any of that, so a change to the listeners
+needs the same checks by hand.
 
-1. Two matches on one Purpur server, two or three clients: who sees whom in
-   the world and the tab list at join, after the host places them, after a
-   death and at the end, and that chat and death messages stay inside.
-2. One match cycle on Canvas with a client: start, the world created, join, a
-   nether portal there and back, death and respawn, end, the world unloaded
-   and its folder deleted, the kick to the lobby.
-3. A host that `connect`s its players to another group from `onEnd`, to see
-   them arrive rather than be disconnected.
+Never run anywhere: the end exit and the end platform (the platform ran only
+as a port in a test plugin), the teleport guard, the 30-second way out when
+no group has room, an unload refused because somebody is inside, and two
+players on different regions of a Canvas server.
 
 ## `/me` and a few other paths reach players of every match
 
