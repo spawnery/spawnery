@@ -79,6 +79,18 @@ func TestASoftwareGroupComesUpFromTheDepot(t *testing.T) {
 				j.Status.CompletionTime.Sub(j.Status.StartTime.Time).Round(time.Second))
 		}
 	}
+	eventually(t, 2*time.Minute, "the finished preparation Jobs deleted", func() (bool, string) {
+		var list batchv1.JobList
+		if err := k8s.List(ctx, &list, client.InNamespace(operatorNamespace),
+			client.MatchingLabels(podspec.PrepareJobLabels())); err != nil {
+			return false, err.Error()
+		}
+		var left []string
+		for _, j := range list.Items {
+			left = append(left, j.Name)
+		}
+		return len(left) == 0, strings.Join(left, ", ")
+	})
 
 	type group struct {
 		name   string
@@ -188,10 +200,13 @@ func testedRef(t *testing.T, group string, spec *spawneryv1alpha1.SoftwareSpec) 
 }
 
 // waitForPreparation waits for one succeeded Job per build and fails at once
-// on a second Job for a build or a failed one.
+// on a second Job for a build or a failed one. A Job seen and then gone
+// succeeded: the operator deletes it once the depot holds its build, which
+// can be before a poll sees it Complete.
 func waitForPreparation(t *testing.T, refs ...software.Ref) []batchv1.Job {
 	t.Helper()
 	var done []batchv1.Job
+	seen := map[string]batchv1.Job{}
 	eventually(t, 10*time.Minute, "one preparation Job per build to succeed", func() (bool, string) {
 		var list batchv1.JobList
 		if err := k8s.List(ctx, &list, client.InNamespace(operatorNamespace),
@@ -207,11 +222,18 @@ func waitForPreparation(t *testing.T, refs ...software.Ref) []batchv1.Job {
 					mine = append(mine, j)
 				}
 			}
+			if len(mine) == 1 {
+				seen[ref.Key()] = mine[0]
+			}
 			switch {
 			case len(mine) > 1:
 				t.Fatalf("%d Jobs prepare %s; the operator creates at most one per build", len(mine), ref.Key())
 			case len(mine) == 0:
-				waiting = append(waiting, ref.Key()+": no Job yet")
+				if j, ok := seen[ref.Key()]; ok {
+					done = append(done, j)
+				} else {
+					waiting = append(waiting, ref.Key()+": no Job yet")
+				}
 			case mine[0].Name != ref.JobName():
 				t.Fatalf("the Job preparing %s is %s, want %s", ref.Key(), mine[0].Name, ref.JobName())
 			case jobCondition(&mine[0], batchv1.JobFailed):
