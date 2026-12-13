@@ -4,7 +4,6 @@ import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.plugin.Plugin
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -28,39 +27,59 @@ interface ServerPlatform {
      * that retries must expect the world to be gone by then. For the default world Paper answers
      * REFUSED and Canvas STOPPED.
      *
-     * On Paper [done] runs before this returns, on the calling thread; so does a refusal on Canvas.
-     * A completed Canvas unload calls [done] later on the world's `<name> shutdown thread`, where it
-     * must not throw and must make no Bukkit call other than handing on to a scheduler.
+     * On Paper [done] runs before this returns, on the calling thread. On Canvas it may run either
+     * way: FAIL_PLAYERS_PRESENT came back before the call returned, on the calling thread, and a
+     * completed unload later on the world's `<name> shutdown thread` (measured on Canvas 26.3 build
+     * 991; the other refusals were not measured). There [done] must make no Bukkit call other than
+     * handing on to a scheduler. An exception from [done] is logged and goes no further.
      */
     fun unloadWorld(world: World, done: (WorldUnload) -> Unit)
 }
 
-class WarnOnce(private val logger: Logger) {
-    private val seen: MutableSet<String> = ConcurrentHashMap.newKeySet()
+// Keyed by world names, which never repeat across matches, so the oldest key is forgotten.
+class WarnOnce(private val logger: Logger, private val capacity: Int = 256) {
+    private val seen = LinkedHashSet<String>()
 
     fun warn(key: String, message: String, e: Throwable? = null) {
-        if (seen.add(key)) logger.log(Level.WARNING, message, e)
+        val first = synchronized(seen) {
+            seen.add(key).also { added -> if (added && seen.size > capacity) seen.remove(seen.first()) }
+        }
+        if (first) logger.log(Level.WARNING, message, e)
     }
 }
 
 /**
- * Runs [unload], which answers through the function it is given, and turns an exception from it
- * into REFUSED, so [done] is called exactly once. An exception thrown by [done] itself is the
- * caller's and is passed on.
+ * Runs [unload], which answers through the function it is given with a way to work out the
+ * answer. [done] is called exactly once: an exception from [unload] or from working out the answer
+ * is logged and answered with REFUSED, and one from [done] is logged and goes no further, so
+ * neither reaches the caller's tick nor Canvas's shutdown thread.
  */
 fun containUnload(
     world: World,
     failures: WarnOnce,
     done: (WorldUnload) -> Unit,
-    unload: ((WorldUnload) -> Unit) -> Unit,
+    unload: (answer: (() -> WorldUnload) -> Unit) -> Unit,
 ) {
     val answered = AtomicBoolean()
+    val answer = { result: () -> WorldUnload ->
+        val unloaded = try {
+            result()
+        } catch (e: Exception) {
+            failures.warn("unload ${world.name}", "spawnery could not unload world ${world.name}; this is logged once per world", e)
+            WorldUnload.REFUSED
+        }
+        if (answered.compareAndSet(false, true)) {
+            try {
+                done(unloaded)
+            } catch (e: Exception) {
+                failures.warn("done ${world.name}", "spawnery failed to act on the unload of world ${world.name}; this is logged once per world", e)
+            }
+        }
+    }
     try {
-        unload { if (answered.compareAndSet(false, true)) done(it) }
+        unload(answer)
     } catch (e: Exception) {
-        if (!answered.compareAndSet(false, true)) throw e
-        failures.warn(world.name, "spawnery could not unload world ${world.name}; this is logged once per world", e)
-        done(WorldUnload.REFUSED)
+        answer { throw e }
     }
 }
 
@@ -73,13 +92,14 @@ class PaperPlatform(private val server: Server, logger: Logger) : ServerPlatform
     override fun saveRegions(): List<CompletableFuture<*>> = emptyList()
 
     override fun unloadWorld(world: World, done: (WorldUnload) -> Unit) = containUnload(world, failures, done) { answer ->
-        val unloaded = try {
-            server.unloadWorld(world, false)
-        } catch (_: UnsupportedOperationException) {
-            // Upstream Folia: the method only throws.
-            return@containUnload answer(WorldUnload.STOPPED)
+        answer {
+            try {
+                if (server.unloadWorld(world, false)) WorldUnload.UNLOADED else WorldUnload.REFUSED
+            } catch (_: UnsupportedOperationException) {
+                // Upstream Folia: the method only throws.
+                WorldUnload.STOPPED
+            }
         }
-        answer(if (unloaded) WorldUnload.UNLOADED else WorldUnload.REFUSED)
     }
 }
 

@@ -5,10 +5,8 @@ import org.bukkit.World
 import org.bukkit.plugin.Plugin
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import java.lang.reflect.Proxy
 import java.util.logging.Handler
 import java.util.logging.Level
@@ -100,36 +98,62 @@ class PlatformsTest {
     }
 
     @Test
-    fun `an answer before an exception is the only answer`() {
+    fun `an exception after the answer is logged, not passed on`() {
         val answers = mutableListOf<WorldUnload>()
-        assertThrows<IllegalStateException> {
-            containUnload(world, WarnOnce(logger), { answers += it }) { answer ->
-                answer(WorldUnload.UNLOADED)
-                throw IllegalStateException("after the answer")
-            }
+        val thrown = IllegalStateException("after the answer")
+        containUnload(world, WarnOnce(logger), { answers += it }) { answer ->
+            answer { WorldUnload.UNLOADED }
+            throw thrown
         }
         assertEquals(listOf(WorldUnload.UNLOADED), answers)
-        assertEquals(emptyList<LogRecord>(), records)
+        assertEquals(listOf(thrown), records.map { it.thrown })
     }
 
     @Test
     fun `an answer that arrives after a refusal is dropped`() {
         val answers = mutableListOf<WorldUnload>()
-        var late: ((WorldUnload) -> Unit)? = null
+        var late: ((() -> WorldUnload) -> Unit)? = null
         containUnload(world, WarnOnce(logger), { answers += it }) { answer ->
             late = answer
             throw IllegalStateException("thrown after scheduling the callback")
         }
-        late!!(WorldUnload.UNLOADED)
+        late!! { WorldUnload.UNLOADED }
         assertEquals(listOf(WorldUnload.REFUSED), answers)
     }
 
     @Test
-    fun `an exception from the caller's done is the caller's`() {
-        val thrown = IllegalArgumentException("the caller's")
+    fun `a failure while working out a later answer is a refusal`() {
+        val answers = mutableListOf<WorldUnload>()
+        var late: ((() -> WorldUnload) -> Unit)? = null
+        containUnload(world, WarnOnce(logger), { answers += it }) { answer -> late = answer }
+        assertEquals(emptyList<WorldUnload>(), answers)
+        late!! { throw NullPointerException("no result") }
+        assertEquals(listOf(WorldUnload.REFUSED), answers)
+        assertEquals(1, records.size)
+    }
+
+    @Test
+    fun `an exception from a later done stays on its thread, logged`() {
+        var late: ((() -> WorldUnload) -> Unit)? = null
+        containUnload(world, WarnOnce(logger), { throw IllegalArgumentException("the caller's") }) { answer -> late = answer }
+        late!! { WorldUnload.UNLOADED }
+        assertEquals(1, records.size)
+        assertInstanceOf(IllegalArgumentException::class.java, records[0].thrown)
+    }
+
+    @Test
+    fun `an exception from done on Paper is logged, not passed on`() {
         val platform = PaperPlatform(unloading { true }, logger)
-        assertSame(thrown, assertThrows<IllegalArgumentException> { platform.unloadWorld(world) { throw thrown } })
-        assertEquals(emptyList<LogRecord>(), records)
+        platform.unloadWorld(world) { throw IllegalArgumentException("the caller's") }
+        assertEquals(1, records.size)
+        assertInstanceOf(IllegalArgumentException::class.java, records[0].thrown)
+    }
+
+    @Test
+    fun `a warning is given once per key, and the oldest key is forgotten past the capacity`() {
+        val warnings = WarnOnce(logger, capacity = 2)
+        for (key in listOf("a", "a", "b", "c", "c", "a", "c")) warnings.warn(key, key)
+        assertEquals(listOf("a", "b", "c", "a"), records.map { it.message })
     }
 
     @Test

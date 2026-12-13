@@ -50,7 +50,7 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     // Bukkit.unloadWorld only throws on Canvas, and save=false is ignored:
     // the unload writes the world's chunks.
     override fun unloadWorld(world: World, done: (WorldUnload) -> Unit) = containUnload(world, unloadFailures, done) { answer ->
-        server.unloadWorldAsync(world, false) { answer(canvasUnload(it.name, unknownResults)) }
+        server.unloadWorldAsync(world, false) { result -> answer { canvasUnload(result.name, unknownResults) } }
     }
 
     // A region holds one save ticket at a time and save-all has just handed
