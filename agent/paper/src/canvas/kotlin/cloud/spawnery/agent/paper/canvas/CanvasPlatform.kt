@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.paper.canvas
 
+import cloud.spawnery.agent.paper.PortalListener
 import cloud.spawnery.agent.paper.RegionSave
 import cloud.spawnery.agent.paper.RegionTicks
 import cloud.spawnery.agent.paper.RespawnListener
@@ -56,6 +57,10 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
 
     override fun listenToRespawns(plugin: Plugin, respawns: RespawnListener) {
         server.pluginManager.registerEvents(CanvasRespawnListener(respawns), plugin)
+    }
+
+    override fun listenToPortals(plugin: Plugin, portals: PortalListener) {
+        server.pluginManager.registerEvents(CanvasPortalListener(portals), plugin)
     }
 
     // A region holds one save ticket at a time and save-all has just handed

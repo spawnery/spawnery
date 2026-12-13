@@ -35,8 +35,11 @@ interface ServerPlatform {
      */
     fun unloadWorld(world: World, done: (WorldUnload) -> Unit)
 
-    /** Registers what this server fires on a death respawn beyond [respawns]' own `PlayerRespawnEvent`. */
+    /** Registers what this server fires on a respawn beyond [respawns]' own `PlayerRespawnEvent`. */
     fun listenToRespawns(plugin: Plugin, respawns: RespawnListener) {}
+
+    /** Registers what this server fires on a portal traversal beyond [portals]' own Paper events. */
+    fun listenToPortals(plugin: Plugin, portals: PortalListener) {}
 }
 
 // Keyed by world names, which never repeat across matches, so the oldest key is forgotten.
