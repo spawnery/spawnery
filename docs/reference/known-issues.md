@@ -201,8 +201,8 @@ server's code (Purpur 26.3 build 2661), not seen in a run.
 
 The agent reads the main world's spawn when it is enabled, and every login
 lands there. A `/setworldspawn` while the server runs moves where vanilla
-spawns respawning players but not where the agent puts a login, until the
-server restarts.
+spawns respawning players but not where the agent puts a login, for as long
+as that server runs.
 
 ## A player of another match can be visible for a tick
 

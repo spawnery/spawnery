@@ -534,14 +534,20 @@ every world on Minecraft 26.
 
 The host plugin creates its worlds; the agent never does. Create them on the
 global region, where `onStart` already runs: Canvas refuses `createWorld`
-anywhere else ("Cannot create worlds off global tick"). A world with normal
-terrain blocks that thread for 0.7 to 2.5 seconds while it generates, a
-nether for about 0.4 to 0.5 and an end for 0.1 to 0.2 (measured on Purpur 26.3
-build 2661 and Canvas 26.3 build 991, 2026-12-12/13, ten worlds each, idle
-server). A world from a void generator took 20 to 45 milliseconds. Starting a
-match with three normal dimensions stalls the server's main thread or global
-tick for 1.5 to 3 seconds, so a game that starts often uses void or
-pre-generated worlds.
+anywhere else ("Cannot create worlds off global tick"). Creating a world
+blocks that thread while it generates. Measured on 2026-12-12/13 on an idle
+server with view distance 4:
+
+| World | Purpur 26.3 build 2661 | Canvas 26.3 build 991 |
+|---|---|---|
+| normal terrain | 0.66 to 1.08 s in a run of ten; the first one on the server 1.40 s | 0.71 to 1.26 s in a run of ten |
+| nether | 0.37 s, once | 0.54 s, once |
+| end | 0.17 s, once | 0.11 s, once |
+| void generator | 31 to 44 ms in a run of ten | 20 to 44 ms in a run of ten |
+
+A normal world with its nether and its end took 1.26 s on Purpur and 1.74 s on
+Canvas, one set each. That stalls the server's main thread or global tick, so
+a game that starts often uses void or pre-generated worlds.
 
 `worldNames()` lists the match's worlds that are loaded now, sorted, from any
 thread. `matchOfWorld(name)` on the server returns the live match a world
@@ -553,19 +559,19 @@ full key such as `minecraft:<id>_arena` finds nothing.
 The agent turns a match world's autosave off as soon as the world exists.
 That keeps chunks from being saved while the match runs. It does not keep the
 folder unwritten: Purpur rewrites the world's small `data/*.dat` files, about
-2 KB, at every autosave and at the unload; Canvas writes the chunks when it
-unloads the world; a server that stops saves every world it never unloaded;
-and a [world sync](../guides/object-store-worlds.md) snapshot saves every
-world, match worlds included. The folder is deleted after the match all the
-same, so a game that wants a result kept writes it elsewhere before the match
-ends.
+2 KB, at every autosave and at the unload, and Canvas writes the chunks when
+it unloads the world. The folder is deleted after the match all the same, and
+a match host's working directory does not outlive its pod, so a game that
+wants a result kept writes it elsewhere before the match ends.
 
 **On a match host the prefix `<lowercase UUID>_` is reserved.** Every world
 whose key value begins with a lowercase UUID and an underscore is taken for a
-match world: its autosave goes off, it is torn down by the sweep that runs
-every 30 seconds once no match of that id is running, and its folder is
-deleted when the server next starts. Do not name a world of your own that way,
-`<player uuid>_home` for example.
+match world: its autosave goes off, and it is torn down by the sweep that runs
+every 30 seconds once no match of that id is running. A folder named that way
+that the server starts with, brought by the group's
+[`extraFiles`](../guides/plugins-from-a-volume.md#files-from-a-volume) or by
+the image, is deleted as the agent starts. Do not name a world of your own
+that way, `<player uuid>_home` for example.
 
 ### When a match ends
 
@@ -596,8 +602,7 @@ Whoever ends a match, the server then works through these steps:
 A host that wants its players somewhere else, in the next round or in another
 group, sends them there from `onEnd` or earlier. A teleport from another world
 into a world of a match that has ended is cancelled. A world created under the
-match's name after the end goes at the next 30-second sweep, and a folder that
-outlived its world, because the server stopped first, goes at the next start.
+match's name after the end goes at the next 30-second sweep.
 
 ### The holding world
 
@@ -641,7 +646,7 @@ sent to nobody. Join and quit messages are cleared. Purpur's
 `death-message-only-broadcast-to-affected-player` and
 `advancement-only-broadcast-to-affected-player` are not read. `/msg` to a
 player of another match fails, because a player the sender cannot see is not
-found.
+found; that is read from the server's code, not measured.
 
 These are not filtered, and are yours to handle:
 
@@ -663,15 +668,18 @@ These are not filtered, and are yours to handle:
 
 A player who dies in a world of their own match and would respawn outside the
 match, in a bed elsewhere or in the holding world, respawns at the spawn of the
-world they died in. Every other respawn is left alone, and so is a respawn
-point the host set inside the match. A player without a seat whose bed lies in
-a running match's world respawns there and is sent on by the way out.
+world they died in. Any respawn point inside the match is kept, one the host
+set included, and every other death respawn is left alone. A player without a
+seat whose bed lies in a running match's world respawns there and is sent on
+by the way out. Leaving an end is a respawn as well, with a narrower rule
+described below: it keeps a respawn point only inside the end's own set of
+worlds, not anywhere in the match.
 
 A portal stays inside its match. In a world named `worldName(base)`, a nether
 portal leads to `worldName(base + "_nether")` and back, an end portal to
-`worldName(base + "_the_end")`. The end's exit keeps a respawn point inside
-the set, a bed in the base world for example, and otherwise leads to the base
-world's spawn. A portal whose target is not loaded, belongs to another set, is
+`worldName(base + "_the_end")`. The end's exit keeps a respawn point in the
+same set, a bed in the base world for example, and otherwise leads to the base
+world's spawn, even from a bed in another set of the same match. A portal whose target is not loaded, belongs to another set, is
 being torn down or belongs to a match that is not live leads nowhere, and so do
 a nether portal in the end and an end portal in the nether; leaving an end that
 way respawns the player at the end's own spawn. A match is live from the
@@ -686,7 +694,9 @@ in a match's end through an end portal, because Paper builds it only in the
 server's own end: obsidian at x 98 to 102, y 48, z −2 to 2, and air in the
 three layers above. Whatever the game put there is overwritten on every
 arrival. Measured on 2026-12-13 with Purpur 26.3 build 2661 and a void end,
-running the agent's platform code in a test plugin: the first arrival, a
+running a line-for-line Java port of the agent's platform code inside the
+measurement plugin, since the agent admits nobody without an operator: the
+first arrival, a
 player, changed 27 blocks, three of them blocks placed there beforehand, and a
 pig arriving after it landed on the same platform. Canvas builds the platform
 itself.
@@ -712,16 +722,22 @@ terrain to every world created with it: with `minecraft:amplified` overridden,
 terrain, while `NORMAL` worlds on the same server stay vanilla. The datapack
 has to be server-wide, in the main world's `datapacks/` through
 [`extraFiles`](../guides/plugins-from-a-volume.md#files-from-a-volume); one in
-a runtime world's own `datapacks/` folder is ignored. Every game on the group
-then loses that preset's vanilla meaning. A dimension the datapack defines
-exists once, as a world loaded at startup, and cannot be created again per
-match, so a game that needs it takes a match group of its own. Measured on
+a runtime world's own `datapacks/` folder is ignored. Every game on the
+server then loses that preset's vanilla meaning, which is the reason to give a
+game that needs such terrain a match group of its own. A dimension the
+datapack defines exists once, as a world loaded at startup, and cannot be
+created again per match. It is no match's world: it is not reset between the
+matches a server hosts, and no portal of a match leads into it. Measured on
 Purpur 26.3 build 2661 and Canvas 26.3 build 991 on 2026-12-12/13, with a
 datapack that put solid ground below y 100.
 
-### Every event the agent listens to on a match host
+### What the agent listens to for matches
 
-On a server whose group lists no games none of these is registered.
+On a server whose group lists no games none of these is registered. Besides
+them the agent listens on every server to `ServerLoadEvent` at `MONITOR`, and,
+in a group with a join permission or enforced playable slots, to the login
+check's `PlayerLoginEvent`, `PlayerJoinEvent`, `PlayerQuitEvent` and
+`PlayerConnectionCloseEvent`.
 
 | Event | Priority | What the agent does |
 |---|---|---|

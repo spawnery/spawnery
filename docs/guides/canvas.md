@@ -123,8 +123,10 @@ measurements.
 
 - Creating a world works only on the global tick. From any other thread
   Canvas throws `IllegalStateException: Cannot create worlds off global tick`.
-  A void world took 20 to 44 ms, a normal one 0.7 to 1.3 s, the same as on
-  Purpur.
+  In a run of ten each, a void world took 20 to 44 ms and a normal one 0.71
+  to 1.26 s; Purpur's run of ten normal worlds took 0.66 to 1.08 s.
+  [The worlds of a match](../plugin-api/what-a-plugin-can-do.md#the-worlds-of-a-match)
+  has the full table.
 - Unloading through `Bukkit.unloadWorld` always throws
   `UnsupportedOperationException: Unsupported in region threading`. Canvas has
   its own `Server.unloadWorldAsync(world, save, callback)`, which the agent
