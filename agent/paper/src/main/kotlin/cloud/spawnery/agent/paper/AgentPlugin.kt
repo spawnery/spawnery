@@ -26,6 +26,8 @@ import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.ServerMessage
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
 import org.bukkit.Bukkit
+import org.bukkit.GameRules
+import org.bukkit.World
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
@@ -34,6 +36,7 @@ import org.bukkit.event.server.ServerLoadEvent
 import org.bukkit.plugin.java.JavaPlugin
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -73,7 +76,23 @@ class AgentPlugin : JavaPlugin(), Listener {
     private val feed = Feed(PaperAudience, feedLevels, format = mirror::feedFormat)
     private val events = CloudEvents()
 
-    private val matchHosts = MatchHosts(
+    private val wayOut = WayOut(::monotonicMillis)
+    @Volatile
+    private var holding: HoldingWorld? = null
+
+    private val seatChanges = object : SeatChanges {
+        override fun seatsChanged(players: Collection<UUID>) = Unit
+
+        override fun matchGone(match: String, players: List<UUID>) {
+            val holding = holding ?: return
+            for (id in players) {
+                val player = server.getPlayer(id) ?: continue
+                holding.send(this@AgentPlugin, player) { matchHosts.seatOf(id) != null }
+            }
+        }
+    }
+
+    private val matchHosts: MatchHosts = MatchHosts(
         games = MatchHosts.gamesFrom(System.getenv(MatchHosts.ENV_GAMES)),
         server = System.getenv("SPAWNERY_SERVER") ?: "",
         clockMillis = ::monotonicMillis,
@@ -90,6 +109,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         changed = { matchMessages.report() },
         warn = { message, error -> logger.log(Level.WARNING, message, error) },
         acceptsJoins = connector::acceptsJoins,
+        seatChanges = seatChanges,
     )
     private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
 
@@ -249,6 +269,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                 if (matchHosts.listsGames) {
                     server.pluginManager.registerEvents(SeatDoorListener(matchHosts, logger::info), this)
                     logger.info("spawnery: this server hosts matches; a login without a seat is refused")
+                    holdIn(server.worlds[0])
                 }
 
                 scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
@@ -314,6 +335,24 @@ class AgentPlugin : JavaPlugin(), Listener {
         }
     }
 
+    private fun holdIn(main: World) {
+        val holding = HoldingWorld(main.name) { main.spawnLocation }
+        this.holding = holding
+        server.globalRegionScheduler.execute(this) { main.setGameRule(GameRules.RESPAWN_RADIUS, 0) }
+        server.pluginManager.registerEvents(
+            HoldingWorldListener(
+                this,
+                holding,
+                wayOut,
+                seated = { matchHosts.seatOf(it) != null },
+                somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror::hostsMatches) },
+                log = logger::info,
+            ),
+            this,
+        )
+        logger.info("spawnery: ${main.name} is the holding world; a player without a seat is kicked for the proxy to move on")
+    }
+
     /** Sent only when the answer changes: EventInterest is a state. */
     private fun reportInterest(wanted: Boolean) {
         if (lastInterest == wanted) return
@@ -330,6 +369,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         // First: install refuses a second implementation, so a re-enable
         // would throw and take the agent down.
         Spawnery.uninstall()
+        wayOut.shutDown()
         matchHosts.shutDown()
         loop?.stop()
         if (::scheduler.isInitialized) {
