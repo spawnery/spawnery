@@ -31,6 +31,7 @@ import (
 
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/cloudevent"
+	"github.com/spawnery/spawnery/internal/depot"
 	"github.com/spawnery/spawnery/internal/software"
 )
 
@@ -68,8 +69,6 @@ type Options struct {
 	// namespace before the first pod is created there. Required.
 	Bootstrapper  *Bootstrapper
 	AgentEndpoint string
-	// DepotEndpoint is the depot's base URL, which the fetch-software init
-	// container reads.
 	DepotEndpoint string
 	// Upstream and Depot nil leave every group with spec.software unresolved.
 	Upstream software.Upstream
@@ -222,6 +221,9 @@ func newSoftwareResolver(mgr ctrl.Manager, opts Options, recorder events.EventRe
 		Clock:             opts.Clock,
 	}
 }
+
+// A renamed Retain would make newRetainer's type assertion fail silently.
+var _ DepotRetainer = (*depot.Client)(nil)
 
 // newRetainer is nil unless the depot can be told what is in use.
 func newRetainer(mgr ctrl.Manager, opts Options) *Retainer {
