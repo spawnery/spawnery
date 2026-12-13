@@ -118,7 +118,8 @@
           # The agent and game-image version: it reaches paper-plugin.yml (reported
           # to the operator as Hello.version), the game image tags and
           # cloud.spawnery:spawnery-api. It moves, taking the release's number,
-          # whenever anything under agent/, image/, internal/render or the JRE
+          # whenever anything under agent/, image/, internal/render,
+          # cmd/spawnery-software, internal/software, internal/depot or the JRE
           # derivations changes; a Paper or Purpur bump without it would collide
           # with a published tag. Gaps are releases that built no game image.
           imageVersion = "0.38.1";

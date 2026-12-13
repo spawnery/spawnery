@@ -62,13 +62,16 @@ Read `internal/controller/setup.go` (`Options`, `SetupAll`) to see how the piece
 - `internal/podspec`: API objects to pod specs, no client. Inheritance, overrides, mounts, NetworkPolicies, and the desired-state hashes.
 - `internal/render`: the config files Paper and Velocity read (`server.properties`, `paper-global.yml`, `velocity.toml`), used by `cmd/spawnery-config` inside the images.
 - `internal/boost`, `internal/cloudevent`: small shared rules split out only because two packages that must not import each other both need them.
-- `internal/controller`: the Network / ServerGroup / ProxyGroup / Server reconcilers, slot-based scaling, rolling updates, orphan sweep, persistent-group handling, the namespace bootstrap (CA ConfigMap + agent ServiceAccount).
+- `internal/software`: the software types, their upstream lookups (Fill, Purpur, Canvas), the tested versions, and what `spec.software` may name.
+- `internal/software/prepare`: an upstream release to a depot tree: download and digest checks, the bundler's patch-only run, launch files, manifest.
+- `internal/depot`: the in-cluster store of prepared builds: the server `cmd/spawnery-depot` runs, and the client the operator, the preparation Jobs and the `fetch-software` init container use.
+- `internal/controller`: the Network / ServerGroup / ProxyGroup / Server reconcilers, slot-based scaling, rolling updates, orphan sweep, persistent-group handling, the namespace bootstrap (CA ConfigMap + agent ServiceAccount), and `SoftwareResolver`, which resolves `spec.software` and creates the preparation Jobs.
 
 **Images and entrypoints.** `image/entrypoint.sh` (Paper and Purpur) and `image/velocity-entrypoint.sh` run in this order: the scans that refuse an `extraFiles` claim carrying `plugins/`, `eula.txt` or a file the renderer writes, and either claim carrying a path a read-only mount holds; then, when `SPAWNERY_KEEP` is set, `spawnery-config --prune` (Paper image only); then `eula.txt`, `spawnery-config`, copy of the `extraFiles` claim into the working directory, copy of the `extraPlugins` claim into `plugins/`, agent jar, `exec java`. The scans come before the prune because the prune deletes what a source ships, trusting the copy to write it back. Later steps win over earlier ones; the refusal list is what keeps the three writers' paths disjoint. Each claim-backed source has its own operator flag: `--allow-plugin-volumes`, `--allow-file-volumes`, `--allow-mount-volumes`. The images are built by `nix/*.nix`; `image/*_test.go` tests the scripts with test doubles on `PATH`.
 
 **Agents** (`agent/`): Gradle root with subprojects `api` (the public plugin API, published to Maven Central as `cloud.spawnery:spawnery-api`, consumed `compileOnly`), `common` (session loop, token source, channel, network mirror), `paper`, `velocity`. `make agent` builds them through Nix with `agent/deps.json` as the Maven lockfile.
 
-**Auxiliary binaries** in `cmd/`: `spawnery-slp` (server-list-ping readiness probe in the game image), `spawnery-config` (config renderer in the images), `spawnery-stubop`, `spawnery-join` and `spawnery-voiceprobe` (test-only; the last sends one SVC frame to a relay and checks the echo; never shipped in an image).
+**Auxiliary binaries** in `cmd/`: `spawnery-slp` (server-list-ping readiness probe in the game image), `spawnery-config` (config renderer in the images), `spawnery-software` (`prepare` in the preparation Jobs, `fetch` in the `fetch-software` init container; in the generic images), `spawnery-depot` (the depot server, in its own image), `spawnery-stubop`, `spawnery-join` and `spawnery-voiceprobe` (test-only; the last sends one SVC frame to a relay and checks the echo; never shipped in an image).
 
 **Chart** (`charts/spawnery/`) is the only installation form. CRDs live in `templates/crds.yaml` with `helm.sh/resource-policy: keep` so `helm upgrade` carries schema changes. `internal/rbacaudit` checks the rendered ClusterRole/Role against its table both ways and through SubjectAccessReview.
 
@@ -76,8 +79,8 @@ Read `internal/controller/setup.go` (`Options`, `SetupAll`) to see how the piece
 
 Three numbers move independently and each is commented at length where it lives:
 
-- `imageVersion` in `flake.nix`: the agent/game-image version. Moves when anything under `agent/`, `image/`, `internal/render`, or the JRE derivations changes. It does not move with upstream server builds: `.github/workflows/software-check.yml` starts the newest build of each pair in `internal/software/tested.json` weekly and opens an issue for one that fails.
-- `operatorVersion` in `flake.nix`: moves when the operator binary changes.
+- `imageVersion` in `flake.nix`: the agent/game-image version. Moves when anything under `agent/`, `image/`, `internal/render`, `cmd/spawnery-software`, `internal/software`, `internal/depot` (its client ships in the images), or the JRE derivations changes. It does not move with upstream server builds: `.github/workflows/software-check.yml` starts the newest build of each pair in `internal/software/tested.json` weekly and opens an issue for one that fails.
+- `operatorVersion` in `flake.nix`: moves when the operator binary changes. The depot image (`nix/depot-image.nix`) is tagged with it and moves with it.
 - `charts/spawnery/Chart.yaml` `version` (moves whenever `charts/` does) and `appVersion` (tracks the operator).
 
 A `v*` tag runs `.github/workflows/release.yml`, which publishes only the artefacts whose tag is new and refuses to overwrite existing ones. Gaps in the sequences are deliberate. Before tagging, check CI on master: `gh run list --workflow=ci.yml --limit 3`.

@@ -36,7 +36,7 @@ milestone). Groups with `software` start without one until a later plan.
   the obvious way was not taken. One line.
 - Commits: Conventional Commits with a scope naming the part touched
   (`feat(api): …`, `feat(depot): …`, `fix(podspec): …`), body wrapped at 72
-  columns, no `Co-Authored-By`, no mention of Claude, Anthropic or AI.
+  columns, no attribution trailers.
 - Generated files are committed: after API, marker or `.proto` changes run
   `make manifests generate proto` and commit what moves (see CLAUDE.md
   "Things that bite").
