@@ -117,9 +117,10 @@ on 2026-12-12 and 2026-12-13 with Canvas 26.3 build 991 beside Purpur 26.3
 build 2661, both started as plain `java` processes with a test plugin and a
 client that holds a connection but never moves. The test plugin created,
 entered, unloaded and deleted worlds, ten cycles of each kind. The
-end-to-end run of matches, `make e2e-matches`, uses Purpur only; on Canvas the
-agent's side is covered by the unit tests of its Canvas seam and by these
-measurements.
+end-to-end run of matches, `make e2e-matches`, uses Purpur only. None of the
+agent's match code has run on Canvas: the measurements below ran a test
+plugin that makes the same calls, and the agent's Canvas classes are covered
+by unit tests only.
 
 - Creating a world works only on the global tick. From any other thread
   Canvas throws `IllegalStateException: Cannot create worlds off global tick`.
@@ -160,7 +161,11 @@ Also read from the server's code and not measured: that a login fires
 spawn; that `PlayerJoinEvent` fires on the newcomer's region, so the hides a
 login decides for the newcomer run before the server sends the tab list; that
 a teleport into a world fires `PlayerTeleportEvent`, which the agent uses to
-keep players out of an ended match's worlds. The agent hides and shows a player
+keep players out of an ended match's worlds; that `Player.getWorld` still
+names the world a player died in or leaves while `PlayerRespawnAsyncEvent`
+runs, which the respawn rule reads; and that looking a world up by its key
+is safe on a region thread, which the portal rule does to find a sibling
+world. The agent hides and shows a player
 on the viewer's region. A viewer on another region can see a newcomer's tab
 entry for up to one tick, and a hide or show between two regions touches the
 other player's tracker from the viewer's thread, which may race; see
