@@ -352,23 +352,26 @@ func occupiedPods(views []ServerView) int32 {
 	return n
 }
 
-// GroupTotals is the aggregated status of a group. Replicas, ReadyReplicas and
-// OnlinePlayers count every server, old spec included, because they report
-// what is serving; FreeSlots is the scaler's input and counts only the current
-// spec, or old servers' seats would stall a rolling update forever.
+// GroupTotals is the aggregated status of a group. Replicas, ReadyReplicas,
+// OnlinePlayers and Matches count every server, old spec included, because
+// they report what is serving; FreeSlots is the scaler's input and counts only
+// the current spec, or old servers' seats would stall a rolling update forever.
+// FreeMatchPlaces is the sizing's own figure, read from the same inputs.
 type GroupTotals struct {
-	Replicas      int32
-	ReadyReplicas int32
-	OnlinePlayers int32
-	FreeSlots     int32
+	Replicas        int32
+	ReadyReplicas   int32
+	OnlinePlayers   int32
+	FreeSlots       int32
+	Matches         int32
+	FreeMatchPlaces int32
 }
 
-// AggregateGroup sums the views up for the group status. An empty podHash
+// AggregateGroup sums in.Views up for the group status. An empty in.PodHash
 // (Network unusable) compares nothing, so every Ready server contributes:
 // publishing the capacity that exists beats publishing zero.
-func AggregateGroup(views []ServerView, podHash string) GroupTotals {
-	var t GroupTotals
-	for _, v := range views {
+func AggregateGroup(in ScalingInputs) GroupTotals {
+	t := GroupTotals{FreeMatchPlaces: readyMatchPlaces(in)}
+	for _, v := range in.Views {
 		t.Replicas++
 		if v.Phase == phase.Ready {
 			t.ReadyReplicas++
@@ -377,9 +380,10 @@ func AggregateGroup(views []ServerView, podHash string) GroupTotals {
 			t.OnlinePlayers += v.Players
 		}
 		if v.Phase == phase.Ready && v.Registered && !v.JoinsClosed &&
-			!staleSpec(v, podHash) && !v.Stale {
+			!staleSpec(v, in.PodHash) && !v.Stale {
 			t.FreeSlots += v.freeSeats()
 		}
+		t.Matches += v.Matches
 	}
 	return t
 }

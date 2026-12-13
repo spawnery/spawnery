@@ -4493,6 +4493,54 @@ func TestAMatchGroupGrowsWhenItsPlacesAreTaken(t *testing.T) {
 	}
 }
 
+func TestGroupStatusCarriesMatches(t *testing.T) {
+	status := func(f *fixture, r *ServerGroupReconciler) spawneryv1alpha1.ServerGroupStatus {
+		t.Helper()
+		f.reconcileGroup(t, r)
+		group := &spawneryv1alpha1.ServerGroup{}
+		if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(f.group), group); err != nil {
+			t.Fatalf("get group: %v", err)
+		}
+		return group.Status
+	}
+
+	plain := newFixture(t)
+	if s := status(plain, groupReconciler(plain)); s.Matches != nil || s.FreeMatchPlaces != nil {
+		t.Errorf("a plain group has matches %v, freeMatchPlaces %v; want neither",
+			ptr.Deref(s.Matches, -1), ptr.Deref(s.FreeMatchPlaces, -1))
+	}
+
+	f := newFixture(t)
+	r := groupReconciler(f)
+	r.Matches = match.New(f.clock.Now)
+	setMatches(t, f.ctx, f.c, f.group, &spawneryv1alpha1.MatchesSpec{
+		PerServer: 2,
+		Games:     []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 8}},
+	})
+	f.reconcileGroup(t, r)
+	servers := f.listServers(t)
+	if len(servers) != 1 {
+		t.Fatalf("got %d servers, want the floor of 1", len(servers))
+	}
+	name := servers[0].Name
+	uid := bringUpNamed(t, f, name)
+	r.Matches.Report(f.ns, uid, name, match.Report{
+		Games:   []string{"skyduel"},
+		Matches: []match.Match{{ID: "m1", Game: "skyduel", Number: 1, State: match.Open}},
+	})
+	s := status(f, r)
+	if s.Matches == nil || *s.Matches != 1 || s.FreeMatchPlaces == nil || *s.FreeMatchPlaces != 1 {
+		t.Errorf("matches %v, freeMatchPlaces %v; want 1 and 1 with one of two places used",
+			ptr.Deref(s.Matches, -1), ptr.Deref(s.FreeMatchPlaces, -1))
+	}
+
+	setMatches(t, f.ctx, f.c, f.group, nil)
+	if s := status(f, r); s.Matches != nil || s.FreeMatchPlaces != nil {
+		t.Errorf("after spec.matches was removed: matches %v, freeMatchPlaces %v; want neither",
+			ptr.Deref(s.Matches, -1), ptr.Deref(s.FreeMatchPlaces, -1))
+	}
+}
+
 func TestReportProgressingWaitingForEmpty(t *testing.T) {
 	ord := func(i int32) *int32 { return &i }
 	stale := func(i int32, players int32) ServerView {

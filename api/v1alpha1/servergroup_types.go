@@ -736,6 +736,24 @@ type ServerGroupStatus struct {
 	// +optional
 	FreeSlots int32 `json:"freeSlots"`
 
+	// Matches is the number of live matches on this group's servers, those
+	// ordered and not yet reported included. Absent on a group without
+	// spec.matches.
+	// +optional
+	Matches *int32 `json:"matches,omitempty"`
+
+	// FreeMatchPlaces is how many more matches the group's servers could
+	// start now, the figure a removal must leave at spec.matches.spareMatches.
+	// It counts no place on a server that is not Ready or not registered,
+	// whose pod is gone or whose agent has gone quiet, that is closed to
+	// joins, that refused its last three start orders for heap, or that has
+	// not reported its matches since the operator started; nor on one that
+	// is retiring, held or on a departing node. A server of an older spec counts
+	// only while the group's update waits for its turn in the network's
+	// changeover budget. Absent on a group without spec.matches.
+	// +optional
+	FreeMatchPlaces *int32 `json:"freeMatchPlaces,omitempty"`
+
 	// BoostedReplicas is how much of this group's current floor comes from
 	// ScaleBoost objects rather than from spec.scaling.minReplicas.
 	// +optional
