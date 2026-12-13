@@ -43,8 +43,13 @@ class WayOut(private val clockMillis: () -> Long) {
     companion object {
         const val WAIT_MILLIS = 30_000L
 
-        fun somewhereToGo(servers: List<ServerInfo>, hostsMatches: (group: String) -> Boolean): Boolean =
-            servers.any { it.registered() && it.players() < it.slots() && !hostsMatches(it.group()) }
+        fun somewhereToGo(
+            servers: List<ServerInfo>,
+            closedDoors: Set<String>,
+            hostsMatches: (group: String) -> Boolean,
+        ): Boolean = servers.any {
+            it.registered() && it.players() < it.slots() && it.name() !in closedDoors && !hostsMatches(it.group())
+        }
     }
 }
 
@@ -53,6 +58,5 @@ object MatchEnded {
     const val KEY = "spawnery.match.ended"
     private const val FALLBACK = "Your match has ended."
 
-    /** Translatable, so a network with its own translations can render it. */
     fun message(): Component = Component.translatable().key(KEY).fallback(FALLBACK).build()
 }

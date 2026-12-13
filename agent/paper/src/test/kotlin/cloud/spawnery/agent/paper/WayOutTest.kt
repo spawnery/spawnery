@@ -64,11 +64,13 @@ class WayOutTest {
     @Test
     fun `somewhere to go is a registered server with a free slot in a group without matches`() {
         val matchGroups = setOf("skyduel")
-        fun go(vararg servers: ServerInfo) = WayOut.somewhereToGo(servers.toList(), matchGroups::contains)
+        val closed = setOf("lobby-2")
+        fun go(vararg servers: ServerInfo) = WayOut.somewhereToGo(servers.toList(), closed, matchGroups::contains)
 
         assertTrue(go(server("lobby-1", "lobby", players = 3, slots = 4)))
         assertFalse(go(server("lobby-1", "lobby", players = 4, slots = 4)), "a full server")
         assertFalse(go(server("lobby-1", "lobby", players = 0, slots = 4, registered = false)), "an unregistered server")
+        assertFalse(go(server("lobby-2", "lobby", players = 0, slots = 4)), "a server whose door is closed")
         assertFalse(go(server("skyduel-1", "skyduel", players = 0, slots = 4)), "a match host")
         assertFalse(go())
     }

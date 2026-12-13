@@ -336,7 +336,8 @@ class AgentPlugin : JavaPlugin(), Listener {
     }
 
     private fun holdIn(main: World) {
-        val holding = HoldingWorld(main.name) { main.spawnLocation }
+        // The spawn is a block position; vanilla stands a player in the middle of it.
+        val holding = HoldingWorld(main.name, main.spawnLocation.add(0.5, 0.0, 0.5))
         this.holding = holding
         server.globalRegionScheduler.execute(this) { main.setGameRule(GameRules.RESPAWN_RADIUS, 0) }
         server.pluginManager.registerEvents(
@@ -345,7 +346,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                 holding,
                 wayOut,
                 seated = { matchHosts.seatOf(it) != null },
-                somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror::hostsMatches) },
+                somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror.closedDoors(), mirror::hostsMatches) },
                 log = logger::info,
             ),
             this,
