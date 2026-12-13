@@ -135,6 +135,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         acceptsJoins = connector::acceptsJoins,
         worldsOf = { worldKeeper.namesOf(it) },
         seatChanges = seatChanges,
+        switching = Switching.NONE,
     )
     private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
 
@@ -401,7 +402,7 @@ class AgentPlugin : JavaPlugin(), Listener {
             this,
             holding,
             wayOut,
-            seated = { matchHosts.seatOf(it) != null },
+            seated = matchHosts::seatedHere,
             somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror.closedDoors(), mirror::hostsMatches) },
             log = logger::info,
             eachSecond = sight::check,

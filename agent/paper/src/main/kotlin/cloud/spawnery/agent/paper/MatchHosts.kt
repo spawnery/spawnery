@@ -22,9 +22,10 @@ import java.util.UUID
  * never called under [lock], so a host may call back into a [Match] from
  * anywhere, its own callbacks included.
  *
- * [joined], [leaving] and the work handed to [onPlayer] for one player must
- * run on one thread, the player's region: each decides under the lock which
- * of `onLeave` and `onJoin` the hosts are owed, and calls them after it.
+ * [joined], [leaving], the work handed to [onPlayer] and [switching]'s
+ * callbacks for one player must run on one thread, the player's region: each
+ * decides under the lock which of `onLeave` and `onJoin` the hosts are owed,
+ * and calls them after it.
  *
  * @param games what this server's group lists in `spec.matches`.
  * @param onGlobal hands work to the global region; it throws once the plugin
@@ -34,6 +35,7 @@ import java.util.UUID
  * @param changed told after every change [report] would show.
  * @param acceptsJoins false while this server's plugins have closed its door
  *   with `acceptJoins(false)`; no new seat is given then.
+ * @param switching what a switch between matches needs of the server.
  */
 class MatchHosts(
     private val games: Set<String>,
@@ -47,6 +49,7 @@ class MatchHosts(
     private val acceptsJoins: () -> Boolean = { true },
     private val worldsOf: (matchId: String) -> List<String> = { emptyList() },
     private val seatChanges: SeatChanges = SeatChanges.NONE,
+    private val switching: Switching = Switching.NONE,
 ) : MatchHosting {
     private val lock = Any()
     private val hosts = mutableMapOf<String, Registration>()
@@ -56,6 +59,7 @@ class MatchHosts(
     private val seats = MatchSeats(clockMillis)
     private val here = HashSet<UUID>()
     private val heardJoin = HashMap<UUID, Hosted>()
+    private val inFlight = HashSet<UUID>()
 
     val listsGames: Boolean get() = games.isNotEmpty()
 
@@ -80,14 +84,21 @@ class MatchHosts(
     /** Live, or ended and its teardown not begun; false before `matchGone` is told. */
     fun holds(matchId: String): Boolean = synchronized(lock) { matchId in live || matchId in ending }
 
-    /** The match of a present seat; that of an ended match too, until its teardown after `onEnd`. */
+    /**
+     * The match of a present seat, or the one a moving seat leaves; that of an
+     * ended match too, until its teardown after `onEnd`.
+     */
     fun seatOf(player: UUID): String? = synchronized(lock) { seats.presentIn(player) }
+
+    /** A present or a moving seat, in a match live or not. */
+    fun seatedHere(player: UUID): Boolean = synchronized(lock) { seats.heldHere(player) != null }
 
     fun presentIn(match: String): List<UUID> = synchronized(lock) { seats.present(match) }
 
     /**
-     * A player on the server is seated present at once and switched through
-     * [onPlayer]; one elsewhere gets a pending seat for [MatchSeats.PENDING_MILLIS].
+     * A player on the server gets a moving seat, reported at once and taken up
+     * by [switch] on their region; one elsewhere gets a pending seat for
+     * [MatchSeats.PENDING_MILLIS].
      */
     fun seat(order: SeatPlayer): SeatOutcome {
         val player = parsePlayer(order.playerUuid)
@@ -95,7 +106,7 @@ class MatchHosts(
         val doorOpen = acceptsJoins()
         var expired = false
         var granted = false
-        var switch = false
+        var moves = false
         val outcome = synchronized(lock) {
             expired = seats.expire()
             val match = live[order.matchId]
@@ -118,18 +129,17 @@ class MatchHosts(
                 held == null && seats.total() >= MatchSeats.MAX_SEATS ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server holds ${MatchSeats.MAX_SEATS} seats")
                 else -> {
-                    switch = player in here
-                    seats.put(order.matchId, player, present = switch)
+                    moves = player in here
+                    if (moves) seats.move(order.matchId, player) else seats.put(order.matchId, player)
                     granted = true
                     seated(order.id)
                 }
             }
         }
         if (expired || granted) changed()
-        if (switch) {
-            tell { seatsChanged(listOf(player)) }
+        if (moves) {
             try {
-                onPlayer(player) { settle(player) }
+                onPlayer(player) { switch(player) }
             } catch (e: Exception) {
                 warn("player $player was seated, but cannot be switched now", e)
             }
@@ -159,7 +169,7 @@ class MatchHosts(
      * server has dropped its old session still holds the latter.
      */
     fun holdsSeat(player: UUID): Boolean =
-        synchronized(lock) { (seats.awaitedIn(player) ?: seats.presentIn(player))?.let(live::containsKey) == true }
+        synchronized(lock) { (seats.awaitedIn(player) ?: seats.heldHere(player))?.let(live::containsKey) == true }
 
     /** Null for a player who holds no seat waiting for them; they are noted as on the server all the same. */
     fun arrived(player: UUID): Match? {
@@ -173,13 +183,18 @@ class MatchHosts(
 
     fun joined(player: UUID) = settle(player)
 
-    /** A present seat in an ended match goes at the quit, without the rejoin time and without `onLeave`. */
+    /**
+     * A present seat in an ended match goes at the quit, without the rejoin
+     * time and without `onLeave`. A moving seat is left as a present seat of
+     * the match it goes to.
+     */
     fun leaving(player: UUID) {
         var present = false
         val gone = synchronized(lock) {
             here -= player
-            val seat = seats.presentIn(player)
-            present = seat != null
+            inFlight -= player
+            present = seats.presentIn(player) != null
+            val seat = seats.heldHere(player)
             val match = seat?.let(live::get)
             when {
                 seat == null -> false
@@ -204,6 +219,39 @@ class MatchHosts(
             was to now
         }
         if (leave != null) callHost(leave, "onLeave") { leave.host.onLeave(leave, player) }
+        if (join != null && synchronized(lock) { join.state != MatchInfo.State.ENDED }) {
+            callHost(join, "onJoin") { join.host.onJoin(join, player) }
+        }
+    }
+
+    /**
+     * Takes up [player]'s moving seat in the six steps of a switch: quit
+     * replay, `onLeave`, the holding world, the seat, join replay, `onJoin`.
+     * Every seat given to a player on the server is a switch, also when their
+     * last match has ended and they stand in the holding world: the other
+     * plugins still hold that player's state from the match before. With no
+     * seat left moving, a host the player was taken from still hears `onLeave`.
+     */
+    private fun switch(player: UUID) {
+        var moving = false
+        val leave = synchronized(lock) {
+            moving = seats.moving(player)
+            if (moving && !inFlight.add(player)) return
+            if (moving) heardJoin.remove(player) else null
+        }
+        if (!moving) return settle(player)
+        switching.replayQuit(player)
+        if (leave != null) callHost(leave, "onLeave") { leave.host.onLeave(leave, player) }
+        switching.toHolding(player) { switched(player) }
+    }
+
+    private fun switched(player: UUID) {
+        val join = synchronized(lock) {
+            if (!inFlight.remove(player) || player !in here) return
+            seats.moved(player)?.let(live::get)?.also { heardJoin[player] = it }
+        }
+        tell { seatsChanged(listOf(player)) }
+        switching.replayJoin(player)
         if (join != null && synchronized(lock) { join.state != MatchInfo.State.ENDED }) {
             callHost(join, "onJoin") { join.host.onJoin(join, player) }
         }
@@ -361,11 +409,11 @@ class MatchHosts(
 
     private fun tearDown(match: Hosted) {
         val id = match.reported.id
-        val present = synchronized(lock) {
+        val (present, unseated) = synchronized(lock) {
             ending -= id
-            seats.present(id).also { seats.drop(id) }
+            seats.present(id) to seats.drop(id)
         }
-        if (present.isNotEmpty()) tell { seatsChanged(present) }
+        if (present.isNotEmpty() || unseated.isNotEmpty()) tell { seatsChanged(present + unseated) }
         tell { matchGone(id, present) }
     }
 
