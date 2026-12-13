@@ -945,12 +945,16 @@ if [ "$first_slots" != "100" ]; then
 fi
 echo "the first player count already carries the enforced maximum"
 
+# Paper's one-minute average runs above 20 while the server catches up on
+# ticks it fell behind on; 25 still refuses a value in the wrong unit.
+TPS_CEILING=25
+
 # tick_violations <events file> <after seq> - every player count after that
 # seq whose sample is missing or outside Paper's range, one per line.
 tick_violations() {
-	jq -rs --argjson after "$2" '
+	jq -rs --argjson after "$2" --argjson ceiling "$TPS_CEILING" '
 		.[] | select(.kind == "player_count" and .seq > $after)
-		| select(.tps <= 0 or .tps > 20 or .mspt < 0)
+		| select(.tps <= 0 or .tps > $ceiling or .mspt < 0)
 		| "seq \(.seq): tps \(.tps), mspt \(.mspt)"
 	' <"$1"
 }
@@ -968,8 +972,8 @@ until first_sample="$(jq -cs '[.[] | select(.kind == "player_count" and .tps > 0
 	fi
 	sleep 1
 done
-if ! jq -e '.tps <= 20 and .mspt >= 0' <<<"$first_sample" >/dev/null; then
-	echo "the first tick sample is out of range: $first_sample; TPS is at most 20 and MSPT never negative" >&2
+if ! jq -e --argjson ceiling "$TPS_CEILING" '.tps <= $ceiling and .mspt >= 0' <<<"$first_sample" >/dev/null; then
+	echo "the first tick sample is out of range: $first_sample; TPS is at most $TPS_CEILING and MSPT never negative" >&2
 	exit 1
 fi
 echo "the first tick sample is in range: $first_sample"
@@ -1015,7 +1019,7 @@ if [ -n "$CANVAS_BUILD" ]; then
 		sleep 1
 	done
 	if [ -n "$bad" ]; then
-		echo "with a region alive, tick samples left the range TPS in (0, 20] and MSPT >= 0:" >&2
+		echo "with a region alive, tick samples left the range TPS in (0, $TPS_CEILING] and MSPT >= 0:" >&2
 		printf '%s\n' "$bad" >&2
 		exit 1
 	fi
