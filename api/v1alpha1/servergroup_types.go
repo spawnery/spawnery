@@ -748,9 +748,12 @@ type ServerGroupStatus struct {
 	// whose pod is gone or whose agent has gone quiet, that is closed to
 	// joins, that refused its last three start orders for heap, or that has
 	// not reported its matches since the operator started; nor on one that
-	// is retiring, held or on a departing node. A server of an older spec counts
-	// only while the group's update waits for its turn in the network's
-	// changeover budget. Absent on a group without spec.matches.
+	// is retiring, held or on a departing node, or whose removal or
+	// retirement the operator has already ordered. A server of an older spec
+	// counts only while the group's update waits for its turn in the
+	// network's changeover budget. While the operator cannot size the group,
+	// as when its Network is missing, specs are not compared and every
+	// server counts as current. Absent on a group without spec.matches.
 	// +optional
 	FreeMatchPlaces *int32 `json:"freeMatchPlaces,omitempty"`
 

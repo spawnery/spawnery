@@ -247,8 +247,7 @@ func (in ScalingInputs) countsPlaces(v ServerView) bool {
 	return in.PerServer > 0 && (in.ChangeoverRefused || !staleSpec(v, in.PodHash))
 }
 
-// readyMatchPlaces is the group's arrived free match places, what the demand
-// rule weighs a removal against spareMatches with and status.freeMatchPlaces.
+// readyMatchPlaces is the arrived servers' free match places, which the demand rule and status.freeMatchPlaces read.
 func readyMatchPlaces(in ScalingInputs) int32 {
 	var places int32
 	for _, v := range deletable(in) {
