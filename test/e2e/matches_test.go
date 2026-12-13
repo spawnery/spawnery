@@ -971,7 +971,8 @@ func TestMatchesIsolateWorlds(t *testing.T) {
 		t.Fatalf("the stand-in's onEnd line for %s is %q, want worldNames [%s] and players [%s]: the "+
 			"players and the worlds are still there while onEnd runs", m.GetName(), ended, arena, uuid)
 	}
-	for _, refusal := range []string{"could not unload world", "could not delete the folder", "could not schedule the deletion"} {
+	for _, refusal := range []string{"could not unload world", "has had no answer", "could not delete the folder",
+		"could not schedule the deletion"} {
 		if lines := linesContaining(strings.Join(linesContaining(log, arena), "\n"), refusal); len(lines) > 0 {
 			t.Fatalf("%s's log says the teardown of %s failed: %s", host, m.GetName(), strings.Join(lines, " | "))
 		}

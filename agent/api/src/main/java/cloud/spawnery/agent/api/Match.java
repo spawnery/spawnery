@@ -74,7 +74,9 @@ public interface Match {
      * since a server with regions refuses to create a world anywhere else. The
      * agent never creates one. It turns the world's autosave off as soon as it
      * exists. After {@link MatchHost#onEnd} has returned it moves anybody who is
-     * still in the world to the server's main world, unloads the world and
+     * still in the world to the server's main world, except a player seated in
+     * another live match on this server by then, whose host places them; the
+     * unload waits until nobody is left inside. Then it unloads the world and
      * deletes its folder. The folder is gone after the match, but the server
      * may write to it until then: the chunks when the world is unloaded, a
      * server that stops saves a world it never unloaded. A game that wants a

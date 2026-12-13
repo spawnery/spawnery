@@ -48,16 +48,18 @@ public interface MatchHost {
      * <p>{@link Match#players()} still lists the players who are in the match
      * when it ends, and they still see and hear each other. They lose their
      * seats once this method has returned. Those still on the server and not
-     * seated in another match here by then are sent to its main world, and
-     * kicked between 5 and 30 seconds later, which the proxy turns into a
-     * move to its fallback groups; a player for whom those have no room is
+     * seated in another match here by then are sent to its main world. The
+     * server checks each player once a second and kicks one it has seen
+     * without a seat for 5 seconds as soon as there is room elsewhere, after
+     * 30 seconds at the latest; the proxy turns the kick into a move to its
+     * fallback groups, and a player for whom those have no room is
      * disconnected. No {@link #onLeave} comes for them. A host that wants
      * them somewhere else sends them there before it ends the match or from
      * this method, not later: a move still on its way when the kick comes
      * ends in a disconnect. Its worlds, see {@link Match#worldName}, are
-     * unloaded and deleted after that. On a server with regions, an {@link #onJoin} that is already
-     * running on the player's region when the match ends can still overlap
-     * or follow this method.
+     * unloaded and deleted after that. On a server with regions, an
+     * {@link #onJoin} that is already running on the player's region when the
+     * match ends can still overlap or follow this method.
      *
      * @param match the match {@link #onStart} was given; its state is
      *     {@link MatchInfo.State#ENDED}.

@@ -581,7 +581,8 @@ loads the worlds in its configuration at start creates a prefixed world listed
 there on every start, and the sweep tears it down 30 seconds later, after the
 generation has been paid; keep match worlds out of such a configuration. A
 plugin that cancels `WorldUnloadEvent` for a match world keeps the agent
-retrying, with a warning every 30 seconds.
+retrying: after 30 seconds of refusals it logs one warning ("could not unload
+world … for 30 s") and from then on tries again every 30 seconds.
 
 ### When a match ends
 
@@ -696,8 +697,9 @@ worlds, not anywhere in the match.
 
 A seated player who quits while dead and returns inside the rejoin time joins
 dead. `onJoin` comes, but a teleport does nothing for a dead player, and the
-agent forgot the death at the quit, so the respawn that follows lands at the
-holding world's spawn with the seat kept. A host therefore places its seated
+agent forgot the death at the quit, so the respawn that follows is left where
+the server puts it, the holding world's spawn unless the player has a bed or
+an anchor set, with the seat kept. A host therefore places its seated
 players again when they respawn, in `PlayerPostRespawnEvent` for example.
 
 A portal stays inside its match. In a world named `worldName(base)`, a nether
@@ -707,8 +709,11 @@ same set, a bed in the base world for example, and otherwise leads to the base
 world's spawn, even from a bed in another set of the same match. A portal
 whose target is not loaded, belongs to another set, is being torn down or
 belongs to a match that is not live leads nowhere, and so do
-a nether portal in the end and an end portal in the nether; leaving an end that
-way respawns the player at the end's own spawn. A match is live from the
+a nether portal in the end and an end portal in the nether. Leaving an end
+whose base world is not loaded respawns the player at the end's own spawn;
+leaving one whose base world is being torn down or belongs to a match that is
+not live keeps the respawn the server proposes, a bed or the holding world's
+spawn. A match is live from the
 moment its server accepts the start, before `onStart`, so portals built in
 `onStart` work at once. A portal in a world outside every match that the
 server or another plugin points into a match's world leads nowhere as well,
