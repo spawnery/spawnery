@@ -104,7 +104,7 @@ class Visibility(private val viewers: Viewers) {
     }
 
     private fun enqueue(viewer: UUID, target: UUID, visible: Boolean) {
-        queues.getOrPut(viewer) { ArrayDeque() } +=Call(target, viewers.call(viewer, target, visible))
+        queues.getOrPut(viewer) { ArrayDeque() } += Call(target, viewers.call(viewer, target, visible))
     }
 
     private fun runFor(touched: Set<UUID>) {
