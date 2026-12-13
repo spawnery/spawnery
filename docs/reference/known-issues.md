@@ -157,7 +157,9 @@ seated. These cases are out of its reach:
   seconds as well, and a seat on another server whose player was seated
   elsewhere stays for the game's `rejoinSeconds` after they leave.
 - A late grant to a player who is already on that server switches them into
-  the match in place, and the host of the match they were in hears `onLeave`.
+  the match, with the replayed quit and join of a
+  [switch](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server),
+  and the host of the match they were in hears `onLeave`.
   The caller was told `UNAVAILABLE`, or the operator went on to another match
   and moved them there. The release does not take them out, because a seat
   whose player is on the server ends only when they leave it, and then without
@@ -181,25 +183,42 @@ its players on itself in `onEnd` avoids this.
 
 ## Part of the match isolation is checked only by hand, and part not at all
 
-`make e2e-matches` runs one Purpur server with a stand-in game plugin and a
+`make e2e-matches` runs two Purpur servers with a stand-in game plugin and a
 test client that neither moves, dies nor reads chat or the tab list. It shows
 a match's world created, kept from autosave, unloaded and deleted, the
-startup sweep, every login landing at the holding world's spawn, and a player
-of an ended match reaching the lobby through the kick and the proxy's rescue.
+startup sweep, every login landing at the holding world's spawn, a player
+of an ended match reaching the lobby through the kick and the proxy's rescue,
+and a client switched between two matches of one server without a new login.
 
 The rest ran by hand on 2026-12-13 with two real clients, on the network
 `hack/matches-playground.sh` brings up: on Purpur, two matches on one server,
 who sees whom in the world and the tab list, chat and death messages staying
-inside a match, a respawn inside the match, a switch between the two matches,
-the kick after the end, and a host that connects its players to the lobby
-from `onEnd`; on Canvas, one match cycle with a nether portal, a death and
-the kick. No automated run repeats any of that, so a change to the listeners
-needs the same checks by hand.
+inside a match, a respawn inside the match, a switch between the two matches
+as it was before it replayed quit and join, the kick after the end, and a host
+that connects its players to the lobby from `onEnd`; on Canvas, one match
+cycle with a nether portal, a death and the kick. No automated run repeats any
+of that, so a change to the listeners needs the same checks by hand.
 
 Never run anywhere: the end exit and the end platform (the platform ran only
 as a port in a test plugin), the teleport guard, the 30-second way out when
 no group has room, an unload refused because somebody is inside, and two
 players on different regions of a Canvas server.
+
+## The switch between two matches has run with no third-party plugin
+
+At a [switch between two matches on one
+server](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server)
+the agent replays `PlayerQuitEvent` and `PlayerJoinEvent` to the other
+plugins' listeners. Unit tests cover the six steps and the choice of
+listeners, and `make e2e-matches` switches a client between two matches of one
+Purpur server and checks that the stand-in game plugin hears both replays. No
+other plugin has heard one. The ones likely to need `switchSkipPlugins` set up
+a player's state at login, which is not replayed, or tie it to the connection,
+and drop it at quit: permissions plugins, protocol libraries and version
+translators. What a given plugin does with the replay has to be tried on a
+group before players rely on it.
+
+Nothing of the switch has run on Canvas.
 
 ## `/me` and a few other paths reach players of every match
 

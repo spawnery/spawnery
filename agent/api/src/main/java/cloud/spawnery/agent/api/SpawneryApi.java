@@ -136,8 +136,10 @@ public interface SpawneryApi {
      * before it moves them.</b> The match's server grants the seat, then the
      * move is ordered, and the stage completes with both done, which is not the
      * player's arrival. {@link ConnectResult#match()} says which match. A
-     * player already on that server is not moved: they change seats where they
-     * are, see {@link MatchHost#onJoin}. A match is joined by id while it is
+     * player already on that server keeps their connection and the answer is
+     * {@link ConnectResult#alreadyThere()}: the agent switches them into the
+     * match inside the server and replays their quit and join to the other
+     * plugins, see {@link MatchHost#onJoin}. A match is joined by id while it is
      * open or running; for a game the operator picks among the open matches,
      * see {@link Target#game}. A seat the player holds in a match on another
      * server ends once they are seated: at once if they are away from it, at
@@ -582,7 +584,9 @@ public interface SpawneryApi {
     /**
      * The match this player is in on this server. Empty for a player without a
      * seat here, for one who holds a seat and is not on the server, and for
-     * one whose match has ended.
+     * one whose match has ended. While a player is switched between two
+     * matches on this server it names the match they leave until the seat
+     * changes, see {@link MatchHost#onJoin}.
      *
      * <p>Local, with no stage to wait for. Servers only.
      *
