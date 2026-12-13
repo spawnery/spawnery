@@ -270,7 +270,7 @@
           };
 
           proxy-image = pkgs.callPackage ./nix/proxy-image.nix {
-            inherit spawnery-config spawnery-software agents imageVersion oci-common velocity-jre;
+            inherit spawnery-config spawnery-software agents imageVersion oci-common;
           };
 
           worldsync-image = pkgs.callPackage ./nix/worldsync-image.nix {

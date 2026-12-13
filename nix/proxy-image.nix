@@ -3,7 +3,7 @@
 , buildEnv
 , coreutils
 , findutils
-, velocity-jre
+, jdk25_headless
 , runCommand
 , spawnery-config
 , spawnery-software
@@ -25,7 +25,9 @@ oci-common.layeredImage {
   contents = [
     (buildEnv {
       name = "proxy-tools";
-      paths = [ bash coreutils findutils velocity-jre ];
+      # The full JDK, as in the server image: velocity-jre is cut to the
+      # modules of the Velocity build it was made for, not of any build.
+      paths = [ bash coreutils findutils jdk25_headless ];
       pathsToLink = [ "/bin" ];
     })
     oci-common.passwd
