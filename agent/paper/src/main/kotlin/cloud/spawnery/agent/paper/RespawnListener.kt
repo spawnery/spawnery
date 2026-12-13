@@ -34,11 +34,12 @@ class RespawnListener(private val rule: RespawnRule, private val portals: Portal
      * behind it.
      */
     fun respawnAt(player: Player, proposed: Location, reason: PlayerRespawnEvent.RespawnReason): Location? {
-        val death = reason == PlayerRespawnEvent.RespawnReason.DEATH
-        val target = rule.respawn(player.uniqueId, death, proposed.world.keyValue())
-        if (reason == PlayerRespawnEvent.RespawnReason.END_PORTAL) return portals.exitEnd(player.world)
-        val world = player.world.takeIf { target != null && it.keyValue() == target } ?: return null
-        // The spawn is a block's corner.
-        return world.spawnLocation.add(0.5, 0.0, 0.5)
+        val from = player.world
+        if (reason == PlayerRespawnEvent.RespawnReason.END_PORTAL) {
+            return rule.leaveEnd(player.uniqueId, from.keyValue(), proposed.world.keyValue()) { _, to -> portals.exitEnd(from, to) }
+                ?.let { portals.spawnIn(from, it) }
+        }
+        val target = rule.respawn(player.uniqueId, reason == PlayerRespawnEvent.RespawnReason.DEATH, proposed.world.keyValue())
+        return from.takeIf { target != null && it.keyValue() == target }?.spawnPoint()
     }
 }

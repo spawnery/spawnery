@@ -14,7 +14,7 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.entity.EntityPortalEvent
 import org.bukkit.event.player.PlayerPortalEvent
-import org.bukkit.event.player.PlayerTeleportEvent
+import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause
 
 fun PortalType.kind(): PortalKind = when (this) {
     PortalType.NETHER -> PortalKind.NETHER
@@ -23,20 +23,22 @@ fun PortalType.kind(): PortalKind = when (this) {
     else -> PortalKind.OTHER
 }
 
+private fun TeleportCause.kind(): PortalKind = when (this) {
+    TeleportCause.NETHER_PORTAL -> PortalKind.NETHER
+    TeleportCause.END_PORTAL -> PortalKind.END
+    TeleportCause.END_GATEWAY -> PortalKind.GATEWAY
+    else -> PortalKind.OTHER
+}
+
+// The spawn is a block's corner.
+fun World.spawnPoint(): Location = spawnLocation.add(0.5, 0.0, 0.5)
+
 /**
- * Registered only on a server whose group hosts matches. What each server fires was measured on
- * Purpur 26.3 build 2661 and Canvas 26.3 build 991: on Paper a nether portal asks
- * [EntityPortalReadyEvent] and an end portal [PlayerPortalEvent] or [EntityPortalEvent]; Canvas
- * fires none of them and asks its own `EntityPortalAsyncEvent`, which
- * [ServerPlatform.listenToPortals] hands to [route]. On both a player leaves an end through a
- * respawn, which [RespawnListener] hands to [exitEnd].
- *
- * [holding] is the holding world's key value. A sibling is looked up by key in the namespace of
- * the world the traversal starts in: [Server.getWorld] by key reads a map Canvas replaces whole,
- * while [Server.getWorlds] iterates one it changes in place (Canvas 26.3 build 991, bytecode), and
- * Canvas asks on a region thread.
+ * Siblings are looked up by key in the starting world's namespace: [Server.getWorld] by key reads a
+ * map Canvas replaces whole, while [Server.getWorlds] iterates one it changes in place (Canvas 26.3
+ * build 991, bytecode), and Canvas asks on a region thread.
  */
-class PortalListener(private val holding: String, private val worldAt: (NamespacedKey) -> World?) : Listener {
+class PortalListener(private val rule: PortalRule, private val worldAt: (NamespacedKey) -> World?) : Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onReady(event: EntityPortalReadyEvent) {
         route(event.entity.world, event.portalType.kind(), event.targetWorld, { event.targetWorld = it }) { event.isCancelled = true }
@@ -44,14 +46,12 @@ class PortalListener(private val holding: String, private val worldAt: (Namespac
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onPlayerPortal(event: PlayerPortalEvent) {
-        if (event.cause != PlayerTeleportEvent.TeleportCause.END_PORTAL) return
-        endPortal(event.player, event.from, event.to, { event.setTo(it) }) { event.isCancelled = true }
+        portal(event.player, event.from, event.to, event.cause.kind(), { event.setTo(it) }) { event.isCancelled = true }
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onEntityPortal(event: EntityPortalEvent) {
-        if (event.portalType != PortalType.ENDER) return
-        endPortal(event.entity, event.from, event.to, { event.setTo(it) }) { event.isCancelled = true }
+        portal(event.entity, event.from, event.to, event.portalType.kind(), { event.setTo(it) }) { event.isCancelled = true }
     }
 
     /** For an event that takes a world and lets the server place the arrival. */
@@ -63,47 +63,42 @@ class PortalListener(private val holding: String, private val worldAt: (Namespac
         }
     }
 
-    /**
-     * Where a player leaving [end] through its exit respawns; null keeps the server's choice. A
-     * respawn cannot be cancelled, so nowhere is the end's own spawn.
-     */
-    fun exitEnd(end: World): Location? = when (val route = routeFrom(end, PortalKind.END, null)) {
-        Route.Unchanged -> null
-        Route.Nowhere -> spawnOf(end)
-        is Route.To -> spawnOf(sibling(end, route.world) ?: end)
-    }
+    /** [PortalRule.exitEnd] for [end]; [spawnIn] turns its answer into a place. */
+    fun exitEnd(end: World, proposed: String): String? = rule.exitEnd(end.keyValue(), proposed) { sibling(end, it) != null }
+
+    fun spawnIn(end: World, world: String): Location = (sibling(end, world) ?: end).spawnPoint()
 
     private fun routeFrom(from: World, kind: PortalKind, proposed: World?): Route =
-        route(from.keyValue(), kind, holding, { sibling(from, it) != null }, proposed?.keyValue())
+        rule.route(from.keyValue(), kind, proposed?.keyValue()) { sibling(from, it) != null }
 
     private fun sibling(of: World, keyValue: String): World? = worldAt(NamespacedKey(of.key.namespace, keyValue))
 
-    private fun endPortal(entity: Entity, from: Location, proposed: Location?, to: (Location) -> Unit, nowhere: () -> Unit) {
-        route(from.world, PortalKind.END, proposed?.world, { to(arrival(entity, it, proposed)) }, nowhere)
-    }
-
-    // Paper builds the end platform in the world it proposed, never in one a listener sets, and
-    // proposes a player one block lower than any other entity on the same platform.
-    private fun arrival(entity: Entity, world: World, proposed: Location?): Location {
-        if (world.environment != World.Environment.THE_END || proposed == null) return spawnOf(world)
-        val at = Location(world, proposed.x, proposed.y, proposed.z, proposed.yaw, proposed.pitch)
-        platform(world, at.blockX, at.blockY - if (entity is Player) 1 else 2, at.blockZ)
-        return at
-    }
-
-    // Vanilla's end platform: 5 by 5 obsidian with three blocks of air above.
-    private fun platform(world: World, x: Int, floor: Int, z: Int) {
-        for (dx in -2..2) {
-            for (dz in -2..2) {
-                for (dy in 0..3) {
-                    val block = world.getBlockAt(x + dx, floor + dy, z + dz)
-                    val material = if (dy == 0) Material.OBSIDIAN else Material.AIR
-                    if (block.type != material) block.type = material
-                }
+    // Paper asks a nether portal's target in EntityPortalReadyEvent first; here a nether target
+    // other than the one chosen there can only be a later plugin's, and cannot be placed by us.
+    private fun portal(entity: Entity, from: Location, proposed: Location?, kind: PortalKind, to: (Location) -> Unit, nowhere: () -> Unit) {
+        when (val route = routeFrom(from.world, kind, proposed?.world)) {
+            Route.Unchanged -> Unit
+            Route.Nowhere -> nowhere()
+            is Route.To -> when {
+                kind == PortalKind.END -> sibling(from.world, route.world)?.let { to(arrive(entity, it, proposed)) } ?: nowhere()
+                proposed?.world?.keyValue() == route.world -> Unit
+                else -> nowhere()
             }
         }
     }
 
-    // The spawn is a block's corner.
-    private fun spawnOf(world: World): Location = world.spawnLocation.add(0.5, 0.0, 0.5)
+    private fun arrive(entity: Entity, world: World, proposed: Location?): Location {
+        val at = proposed?.let { Spot(it.blockX, it.blockY, it.blockZ) }
+        return when (val arrival = arrival(world.environment == World.Environment.THE_END, entity is Player, at)) {
+            Arrival.Spawn -> world.spawnPoint()
+            is Arrival.OnPlatform -> {
+                for ((spot, floor) in platform(arrival.floor)) {
+                    val block = world.getBlockAt(spot.x, spot.y, spot.z)
+                    val material = if (floor) Material.OBSIDIAN else Material.AIR
+                    if (block.type != material) block.type = material
+                }
+                Location(world, proposed!!.x, proposed.y, proposed.z, proposed.yaw, proposed.pitch)
+            }
+        }
+    }
 }

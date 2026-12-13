@@ -61,6 +61,17 @@ class RespawnRuleTest {
         assertNull(rule.respawn(ALICE, death = true, proposed = "world"))
     }
 
+    @Test
+    fun `leaving an end drops the death and lands where the portal rule says`() {
+        seats[ALICE] = SKYDUEL_1
+        rule.died(ALICE, ARENA)
+        val asked = mutableListOf<Pair<String, String>>()
+        assertEquals(ARENA, rule.leaveEnd(ALICE, ARENA_END, "world") { end, proposed -> asked += end to proposed; ARENA })
+        assertEquals(listOf(ARENA_END to "world"), asked)
+        assertNull(rule.respawn(ALICE, death = true, proposed = "world"), "the death went with the exit")
+        assertNull(rule.leaveEnd(ALICE, ARENA_END, ARENA) { _, _ -> null }, "a respawn the rule keeps")
+    }
+
     private companion object {
         const val SKYDUEL_1 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e01"
         const val TOWER_1 = "7a3b5d1e-9c2f-4e6a-8b10-2d4f6a8c0e01"
