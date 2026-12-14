@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -270,5 +271,49 @@ func TestTheAgingPassSkipsAWorldMarkedForDeletion(t *testing.T) {
 	}
 	if len(st.writes) != 0 {
 		t.Fatalf("the pass wrote %v to a world the deletion sweep owns", st.writes)
+	}
+}
+
+type listLog struct {
+	*MemStore
+	mu    sync.Mutex
+	lists []string
+}
+
+func (l *listLog) List(ctx context.Context, prefix string) ([]string, error) {
+	l.mu.Lock()
+	l.lists = append(l.lists, prefix)
+	l.mu.Unlock()
+	return l.MemStore.List(ctx, prefix)
+}
+
+func TestTheAgingPassListsNoWorldsObjects(t *testing.T) {
+	now := augustDay(4).Add(31 * 24 * time.Hour)
+	st := &listLog{MemStore: NewMemStore(func() time.Time { return now })}
+	ctx := context.Background()
+	policies := &Policies{Store: st}
+	if err := policies.Sync(ctx, "ns", "aged", Retention{Last: 10, MaxAgeDays: 30}); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"ns/aged/one", "ns/aged/two"} {
+		agedWorld(t, st, w)
+		releasedBy(t, st, w, "node-a", now)
+	}
+	st.lists = nil
+
+	a := &Ager{Store: st, Policies: policies, StaleAfter: StaleAfter, Clock: func() time.Time { return now }, Log: logr.Discard()}
+	if err := a.AgeOnce(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, w := range []string{"ns/aged/one", "ns/aged/two"} {
+		if got := generationsOf(t, st, w); len(got) != 0 {
+			t.Fatalf("%s history = %v, want none", w, got)
+		}
+	}
+	for _, p := range st.lists {
+		if !strings.HasSuffix(p, HistoryDir) {
+			t.Errorf("the pass listed %q; a list wider than one world's history grows with every object in the group", p)
+		}
 	}
 }

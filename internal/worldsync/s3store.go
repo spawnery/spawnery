@@ -184,3 +184,18 @@ func (s *S3Store) List(ctx context.Context, prefix string) ([]string, error) {
 	}
 	return keys, nil
 }
+
+func (s *S3Store) ListDirs(ctx context.Context, prefix string) ([]string, error) {
+	var dirs []string
+	p := s3.NewListObjectsV2Paginator(s.client, &s3.ListObjectsV2Input{Bucket: &s.bucket, Prefix: &prefix, Delimiter: aws.String("/")})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return nil, mapErr(err)
+		}
+		for _, c := range page.CommonPrefixes {
+			dirs = append(dirs, aws.ToString(c.Prefix))
+		}
+	}
+	return dirs, nil
+}
