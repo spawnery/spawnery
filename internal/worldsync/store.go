@@ -57,4 +57,7 @@ type Store interface {
 	Delete(ctx context.Context, key string) error
 	// List returns full keys under prefix, sorted.
 	List(ctx context.Context, prefix string) ([]string, error)
+	// ListDirs returns the distinct prefixes one "/" below prefix, each
+	// ending in "/", sorted; keys directly under prefix are left out.
+	ListDirs(ctx context.Context, prefix string) ([]string, error)
 }
