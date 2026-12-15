@@ -85,3 +85,18 @@ func TestImportNeedsTheStore(t *testing.T) {
 		t.Fatalf("code = %d, stderr = %s", code, stderr.String())
 	}
 }
+
+func TestMinFreeFlagRejectsOutOfRange(t *testing.T) {
+	for _, v := range []string{"0", "1", "-0.1"} {
+		var stderr bytes.Buffer
+		code := run([]string{"node", "--min-free", v}, func(string) string { return "" }, &stderr)
+		if code != 2 || !bytes.Contains(stderr.Bytes(), []byte("--min-free")) {
+			t.Errorf("--min-free %s: code = %d, stderr = %s; want a usage error naming the flag", v, code, stderr.String())
+		}
+	}
+	var stderr bytes.Buffer
+	code := run([]string{"node", "--min-free", "0.3"}, func(string) string { return "" }, &stderr)
+	if code != 1 || !bytes.Contains(stderr.Bytes(), []byte("WORLDSYNC_ENDPOINT")) {
+		t.Fatalf("--min-free 0.3: code = %d, stderr = %s; want it accepted and the run to stop at the missing store", code, stderr.String())
+	}
+}

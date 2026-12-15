@@ -164,6 +164,11 @@ worldSync:
   # costs the node agent up to about 150 MiB at a snapshot and its upload:
   # raise resources.limits.memory with it.
   maxFiles: 100000
+  # The fraction of the hostPath's filesystem that cached worlds leave free:
+  # idle ones are evicted, oldest first, until it is. Raise it when the
+  # hostPath shares a disk with something else that needs room, such as a
+  # Longhorn disk, whose own floor is 15 % by default.
+  minFree: 0.15
   nodeSelector: {}
   # Every taint: a game pod scheduled onto a tainted node needs the driver
   # there, or its world volume never mounts.
