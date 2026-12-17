@@ -9,7 +9,7 @@ import cloud.spawnery.agent.paper.RespawnListener
 import cloud.spawnery.agent.paper.ServerPlatform
 import cloud.spawnery.agent.paper.SpawnMarksListener
 import cloud.spawnery.agent.paper.TickSample
-import cloud.spawnery.agent.paper.UnfinishedChunks
+import cloud.spawnery.agent.paper.HeldChunks
 import cloud.spawnery.agent.paper.WarnOnce
 import cloud.spawnery.agent.paper.WorldUnload
 import cloud.spawnery.agent.paper.canvasUnload
@@ -27,7 +27,7 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     private var skipNoted = false
     private val unloadFailures = WarnOnce(plugin.logger)
     private val unknownResults = WarnOnce(plugin.logger)
-    private val unfinishedChunks = UnfinishedChunks(unloadFailures)
+    private val heldChunks = HeldChunks(unloadFailures)
 
     // Measured on this server; see Visibility.
     override val showsAcrossWorlds = false
@@ -63,14 +63,14 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     override fun unloadWorld(world: World, done: (WorldUnload) -> Unit) = containUnload(world, unloadFailures, done) { answer ->
         discardThenUnload(
             world.name,
-            world.loadedChunks.map { it.x to it.z },
+            heldChunks.levelChunks(world, world.name) ?: world.loadedChunks.map { it.x to it.z },
             unloadFailures,
             answer,
             onRegion = { x, z, task -> server.regionScheduler.execute(plugin, world, x, z) { task() } },
             onGlobal = { task -> server.globalRegionScheduler.execute(plugin) { task() } },
-            discard = { x, z -> world.unloadChunk(x, z, false) },
+            discard = { x, z -> if (world.isChunkLoaded(x, z)) world.unloadChunk(x, z, false) else heldChunks.markSaved(world, x, z) },
         ) {
-            unfinishedChunks.markSaved(world, world.name)
+            heldChunks.markSaved(world, world.name)
             server.unloadWorldAsync(world, false) { result -> answer { canvasUnload(result.name, unknownResults) } }
         }
     }
