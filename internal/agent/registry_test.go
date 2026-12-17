@@ -114,6 +114,52 @@ func TestSupersedeDoesNotInventReadiness(t *testing.T) {
 	}
 }
 
+func TestASessionIsInItsFirstReportIntervalUntilTheIntervalHasPassed(t *testing.T) {
+	r, clock := newTestRegistry()
+	if r.InFirstReportInterval("pod-uid-1") {
+		t.Error("an unknown pod is in its first report interval, want no session at all")
+	}
+
+	r.Connect("pod-uid-1", RoleServer)
+	clock.Advance(5*time.Second - time.Millisecond)
+	if !r.InFirstReportInterval("pod-uid-1") {
+		t.Error("a session just short of one report interval old is past its first, want inside it")
+	}
+	clock.Advance(time.Millisecond)
+	if r.InFirstReportInterval("pod-uid-1") {
+		t.Error("a session one report interval old is still in its first, want past it")
+	}
+
+	r.Disconnect("pod-uid-1")
+	clock.Advance(time.Minute)
+	r.Connect("pod-uid-1", RoleServer)
+	if !r.InFirstReportInterval("pod-uid-1") {
+		t.Error("a reconnected pod is past its first report interval, want a new session")
+	}
+	r.Disconnect("pod-uid-1")
+	if r.InFirstReportInterval("pod-uid-1") {
+		t.Error("a pod whose stream is down is in its first report interval, want no session")
+	}
+}
+
+// A renewal keeps the process, and the reports of the stream it replaces stand.
+func TestSupersedeContinuesTheSession(t *testing.T) {
+	r, clock := newTestRegistry()
+	r.Connect("pod-uid-1", RoleServer)
+	clock.Advance(time.Minute)
+
+	r.Supersede("pod-uid-1", RoleServer)
+	if r.InFirstReportInterval("pod-uid-1") {
+		t.Error("a superseding stream began a new session, want the one it took over")
+	}
+
+	r.Forget("pod-uid-1")
+	r.Supersede("pod-uid-1", RoleServer)
+	if !r.InFirstReportInterval("pod-uid-1") {
+		t.Error("a superseding stream with no session to take over has none, want one begun now")
+	}
+}
+
 func TestMarkReadyAndReport(t *testing.T) {
 	r, _ := newTestRegistry()
 	r.Connect("pod-uid-1", RoleServer)

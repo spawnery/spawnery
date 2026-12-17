@@ -156,6 +156,40 @@ func TestReadMatchesWithoutAnAgentRegistryKnowsNothingUnknown(t *testing.T) {
 	}
 }
 
+func TestAReconnectedHostIsUnknownForItsFirstReportInterval(t *testing.T) {
+	f := newMatchViewFixture()
+	f.clock.Advance(phase.ReconnectGrace + time.Minute)
+	f.agents.Connect("pod-1", agent.RoleServer)
+	if err := f.agents.ReportPlayers("pod-1", 0, 100); err != nil {
+		t.Fatalf("ReportPlayers: %v", err)
+	}
+
+	f.clock.Advance(5*time.Second - time.Millisecond)
+	if got := readMatches(f.matches, f.agents, f.group, "pod-1", true, false); !got.Unknown || !got.holds() {
+		t.Errorf("readMatches = %+v inside the first report interval of a new session, past the "+
+			"restart grace, want Unknown: the match report has not had its turn", got)
+	}
+	if got := readMatches(f.matches, f.agents, f.group, "pod-1", false, false); got.Unknown {
+		t.Errorf("readMatches = %+v for a server never registered, want it known to hold nothing", got)
+	}
+
+	f.clock.Advance(time.Millisecond)
+	if got := readMatches(f.matches, f.agents, f.group, "pod-1", true, false); got.Unknown || got.holds() {
+		t.Errorf("readMatches = %+v one report interval into the session, want no match held", got)
+	}
+}
+
+func TestAReconnectedHostIsKnownAtItsMatchReport(t *testing.T) {
+	f := newMatchViewFixture()
+	f.clock.Advance(phase.ReconnectGrace + time.Minute)
+	f.agents.Connect("pod-1", agent.RoleServer)
+	f.matches.Report("ns", "pod-1", "duels-a1", f.group.Name, match.Report{Games: []string{"skyduel"}})
+
+	if got := readMatches(f.matches, f.agents, f.group, "pod-1", true, false); got.Unknown || got.holds() {
+		t.Errorf("readMatches = %+v after the session's match report listed no match, want none held", got)
+	}
+}
+
 func TestHostedGamesListsTheGroupsGamesThePodLast(t *testing.T) {
 	f := newMatchViewFixture()
 	setGames(f.group, "skyduel", "tower")

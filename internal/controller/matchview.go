@@ -54,15 +54,17 @@ func readMatches(
 		return matchFacts{}
 	}
 	var serving time.Duration
-	inGrace := false
+	inGrace, newSession := false, false
 	if agents != nil {
 		serving = agents.ServingFor()
+		// The restart gate of agentserver's awaitingReports; the two must agree.
 		inGrace = serving < phase.ReconnectGrace
+		// The match report follows the player report as a message of its own.
+		newSession = agents.InFirstReportInterval(podUID)
 	}
 	f := matchFacts{
-		Live: int32(matches.OnPod(podUID)),
-		// The restart gate of agentserver's awaitingReports; the two must agree.
-		Unknown:       wasRegistered && !matches.Reported(podUID) && inGrace,
+		Live:          int32(matches.OnPod(podUID)),
+		Unknown:       wasRegistered && !matches.Reported(podUID) && (inGrace || newSession),
 		HeapExhausted: matches.HeapExhausted(podUID),
 	}
 	if f.holds() {

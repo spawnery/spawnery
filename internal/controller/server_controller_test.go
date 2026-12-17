@@ -3347,6 +3347,48 @@ func TestAnUnreportedMatchHostKeepsItsRetirementWaitingThroughTheGrace(t *testin
 	}
 }
 
+func TestAReconnectedRetiringHostIsHeldUntilItsMatchReport(t *testing.T) {
+	const name = "lobby-m4tch"
+	for _, tc := range []struct {
+		name    string
+		release func(f *fixture, uid string)
+	}{
+		{"after one report interval", func(f *fixture, _ string) { f.clock.Advance(5 * time.Second) }},
+		{"at its match report", func(f *fixture, uid string) { f.reportMatches(uid, name) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMatchHostFixture(t, 0)
+			uid := bringUpReady(t, f, name)
+			f.clock.Advance(phase.ReconnectGrace)
+			f.retire(name)
+			f.reconcileAfter(0, uid, name, 0)
+			if got := f.server(name).Status.Phase; got != string(phase.Retiring) {
+				t.Fatalf("phase = %q past the grace with nobody on and no report, want Retiring", got)
+			}
+
+			f.agents.Disconnect(uid)
+			f.clock.Advance(2 * time.Second)
+			f.agents.Connect(uid, agentRoleServer())
+			f.agents.MarkReady(uid)
+			f.reconcileAfter(0, uid, name, 0)
+			f.reconcileAfter(time.Second, uid, name, 0)
+			if got := f.server(name).Status.Phase; got != string(phase.Retiring) {
+				t.Fatalf("phase = %q after a reconnect whose agent sent only its player report, "+
+					"want Retiring: its matches are not known yet", got)
+			}
+			if pod, ok := f.pod(name); !ok || !pod.DeletionTimestamp.IsZero() {
+				t.Fatal("the pod of a reconnected host was deleted before its match report")
+			}
+
+			tc.release(f, uid)
+			f.reconcileAfter(0, uid, name, 0)
+			if got := f.server(name).Status.Phase; got != string(phase.Terminating) {
+				t.Errorf("phase = %q, want Terminating: a host known to hold no match and nobody on goes", got)
+			}
+		})
+	}
+}
+
 func TestAMatchOrderedBeforeTheRetirementHoldsIt(t *testing.T) {
 	f := newMatchHostFixture(t, 0)
 	uid := bringUpReady(t, f, "lobby-m4tch")
