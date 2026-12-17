@@ -418,6 +418,9 @@ func TestClientKeepsThePlayersItIsShown(t *testing.T) {
 		if err := p.send(idPlayLogin, loginPacket(7, "minecraft:overworld")); err != nil {
 			return err
 		}
+		if err := p.send(idPlayPlayerInfoUpdate, playerInfoAdd(uuidSkyduel, "skyduel_fan", true)); err != nil {
+			return err
+		}
 		if err := p.send(idPlayAddEntity, addEntity(40, uuidSkyduel, entityTypePlayer)); err != nil {
 			return err
 		}
@@ -757,12 +760,15 @@ func TestClientSurvivesAServerSwitch(t *testing.T) {
 	waitFor(t, "skyduel_fan listed and shown", func() (bool, string) {
 		return len(c.TabList()) == 1 && len(c.PlayersShown()) == 1, fmt.Sprint(c.TabList(), c.PlayersShown())
 	})
+	if got := c.Logins(); got != 1 {
+		t.Fatalf("Logins before the switch is %d, want 1", got)
+	}
 	close(switched)
 	waitFor(t, "the new server's picture only", func() (bool, string) {
 		tab := c.TabList()
-		return c.Dimension() == "minecraft:skyduel_arena" && len(tab) == 1 && tab[uuidTower] == "tower_fan" &&
-				len(c.PlayersShown()) == 0,
-			fmt.Sprintf("dimension %s, tab %v, shown %v", c.Dimension(), tab, c.PlayersShown())
+		return c.Logins() == 2 && c.InPlay() && c.Dimension() == "minecraft:skyduel_arena" && len(tab) == 1 &&
+				tab[uuidTower] == "tower_fan" && len(c.PlayersShown()) == 0,
+			fmt.Sprintf("logins %d, dimension %s, tab %v, shown %v", c.Logins(), c.Dimension(), tab, c.PlayersShown())
 	})
 	if c.Err() != nil {
 		t.Errorf("Err after a switch is %v", c.Err())

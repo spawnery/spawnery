@@ -41,10 +41,11 @@ const joinTimeout = 30 * time.Second
 // maxChatLength is the server's limit on a chat message, in characters.
 const maxChatLength = 256
 
-// firstConfirmDelay is two ticks. The server measures a teleport confirm as a
-// move from the player's position at the connection's last tick, the origin
-// before its first, so a confirm sent at once after login "moved too quickly".
-const firstConfirmDelay = 100 * time.Millisecond
+// confirmHold is two ticks: no teleport confirm leaves earlier after a Login.
+// The server measures a confirm as a move from the player's position at the
+// connection's last tick, the origin before its first, so an earlier confirm
+// "moved too quickly".
+const confirmHold = 100 * time.Millisecond
 
 var errClosed = errors.New("the client was closed")
 
@@ -79,6 +80,9 @@ type Client struct {
 	joined    chan struct{}
 	closeOnce sync.Once
 	joinOnce  sync.Once
+	// life ends at Close and bounds the dial of every login after the first.
+	life       context.Context
+	cancelLife context.CancelFunc
 
 	// result belongs to the goroutine running the connections.
 	result *Result
@@ -90,6 +94,7 @@ type Client struct {
 	play        bool
 	err         error
 	transfers   int
+	logins      int
 	tab         map[string]*tabEntry
 	entities    map[int32]string
 	lines       []Line
@@ -99,8 +104,10 @@ type Client struct {
 	position    [3]float64
 	rotation    [2]float32
 	loadPending bool
-	freshConn   bool
-	lastChat    int64
+	// held collects the confirms written before confirmsAt, in order.
+	confirmsAt time.Time
+	held       []func() error
+	lastChat   int64
 }
 
 type tabEntry struct {
@@ -134,6 +141,7 @@ func Connect(ctx context.Context, host string, port int, username string) (*Clie
 		tab:      map[string]*tabEntry{},
 		entities: map[int32]string{},
 	}
+	c.life, c.cancelLife = context.WithCancel(context.Background())
 	s := newSession(playProtocol, username, Options{FollowTransfers: true})
 	s.client = c
 	go c.run(ctx, s, host, port)
@@ -154,13 +162,14 @@ func Connect(ctx context.Context, host string, port int, username string) (*Clie
 
 func (c *Client) run(ctx context.Context, s *session, host string, port int) {
 	defer close(c.done)
+	defer c.cancelLife()
 	next := int32(nextStateLogin)
 	for first := true; ; first = false {
 		to, err := func() (*transfer, error) {
 			join := ctx
 			if !first {
 				var cancel context.CancelFunc
-				join, cancel = context.WithTimeout(context.Background(), joinTimeout)
+				join, cancel = context.WithTimeout(c.life, joinTimeout)
 				defer cancel()
 			}
 			c.result = &Result{Protocol: playProtocol}
@@ -231,6 +240,7 @@ func (c *Client) isClosed() bool {
 func (c *Client) Close() {
 	c.closeOnce.Do(func() {
 		close(c.closed)
+		c.cancelLife()
 		c.mu.Lock()
 		raw := c.raw
 		c.mu.Unlock()
@@ -275,9 +285,22 @@ func (c *Client) Transfers() int {
 	return c.transfers
 }
 
+// Logins counts the Login packets received: one per server the player has
+// joined, the first included. To wait for the picture of a new server, take
+// Logins before the switch and wait for a higher count with InPlay true.
+func (c *Client) Logins() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.logins
+}
+
 // TabList maps the UUID of each player the tab list shows to their name. As in
 // the vanilla client, an entry the server added without listing it is left
-// out.
+// out, and a second add of a known UUID changes nothing.
+//
+// The list is empty from the start of a switch or transfer until the new
+// server sends its entries, while InPlay is false and shortly after: an
+// absence means something only once a presence on the same server was seen.
 func (c *Client) TabList() map[string]string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -291,7 +314,11 @@ func (c *Client) TabList() map[string]string {
 }
 
 // PlayersShown lists, sorted, the UUIDs of the player entities the server
-// has spawned around this player.
+// has spawned around this player. As in the vanilla client, a player entity
+// whose UUID the tab list does not hold, listed or not, is not spawned.
+//
+// Like TabList, it is empty from the start of a switch or transfer until the
+// new server spawns the players around the player.
 func (c *Client) PlayersShown() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -303,18 +330,36 @@ func (c *Client) PlayersShown() []string {
 	return slices.Compact(out)
 }
 
-// Lines returns every message received since Connect, oldest first.
+// Lines returns every message received since Connect, oldest first. The
+// history is never trimmed.
 func (c *Client) Lines() []Line {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return slices.Clone(c.lines)
+	return c.LinesSince(0)
 }
 
-// Heard reports whether any line received so far contains text.
+// Heard reports whether any line received since Connect contains text.
 func (c *Client) Heard(text string) bool {
+	return c.HeardSince(0, text)
+}
+
+// Mark is the number of lines received so far. LinesSince and HeardSince with
+// it see only what arrives afterwards, so a step can wait for its own line
+// and assert that a line did not come.
+func (c *Client) Mark() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.ContainsFunc(c.lines, func(l Line) bool { return strings.Contains(l.Text, text) })
+	return len(c.lines)
+}
+
+// LinesSince returns the lines received after mark, oldest first.
+func (c *Client) LinesSince(mark int) []Line {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.lines[min(max(mark, 0), len(c.lines)):])
+}
+
+// HeardSince reports whether a line received after mark contains text.
+func (c *Client) HeardSince(mark int, text string) bool {
+	return slices.ContainsFunc(c.LinesSince(mark), func(l Line) bool { return strings.Contains(l.Text, text) })
 }
 
 // Health is the last health the server sent, and whether it has sent one on
@@ -341,7 +386,9 @@ func (c *Client) Dimension() string {
 }
 
 // Chat sends message as chat without a signature, as a client without a chat
-// session does. A server that enforces secure chat refuses it.
+// session does, and acknowledges no signed message. A server with
+// enforce-secure-profile on, which takes effect in online mode only, refuses
+// it; behind an offline-mode proxy it is shown as "[Not Secure]".
 func (c *Client) Chat(message string) error {
 	if n := utf8.RuneCountInString(message); n == 0 || n > maxChatLength {
 		return fmt.Errorf("a chat message has 1 to %d characters, this one %d", maxChatLength, n)
@@ -363,7 +410,9 @@ func (c *Client) Chat(message string) error {
 }
 
 // Command sends command, with or without its leading slash, as an unsigned
-// command.
+// command. A server with enforce-secure-profile on, which takes effect in
+// online mode only, refuses one with signable arguments such as /me, /say or
+// /msg; behind an offline-mode proxy every command runs.
 func (c *Client) Command(command string) error {
 	command = strings.TrimPrefix(command, "/")
 	if command == "" {
@@ -403,6 +452,40 @@ func (c *Client) leavePlay() {
 	c.resetWorld()
 }
 
+// holdConfirm queues send while confirms are held after a Login, or behind
+// confirms still queued, and reports whether it did.
+func (c *Client) holdConfirm(send func() error) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	wait := time.Until(c.confirmsAt)
+	if wait <= 0 && len(c.held) == 0 {
+		return false
+	}
+	c.held = append(c.held, send)
+	if len(c.held) == 1 {
+		login := c.logins
+		time.AfterFunc(max(wait, 0), func() { c.releaseConfirms(login) })
+	}
+	return true
+}
+
+func (c *Client) releaseConfirms(login int) {
+	c.mu.Lock()
+	if c.logins != login {
+		c.mu.Unlock()
+		return
+	}
+	held := c.held
+	c.held = nil
+	c.mu.Unlock()
+	for _, send := range held {
+		// A failed write shows up as the reader's next error.
+		if send() != nil {
+			return
+		}
+	}
+}
+
 func (c *Client) addLine(l Line) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -433,13 +516,17 @@ func (c *Client) playPacket(conn *framedConn, id int32, payload []byte) error {
 		if err := p.done("login"); err != nil {
 			return err
 		}
+		// The tab list stays: the vanilla client starts a new one when a
+		// configuration ends, and at protocol 777 every Login follows one.
 		c.mu.Lock()
 		c.play = true
+		c.logins++
 		c.dimension = dimension
 		c.entities = map[int32]string{}
 		c.healthKnown = false
 		c.loadPending = true
-		c.freshConn = true
+		c.confirmsAt = time.Now().Add(confirmHold)
+		c.held = nil
 		c.mu.Unlock()
 		c.joinOnce.Do(func() { close(c.joined) })
 
@@ -450,8 +537,11 @@ func (c *Client) playPacket(conn *framedConn, id int32, payload []byte) error {
 			return err
 		}
 		c.mu.Lock()
+		// As in the vanilla client, only a new dimension starts a new level.
+		if dimension != c.dimension {
+			c.entities = map[int32]string{}
+		}
 		c.dimension = dimension
-		c.entities = map[int32]string{}
 		c.healthKnown = false
 		c.loadPending = true
 		c.mu.Unlock()
@@ -483,8 +573,8 @@ func (c *Client) playPacket(conn *framedConn, id int32, payload []byte) error {
 			}
 		}
 		c.position, c.rotation = pos, rot
-		loaded, fresh := c.loadPending, c.freshConn
-		c.loadPending, c.freshConn = false, false
+		loaded := c.loadPending
+		c.loadPending = false
 		c.mu.Unlock()
 
 		confirm := mcproto.AppendVarInt(nil, teleport)
@@ -503,10 +593,7 @@ func (c *Client) playPacket(conn *framedConn, id int32, payload []byte) error {
 			}
 			return nil
 		}
-		if fresh {
-			// A failed write shows up as the reader's next error.
-			time.AfterFunc(firstConfirmDelay, func() { _ = send() })
-		} else {
+		if !c.holdConfirm(send) {
 			answer = append(answer, send)
 		}
 
@@ -541,7 +628,7 @@ func (c *Client) playPacket(conn *framedConn, id int32, payload []byte) error {
 			return fmt.Errorf("read add entity: %w", p.err)
 		}
 		c.mu.Lock()
-		if kind == entityTypePlayer {
+		if _, known := c.tab[uuid]; kind == entityTypePlayer && known {
 			c.entities[entity] = uuid
 		} else {
 			delete(c.entities, entity)
@@ -694,7 +781,7 @@ func (c *Client) playerInfoUpdate(p *packetReader) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, u := range updates {
-		if u.added {
+		if _, known := c.tab[u.uuid]; u.added && !known {
 			c.tab[u.uuid] = &tabEntry{name: u.name}
 		}
 		// The vanilla client ignores an update for an entry it never added.
