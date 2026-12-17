@@ -143,11 +143,13 @@ what still reaches every match.
 A player whose match ends is kicked for the proxy to move them to its
 `fallbackGroups`. The agent waits 5 seconds after it first sees the player
 without a seat, then kicks as soon as its picture of the network shows room
-for every proxy group in that proxy group's own `fallbackGroups`: a
-registered server with a free slot and an open door, in a listed group that
-hosts no matches. It does not know which proxy the player is on, so a player
-can wait for room behind another proxy group's list. After 30 seconds it
-kicks in any case, and a proxy with nowhere to go then disconnects the player.
+for every proxy group that has a Ready proxy or a proxy still holding
+players, in that proxy group's own `fallbackGroups`: a registered server with
+a free slot and an open door, in a listed group that hosts no matches. A
+proxy group scaled to zero counts until its last proxy holds nobody. It does
+not know which proxy the player is on, so a player can wait for room behind
+another proxy group's list. After 30 seconds it kicks in any case, and a
+proxy with nowhere to go then disconnects the player.
 A list that names no group of the server's picture, such as one of on-demand
 groups only, is left out of the judgement; with no list left, and from an
 operator that sends no lists, room in any group without matches counts. The

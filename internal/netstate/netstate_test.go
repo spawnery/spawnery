@@ -1037,6 +1037,12 @@ func fallbacksOf(state *agentpb.NetworkState) []string {
 	return out
 }
 
+func proxyPodOf(ns, group, name string, ready bool) *corev1.Pod {
+	pod := proxyPodIn(ns, name, ready, false)
+	pod.Labels = podspec.ProxyLabels("production", group)
+	return pod
+}
+
 func TestThePictureCarriesEachProxyGroupsFallbackList(t *testing.T) {
 	src, _ := source(t,
 		ephemeralGroup("ns", "lobby"),
@@ -1045,6 +1051,10 @@ func TestThePictureCarriesEachProxyGroupsFallbackList(t *testing.T) {
 		proxyGroupFallingBackTo("ns", "edge", "lobby", "limbo"),
 		proxyGroupFallingBackTo("ns", "listless"),
 		proxyGroupFallingBackTo("other", "elsewhere", "secret"),
+		proxyPodOf("ns", "gateway", "gateway-a", true),
+		proxyPodOf("ns", "edge", "edge-a", true),
+		proxyPodOf("ns", "listless", "listless-a", true),
+		proxyPodOf("other", "elsewhere", "elsewhere-a", true),
 	)
 
 	for _, audience := range []netstate.Audience{netstate.ForProxies, netstate.ForServers} {
@@ -1056,6 +1066,47 @@ func TestThePictureCarriesEachProxyGroupsFallbackList(t *testing.T) {
 		if !slices.Equal(fallbacksOf(got), want) {
 			t.Errorf("audience %d: proxy fallbacks = %q, want %q", audience, fallbacksOf(got), want)
 		}
+	}
+}
+
+func TestOnlyAProxyGroupThatCanHoldAPlayerNamesItsFallbacks(t *testing.T) {
+	standby := proxyGroupFallingBackTo("ns", "standby", "hub")
+	standby.Spec.Replicas = 0
+	standby.Status.ReadyReplicas = 0
+	starting := proxyGroupFallingBackTo("ns", "starting", "hub")
+	starting.Status.ReadyReplicas = 0
+	deleted := proxyGroupFallingBackTo("ns", "deleted", "hub")
+	deletedPod := proxyPodOf("ns", "deleted", "deleted-a", true)
+	deletedPod.DeletionTimestamp = &metav1.Time{Time: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
+	deletedPod.Finalizers = []string{"spawnery.cloud/test"}
+	draining := proxyGroupFallingBackTo("ns", "draining", "hub")
+	draining.Spec.Replicas = 0
+	draining.Status.ReadyReplicas = 0
+	src, reg := source(t,
+		ephemeralGroup("ns", "lobby"),
+		ephemeralGroup("ns", "hub"),
+		proxyGroupFallingBackTo("ns", "gateway", "lobby"),
+		proxyPodOf("ns", "gateway", "gateway-a", false),
+		proxyPodOf("ns", "gateway", "gateway-b", true),
+		standby,
+		starting,
+		proxyPodOf("ns", "starting", "starting-a", false),
+		deleted,
+		deletedPod,
+		draining,
+		proxyPodOf("ns", "draining", "draining-a", false),
+	)
+	reg.Connect("draining-a-uid", agent.RoleProxy)
+	if err := reg.ReportPlayers("draining-a-uid", 2, 100); err != nil {
+		t.Fatalf("ReportPlayers: %v", err)
+	}
+
+	got, err := src.Build(context.Background(), "ns", netstate.ForServers)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if want := []string{"draining: hub", "gateway: lobby"}; !slices.Equal(fallbacksOf(got), want) {
+		t.Errorf("proxy fallbacks = %q, want %q", fallbacksOf(got), want)
 	}
 }
 

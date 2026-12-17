@@ -32,6 +32,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/netstate"
+	"github.com/spawnery/spawnery/internal/podspec"
 	"github.com/spawnery/spawnery/internal/serverreg"
 )
 
@@ -207,7 +208,11 @@ func TestAChangedFallbackListReachesABackendWithTheNextResync(t *testing.T) {
 			Routing: spawneryv1alpha1.RoutingSpec{FallbackGroups: []string{"lobby"}},
 		},
 	}
-	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(group("ns", "lobby"), proxies).Build()
+	proxy := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "gateway-a", Namespace: "ns", Labels: podspec.ProxyLabels("production", "gateway")},
+		Status:     corev1.PodStatus{Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+	}
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(group("ns", "lobby"), proxies, proxy).Build()
 	r := serverreg.New(serverreg.Options{State: netstate.Source{
 		Reader: reader,
 		Agents: agent.New(time.Now, 5*time.Second),

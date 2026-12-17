@@ -5775,8 +5775,9 @@ type NetworkState struct {
 	// by name, then id. Empty from an operator older than this field.
 	Matches []*MatchState `protobuf:"bytes,6,rep,name=matches,proto3" json:"matches,omitempty"`
 	// Each proxy group's fallback list, sorted by proxy group; a proxy group
-	// without one is left out. A list can name a group this picture leaves
-	// out. Empty from an operator older than this field.
+	// without one is left out, and so is one with no proxy that is Ready or
+	// holds players. A list can name a group this picture leaves out. Empty
+	// from an operator older than this field.
 	ProxyFallbacks []*ProxyFallbacks `protobuf:"bytes,7,rep,name=proxy_fallbacks,json=proxyFallbacks,proto3" json:"proxy_fallbacks,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
