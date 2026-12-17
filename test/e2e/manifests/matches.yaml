@@ -56,6 +56,19 @@ spec:
     fallbackGroups:
       - lobby
 ---
+# Every test client logs in from the one host address, and Velocity refuses a
+# second login from an address within advanced.login-ratelimit (3000 ms by
+# default).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-velocity
+  namespace: minecraft
+data:
+  velocity.toml: |
+    [advanced]
+    login-ratelimit = 0
+---
 # The proxy a client logs in through, on the NodePort that
 # docs/tutorial/kind-config.yaml maps to the host. duels comes first in its
 # fallback list on purpose: a proxy passes over a group that hosts matches.
@@ -85,6 +98,8 @@ spec:
       - lobby
   config:
     onlineMode: false
+  configOverlay:
+    name: gateway-velocity
 ---
 apiVersion: spawnery.cloud/v1alpha1
 kind: ServerGroup

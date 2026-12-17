@@ -120,10 +120,16 @@ func TestMatchesKeepPlayersApart(t *testing.T) {
 		command(t, c, "standin team apart")
 	}
 	t.Cleanup(func() {
+		from := serverLogLen(t, host)
+		var left []*regexp.Regexp
 		for _, c := range all {
-			if c.InPlay() {
-				_ = c.Command("standin team")
+			if c.InPlay() && c.Command("standin team") == nil {
+				left = append(left, literal("team player="+c.Username()+" team=none"))
 			}
+		}
+		for _, want := range left {
+			waitLogInOrder(t, host, from, heardWithin, "the stand-in to take the clients out of team apart",
+				[]*regexp.Regexp{want})
 		}
 	})
 	var joined []*regexp.Regexp
@@ -171,9 +177,12 @@ func TestMatchesKeepPlayersApart(t *testing.T) {
 }
 
 // TestMatchesSwitchAsPlayersSeeIt switches a client between two matches of one
-// server and reads what the clients are shown; then switches a dead client,
-// who must not move before it respawns; then switches a client that
-// disconnects at once and comes back inside the game's rejoin time.
+// server and reads what the clients are shown, first with the switched client
+// left in the holding world by the stand-in and then in its new arena; then
+// switches a dead client, who must not move before it respawns; then switches
+// a client that disconnects at once and is sent back while its seat waits;
+// then seats a dead client in a match that ends before it respawns, which
+// leaves it without a seat and sends it on.
 func TestMatchesSwitchAsPlayersSeeIt(t *testing.T) {
 	caller, gateway := matchesWithClients(t)
 	a, b := twoMatchesOnOneServer(t, caller)
@@ -193,14 +202,24 @@ func TestMatchesSwitchAsPlayersSeeIt(t *testing.T) {
 
 	logins := mover.Logins()
 	from := serverLogLen(t, host)
+	command(t, mover, "standin linger")
 	switchTo(t, caller, mover, b)
 	waitLogInOrder(t, host, from, seatedWithin, "mover's switch from "+a.GetName()+" to "+b.GetName(),
-		switchLines(mover.UUID(), a, b))
-	waitDimension(t, mover, arenaDimension(b), "mover in "+b.GetName()+"'s arena after the switch")
+		append(switchLines(mover.UUID(), a, b), literal(fmt.Sprintf("lingering match=%s player=%s",
+			b.GetId(), mover.UUID()))))
+	waitDimension(t, mover, holdingDimension, "mover in the holding world, switched and not yet placed")
 	if mover.Logins() != logins {
 		t.Fatalf("mover logged in %d time(s) during the switch: a switch between two matches of one server "+
 			"keeps the connection", mover.Logins()-logins)
 	}
+	wantSight(t, "mover seated in "+b.GetName()+" and still in the holding world", mover, nil,
+		[]*mcjoin.Client{stay, other})
+	wantSight(t, "mover seated in "+b.GetName()+" and still in the holding world", stay, nil,
+		[]*mcjoin.Client{mover, other})
+	wantSight(t, "mover seated in "+b.GetName()+" and still in the holding world", other, nil,
+		[]*mcjoin.Client{stay, mover})
+	standInTo(t, host, mover, arenaWorld(b), true)
+	waitDimension(t, mover, arenaDimension(b), "mover in "+b.GetName()+"'s arena after the switch")
 	wantSight(t, "after mover's switch", stay, nil, []*mcjoin.Client{mover, other})
 	wantSight(t, "after mover's switch", mover, []*mcjoin.Client{other}, []*mcjoin.Client{stay})
 	wantSight(t, "after mover's switch", other, []*mcjoin.Client{mover}, []*mcjoin.Client{stay})
@@ -234,9 +253,13 @@ func TestMatchesSwitchAsPlayersSeeIt(t *testing.T) {
 	if err := mover.Respawn(); err != nil {
 		t.Fatalf("mover asks to respawn: %v", err)
 	}
+	afterDeath := []*regexp.Regexp{regexp.MustCompile(`respawn player=` + regexp.QuoteMeta(mover.UUID()) +
+		` reason=DEATH world=\S+`)}
+	afterDeath = append(afterDeath, switchLines(mover.UUID(), b, a)...)
+	afterDeath = append(afterDeath, literal(fmt.Sprintf("teleported player=%s to=%s ok=true", mover.UUID(),
+		arenaWorld(a))))
 	waitLogInOrder(t, host, from, seatedWithin, "mover's respawn and then its switch back to "+a.GetName(),
-		append([]*regexp.Regexp{regexp.MustCompile(`respawn player=` + regexp.QuoteMeta(mover.UUID()) +
-			` reason=DEATH world=\S+`)}, switchLines(mover.UUID(), b, a)...))
+		afterDeath)
 	waitDimension(t, mover, arenaDimension(a), "mover in "+a.GetName()+"'s arena after the respawn")
 	wantSight(t, "after the switch at the respawn", stay, []*mcjoin.Client{mover}, []*mcjoin.Client{other})
 	wantSight(t, "after the switch at the respawn", mover, []*mcjoin.Client{stay}, []*mcjoin.Client{other})
@@ -259,15 +282,13 @@ func TestMatchesSwitchAsPlayersSeeIt(t *testing.T) {
 	if again.UUID() != uuid {
 		t.Fatalf("%s came back as %s, not %s: an offline-mode name keeps its UUID", other.Username(), again.UUID(), uuid)
 	}
-	listed := matchByID(networkPicture(t, caller), a.GetId())
-	if back := time.Since(quit); back >= matchesRejoin {
-		t.Fatalf("%s was back in the lobby %s after it quit, past skyduel's rejoinSeconds of %s: this run "+
-			"cannot show a return inside the rejoin time", other.Username(), back.Round(100*time.Millisecond),
-			matchesRejoin)
-	}
-	if listed == nil || !slices.Contains(listed.GetPlayers(), uuid) {
-		t.Fatalf("%s's seat in %s is gone inside the rejoin time (listed: %v): a seat outlives a quit by the "+
-			"game's rejoinSeconds", other.Username(), a.GetName(), listed)
+	// A connect by match for a player whose seat waits renews the seat, so this
+	// is the last moment at which the seat can lapse.
+	if listed := matchByID(networkPicture(t, caller), a.GetId()); listed == nil ||
+		!slices.Contains(listed.GetPlayers(), uuid) {
+		t.Fatalf("%s's seat in %s is gone %s after the quit, before the connect that sends it back (listed: "+
+			"%v); skyduel's rejoinSeconds is %s", other.Username(), a.GetName(),
+			time.Since(quit).Round(100*time.Millisecond), listed, matchesRejoin)
 	}
 	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
 		PlayerUuid: uuid,
@@ -290,6 +311,72 @@ func TestMatchesSwitchAsPlayersSeeIt(t *testing.T) {
 		"1 when the disconnect came first", host, quits, other.Username())
 	waitDimension(t, again, arenaDimension(a), other.Username()+" in "+a.GetName()+"'s arena after its return")
 	wantSight(t, "after the return", again, []*mcjoin.Client{stay, mover}, nil)
+
+	command(t, mover, "standin die")
+	eventually(t, heardWithin, "mover dead again", func() (bool, string) {
+		connected(t, mover)
+		return mover.Dead(), sightOf(mover)
+	})
+	from = serverLogLen(t, host)
+	logins = mover.Logins()
+	switchTo(t, caller, mover, b)
+	waitSeated(t, caller, b, mover.UUID(), "the picture to seat the dead mover in "+b.GetName())
+	endMatch(t, caller, b.GetId())
+	waitLogInOrder(t, host, from, seatedWithin, b.GetName()+"'s end while mover is dead",
+		[]*regexp.Regexp{literal("onEnd match=" + b.GetId())})
+	if !mover.Dead() {
+		t.Fatalf("mover left the death screen without asking: %s", sightOf(mover))
+	}
+	if err := mover.Respawn(); err != nil {
+		t.Fatalf("mover asks to respawn: %v", err)
+	}
+	leave := fmt.Sprintf("onLeave match=%s player=%s", a.GetId(), mover.UUID())
+	out := waitLogInOrder(t, host, from, seatedWithin, "mover's respawn, its onLeave and its kick",
+		[]*regexp.Regexp{
+			regexp.MustCompile(`respawn player=` + regexp.QuoteMeta(mover.UUID()) + ` reason=DEATH world=(\S+)`),
+			literal(leave),
+			literal("kicked '" + mover.Username() + "' for the proxy to move on"),
+		})
+	since := serverLogSince(t, host, from)
+	holding := holdingWorldOf(t, host, mover.UUID())
+	afterRespawn := since[strings.Index(since, out[0][0]):]
+	toHolding := regexp.MustCompile(`changed world player=` + regexp.QuoteMeta(mover.UUID()) + ` from=\S+ to=` +
+		regexp.QuoteMeta(holding) + `\b`)
+	if out[0][1] != holding && !toHolding.MatchString(afterRespawn) {
+		t.Fatalf("mover respawned in %s and never reached the holding world %s before its kick; its lines:\n%s",
+			out[0][1], holding, linesNaming(since, mover))
+	}
+	t.Logf("with %s ended, the dead mover respawned in %s and then reached %s", b.GetName(), out[0][1], holding)
+	for _, replay := range []string{"heard quit player=" + mover.UUID(), "heard join player=" + mover.UUID()} {
+		if strings.Contains(since[:strings.Index(since, leave)], replay) {
+			t.Fatalf("%s logged %q before %s's onLeave, with %s already ended: a switch into a match torn "+
+				"down before it begins replays nothing; its lines naming mover:\n%s", host, replay,
+				a.GetName(), b.GetName(), linesNaming(since, mover))
+		}
+	}
+	if joined := fmt.Sprintf("onJoin match=%s player=%s", b.GetId(), mover.UUID()); strings.Contains(since, joined) {
+		t.Fatalf("%s logged %q after %s had ended", host, joined, b.GetName())
+	}
+	eventually(t, seatedWithin, "mover sent on to a "+matchesLobbyGroup+" server", func() (bool, string) {
+		connected(t, mover)
+		p := rosterEntry(networkPicture(t, caller), mover.Username())
+		if p == nil || p.GetServer() == "" || mover.Logins() == logins {
+			return false, sightOf(mover)
+		}
+		return groupOfServer(t, p.GetServer()) == matchesLobbyGroup, "on " + p.GetServer()
+	})
+}
+
+// holdingWorldOf reads the holding world's name from the stand-in's line for
+// the player's arrival.
+func holdingWorldOf(t *testing.T, server, uuid string) string {
+	t.Helper()
+	found := regexp.MustCompile(`landed match=\S+ player=` + regexp.QuoteMeta(uuid) + ` world=\S+ block=\S+ holding=(\S+)`).
+		FindStringSubmatch(serverLogOrFail(t, server))
+	if found == nil {
+		t.Fatalf("%s's log has no landed line for %s", server, uuid)
+	}
+	return found[1]
 }
 
 // TestMatchesJoinAndSendFromAClient types /cloud match join and send as
@@ -333,21 +420,41 @@ func TestMatchesJoinAndSendFromAClient(t *testing.T) {
 	mark = sent.Mark()
 	logins = sent.Logins()
 	command(t, sent, "cloud match send "+m.GetName()+" "+sent.Username())
-	caughtUp(t, sent)
+	// Brigadier's answer to a branch whose requires fails, as the server words it.
+	refused := linePredicate{"the server's unknown-command answer", func(l mcjoin.Line) bool {
+		return strings.Contains(l.Text, "command.unknown") || strings.Contains(l.Text, "Unknown or incomplete command")
+	}}
+	eventually(t, heardWithin, "the lobby's refusal of a send typed by "+sent.Username(), func() (bool, string) {
+		connected(t, sent)
+		return slices.ContainsFunc(sent.LinesSince(mark), refused.match),
+			"lines since the send: " + linesText(sent.LinesSince(mark))
+	})
 	if sent.Logins() != logins || sent.HeardSince(mark, "is seated in") {
 		t.Fatalf("a send typed by %s, who holds only the join node, seated or moved it: %s",
 			sent.Username(), linesText(sent.LinesSince(mark)))
+	}
+	picture := networkPicture(t, caller)
+	if listed := matchByID(picture, m.GetId()); listed == nil || slices.Contains(listed.GetPlayers(), sent.UUID()) {
+		t.Fatalf("after the refused send %s lists %v, want it listed without %s", m.GetName(), listed, sent.Username())
+	}
+	if p := rosterEntry(picture, sent.Username()); p == nil || groupOfServer(t, p.GetServer()) != matchesLobbyGroup {
+		t.Fatalf("after the refused send the roster lists %s as %v, want it on a %s server", sent.Username(), p,
+			matchesLobbyGroup)
 	}
 
 	mark = admin.Mark()
 	line := "cloud match send " + m.GetName() + " " + sent.Username()
 	command(t, admin, line)
 	typed := time.Now()
-	told := sent.Username() + " is seated in " + m.GetName()
+	told := sent.Username() + " is seated in " + m.GetName() + ", on the way to " + m.GetServer()
 	eventually(t, 30*time.Second, "the answer to "+matchesManager+"'s "+line, func() (bool, string) {
 		connected(t, admin)
 		if admin.HeardSince(mark, told) {
 			return true, ""
+		}
+		if admin.HeardSince(mark, ", already on ") {
+			t.Fatalf("%s's send was answered that %s is already on %s, which it was not: %s", matchesManager,
+				sent.Username(), m.GetServer(), linesText(admin.LinesSince(mark)))
 		}
 		// The lobby's agent names matches from its own picture, which follows the operator by a moment.
 		if admin.HeardSince(mark, "no match named") && time.Since(typed) > 2*time.Second {
@@ -397,7 +504,6 @@ func TestMatchesWayOutWithNowhereToGo(t *testing.T) {
 	unloaded := literal("unloaded world=" + arenaWorld(m) + " loaded=false")
 	eventually(t, tornDownWithin, arenaWorld(m)+" unloaded and its folder gone while wayout is on "+host,
 		func() (bool, string) {
-			connected(t, w)
 			if w.Logins() != logins {
 				t.Fatalf("wayout went to another server after the end, with %s's door closed: %s", lobby, sightOf(w))
 			}
@@ -538,6 +644,13 @@ func matchesWithClients(t *testing.T) (*corev1.Pod, string) {
 	waitForTheWayIn(t)
 	endEveryMatch(t, caller)
 	matchGroupSettled(t)
+	picture := networkPicture(t, caller)
+	for _, lobby := range readyServersOf(t, matchesLobbyGroup) {
+		if listed := serverState(picture, lobby); listed != nil && listed.GetJoinsClosed() {
+			t.Logf("%s's door is closed, left so by an earlier run; opening it", lobby)
+			setDoor(t, caller, lobby, true)
+		}
+	}
 	return caller, readyGatewayPod(t)
 }
 
@@ -618,7 +731,6 @@ func switchLines(uuid string, from, to *agentpb.MatchState) []*regexp.Regexp {
 		literal(fmt.Sprintf("onLeave match=%s player=%s", from.GetId(), uuid)),
 		literal(fmt.Sprintf("heard join player=%s match=%s", uuid, to.GetId())),
 		literal(fmt.Sprintf("onJoin match=%s player=%s", to.GetId(), uuid)),
-		literal(fmt.Sprintf("teleported player=%s to=%s ok=true", uuid, arenaWorld(to))),
 	}
 }
 
@@ -691,7 +803,8 @@ func caughtUp(t *testing.T, c *mcjoin.Client) {
 
 // wantSight waits until viewer shows each of see in its tab list and as an
 // entity and none of hidden in either, then checks again once viewer has
-// caught up.
+// caught up. A player of hidden in another world is never shown as an
+// entity, so only the tab list is checked for them.
 func wantSight(t *testing.T, where string, viewer *mcjoin.Client, see, hidden []*mcjoin.Client) {
 	t.Helper()
 	check := func() string {
@@ -707,11 +820,17 @@ func wantSight(t *testing.T, where string, viewer *mcjoin.Client, see, hidden []
 			}
 		}
 		for _, o := range hidden {
+			apart := viewer.Dimension() != o.Dimension()
 			if _, ok := tab[o.UUID()]; ok {
-				wrong = append(wrong, o.Username()+" in the tab list")
+				if apart {
+					wrong = append(wrong, o.Username()+" in the tab list, the one proof of the hide between "+
+						"players in two worlds")
+				} else {
+					wrong = append(wrong, o.Username()+" in the tab list")
+				}
 			}
-			if slices.Contains(shown, o.UUID()) {
-				wrong = append(wrong, o.Username()+" shown as a player")
+			if !apart && slices.Contains(shown, o.UUID()) {
+				wrong = append(wrong, o.Username()+" shown as a player in the same world")
 			}
 		}
 		return strings.Join(wrong, "; ")

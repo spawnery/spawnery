@@ -52,6 +52,8 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     private final Map<UUID, PermissionAttachment> attachments = new ConcurrentHashMap<>();
     private final Set<String> heldUnloads = ConcurrentHashMap.newKeySet();
     private final Set<String> dragonsRefused = ConcurrentHashMap.newKeySet();
+    // Players whose next onJoin leaves them where they stand.
+    private final Set<UUID> lingering = ConcurrentHashMap.newKeySet();
 
     @Override
     public void onEnable() {
@@ -102,6 +104,11 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
                             + " block=" + at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ()
                             + " holding=" + spawn.getWorld().getName()
                             + " spawn=" + spawn.getBlockX() + "," + spawn.getBlockY() + "," + spawn.getBlockZ());
+                    if (lingering.remove(player)) {
+                        getLogger().info("lingering match=" + match.info().id() + " player=" + player
+                                + " world=" + p.getWorld().getName());
+                        return;
+                    }
                     World arena = Bukkit.getWorld(NamespacedKey.minecraft(match.worldName(ARENA)));
                     if (arena == null) {
                         return;
@@ -227,7 +234,7 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     private final class StandInCommand extends Command {
         StandInCommand() {
             super("standin");
-            setDescription("ping <token> | die | to <world|holding> | portal nether|end | team [name]"
+            setDescription("ping <token> | die | to <world|holding> | linger | portal nether|end | team [name]"
                     + " | door open|close | hold <match> | release <match>");
         }
 
@@ -243,6 +250,10 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
                     p.setHealth(0);
                 });
                 case "to" -> asPlayer(sender, p -> to(p, arg));
+                case "linger" -> asPlayer(sender, p -> {
+                    lingering.add(p.getUniqueId());
+                    getLogger().info("linger player=" + p.getUniqueId());
+                });
                 case "portal" -> asPlayer(sender, p -> portal(p, arg));
                 case "team" -> asPlayer(sender, p -> team(p, arg));
                 case "door" -> {
