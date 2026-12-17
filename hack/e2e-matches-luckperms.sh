@@ -81,7 +81,8 @@ nix build -L .#purpur-image --out-link result-purpur
 nix build -L .#velocity-image --out-link result-velocity
 standin="$(nix build -L .#match-standin --no-link --print-out-paths)/match-standin.jar"
 luckperms="$(nix build -L .#luckperms-jar --no-link --print-out-paths)"
-echo "LuckPerms jar: $luckperms"
+luckperms_libs="$(nix build -L .#luckperms-libs --no-link --print-out-paths)"
+echo "LuckPerms jar: $luckperms; its libraries: $luckperms_libs"
 
 operator_repo="$(nix eval --raw '.#operator-image.imageName')"
 operator_tag="$(nix eval --raw '.#operator-image.imageTag')"
@@ -135,7 +136,12 @@ echo "putting the stand-in plugin into ${node}:${LOBBY_PLUGIN_DIR}"
 echo "putting the stand-in plugin and LuckPerms into ${node}:${DUELS_PLUGIN_DIR}"
 "$RUNTIME" cp "$standin" "${node}:${DUELS_PLUGIN_DIR}/match-standin.jar"
 "$RUNTIME" cp "$luckperms" "${node}:${DUELS_PLUGIN_DIR}/LuckPerms-Bukkit.jar"
-"$RUNTIME" exec "$node" ls -l "$DUELS_PLUGIN_DIR"
+# The pods have no way out, and LuckPerms downloads these at its first start
+# unless plugins/LuckPerms/libs/ holds them. The entrypoint copies the whole
+# plugins claim, so they arrive there.
+"$RUNTIME" exec "$node" mkdir -p "${DUELS_PLUGIN_DIR}/LuckPerms/libs"
+"$RUNTIME" cp "${luckperms_libs}/." "${node}:${DUELS_PLUGIN_DIR}/LuckPerms/libs"
+"$RUNTIME" exec "$node" ls -lR "$DUELS_PLUGIN_DIR"
 
 # image.digest is cleared because the chart prefers a non-empty digest over the tag.
 helm install spawnery charts/spawnery \

@@ -144,7 +144,8 @@ spec:
     requests:
       storage: 1Mi
 ---
-# The stand-in and LuckPerms, for duels. LuckPerms keeps its H2 database in
+# The stand-in, LuckPerms and LuckPerms/libs/ with its libraries, for duels.
+# LuckPerms writes its H2 database and its remapped jars into
 # plugins/LuckPerms/, which the entrypoint's copy puts on each pod's own disk.
 apiVersion: v1
 kind: PersistentVolume

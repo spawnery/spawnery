@@ -88,7 +88,7 @@ func TestMatchesSwitchWithLuckPerms(t *testing.T) {
 
 	for _, srv := range serversOnSkipList(t, nil) {
 		log := serverLogOrFail(t, srv)
-		t.Logf("%s runs LuckPerms %s", srv, luckPermsVersion(t, srv, log))
+		t.Logf("%s runs LuckPerms %s", srv, luckPermsStarted(t, srv, log))
 		if heard := heardAtLoad(t, srv, log); !slices.Contains(heard, luckPermsPlugin) {
 			t.Fatalf("%s, with no switchSkipPlugins, names %v as hearing the replay, want %s among them",
 				srv, heard, luckPermsPlugin)
@@ -103,7 +103,7 @@ func TestMatchesSwitchWithLuckPerms(t *testing.T) {
 	patchMatchGroup(t, func(spec *spawneryv1alpha1.ServerGroupSpec) { spec.Matches.SwitchSkipPlugins = skip })
 	for _, srv := range serversOnSkipList(t, skip) {
 		log := serverLogOrFail(t, srv)
-		t.Logf("%s runs LuckPerms %s", srv, luckPermsVersion(t, srv, log))
+		t.Logf("%s runs LuckPerms %s", srv, luckPermsStarted(t, srv, log))
 		if heard := heardAtLoad(t, srv, log); slices.Contains(heard, luckPermsPlugin) {
 			t.Fatalf("%s, with switchSkipPlugins %v, names %v as hearing the replay, want %s left out",
 				srv, skip, heard, luckPermsPlugin)
@@ -290,14 +290,31 @@ func heardAtLoad(t *testing.T, server, log string) []string {
 	return heard
 }
 
-var luckPermsEnabled = regexp.MustCompile(`Enabling LuckPerms v(\S+)`)
+var luckPermsEnabling = regexp.MustCompile(`\[LuckPerms\] Enabling LuckPerms v(\S+)`)
 
-func luckPermsVersion(t *testing.T, server, log string) string {
+// luckPermsStarted fails the test unless LuckPerms loaded and enabled on
+// server, and returns its version. Paper logs "Enabling" also for a start
+// that then fails.
+func luckPermsStarted(t *testing.T, server, log string) string {
 	t.Helper()
-	found := luckPermsEnabled.FindStringSubmatch(log)
-	if found == nil {
-		t.Fatalf("%s never enabled LuckPerms; its lines naming it:\n%s", server,
-			strings.Join(linesContaining(log, "LuckPerms"), "\n"))
+	var broke, about []string
+	for _, line := range strings.Split(log, "\n") {
+		if strings.Contains(line, "Error initializing plugin 'LuckPerms") ||
+			strings.Contains(line, "Error occurred while enabling LuckPerms") {
+			broke = append(broke, line)
+		}
+		if strings.Contains(strings.ToLower(line), "luckperms") || strings.Contains(line, "Error") {
+			about = append(about, line)
+		}
+	}
+	found := luckPermsEnabling.FindStringSubmatch(log)
+	if len(broke) == 0 && !strings.Contains(log, "[LuckPerms] Successfully enabled") {
+		broke = append(broke, `no "[LuckPerms] Successfully enabled"`)
+	}
+	if len(broke) > 0 || found == nil {
+		t.Fatalf("LuckPerms did not start on %s (%s), so this run cannot say what it does at a switch; "+
+			"its lines naming LuckPerms or an error:\n%s", server, strings.Join(broke, " | "),
+			strings.Join(about[:min(len(about), 60)], "\n"))
 	}
 	return found[1]
 }

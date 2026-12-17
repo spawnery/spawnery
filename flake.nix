@@ -237,6 +237,7 @@
           velocity-jar = velocity.jar;
 
           luckperms-jar = luckperms.jar;
+          luckperms-libs = luckperms.libs;
 
           inherit spawnery-slp spawnery-stubop spawnery-join luckperms-standin match-standin match-playground spawnery-config agents spawnery-operator spawnery-worldsync mermaid-js docs-fonts agent-api-javadoc docs-site;
         } // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
