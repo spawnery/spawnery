@@ -56,7 +56,7 @@ Closes "An end that never reached the server can read `ended by request`", "`ser
 
 ### Task 2: the reason and the match as fields of a cloud event
 
-Closes "A match's end reason is text at the end of a message" and the merging half of "Match events show in chat at `verbose` only".
+Closes "A match's end reason is text at the end of a message", the merging half of "Match events show in chat at `verbose` only" and "`kubectl get events` does not list matches".
 
 **Files:** `proto/spawnery/agent/v1alpha1/agent.proto` (`CloudEvent`), generated Go and Java, the wire golden; `internal/matchevents/{observer.go,observer_test.go}`; `cmd/spawnery-operator/main.go`; `agent/api/src/main/java/cloud/spawnery/agent/api/CloudEventInfo.java` and `RecordCompatibilityTest.java`; `agent/common/src/main/kotlin/cloud/spawnery/agent/{CloudEvents.kt,CloudFeed.kt}` and tests; `docs/plugin-api/what-a-plugin-can-do.md` ("Hearing what happened" and "What is not here yet" only).
 
@@ -65,6 +65,7 @@ Closes "A match's end reason is text at the end of a message" and the merging ha
 - `CloudEventInfo` gains `String reason, String match` as its last components, never null, with the five-argument constructor kept as an overload passing two empty strings.
 - The observer no longer relies on `cloudevent.Recorder` to derive the cloud event, because the recorder's path carries only kind and note. It takes `Recorder events.EventRecorder` (plain: the Kubernetes event as today, same object, type, reason, action and note) and `Sink` (the fanout's publish function or interface, as `cloudevent.Recorder` uses it) and publishes the cloud event itself with kind, subject, group, message exactly as `cloudevent.Derive` would give them for that object, plus the two fields. Privacy for an on-demand group follows `cloudevent.Private`. `main.go` passes `mgr.GetEventRecorder("matches")` and the fanout.
 - Feed: at the verbose level, events of kind `MatchStarted` and `MatchEnded` are not merged with one another; each prints its own line with its message. Their level stays verbose.
+- One Kubernetes event per match (closes "`kubectl get events` does not list matches"): the event names the match as its `related` object, a `corev1.ObjectReference{Kind: "Match", Namespace, Name: <match name>, UID: <match id>}`, which is part of the key client-go folds on, so a start and an end of two matches no longer share a series. Check in client-go's `reference.GetReference` that a reference is taken as it is, and in the events API that a related object need not exist. Actions, reasons, type and notes stay. A test pins that two ends on one server carry two different related references.
 
 - [ ] **Step 1: Failing tests.** Observer: the published cloud event for a start and for each end reason has kind, subject, group, message, `reason` and `match` as specified, on the Server and, with the Server gone, on the ServerGroup; the Kubernetes event is unchanged; with both objects gone nothing is published and the counter moves; a private group's event is published as private. Kotlin: `CloudEvents` maps both fields; an event from an operator that does not send them reads empty strings; `RecordCompatibilityTest` keeps the five-argument constructor; `CloudFeedTest`: two `MatchEnded` of one server in one second are two lines with their own messages, and other kinds merge as before.
 - [ ] **Step 2: Run, expect FAIL.**
@@ -133,9 +134,88 @@ Closes "A player whose match ends can be disconnected although another group has
 - [ ] **Step 3: Run** `nix develop -c hack/docs-length.sh`, `nix build .#docs-site --no-link`, `nix develop -c go vet -tags e2e ./test/e2e/`, `nix develop -c make manifests generate` leaving no diff. Expected: PASS.
 - [ ] **Step 4: Commit** (`docs(matches): the known issues that are closed, and what closed them`).
 
+### Task 7: seats that wait for nobody
+
+Closes most of "Some seats outlive a connect because the operator cannot give them back". Agent only, no wire change.
+
+**Files:** `agent/paper/src/main/kotlin/cloud/spawnery/agent/paper/{MatchSeats.kt,MatchHosts.kt}` and whatever calls `admits` at the login (the seat door / login gate); tests `MatchSeatsTest.kt`, `MatchHostsTest.kt`.
+
+**Interfaces:**
+- A pending seat has two bounds. Until the player's login has been seen it lasts `UNSEEN_MILLIS = 30_000`: the move is ordered right after the grant, and a login that has not begun by then is not coming. Once `admits` has let that player's login through, the seat lasts the existing `PENDING_MILLIS` from that moment, which covers a slow configuration phase. A repeated order for the same seat renews the bound of the state the seat is in. An away seat is unchanged (the game's rejoin time).
+- `release` of a moving seat whose switch has not reached step 4 takes the move back: the seat returns to the match the player is present in when that match is live (through `move` back to it if the switch is already in flight, so the six steps bring them back in; without any callback or replay if the switch had not begun), and is dropped when there is none. A release of a present seat is as before.
+- Constants with a one-line reason each.
+
+- [ ] **Step 1: Failing tests.** `MatchSeatsTest`: `a pending seat nobody logs in for lapses after 30 seconds`; `a login seen keeps the seat for the long bound`; `a repeated order renews the short bound before the login and the long one after`. `MatchHostsTest`: `a release before the switch began takes the move back without a callback`; `a release while the switch is in flight brings the player back to the old match` (one quit replay, one join replay, onLeave and onJoin of the old match); `a release of a moving seat whose old match has ended leaves the player without a seat and in the holding world`; `a release after the switch completed ends the seat at the quit, as before`.
+- [ ] **Step 2: Run, expect FAIL.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `nix develop -c make agent`. Expected: PASS.
+- [ ] **Step 5: Commit** (`fix(paper): a seat nobody logs in for lapses in 30 seconds, and a release takes a move back`).
+
+### Task 8: a test client that sees and acts
+
+The base for Tasks 9 to 11, which turn the checks by hand into runs. `cmd/spawnery-join` logs in and holds a connection; it neither reads what a player would see nor does anything.
+
+**Files:** `cmd/spawnery-join/` (a package the e2e can import, or the binary plus a line protocol on its stdin and stdout, whichever fits how `test/e2e` drives it today), its tests, `flake.nix` only if the package layout changes (`vendorHash` unchanged: no new dependency).
+
+**Interfaces:** the client, for Minecraft 26.3 as the pinned Purpur and Canvas speak it:
+- keeps the tab list (player info update and remove) as a set of names and UUIDs;
+- keeps the player entities it is shown (add entity of type player, remove entities) as a set of UUIDs;
+- records every system and player chat line and action bar text it receives, as plain text good enough to find a name or a phrase in (walk the text component for its strings; translation keys and their arguments both count);
+- can send a chat message and a command as an unsigned client does;
+- confirms teleports and answers keep-alives, pings and configuration as a client must, so it survives a world change and a switch;
+- knows its health and can ask to respawn after a death, and knows the dimension it is in (login, respawn);
+- exposes all of that to the e2e as calls a test can wait on (`eventually`-friendly reads).
+Packet ids and layouts are read from the pinned server (its data generator's packet report, run on this machine as a plain `java` process, or the jar's registries), not from memory; the report says how each was established. Unknown packets are skipped by length, as now.
+
+- [ ] **Step 1: Failing tests** against recorded or hand-built packets for each capability (tab list add and remove, player entity add and remove, a system chat line with a translatable component, a chat send's bytes, a teleport confirm, health zero then respawn).
+- [ ] **Step 2: Run, expect FAIL.**
+- [ ] **Step 3: Implement.** Then prove it against a real server on this machine: start the pinned Purpur as a plain `java` process (offline mode, in `~/.cache/scratch/`), log two clients in, and show that each lists the other in its tab list, sees the other's chat line, sees the other's entity when close, survives a `/kill` typed on the console and respawns. Put the transcript in the report. Stop the server afterwards.
+- [ ] **Step 4: Run** `nix develop -c go test ./cmd/spawnery-join/... -count=1`, `nix develop -c go vet ./... && nix develop -c go vet -tags e2e ./test/e2e/`, `nix develop -c make lint`, `nix build .#spawnery-join --no-link`. Expected: PASS.
+- [ ] **Step 5: Commit** (`feat(join): the test client reads the tab list, chat and players, and can speak, die and respawn`).
+
+### Task 9: the checks by hand, as a run on Purpur
+
+Closes the Purpur half of "Part of the match isolation is checked only by hand, and part not at all", items 1, 3 and 4 of "The switch between two matches has run with no third-party plugin", and `join` and `send` being outside the run. After Tasks 1 to 8 are on the branch.
+
+**Files:** `test/e2e/matches_test.go` (or a second file beside it), `test/e2e/manifests/matches.yaml`, `hack/match-standin/…/MatchStandIn.java`, `hack/e2e-matches.sh`.
+
+**Interfaces:** the stand-in gains test-only commands a client can type (`/standin die`, `/standin to <world name of my match>`, `/standin portal nether|end`, `/standin stay` to not be moved at `onEnd`), gives every player `spawnery.cloud.match.join` and one named test player `spawnery.cloud.match.manage` through a permission attachment, creates a nether and an end sibling for a match when the match's attributes ask for it, and logs what it does. Nothing the five existing tests read changes.
+
+Tests, each naming in its failure what was seen instead:
+- `TestMatchesKeepPlayersApart`: three clients, two matches on one server. Tab lists and player entities: the two in one match see each other and not the third, both ways, at join, after the host placed them, and in the holding world nobody sees anybody. Chat: a line from one reaches its match and not the other. `/me` and a team message likewise (Task 4). A death: its message reaches the match only, and the respawn lands in the match's world.
+- `TestMatchesSwitchAsPlayersSeeIt`: two clients in one match, one switches: the one who stays loses the other from tab list and sight, the switched one sees the new match's player; a client that dies, is seated in the other match while dead and respawns ten seconds later is switched after the respawn; a client that disconnects right after the connect and rejoins within the rejoin time gets a real join with `onJoin`.
+- `TestMatchesJoinAndSendFromAClient`: `/cloud match join <game>` typed by a client in the lobby seats and moves it; a second join inside two seconds is answered with the wait; the test player's `/cloud match send <match> <name>` moves another client.
+- `TestMatchesWayOutAndGuards`: with the lobby closed to joins, a player of an ended match is disconnected at the 30-second bound and not before; a player who stays in a match world at its end is taken out and the world is then unloaded; the teleport guard keeps a player out of another match's world; a nether portal leads into the match's own nether and back; an end exit lands inside the match.
+
+- [ ] **Step 1: Write** the stand-in commands and the tests.
+- [ ] **Step 2:** `nix develop -c go vet -tags e2e ./test/e2e/`, `nix develop -c make lint`, `nix build .#match-standin --no-link`. The run itself happens on the machine with a container runtime; the report names for each test one mutation that must make it fail.
+- [ ] **Step 3: Commit** (`test(e2e): what players of two matches see, hear and can do`).
+
+### Task 10: the same on Canvas, and what Canvas writes at an unload
+
+Closes "On Canvas none of the agent's match code has run" as far as a run can, measures "On Canvas, a hide across regions touches another region's tracker", and looks into "On Canvas, a match world is written to disk before its folder is deleted".
+
+**Files:** a manifest and a script (or a mode of `hack/e2e-matches.sh`) for a network whose match group runs the Canvas image; the tests of Task 9 parameterised by group where they can run on Canvas unchanged; `agent/paper/src/canvas/…` only if the unload can be made not to write.
+
+- A run `make e2e-matches-canvas`: start and end, seat and door, world isolation, the switch, `TestMatchesKeepPlayersApart` and `TestMatchesSwitchAsPlayersSeeIt` on one Canvas match group (two servers), a lobby and a gateway. It is a second cluster run after the Purpur one, so the machine's memory holds.
+- The cross-region case as a test that records what happens and fails only on a ghost: two clients of one match, one in the arena and one in its nether at the same x and z; each must not have the other's player entity while they are in different worlds, and must have it again when they stand together.
+- The unload: read in the pinned Canvas jar what `unloadWorldAsync` does with its save argument and whether a world setting or another call unloads without writing; if one does, use it and measure the folder size before the delete on a real Canvas process; if none does, say what was read. The entry stays or goes on that.
+
+- [ ] **Step 1: Write.** **Step 2:** vet, lint, build. **Step 3: Commit** (`test(e2e): matches on Canvas`), and a separate commit if the unload changes.
+
+### Task 11: a real permissions plugin through a switch
+
+Closes item 2 of "The switch between two matches has run with no third-party plugin".
+
+**Files:** `nix/` (a pinned download of the LuckPerms Bukkit jar, by URL and hash, test-only and in no image), `flake.nix`, a manifest and script mode that puts it beside the stand-in, one test.
+
+- `TestMatchesSwitchWithLuckPerms`: a permission given through LuckPerms' console command to a test player holds before a switch; after a switch on a group without `switchSkipPlugins` the test records whether it still holds (the known issue predicts it does not, from reading the source); with `LuckPerms` on the list it holds. The line the agent logs at load names LuckPerms only in the first case. Whatever the run shows is written into the docs as measured, with the LuckPerms version.
+
+- [ ] **Step 1: Write.** **Step 2:** vet, lint, build. **Step 3: Commit** (`test(e2e): LuckPerms through a switch, with and without the skip list`).
+
 ## Left open on purpose
 
-- "`kubectl get events` does not list matches": how Kubernetes keeps events; the guide says it.
-- "Some seats outlive a connect because the operator cannot give them back": each case needs state the operator loses by design (a restart, an older agent, a renewed stream).
-- "Part of the match isolation is checked only by hand" and "The switch between two matches has run with no third-party plugin": need real clients and real plugins.
-- "A player of another match can be visible for a tick", the two Canvas entries: another plugin's call, or unmeasured on Canvas.
+- "A player of another match can be visible for a tick": another plugin's `setVisibleByDefault` clears every hide before the agent hears of it, and on Canvas a newcomer's hide for a viewer on another region can only run on that viewer's region; hiding from the newcomer's thread would write another region's player state.
+- Of "Some seats outlive a connect", what Task 7 cannot reach: a late grant that arrives after the switch it caused has completed.
+- Items 5 (an economy plugin with a database) of the switch entry: needs a plugin and a database nobody here runs.
+- Whatever Tasks 9 to 11 measure and cannot fix is written down as measured.
