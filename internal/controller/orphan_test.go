@@ -194,7 +194,8 @@ func TestAGonePodsMatchesAreForgotten(t *testing.T) {
 	}
 }
 
-// What recordMatchReport does with a report it admitted before the sweep ran.
+// The registry's answer to a report admitted before the sweep and stored
+// after it, and to the Forget that follows such a report.
 func TestALateReportOfASweptPodEndsNothingTwice(t *testing.T) {
 	f := newFixture(t)
 	o := orphanReconciler(f)
@@ -216,7 +217,7 @@ func TestALateReportOfASweptPodEndsNothingTwice(t *testing.T) {
 	o.Matches.Forget(gone)
 
 	if !slices.Equal(toEnd, []string{"gone"}) {
-		t.Errorf("the late report was answered with %v, want its match ended", toEnd)
+		t.Errorf("Report returned toEnd = %v, want the swept pod's match", toEnd)
 	}
 	if got := o.Matches.Matches(f.ns); len(got) != 0 {
 		t.Errorf("matches = %+v, want none adopted from a swept pod", got)

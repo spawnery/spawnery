@@ -86,21 +86,31 @@ func (s *Server) recordMatchReport(
 	}
 	toEnd, heldElsewhere, changed := s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, id.Group, report)
 	// The sweep forgets the agent before its matches, so a sweep that ran since
-	// admitMatchReport looked shows here.
+	// admitMatchReport looked shows here. toEnd is empty when the sweep came
+	// after the store, so every listed match is ended, not only toEnd.
 	if !s.opts.Agents.Lookup(id.PodUID).Known {
 		s.opts.Matches.Forget(id.PodUID)
+		lost := slices.Clone(foreign)
+		for _, m := range report.Matches {
+			lost = append(lost, m.ID)
+		}
+		s.endMatches(id.PodUID, lost)
 		return
 	}
 	for matchID, holder := range heldElsewhere {
 		logger.V(1).Info("left out a reported match another pod holds", "match", matchID, "holder", holder)
 	}
-	for _, ended := range slices.Concat(foreign, toEnd) {
-		s.opts.Servers.Send(id.PodUID, &agentpb.OperatorToServer{
-			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: ended}},
-		})
-	}
+	s.endMatches(id.PodUID, slices.Concat(foreign, toEnd))
 	if changed && s.opts.MatchesChanged != nil {
 		s.opts.MatchesChanged(id.Namespace)
+	}
+}
+
+func (s *Server) endMatches(podUID string, ids []string) {
+	for _, id := range ids {
+		s.opts.Servers.Send(podUID, &agentpb.OperatorToServer{
+			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: id}},
+		})
 	}
 }
 
