@@ -5767,9 +5767,13 @@ type NetworkState struct {
 	Proxies []*ProxyState `protobuf:"bytes,5,rep,name=proxies,proto3" json:"proxies,omitempty"`
 	// Every match that has not ended, as the servers last reported them, sorted
 	// by name, then id. Empty from an operator older than this field.
-	Matches       []*MatchState `protobuf:"bytes,6,rep,name=matches,proto3" json:"matches,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Matches []*MatchState `protobuf:"bytes,6,rep,name=matches,proto3" json:"matches,omitempty"`
+	// Every group a proxy group of the namespace falls back to, sorted, each
+	// once. It can name a group this picture leaves out. Empty from an
+	// operator older than this field.
+	FallbackGroups []string `protobuf:"bytes,7,rep,name=fallback_groups,json=fallbackGroups,proto3" json:"fallback_groups,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *NetworkState) Reset() {
@@ -5840,6 +5844,13 @@ func (x *NetworkState) GetProxies() []*ProxyState {
 func (x *NetworkState) GetMatches() []*MatchState {
 	if x != nil {
 		return x.Matches
+	}
+	return nil
+}
+
+func (x *NetworkState) GetFallbackGroups() []string {
+	if x != nil {
+		return x.FallbackGroups
 	}
 	return nil
 }
@@ -7921,7 +7932,7 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\vRosterEntry\x12\x12\n" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
-	"\x06server\x18\x03 \x01(\tR\x06server\"\xea\x02\n" +
+	"\x06server\x18\x03 \x01(\tR\x06server\"\x93\x03\n" +
 	"\fNetworkState\x12;\n" +
 	"\x06groups\x18\x01 \x03(\v2#.spawnery.agent.v1alpha1.GroupStateR\x06groups\x12>\n" +
 	"\aservers\x18\x02 \x03(\v2$.spawnery.agent.v1alpha1.ServerStateR\aservers\x12>\n" +
@@ -7929,7 +7940,8 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\vfeed_format\x18\x04 \x01(\tR\n" +
 	"feedFormat\x12=\n" +
 	"\aproxies\x18\x05 \x03(\v2#.spawnery.agent.v1alpha1.ProxyStateR\aproxies\x12=\n" +
-	"\amatches\x18\x06 \x03(\v2#.spawnery.agent.v1alpha1.MatchStateR\amatches\"\x9b\b\n" +
+	"\amatches\x18\x06 \x03(\v2#.spawnery.agent.v1alpha1.MatchStateR\amatches\x12'\n" +
+	"\x0ffallback_groups\x18\a \x03(\tR\x0efallbackGroups\"\x9b\b\n" +
 	"\n" +
 	"GroupState\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12<\n" +

@@ -49,6 +49,18 @@ private fun state(
 
 class NetworkMirrorTest {
     @Test
+    fun `the groups the proxies fall back to are mirrored, and a state without them names none`() {
+        val mirror = NetworkMirror()
+        assertEquals(emptyList(), mirror.fallbackGroups())
+
+        mirror.apply(NetworkState.newBuilder().addFallbackGroups("hub").addFallbackGroups("lobby").build())
+        assertEquals(listOf("hub", "lobby"), mirror.fallbackGroups())
+
+        mirror.apply(state(groups = listOf("lobby")))
+        assertEquals(emptyList(), mirror.fallbackGroups())
+    }
+
+    @Test
     fun `a Fill group reads as FILL and a group without the field as SPREAD`() {
         val mirror = NetworkMirror()
         mirror.apply(

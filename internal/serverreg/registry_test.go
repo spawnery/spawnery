@@ -192,6 +192,46 @@ func TestResyncReachesEverySessionWithItsOwnNamespacesState(t *testing.T) {
 	}
 }
 
+// No push follows a ProxyGroup edit: the proxies read their fallback list
+// from the pod's environment and take a new one only with the rollout.
+func TestAChangedFallbackListReachesABackendWithTheNextResync(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	if err := spawneryv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
+	proxies := &spawneryv1alpha1.ProxyGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "gateway", Namespace: "ns"},
+		Spec: spawneryv1alpha1.ProxyGroupSpec{
+			Routing: spawneryv1alpha1.RoutingSpec{FallbackGroups: []string{"lobby"}},
+		},
+	}
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(group("ns", "lobby"), proxies).Build()
+	r := serverreg.New(serverreg.Options{State: netstate.Source{
+		Reader: reader,
+		Agents: agent.New(time.Now, 5*time.Second),
+	}})
+
+	outbox, leave, err := r.Join(context.Background(), "ns", "pod-a")
+	if err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	defer leave()
+	if got := (<-outbox).GetNetworkState().GetFallbackGroups(); len(got) != 1 || got[0] != "lobby" {
+		t.Fatalf("on join: fallback groups = %v, want lobby", got)
+	}
+
+	proxies.Spec.Routing.FallbackGroups = []string{"hub", "lobby"}
+	if err := reader.Update(context.Background(), proxies); err != nil {
+		t.Fatalf("update the proxy group: %v", err)
+	}
+	r.Resync(context.Background())
+
+	if got := (<-outbox).GetNetworkState().GetFallbackGroups(); len(got) != 2 || got[0] != "hub" || got[1] != "lobby" {
+		t.Errorf("on resync: fallback groups = %v, want hub and lobby", got)
+	}
+}
+
 func TestSendStateReachesTheSessionsOfOneNamespace(t *testing.T) {
 	r := newRegistry(t, serverreg.Options{},
 		group("ns-one", "lobby"), group("ns-two", "arena"))

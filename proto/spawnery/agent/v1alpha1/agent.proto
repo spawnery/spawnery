@@ -942,6 +942,10 @@ message NetworkState {
   // Every match that has not ended, as the servers last reported them, sorted
   // by name, then id. Empty from an operator older than this field.
   repeated MatchState matches = 6;
+  // Every group a proxy group of the namespace falls back to, sorted, each
+  // once. It can name a group this picture leaves out. Empty from an
+  // operator older than this field.
+  repeated string fallback_groups = 7;
 }
 
 // GroupState is one group as the operator's status fields describe it.

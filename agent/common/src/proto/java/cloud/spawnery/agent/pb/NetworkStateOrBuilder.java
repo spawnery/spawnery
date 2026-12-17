@@ -241,4 +241,53 @@ public interface NetworkStateOrBuilder extends
    */
   cloud.spawnery.agent.pb.MatchStateOrBuilder getMatchesOrBuilder(
       int index);
+
+  /**
+   * <pre>
+   * Every group a proxy group of the namespace falls back to, sorted, each
+   * once. It can name a group this picture leaves out. Empty from an
+   * operator older than this field.
+   * </pre>
+   *
+   * <code>repeated string fallback_groups = 7;</code>
+   * @return A list containing the fallbackGroups.
+   */
+  java.util.List<java.lang.String>
+      getFallbackGroupsList();
+  /**
+   * <pre>
+   * Every group a proxy group of the namespace falls back to, sorted, each
+   * once. It can name a group this picture leaves out. Empty from an
+   * operator older than this field.
+   * </pre>
+   *
+   * <code>repeated string fallback_groups = 7;</code>
+   * @return The count of fallbackGroups.
+   */
+  int getFallbackGroupsCount();
+  /**
+   * <pre>
+   * Every group a proxy group of the namespace falls back to, sorted, each
+   * once. It can name a group this picture leaves out. Empty from an
+   * operator older than this field.
+   * </pre>
+   *
+   * <code>repeated string fallback_groups = 7;</code>
+   * @param index The index of the element to return.
+   * @return The fallbackGroups at the given index.
+   */
+  java.lang.String getFallbackGroups(int index);
+  /**
+   * <pre>
+   * Every group a proxy group of the namespace falls back to, sorted, each
+   * once. It can name a group this picture leaves out. Empty from an
+   * operator older than this field.
+   * </pre>
+   *
+   * <code>repeated string fallback_groups = 7;</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the fallbackGroups at the given index.
+   */
+  com.google.protobuf.ByteString
+      getFallbackGroupsBytes(int index);
 }

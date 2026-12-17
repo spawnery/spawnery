@@ -430,7 +430,9 @@ class AgentPlugin : JavaPlugin(), Listener {
             holding,
             wayOut,
             seated = matchHosts::seatedHere,
-            somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror.closedDoors(), mirror::hostsMatches) },
+            somewhereToGo = {
+                WayOut.somewhereToGo(mirror.servers(), mirror.closedDoors(), mirror::hostsMatches, mirror.fallbackGroups())
+            },
             log = logger::info,
             eachSecond = sight::check,
         )

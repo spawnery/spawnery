@@ -92,7 +92,8 @@ class WayOutTest {
     fun `somewhere to go is a registered server with a free slot in a group without matches`() {
         val matchGroups = setOf("skyduel")
         val closed = setOf("lobby-2")
-        fun go(vararg servers: ServerInfo) = WayOut.somewhereToGo(servers.toList(), closed, matchGroups::contains)
+        fun go(vararg servers: ServerInfo) =
+            WayOut.somewhereToGo(servers.toList(), closed, matchGroups::contains, fallbackGroups = emptyList())
 
         assertTrue(go(server("lobby-1", "lobby", players = 3, slots = 4)))
         assertFalse(go(server("lobby-1", "lobby", players = 4, slots = 4)), "a full server")
@@ -100,6 +101,33 @@ class WayOutTest {
         assertFalse(go(server("lobby-2", "lobby", players = 0, slots = 4)), "a server whose door is closed")
         assertFalse(go(server("skyduel-1", "skyduel", players = 0, slots = 4)), "a match host")
         assertFalse(go())
+    }
+
+    @Test
+    fun `with fallback groups named, room counts only in one of them`() {
+        val matchGroups = setOf("skyduel")
+        val closed = setOf("hub-2")
+        // skyduel first, as a proxy may list it; private-rooms is on-demand and so not in a backend's picture.
+        val fallbacks = listOf("skyduel", "hub", "private-rooms")
+        fun go(vararg servers: ServerInfo) =
+            WayOut.somewhereToGo(servers.toList(), closed, matchGroups::contains, fallbacks)
+
+        assertFalse(go(server("tower-1", "tower", players = 0, slots = 4)), "room only in a group no proxy falls back to")
+        assertTrue(go(server("tower-1", "tower", players = 0, slots = 4), server("hub-1", "hub", players = 3, slots = 4)))
+        assertFalse(go(server("hub-1", "hub", players = 4, slots = 4)), "a full fallback server")
+        assertFalse(go(server("hub-2", "hub", players = 0, slots = 4)), "a fallback server whose door is closed")
+        assertFalse(go(server("hub-1", "hub", players = 0, slots = 4, registered = false)), "an unregistered fallback server")
+        assertFalse(go(server("skyduel-1", "skyduel", players = 0, slots = 4)), "a fallback group that hosts matches")
+        assertFalse(
+            WayOut.somewhereToGo(listOf(server("tower-1", "tower", players = 0, slots = 4)), closed, matchGroups::contains, listOf("private-rooms")),
+            "the only fallback group is one the picture does not show",
+        )
+    }
+
+    @Test
+    fun `an empty fallback list keeps the rule for any group without matches`() {
+        val tower = server("tower-1", "tower", players = 0, slots = 4)
+        assertTrue(WayOut.somewhereToGo(listOf(tower), emptySet(), { false }, emptyList()))
     }
 
     private fun server(name: String, group: String, players: Int, slots: Int, registered: Boolean = true) =

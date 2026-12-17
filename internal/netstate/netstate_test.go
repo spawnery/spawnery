@@ -1021,3 +1021,42 @@ func TestAStateWithoutMatchGroupsHasNoGames(t *testing.T) {
 		t.Errorf("matches = %v, want none", got.GetMatches())
 	}
 }
+
+func proxyGroupFallingBackTo(ns, name string, groups ...string) *spawneryv1alpha1.ProxyGroup {
+	g := proxyGroupNamed(ns, name)
+	g.Spec.Routing.FallbackGroups = groups
+	return g
+}
+
+func TestThePictureNamesEveryGroupAProxyFallsBackTo(t *testing.T) {
+	src, _ := source(t,
+		ephemeralGroup("ns", "lobby"),
+		onDemandGroup("ns", "limbo"),
+		proxyGroupFallingBackTo("ns", "gateway", "skyduel", "lobby", "hub"),
+		proxyGroupFallingBackTo("ns", "edge", "lobby", "limbo"),
+		proxyGroupFallingBackTo("other", "elsewhere", "secret"),
+	)
+
+	for _, audience := range []netstate.Audience{netstate.ForProxies, netstate.ForServers} {
+		got, err := src.Build(context.Background(), "ns", audience)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		want := []string{"hub", "limbo", "lobby", "skyduel"}
+		if !slices.Equal(got.GetFallbackGroups(), want) {
+			t.Errorf("audience %d: fallback groups = %v, want %v", audience, got.GetFallbackGroups(), want)
+		}
+	}
+}
+
+func TestANetworkWithoutProxiesFallsBackNowhere(t *testing.T) {
+	src, _ := source(t, ephemeralGroup("ns", "lobby"))
+
+	got, err := src.Build(context.Background(), "ns", netstate.ForServers)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if len(got.GetFallbackGroups()) != 0 {
+		t.Errorf("fallback groups = %v, want none", got.GetFallbackGroups())
+	}
+}

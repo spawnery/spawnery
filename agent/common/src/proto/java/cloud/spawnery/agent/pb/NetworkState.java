@@ -45,6 +45,8 @@ private static final long serialVersionUID = 0L;
     feedFormat_ = "";
     proxies_ = java.util.Collections.emptyList();
     matches_ = java.util.Collections.emptyList();
+    fallbackGroups_ =
+        com.google.protobuf.LazyStringArrayList.emptyList();
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -409,6 +411,67 @@ private static final long serialVersionUID = 0L;
     return matches_.get(index);
   }
 
+  public static final int FALLBACK_GROUPS_FIELD_NUMBER = 7;
+  @SuppressWarnings("serial")
+  private com.google.protobuf.LazyStringArrayList fallbackGroups_ =
+      com.google.protobuf.LazyStringArrayList.emptyList();
+  /**
+   * <pre>
+   * Every group a proxy group of the namespace falls back to, sorted, each
+   * once. It can name a group this picture leaves out. Empty from an
+   * operator older than this field.
+   * </pre>
+   *
+   * <code>repeated string fallback_groups = 7;</code>
+   * @return A list containing the fallbackGroups.
+   */
+  public com.google.protobuf.ProtocolStringList
+      getFallbackGroupsList() {
+    return fallbackGroups_;
+  }
+  /**
+   * <pre>
+   * Every group a proxy group of the namespace falls back to, sorted, each
+   * once. It can name a group this picture leaves out. Empty from an
+   * operator older than this field.
+   * </pre>
+   *
+   * <code>repeated string fallback_groups = 7;</code>
+   * @return The count of fallbackGroups.
+   */
+  public int getFallbackGroupsCount() {
+    return fallbackGroups_.size();
+  }
+  /**
+   * <pre>
+   * Every group a proxy group of the namespace falls back to, sorted, each
+   * once. It can name a group this picture leaves out. Empty from an
+   * operator older than this field.
+   * </pre>
+   *
+   * <code>repeated string fallback_groups = 7;</code>
+   * @param index The index of the element to return.
+   * @return The fallbackGroups at the given index.
+   */
+  public java.lang.String getFallbackGroups(int index) {
+    return fallbackGroups_.get(index);
+  }
+  /**
+   * <pre>
+   * Every group a proxy group of the namespace falls back to, sorted, each
+   * once. It can name a group this picture leaves out. Empty from an
+   * operator older than this field.
+   * </pre>
+   *
+   * <code>repeated string fallback_groups = 7;</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the fallbackGroups at the given index.
+   */
+  public com.google.protobuf.ByteString
+      getFallbackGroupsBytes(int index) {
+    return fallbackGroups_.getByteString(index);
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -440,6 +503,9 @@ private static final long serialVersionUID = 0L;
     }
     for (int i = 0; i < matches_.size(); i++) {
       output.writeMessage(6, matches_.get(i));
+    }
+    for (int i = 0; i < fallbackGroups_.size(); i++) {
+      com.google.protobuf.GeneratedMessage.writeString(output, 7, fallbackGroups_.getRaw(i));
     }
     getUnknownFields().writeTo(output);
   }
@@ -493,6 +559,14 @@ private static final long serialVersionUID = 0L;
           }
           size += 1 * count;
         }
+    {
+      int dataSize = 0;
+      for (int i = 0; i < fallbackGroups_.size(); i++) {
+        dataSize += computeStringSizeNoTag(fallbackGroups_.getRaw(i));
+      }
+      size += dataSize;
+      size += 1 * getFallbackGroupsList().size();
+    }
     return size;
   }
   @java.lang.Override
@@ -529,6 +603,8 @@ private static final long serialVersionUID = 0L;
         .equals(other.getProxiesList())) return false;
     if (!getMatchesList()
         .equals(other.getMatchesList())) return false;
+    if (!getFallbackGroupsList()
+        .equals(other.getFallbackGroupsList())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -561,6 +637,10 @@ private static final long serialVersionUID = 0L;
     if (getMatchesCount() > 0) {
       hash = (37 * hash) + MATCHES_FIELD_NUMBER;
       hash = (53 * hash) + getMatchesList().hashCode();
+    }
+    if (getFallbackGroupsCount() > 0) {
+      hash = (37 * hash) + FALLBACK_GROUPS_FIELD_NUMBER;
+      hash = (53 * hash) + getFallbackGroupsList().hashCode();
     }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
@@ -740,6 +820,8 @@ private static final long serialVersionUID = 0L;
         matchesBuilder_.clear();
       }
       bitField0_ = (bitField0_ & ~0x00000020);
+      fallbackGroups_ =
+          com.google.protobuf.LazyStringArrayList.emptyList();
       return this;
     }
 
@@ -824,6 +906,10 @@ private static final long serialVersionUID = 0L;
       int from_bitField0_ = bitField0_;
       if (((from_bitField0_ & 0x00000008) != 0)) {
         result.feedFormat_ = feedFormat_;
+      }
+      if (((from_bitField0_ & 0x00000040) != 0)) {
+        fallbackGroups_.makeImmutable();
+        result.fallbackGroups_ = fallbackGroups_;
       }
     }
 
@@ -974,6 +1060,16 @@ private static final long serialVersionUID = 0L;
           }
         }
       }
+      if (!other.fallbackGroups_.isEmpty()) {
+        if (fallbackGroups_.isEmpty()) {
+          fallbackGroups_ = other.fallbackGroups_;
+          bitField0_ |= 0x00000040;
+        } else {
+          ensureFallbackGroupsIsMutable();
+          fallbackGroups_.addAll(other.fallbackGroups_);
+        }
+        onChanged();
+      }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
       return this;
@@ -1070,6 +1166,11 @@ private static final long serialVersionUID = 0L;
               }
               break;
             } // case 50
+            case 58: {
+              ensureFallbackGroupsIsMutable();
+              fallbackGroups_.add(input.readStringRequireUtf8());
+              break;
+            } // case 58
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2706,6 +2807,171 @@ private static final long serialVersionUID = 0L;
         matches_ = null;
       }
       return matchesBuilder_;
+    }
+
+    private com.google.protobuf.LazyStringArrayList fallbackGroups_ =
+        com.google.protobuf.LazyStringArrayList.emptyList();
+    private void ensureFallbackGroupsIsMutable() {
+      if (!fallbackGroups_.isModifiable()) {
+        fallbackGroups_ = new com.google.protobuf.LazyStringArrayList(fallbackGroups_);
+      }
+      bitField0_ |= 0x00000040;
+    }
+    /**
+     * <pre>
+     * Every group a proxy group of the namespace falls back to, sorted, each
+     * once. It can name a group this picture leaves out. Empty from an
+     * operator older than this field.
+     * </pre>
+     *
+     * <code>repeated string fallback_groups = 7;</code>
+     * @return A list containing the fallbackGroups.
+     */
+    public com.google.protobuf.ProtocolStringList
+        getFallbackGroupsList() {
+      fallbackGroups_.makeImmutable();
+      return fallbackGroups_;
+    }
+    /**
+     * <pre>
+     * Every group a proxy group of the namespace falls back to, sorted, each
+     * once. It can name a group this picture leaves out. Empty from an
+     * operator older than this field.
+     * </pre>
+     *
+     * <code>repeated string fallback_groups = 7;</code>
+     * @return The count of fallbackGroups.
+     */
+    public int getFallbackGroupsCount() {
+      return fallbackGroups_.size();
+    }
+    /**
+     * <pre>
+     * Every group a proxy group of the namespace falls back to, sorted, each
+     * once. It can name a group this picture leaves out. Empty from an
+     * operator older than this field.
+     * </pre>
+     *
+     * <code>repeated string fallback_groups = 7;</code>
+     * @param index The index of the element to return.
+     * @return The fallbackGroups at the given index.
+     */
+    public java.lang.String getFallbackGroups(int index) {
+      return fallbackGroups_.get(index);
+    }
+    /**
+     * <pre>
+     * Every group a proxy group of the namespace falls back to, sorted, each
+     * once. It can name a group this picture leaves out. Empty from an
+     * operator older than this field.
+     * </pre>
+     *
+     * <code>repeated string fallback_groups = 7;</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the fallbackGroups at the given index.
+     */
+    public com.google.protobuf.ByteString
+        getFallbackGroupsBytes(int index) {
+      return fallbackGroups_.getByteString(index);
+    }
+    /**
+     * <pre>
+     * Every group a proxy group of the namespace falls back to, sorted, each
+     * once. It can name a group this picture leaves out. Empty from an
+     * operator older than this field.
+     * </pre>
+     *
+     * <code>repeated string fallback_groups = 7;</code>
+     * @param index The index to set the value at.
+     * @param value The fallbackGroups to set.
+     * @return This builder for chaining.
+     */
+    public Builder setFallbackGroups(
+        int index, java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      ensureFallbackGroupsIsMutable();
+      fallbackGroups_.set(index, value);
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Every group a proxy group of the namespace falls back to, sorted, each
+     * once. It can name a group this picture leaves out. Empty from an
+     * operator older than this field.
+     * </pre>
+     *
+     * <code>repeated string fallback_groups = 7;</code>
+     * @param value The fallbackGroups to add.
+     * @return This builder for chaining.
+     */
+    public Builder addFallbackGroups(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      ensureFallbackGroupsIsMutable();
+      fallbackGroups_.add(value);
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Every group a proxy group of the namespace falls back to, sorted, each
+     * once. It can name a group this picture leaves out. Empty from an
+     * operator older than this field.
+     * </pre>
+     *
+     * <code>repeated string fallback_groups = 7;</code>
+     * @param values The fallbackGroups to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllFallbackGroups(
+        java.lang.Iterable<java.lang.String> values) {
+      ensureFallbackGroupsIsMutable();
+      com.google.protobuf.AbstractMessageLite.Builder.addAll(
+          values, fallbackGroups_);
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Every group a proxy group of the namespace falls back to, sorted, each
+     * once. It can name a group this picture leaves out. Empty from an
+     * operator older than this field.
+     * </pre>
+     *
+     * <code>repeated string fallback_groups = 7;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearFallbackGroups() {
+      fallbackGroups_ =
+        com.google.protobuf.LazyStringArrayList.emptyList();
+      bitField0_ = (bitField0_ & ~0x00000040);;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Every group a proxy group of the namespace falls back to, sorted, each
+     * once. It can name a group this picture leaves out. Empty from an
+     * operator older than this field.
+     * </pre>
+     *
+     * <code>repeated string fallback_groups = 7;</code>
+     * @param value The bytes of the fallbackGroups to add.
+     * @return This builder for chaining.
+     */
+    public Builder addFallbackGroupsBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      ensureFallbackGroupsIsMutable();
+      fallbackGroups_.add(value);
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.NetworkState)
