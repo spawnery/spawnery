@@ -59,6 +59,7 @@ if grep -rqE 'purpur:26\.3-0\.26\.2' "$tmp/tree/docs/tutorial/network.yaml" &&
 	grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/worldsync.yaml" &&
 	grep -qF 'velocity:e2e-no-such-tag' "$tmp/tree/test/e2e/manifests/worldsync.yaml" &&
 	grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/matches.yaml" &&
+	grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/matches-luckperms.yaml" &&
 	grep -qF 'canvas:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/matches-canvas.yaml" &&
 	grep -qF 'canvas:26.3-0.26.2' "$tmp/tree/docs/tutorial/network.yaml" &&
 	! grep -rqE '(purpur|canvas|velocity):[^[:space:]]*-0\.26\.1|spawnery-api:0\.26\.1' "$tmp/tree/docs" "$tmp/tree/config" "$tmp/tree/agent" "$tmp/tree/test"; then
