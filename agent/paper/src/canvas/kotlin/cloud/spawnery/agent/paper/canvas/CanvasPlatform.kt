@@ -87,6 +87,10 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
         server.pluginManager.registerEvents(CanvasTeleportListener(worlds), plugin)
     }
 
+    override fun listenToUnloads(plugin: Plugin, worlds: MatchWorldListener) {
+        server.pluginManager.registerEvents(CanvasUnloadListener(worlds), plugin)
+    }
+
     override fun listenToSpawns(plugin: Plugin) {
         server.pluginManager.registerEvents(SpawnMarksListener(JoiningMarks(unloadFailures)), plugin)
     }

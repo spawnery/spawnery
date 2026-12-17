@@ -26,7 +26,13 @@ class MatchWorldListener(private val keeper: MatchWorldKeeper) : Listener {
     private fun initialised(world: World) = keeper.initialised(world.keyValue()) { world.isAutoSave = false }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    fun onUnload(event: WorldUnloadEvent) = keeper.unloaded(event.world.keyValue())
+    fun onUnload(event: WorldUnloadEvent) = onAsyncUnload(event.world)
+
+    /**
+     * Canvas's unloadWorldAsync fires its own `WorldUnloadAsyncEvent` and never [WorldUnloadEvent]
+     * (read in Canvas 26.3 build 991: `CraftServer.unloadWorldAsync`); its listener hands it here.
+     */
+    fun onAsyncUnload(world: World) = keeper.unloaded(world.keyValue())
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onTeleport(event: PlayerTeleportEvent) {

@@ -9,6 +9,7 @@ import org.bukkit.entity.Zombie
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.event.world.WorldInitEvent
 import org.bukkit.event.world.WorldLoadEvent
+import org.bukkit.event.world.WorldUnloadEvent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -30,19 +31,19 @@ class MatchWorldListenerTest {
         override fun unload(world: String, done: (WorldUnload) -> Unit) = done(WorldUnload.REFUSED)
     }
 
-    private val listener = MatchWorldListener(
-        MatchWorldKeeper(
-            ops = ops,
-            isLive = { false },
-            held = { false },
-            seatOf = { null },
-            toHolding = {},
-            offTick = {},
-            deleteTree = {},
-            clockMillis = { 0L },
-            warn = { _, _ -> },
-        ),
+    private val keeper = MatchWorldKeeper(
+        ops = ops,
+        isLive = { false },
+        held = { false },
+        seatOf = { null },
+        toHolding = {},
+        offTick = {},
+        deleteTree = {},
+        clockMillis = { 0L },
+        warn = { _, _ -> },
     )
+
+    private val listener = MatchWorldListener(keeper)
 
     private val player = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Player::class.java)) { _, method, _ ->
         error("called Player.${method.name}")
@@ -115,6 +116,20 @@ class MatchWorldListenerTest {
         autoSave.clear()
         listener.onLoad(WorldLoadEvent(world(arena)))
         assertEquals(mapOf(arena to false), autoSave)
+    }
+
+    @Test
+    fun `a world Canvas announces as unloading leaves its match's world names, as on Paper`() {
+        val arena = "${SKYDUEL_1}_arena"
+        val nether = "${SKYDUEL_1}_arena_nether"
+        listener.onLoad(WorldLoadEvent(world(arena)))
+        listener.onLoad(WorldLoadEvent(world(nether)))
+
+        listener.onUnload(WorldUnloadEvent(world(nether)))
+        assertEquals(listOf(arena), keeper.namesOf(SKYDUEL_1))
+
+        listener.onAsyncUnload(world(arena))
+        assertEquals(emptyList<String>(), keeper.namesOf(SKYDUEL_1))
     }
 
     private companion object {
