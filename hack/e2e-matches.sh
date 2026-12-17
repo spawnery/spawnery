@@ -21,8 +21,9 @@
 # dead player is switched only after the respawn, and one whose new match ends
 # before the respawn is sent on; a player who disconnects at the switch and is
 # sent back while its seat waits gets a real join. The gateway's login rate
-# limit is off, since every client logs in from one address. /cloud match join and send typed by players in the lobby seat and
-# move them, with the wait for a second join and the manage node for send.
+# limit is off, since every client logs in from one address. /cloud match
+# join and send typed by players in the lobby seat and move them, with the
+# wait for a second join and the manage node for send.
 # With the lobby's door closed, a player of an ended match is taken out of
 # its world, the world unloaded, and the player disconnected at the
 # 30-second bound. A teleport into an ended match's world is cancelled, and a

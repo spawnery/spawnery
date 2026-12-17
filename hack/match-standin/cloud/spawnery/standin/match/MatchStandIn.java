@@ -149,11 +149,18 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
-        getLogger().info("heard quit player=" + event.getPlayer().getUniqueId() + " match=" + matchOf(event.getPlayer()));
-        PermissionAttachment attachment = attachments.remove(event.getPlayer().getUniqueId());
+        UUID id = event.getPlayer().getUniqueId();
+        getLogger().info("heard quit player=" + id + " match=" + matchOf(event.getPlayer()));
+        PermissionAttachment attachment = attachments.remove(id);
         if (attachment != null) {
             event.getPlayer().removeAttachment(attachment);
         }
+        // A switch between two matches replays the quit with the player still online.
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, task -> {
+            if (Bukkit.getPlayer(id) == null) {
+                lingering.remove(id);
+            }
+        }, 1);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

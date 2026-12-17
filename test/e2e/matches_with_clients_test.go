@@ -58,7 +58,8 @@ const (
 	// WayOut.WAIT_MILLIS in agent/paper.
 	wayOutBound = 30 * time.Second
 	deadFor     = 10 * time.Second
-	// Three of the agent's once-a-second visibility checks.
+	// Three of the agent's visibility checks: HoldingWorldListener.everySecond
+	// hands each player to VisibilityListener.check every 20 ticks.
 	apartFor = 3 * time.Second
 	// A show the server answers APART waits for the next of those checks.
 	togetherWithin = 5 * time.Second
@@ -215,6 +216,9 @@ func TestMatchesSwitchAsPlayersSeeIt(t *testing.T) {
 	logins := mover.Logins()
 	from := serverLogLen(t, host)
 	command(t, mover, "standin linger")
+	waitLogInOrder(t, host, from, heardWithin, "the stand-in to mark mover as lingering", []*regexp.Regexp{
+		literal("linger player=" + mover.UUID()),
+	})
 	switchTo(t, caller, mover, b)
 	waitLogInOrder(t, host, from, seatedWithin, "mover's switch from "+a.GetName()+" to "+b.GetName(),
 		append(switchLines(mover.UUID(), a, b), literal(fmt.Sprintf("lingering match=%s player=%s",
@@ -898,10 +902,11 @@ func inTheLobby(t *testing.T, caller *corev1.Pod, c *mcjoin.Client) {
 }
 
 // seatFromTheLobby connects c by match id from a lobby server and waits for it
-// in m's arena.
+// in m's arena, placed there by the stand-in's teleport of this login.
 func seatFromTheLobby(t *testing.T, caller *corev1.Pod, gateway string, c *mcjoin.Client, m *agentpb.MatchState) {
 	t.Helper()
 	logins := c.Logins()
+	from := serverLogLen(t, m.GetServer())
 	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
 		PlayerUuid: c.UUID(),
 		Target:     &agentpb.ConnectRequest_Match{Match: m.GetId()},
@@ -916,6 +921,9 @@ func seatFromTheLobby(t *testing.T, caller *corev1.Pod, gateway string, c *mcjoi
 		t.Fatalf("%s reached %s's arena without a login on %s: %s", c.Username(), m.GetName(), m.GetServer(),
 			sightOf(c))
 	}
+	waitLogInOrder(t, m.GetServer(), from, heardWithin, c.Username()+" placed in "+arenaWorld(m), []*regexp.Regexp{
+		literal(fmt.Sprintf("teleported player=%s to=%s ok=true", c.UUID(), arenaWorld(m))),
+	})
 }
 
 // switchTo connects c, already on m's server, to m: the answer is alreadyThere.
