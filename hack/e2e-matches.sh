@@ -10,7 +10,23 @@
 # server without a new login, and the stand-in hears its quit and join
 # replayed; a match started, listed and ended from the proxy's console shows
 # in the group's status and in Kubernetes events, as does one lost with its
-# server's pod. Not part of `make e2e`, whose images never resolve.
+# server's pod.
+#
+# Then test clients that read what a player is shown (internal/mcjoin) play
+# on one server with two matches: players see each other in the world and the
+# tab list only inside their match and outside the holding world, and chat,
+# /me, a team message and a death message stay inside the match; a respawn
+# lands in the match's world. A switch between the two matches changes who
+# sees whom; a dead player is switched only after the respawn; a player who
+# disconnects at the switch and comes back inside the rejoin time gets a real
+# join. /cloud match join and send typed by players in the lobby seat and
+# move them, with the wait for a second join and the manage node for send.
+# With the lobby's door closed, a player of an ended match is taken out of
+# its world, the world unloaded, and the player disconnected at the
+# 30-second bound. A teleport into an ended match's world is cancelled, and a
+# nether portal and the end's exit keep a player inside the match. The
+# stand-in also runs on the lobby, where it hosts no game. Not part of
+# `make e2e`, whose images never resolve.
 #
 # Under rootless podman:
 #
@@ -184,5 +200,5 @@ check_forwarding_secret_reader_subject minecraft
 
 kubectl -n "$OPERATOR_NAMESPACE" rollout status deployment/spawnery-operator --timeout="${DEADLINE}s"
 
-SPAWNERY_E2E_MATCHES=1 go test -tags e2e -count=1 -v -timeout 40m \
-	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents' ./test/e2e/...
+SPAWNERY_E2E_MATCHES=1 go test -tags e2e -count=1 -v -timeout 90m \
+	-run 'TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch' ./test/e2e/...

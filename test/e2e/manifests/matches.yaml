@@ -101,6 +101,10 @@ spec:
     minReplicas: 1
     maxReplicas: 1
     spareSlots: 0
+  # The stand-in here hosts no game. It gives a client the /cloud match nodes
+  # and closes this server's door for the test that needs nowhere to go.
+  extraPlugins:
+    claimName: match-plugins
 ---
 # The operator refuses an extraPlugins claim that is not ReadWriteMany. A
 # hostPath volume declares any access mode, and on the run's single node every
@@ -200,4 +204,6 @@ spec:
     games:
       - name: skyduel
         maxPlayers: 4
-        rejoinSeconds: 5
+        # Long enough for a client that quit to log in again through the
+        # lobby and be sent back while its seat waits.
+        rejoinSeconds: 15

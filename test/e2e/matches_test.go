@@ -56,7 +56,7 @@ const (
 	matchesGame         = "skyduel"
 
 	// skyduel's rejoinSeconds in matches.yaml.
-	matchesRejoin = 5 * time.Second
+	matchesRejoin = 15 * time.Second
 
 	matchOpenWithin = 10 * time.Second
 	seatedWithin    = 30 * time.Second
@@ -844,9 +844,9 @@ const (
 // lands at the holding world's spawn, a returning one too, and once the match
 // ends its player is sent on to the lobby, the world unloaded and its folder
 // deleted. A folder named like a match world that a server starts with is gone
-// once it is up. Visibility, messages, respawn and portals are covered by unit
-// tests only, and Canvas by the unit tests of its seam and
-// docs/guides/canvas.md's measurements: this runs on Purpur. Every log line it
+// once it is up. Visibility, messages, respawn and portals are the tests' in
+// matches_with_clients_test.go, and Canvas is covered by the unit tests of its
+// seam and docs/guides/canvas.md's measurements: this runs on Purpur. Every log line it
 // reads names this run's match, so it can run again on a kept cluster.
 func TestMatchesIsolateWorlds(t *testing.T) {
 	if os.Getenv(matchesGate) != "1" {
@@ -1288,7 +1288,7 @@ func twoMatchesOnOneServer(t *testing.T, caller *corev1.Pod) (*agentpb.MatchStat
 	var placed []string
 	for range 3 {
 		m := startMatch(t, caller)
-		t.Cleanup(func() { endMatch(t, caller, m.GetId()) })
+		t.Cleanup(func() { endMatchIfLive(t, caller, m.GetId()) })
 		waitOpen(t, caller, m)
 		placed = append(placed, m.GetName()+" on "+m.GetServer())
 		byServer[m.GetServer()] = append(byServer[m.GetServer()], m)

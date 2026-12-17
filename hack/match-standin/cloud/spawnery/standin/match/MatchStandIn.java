@@ -5,92 +5,168 @@ import cloud.spawnery.agent.api.MatchHost;
 import cloud.spawnery.agent.api.Spawnery;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Axis;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
+import org.bukkit.block.data.Orientable;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntitySpawnEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
+import org.bukkit.permissions.PermissionAttachment;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.Team;
 
 public final class MatchStandIn extends JavaPlugin implements Listener {
     private static final String ARENA = "arena";
+    // test/e2e's matchesManager.
+    private static final String MANAGER = "matchadmin";
+    private static final String JOIN_NODE = "spawnery.cloud.match.join";
+    private static final String MANAGE_NODE = "spawnery.cloud.match.manage";
+    // The match attribute that asks for siblings: "nether", "end" or both, comma-separated.
+    private static final String WORLDS = "worlds";
+    // Longer than a player's portal cooldown, which a player standing in a portal keeps renewing.
+    private static final long PORTAL_STEP_IN_TICKS = 60;
 
     private final Map<String, Match> arenas = new ConcurrentHashMap<>();
+    private final Map<UUID, PermissionAttachment> attachments = new ConcurrentHashMap<>();
+    private final Set<String> heldUnloads = ConcurrentHashMap.newKeySet();
+    private final Set<String> dragonsRefused = ConcurrentHashMap.newKeySet();
 
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
-        Spawnery.api().hostGame("skyduel", new MatchHost() {
-            @Override
-            public void onStart(Match match) {
-                String name = match.worldName(ARENA);
-                World world = new WorldCreator(name).generator(new OneBlock()).createWorld();
-                arenas.put(name, match);
-                getLogger().info("world=" + name + " folder=" + world.getWorldFolder().toPath().normalize()
-                        + " owner=" + owner(name) + " autosave=" + world.isAutoSave()
-                        + " worldNames=" + match.worldNames());
-                match.open();
-            }
-
-            @Override
-            public void onEnd(Match match) {
-                getLogger().info("onEnd match=" + match.info().id() + " worldNames=" + match.worldNames()
-                        + " players=" + match.players());
-            }
-
-            @Override
-            public void onJoin(Match match, UUID player) {
-                getLogger().info("onJoin match=" + match.info().id() + " player=" + player);
-                Player p = Bukkit.getPlayer(player);
-                if (p == null) {
-                    return;
+        getServer().getCommandMap().register("standin", new StandInCommand());
+        try {
+            Spawnery.api().hostGame("skyduel", new MatchHost() {
+                @Override
+                public void onStart(Match match) {
+                    String name = match.worldName(ARENA);
+                    World world = new WorldCreator(name).generator(new OneBlock()).createWorld();
+                    arenas.put(name, match);
+                    getLogger().info("world=" + name + " folder=" + world.getWorldFolder().toPath().normalize()
+                            + " owner=" + owner(name) + " autosave=" + world.isAutoSave()
+                            + " worldNames=" + match.worldNames());
+                    String asked = match.info().attributes().getOrDefault(WORLDS, "");
+                    if (asked.contains("nether")) {
+                        sibling(match, ARENA + "_nether", World.Environment.NETHER);
+                    }
+                    if (asked.contains("end")) {
+                        sibling(match, ARENA + "_the_end", World.Environment.THE_END);
+                    }
+                    match.open();
                 }
-                Location at = p.getLocation();
-                Location spawn = Bukkit.getWorlds().get(0).getSpawnLocation();
-                getLogger().info("landed match=" + match.info().id() + " player=" + player
-                        + " world=" + at.getWorld().getName()
-                        + " block=" + at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ()
-                        + " holding=" + spawn.getWorld().getName()
-                        + " spawn=" + spawn.getBlockX() + "," + spawn.getBlockY() + "," + spawn.getBlockZ());
-                World arena = Bukkit.getWorld(NamespacedKey.minecraft(match.worldName(ARENA)));
-                if (arena == null) {
-                    return;
-                }
-                p.getScheduler().run(MatchStandIn.this, task -> p.teleportAsync(arena.getSpawnLocation())
-                        .thenAccept(ok -> getLogger().info(
-                                "teleported player=" + player + " to=" + arena.getName() + " ok=" + ok)), null);
-            }
 
-            @Override
-            public void onLeave(Match match, UUID player) {
-                getLogger().info("onLeave match=" + match.info().id() + " player=" + player);
-            }
-        });
+                @Override
+                public void onEnd(Match match) {
+                    getLogger().info("onEnd match=" + match.info().id() + " worldNames=" + match.worldNames()
+                            + " players=" + match.players());
+                    for (UUID player : match.players()) {
+                        Player p = Bukkit.getPlayer(player);
+                        getLogger().info("onEnd where match=" + match.info().id() + " player=" + player
+                                + " world=" + (p == null ? "offline" : p.getWorld().getName()));
+                    }
+                }
+
+                @Override
+                public void onJoin(Match match, UUID player) {
+                    getLogger().info("onJoin match=" + match.info().id() + " player=" + player);
+                    Player p = Bukkit.getPlayer(player);
+                    if (p == null) {
+                        return;
+                    }
+                    Location at = p.getLocation();
+                    Location spawn = Bukkit.getWorlds().get(0).getSpawnLocation();
+                    getLogger().info("landed match=" + match.info().id() + " player=" + player
+                            + " world=" + at.getWorld().getName()
+                            + " block=" + at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ()
+                            + " holding=" + spawn.getWorld().getName()
+                            + " spawn=" + spawn.getBlockX() + "," + spawn.getBlockY() + "," + spawn.getBlockZ());
+                    World arena = Bukkit.getWorld(NamespacedKey.minecraft(match.worldName(ARENA)));
+                    if (arena == null) {
+                        return;
+                    }
+                    p.getScheduler().run(MatchStandIn.this, task -> p.teleportAsync(arena.getSpawnLocation())
+                            .thenAccept(ok -> getLogger().info(
+                                    "teleported player=" + player + " to=" + arena.getName() + " ok=" + ok)), null);
+                }
+
+                @Override
+                public void onLeave(Match match, UUID player) {
+                    getLogger().info("onLeave match=" + match.info().id() + " player=" + player);
+                }
+            });
+        } catch (RuntimeException e) {
+            getLogger().info("hosts no game here: " + e.getMessage());
+        }
+    }
+
+    private void sibling(Match match, String base, World.Environment environment) {
+        String name = match.worldName(base);
+        new WorldCreator(name).environment(environment).generator(new OneBlock()).createWorld();
+        getLogger().info("sibling world=" + name + " environment=" + environment + " owner=" + owner(name));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent event) {
         getLogger().info("heard quit player=" + event.getPlayer().getUniqueId() + " match=" + matchOf(event.getPlayer()));
+        PermissionAttachment attachment = attachments.remove(event.getPlayer().getUniqueId());
+        if (attachment != null) {
+            event.getPlayer().removeAttachment(attachment);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
-        getLogger().info("heard join player=" + event.getPlayer().getUniqueId() + " match=" + matchOf(event.getPlayer()));
+        Player p = event.getPlayer();
+        getLogger().info("heard join player=" + p.getUniqueId() + " match=" + matchOf(p));
+        PermissionAttachment attachment = p.addAttachment(this);
+        attachment.setPermission(JOIN_NODE, true);
+        boolean manage = p.getName().equals(MANAGER);
+        if (manage) {
+            attachment.setPermission(MANAGE_NODE, true);
+        }
+        PermissionAttachment earlier = attachments.put(p.getUniqueId(), attachment);
+        if (earlier != null) {
+            p.removeAttachment(earlier);
+        }
+        p.updateCommands();
+        getLogger().info("permissions player=" + p.getName() + " join=true manage=" + manage);
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.HIGH)
+    public void onUnloadAsked(WorldUnloadEvent event) {
+        String name = event.getWorld().getName();
+        for (String match : heldUnloads) {
+            if (name.startsWith(match + "_")) {
+                event.setCancelled(true);
+                getLogger().info("refused unload world=" + name);
+                return;
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onUnload(WorldUnloadEvent event) {
         String name = event.getWorld().getName();
         Match match = arenas.remove(name);
@@ -102,12 +178,181 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
                 + " owner=" + owner(name) + " worldNames=" + match.worldNames()));
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPortal(PlayerPortalEvent event) {
+        Location to = event.getTo();
+        getLogger().info("portal event player=" + event.getPlayer().getUniqueId() + " cause=" + event.getCause()
+                + " from=" + event.getFrom().getWorld().getName()
+                + " to=" + (to == null || to.getWorld() == null ? "none" : to.getWorld().getName())
+                + " cancelled=" + event.isCancelled());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onChangedWorld(PlayerChangedWorldEvent event) {
+        getLogger().info("changed world player=" + event.getPlayer().getUniqueId() + " from=" + event.getFrom().getName()
+                + " to=" + event.getPlayer().getWorld().getName());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onRespawn(PlayerRespawnEvent event) {
+        getLogger().info("respawn player=" + event.getPlayer().getUniqueId() + " reason=" + event.getRespawnReason()
+                + " world=" + event.getRespawnLocation().getWorld().getName());
+    }
+
+    // A dragon fight starts in every world of the end's dimension type, a match's end too.
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onSpawn(EntitySpawnEvent event) {
+        String world = event.getLocation().getWorld().getName();
+        if (event.getEntityType() != EntityType.ENDER_DRAGON || Spawnery.api().matchOfWorld(world).isEmpty()) {
+            return;
+        }
+        event.setCancelled(true);
+        if (dragonsRefused.add(world)) {
+            getLogger().info("refused a dragon in world=" + world);
+        }
+    }
+
     private static String matchOf(Player player) {
-        return Spawnery.api().matchOf(player.getUniqueId()).map(m -> m.info().id()).orElse("none");
+        try {
+            return Spawnery.api().matchOf(player.getUniqueId()).map(m -> m.info().id()).orElse("none");
+        } catch (RuntimeException e) {
+            return "none";
+        }
     }
 
     private static String owner(String world) {
         return Spawnery.api().matchOfWorld(world).map(m -> m.info().id()).orElse("none");
+    }
+
+    private final class StandInCommand extends Command {
+        StandInCommand() {
+            super("standin");
+            setDescription("ping <token> | die | to <world|holding> | portal nether|end | team [name]"
+                    + " | door open|close | hold <match> | release <match>");
+        }
+
+        @Override
+        public boolean execute(CommandSender sender, String label, String[] args) {
+            String verb = args.length == 0 ? "" : args[0];
+            String arg = args.length > 1 ? args[1] : "";
+            switch (verb) {
+                case "ping" -> asPlayer(sender, p -> p.getScheduler().runDelayed(MatchStandIn.this,
+                        task -> p.sendMessage("pong " + arg), null, 10));
+                case "die" -> asPlayer(sender, p -> {
+                    getLogger().info("die player=" + p.getUniqueId() + " world=" + p.getWorld().getName());
+                    p.setHealth(0);
+                });
+                case "to" -> asPlayer(sender, p -> to(p, arg));
+                case "portal" -> asPlayer(sender, p -> portal(p, arg));
+                case "team" -> asPlayer(sender, p -> team(p, arg));
+                case "door" -> {
+                    boolean open = arg.equals("open");
+                    Spawnery.api().acceptJoins(open).whenComplete((done, failure) ->
+                            getLogger().info("door accept=" + open + " failure=" + failure));
+                }
+                case "hold" -> {
+                    heldUnloads.add(arg);
+                    getLogger().info("holding unloads match=" + arg);
+                }
+                case "release" -> {
+                    heldUnloads.remove(arg);
+                    getLogger().info("released unloads match=" + arg);
+                }
+                default -> sender.sendMessage("/standin " + getDescription());
+            }
+            return true;
+        }
+
+        private void asPlayer(CommandSender sender, java.util.function.Consumer<Player> action) {
+            if (sender instanceof Player p) {
+                action.accept(p);
+            } else {
+                sender.sendMessage("only a player can do that");
+            }
+        }
+    }
+
+    private void to(Player p, String name) {
+        World world = name.equals("holding") ? Bukkit.getWorlds().get(0) : Bukkit.getWorld(NamespacedKey.minecraft(name));
+        if (world == null) {
+            getLogger().info("standin to player=" + p.getUniqueId() + " world=" + name + " missing");
+            return;
+        }
+        p.teleportAsync(world.getSpawnLocation()).thenAccept(ok -> getLogger().info(
+                "standin to player=" + p.getUniqueId() + " world=" + world.getName() + " ok=" + ok));
+    }
+
+    /**
+     * Builds a portal five blocks east of the player, stands them beside it, and steps them in once
+     * the cooldown of an arrival through a portal has run out.
+     */
+    private void portal(Player p, String kind) {
+        Material material = switch (kind) {
+            case "nether" -> Material.NETHER_PORTAL;
+            case "end" -> Material.END_PORTAL;
+            default -> null;
+        };
+        if (material == null) {
+            p.sendMessage("/standin portal nether|end");
+            return;
+        }
+        Location here = p.getLocation();
+        World world = here.getWorld();
+        int x = here.getBlockX() + 5;
+        int y = here.getBlockY();
+        int z = here.getBlockZ();
+        for (int dx = -1; dx <= 2; dx++) {
+            for (int dz = -1; dz <= 3; dz++) {
+                world.getBlockAt(x + dx, y - 1, z + dz).setType(Material.OBSIDIAN, false);
+                for (int dy = 0; dy <= 3; dy++) {
+                    world.getBlockAt(x + dx, y + dy, z + dz).setType(Material.AIR, false);
+                }
+            }
+        }
+        if (material == Material.NETHER_PORTAL) {
+            for (int dy = 0; dy <= 3; dy++) {
+                world.getBlockAt(x - 1, y + dy, z).setType(Material.OBSIDIAN, false);
+                world.getBlockAt(x + 2, y + dy, z).setType(Material.OBSIDIAN, false);
+            }
+            for (int dx = 0; dx <= 1; dx++) {
+                world.getBlockAt(x + dx, y + 3, z).setType(Material.OBSIDIAN, false);
+                for (int dy = 0; dy <= 2; dy++) {
+                    Orientable portal = (Orientable) Material.NETHER_PORTAL.createBlockData();
+                    portal.setAxis(Axis.X);
+                    world.getBlockAt(x + dx, y + dy, z).setBlockData(portal, false);
+                }
+            }
+        } else {
+            world.getBlockAt(x, y, z).setType(Material.END_PORTAL, false);
+        }
+        Location beside = new Location(world, x + 0.5, y, z + 2.5);
+        Location inside = new Location(world, x + 0.5, y, z + 0.5);
+        p.teleportAsync(beside).thenAccept(ok -> {
+            getLogger().info("portal built player=" + p.getUniqueId() + " kind=" + kind + " world=" + world.getName()
+                    + " at=" + x + "," + y + "," + z + " beside=" + ok);
+            p.getScheduler().runDelayed(this, task -> p.teleportAsync(inside).thenAccept(in -> getLogger().info(
+                    "portal entered player=" + p.getUniqueId() + " kind=" + kind + " world=" + world.getName()
+                            + " ok=" + in)), null, PORTAL_STEP_IN_TICKS);
+        });
+    }
+
+    private void team(Player p, String name) {
+        Scoreboard board = Bukkit.getScoreboardManager().getMainScoreboard();
+        Team current = board.getEntryTeam(p.getName());
+        if (current != null) {
+            current.removeEntry(p.getName());
+            if (current.getEntries().isEmpty()) {
+                current.unregister();
+            }
+        }
+        if (!name.isEmpty()) {
+            Team team = board.getTeam(name);
+            if (team == null) {
+                team = board.registerNewTeam(name);
+            }
+            team.addEntry(p.getName());
+        }
+        getLogger().info("team player=" + p.getName() + " team=" + (name.isEmpty() ? "none" : name));
     }
 
     private static final class OneBlock extends ChunkGenerator {

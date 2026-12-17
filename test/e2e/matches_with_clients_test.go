@@ -1,0 +1,1002 @@
+//go:build e2e
+
+/*
+Copyright paul_wtf.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package e2e
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/agentpb"
+	"github.com/spawnery/spawnery/internal/mcjoin"
+	"github.com/spawnery/spawnery/internal/podspec"
+)
+
+// These tests run after the six in matches_test.go, which sorts before this
+// file: Go runs a package's tests file by file in name order.
+
+const (
+	// hack/match-standin gives this name spawnery.cloud.match.manage.
+	matchesManager = "matchadmin"
+
+	holdingDimension = "minecraft:overworld"
+
+	clientJoinWithin = time.Minute
+	sightWithin      = 20 * time.Second
+	heardWithin      = 15 * time.Second
+	// The stand-in steps the player in 3 s after it built the portal, and a
+	// nether portal takes 80 ticks for a player in survival.
+	portalWithin = 45 * time.Second
+	// WayOut.WAIT_MILLIS in agent/paper.
+	wayOutBound = 30 * time.Second
+	deadFor     = 10 * time.Second
+)
+
+// TestMatchesKeepPlayersApart puts two clients in one match and a third in
+// another match on the same server and reads what each is shown: tab lists
+// and player entities in the arenas and in the holding world, chat, /me, a
+// team message to a team that spans both matches, a death message, and where
+// the respawn lands.
+func TestMatchesKeepPlayersApart(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	a, b := twoMatchesOnOneServer(t, caller)
+	host := a.GetServer()
+
+	a1 := joinClient(t, "apart_a1")
+	a2 := joinClient(t, "apart_a2")
+	b1 := joinClient(t, "apart_b1")
+	all := []*mcjoin.Client{a1, a2, b1}
+	for _, c := range all {
+		inTheLobby(t, caller, c)
+	}
+
+	seatFromTheLobby(t, caller, gateway, a1, a)
+	seatFromTheLobby(t, caller, gateway, b1, b)
+	wantSight(t, "a1 alone in "+a.GetName()+"'s arena", a1, nil, []*mcjoin.Client{b1})
+	wantSight(t, "b1 alone in "+b.GetName()+"'s arena", b1, nil, []*mcjoin.Client{a1})
+	seatFromTheLobby(t, caller, gateway, a2, a)
+	wantSight(t, "a2 placed beside a1", a1, []*mcjoin.Client{a2}, []*mcjoin.Client{b1})
+	wantSight(t, "a2 placed beside a1", a2, []*mcjoin.Client{a1}, []*mcjoin.Client{b1})
+	wantSight(t, "a2 placed beside a1", b1, nil, []*mcjoin.Client{a1, a2})
+
+	for _, c := range all {
+		command(t, c, "standin to holding")
+	}
+	for _, c := range all {
+		waitDimension(t, c, holdingDimension, c.Username()+" in the holding world")
+	}
+	for _, c := range all {
+		wantSight(t, "all three at the holding world's spawn", c, nil, others(c, all))
+	}
+	say(t, "a1's chat in the holding world", a1, []*mcjoin.Client{a1, a2}, []*mcjoin.Client{b1})
+
+	command(t, a1, "standin to "+arenaWorld(a))
+	command(t, a2, "standin to "+arenaWorld(a))
+	command(t, b1, "standin to "+arenaWorld(b))
+	waitDimension(t, a1, arenaDimension(a), "a1 back in "+a.GetName()+"'s arena")
+	waitDimension(t, a2, arenaDimension(a), "a2 back in "+a.GetName()+"'s arena")
+	waitDimension(t, b1, arenaDimension(b), "b1 back in "+b.GetName()+"'s arena")
+	wantSight(t, "back in the arenas", a1, []*mcjoin.Client{a2}, []*mcjoin.Client{b1})
+	wantSight(t, "back in the arenas", a2, []*mcjoin.Client{a1}, []*mcjoin.Client{b1})
+	wantSight(t, "back in the arenas", b1, nil, []*mcjoin.Client{a1, a2})
+
+	say(t, "a1's chat in the arena", a1, []*mcjoin.Client{a1, a2}, []*mcjoin.Client{b1})
+	say(t, "b1's chat in the arena", b1, []*mcjoin.Client{b1}, []*mcjoin.Client{a1, a2})
+
+	emote := token("waves")
+	marks := markAll(all)
+	command(t, a1, "me "+emote)
+	wantHeard(t, "a1's /me", containing(emote), marks, []*mcjoin.Client{a1, a2}, []*mcjoin.Client{b1})
+
+	from := serverLogLen(t, host)
+	for _, c := range all {
+		command(t, c, "standin team apart")
+	}
+	t.Cleanup(func() {
+		for _, c := range all {
+			if c.InPlay() {
+				_ = c.Command("standin team")
+			}
+		}
+	})
+	var joined []*regexp.Regexp
+	for _, c := range all {
+		joined = append(joined, literal("team player="+c.Username()+" team=apart"))
+	}
+	for _, want := range joined {
+		waitLogInOrder(t, host, from, seatedWithin, "the stand-in to put every client in team apart",
+			[]*regexp.Regexp{want})
+	}
+	teamLine := token("team")
+	marks = markAll(all)
+	command(t, a1, "teammsg "+teamLine)
+	wantHeard(t, "a1's team message, with b1 in the same team", containing(teamLine), marks,
+		[]*mcjoin.Client{a1, a2}, []*mcjoin.Client{b1})
+
+	from = serverLogLen(t, host)
+	marks = markAll(all)
+	command(t, a1, "standin die")
+	eventually(t, heardWithin, "a1 dead", func() (bool, string) {
+		connected(t, a1)
+		return a1.Dead(), sightOf(a1)
+	})
+	wantHeard(t, "a1's death message", deathOf(a1), marks, []*mcjoin.Client{a2}, []*mcjoin.Client{b1})
+	if err := a1.Respawn(); err != nil {
+		t.Fatalf("a1 asks to respawn: %v", err)
+	}
+	respawned := waitLogInOrder(t, host, from, seatedWithin, "a1's respawn in "+host+"'s log", []*regexp.Regexp{
+		regexp.MustCompile(`respawn player=` + regexp.QuoteMeta(a1.UUID()) + ` reason=DEATH world=(\S+)`),
+	})
+	if world := respawned[0][1]; world != arenaWorld(a) {
+		t.Fatalf("a1 died in %s's arena %s and respawned in %s: a death in a match's world respawns "+
+			"there when the respawn would leave the match", a.GetName(), arenaWorld(a), world)
+	}
+	eventually(t, heardWithin, "a1 alive again", func() (bool, string) {
+		connected(t, a1)
+		health, known := a1.Health()
+		return known && health > 0, sightOf(a1)
+	})
+	caughtUp(t, a1)
+	if a1.Dimension() != arenaDimension(a) {
+		t.Fatalf("after its respawn a1 is shown %s, want %s: %s", a1.Dimension(), arenaDimension(a), sightOf(a1))
+	}
+	wantSight(t, "a1 respawned", a2, []*mcjoin.Client{a1}, []*mcjoin.Client{b1})
+}
+
+// TestMatchesSwitchAsPlayersSeeIt switches a client between two matches of one
+// server and reads what the clients are shown; then switches a dead client,
+// who must not move before it respawns; then switches a client that
+// disconnects at once and comes back inside the game's rejoin time.
+func TestMatchesSwitchAsPlayersSeeIt(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	a, b := twoMatchesOnOneServer(t, caller)
+	host := a.GetServer()
+
+	stay := joinClient(t, "switch_stay")
+	mover := joinClient(t, "switch_mover")
+	other := joinClient(t, "switch_other")
+	for _, c := range []*mcjoin.Client{stay, mover, other} {
+		inTheLobby(t, caller, c)
+	}
+	seatFromTheLobby(t, caller, gateway, stay, a)
+	seatFromTheLobby(t, caller, gateway, mover, a)
+	seatFromTheLobby(t, caller, gateway, other, b)
+	wantSight(t, "before the switch", stay, []*mcjoin.Client{mover}, []*mcjoin.Client{other})
+	wantSight(t, "before the switch", mover, []*mcjoin.Client{stay}, []*mcjoin.Client{other})
+
+	logins := mover.Logins()
+	from := serverLogLen(t, host)
+	switchTo(t, caller, mover, b)
+	waitLogInOrder(t, host, from, seatedWithin, "mover's switch from "+a.GetName()+" to "+b.GetName(),
+		switchLines(mover.UUID(), a, b))
+	waitDimension(t, mover, arenaDimension(b), "mover in "+b.GetName()+"'s arena after the switch")
+	if mover.Logins() != logins {
+		t.Fatalf("mover logged in %d time(s) during the switch: a switch between two matches of one server "+
+			"keeps the connection", mover.Logins()-logins)
+	}
+	wantSight(t, "after mover's switch", stay, nil, []*mcjoin.Client{mover, other})
+	wantSight(t, "after mover's switch", mover, []*mcjoin.Client{other}, []*mcjoin.Client{stay})
+	wantSight(t, "after mover's switch", other, []*mcjoin.Client{mover}, []*mcjoin.Client{stay})
+
+	command(t, mover, "standin die")
+	eventually(t, heardWithin, "mover dead", func() (bool, string) {
+		connected(t, mover)
+		return mover.Dead(), sightOf(mover)
+	})
+	from = serverLogLen(t, host)
+	switchTo(t, caller, mover, a)
+	waitSeated(t, caller, a, mover.UUID(), "the picture to seat the dead mover in "+a.GetName())
+	early := []string{
+		fmt.Sprintf("heard quit player=%s", mover.UUID()),
+		fmt.Sprintf("onLeave match=%s player=%s", b.GetId(), mover.UUID()),
+		fmt.Sprintf("onJoin match=%s player=%s", a.GetId(), mover.UUID()),
+	}
+	for until := time.Now().Add(deadFor); time.Now().Before(until); time.Sleep(time.Second) {
+		connected(t, mover)
+		if !mover.Dead() {
+			t.Fatalf("mover left the death screen without asking: %s", sightOf(mover))
+		}
+		since := serverLogSince(t, host, from)
+		for _, line := range early {
+			if strings.Contains(since, line) {
+				t.Fatalf("%s logged %q while mover was dead: a dead player is switched after the respawn; "+
+					"its lines naming mover since the seat:\n%s", host, line, linesNaming(since, mover))
+			}
+		}
+	}
+	if err := mover.Respawn(); err != nil {
+		t.Fatalf("mover asks to respawn: %v", err)
+	}
+	waitLogInOrder(t, host, from, seatedWithin, "mover's respawn and then its switch back to "+a.GetName(),
+		append([]*regexp.Regexp{regexp.MustCompile(`respawn player=` + regexp.QuoteMeta(mover.UUID()) +
+			` reason=DEATH world=\S+`)}, switchLines(mover.UUID(), b, a)...))
+	waitDimension(t, mover, arenaDimension(a), "mover in "+a.GetName()+"'s arena after the respawn")
+	wantSight(t, "after the switch at the respawn", stay, []*mcjoin.Client{mover}, []*mcjoin.Client{other})
+	wantSight(t, "after the switch at the respawn", mover, []*mcjoin.Client{stay}, []*mcjoin.Client{other})
+
+	from = serverLogLen(t, host)
+	uuid := other.UUID()
+	switchTo(t, caller, other, a)
+	other.Close()
+	quit := time.Now()
+	waitLogInOrder(t, host, from, seatedWithin, "other's quit after the connect to "+a.GetName(),
+		[]*regexp.Regexp{literal("heard quit player=" + uuid)})
+	eventually(t, seatedWithin, "the roster to drop "+other.Username()+" after its disconnect", func() (bool, string) {
+		if p := rosterEntry(networkPicture(t, caller), other.Username()); p != nil {
+			return false, "still on " + p.GetServer()
+		}
+		return true, ""
+	})
+	again := joinClient(t, other.Username())
+	inTheLobby(t, caller, again)
+	if again.UUID() != uuid {
+		t.Fatalf("%s came back as %s, not %s: an offline-mode name keeps its UUID", other.Username(), again.UUID(), uuid)
+	}
+	listed := matchByID(networkPicture(t, caller), a.GetId())
+	if back := time.Since(quit); back >= matchesRejoin {
+		t.Fatalf("%s was back in the lobby %s after it quit, past skyduel's rejoinSeconds of %s: this run "+
+			"cannot show a return inside the rejoin time", other.Username(), back.Round(100*time.Millisecond),
+			matchesRejoin)
+	}
+	if listed == nil || !slices.Contains(listed.GetPlayers(), uuid) {
+		t.Fatalf("%s's seat in %s is gone inside the rejoin time (listed: %v): a seat outlives a quit by the "+
+			"game's rejoinSeconds", other.Username(), a.GetName(), listed)
+	}
+	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
+		PlayerUuid: uuid,
+		Target:     &agentpb.ConnectRequest_Match{Match: a.GetId()},
+	})
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != a.GetId() || got.GetTarget() != host {
+		t.Fatalf("connect(%s, match %s) from the lobby was answered %v, want ordered into it on %s",
+			other.Username(), a.GetId(), resp, host)
+	}
+	waitLogInOrder(t, host, from, seatedWithin, "other's real join into "+a.GetName()+" after it came back",
+		[]*regexp.Regexp{
+			literal("heard quit player=" + uuid),
+			regexp.MustCompile(regexp.QuoteMeta(other.Username()) + `\[[^\]]*\] logged in with entity id`),
+			literal(fmt.Sprintf("heard join player=%s match=%s", uuid, a.GetId())),
+			literal(fmt.Sprintf("onJoin match=%s player=%s", a.GetId(), uuid)),
+			literal(fmt.Sprintf("teleported player=%s to=%s ok=true", uuid, arenaWorld(a))),
+		})
+	quits := strings.Count(serverLogSince(t, host, from), "heard quit player="+uuid)
+	t.Logf("%s heard %d quit(s) of %s: 2 when the switch reached the quit replay before the disconnect, "+
+		"1 when the disconnect came first", host, quits, other.Username())
+	waitDimension(t, again, arenaDimension(a), other.Username()+" in "+a.GetName()+"'s arena after its return")
+	wantSight(t, "after the return", again, []*mcjoin.Client{stay, mover}, nil)
+}
+
+// TestMatchesJoinAndSendFromAClient types /cloud match join and send as
+// players in the lobby: a join seats and moves its sender, one typed again at
+// once is answered with the wait, a send without the manage node moves nobody,
+// and the manager's send moves another player.
+func TestMatchesJoinAndSendFromAClient(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	m := startMatch(t, caller)
+	t.Cleanup(func() { endMatchIfLive(t, caller, m.GetId()) })
+	waitOpen(t, caller, m)
+
+	joiner := joinClient(t, "cloud_joiner")
+	sent := joinClient(t, "cloud_sent")
+	admin := joinClient(t, matchesManager)
+	for _, c := range []*mcjoin.Client{joiner, sent, admin} {
+		inTheLobby(t, caller, c)
+	}
+
+	mark := joiner.Mark()
+	logins := joiner.Logins()
+	command(t, joiner, "cloud match join "+matchesGame)
+	command(t, joiner, "cloud match join "+matchesGame)
+	seated := "you are seated in " + m.GetName()
+	eventually(t, heardWithin, "the answers to two joins typed at once", func() (bool, string) {
+		connected(t, joiner)
+		ok := joiner.HeardSince(mark, seated) && joiner.HeardSince(mark, "wait a moment before joining again")
+		return ok, "lines since the first join: " + linesText(joiner.LinesSince(mark))
+	})
+	inTheArena(t, caller, m, gateway, joiner.Username(), joiner.UUID(), 1)
+	waitDimension(t, joiner, arenaDimension(m), "joiner in "+m.GetName()+"'s arena")
+	if joiner.Logins() != logins+1 {
+		t.Fatalf("joiner logged in %d time(s) since its joins, want 1: %s", joiner.Logins()-logins,
+			linesText(joiner.LinesSince(mark)))
+	}
+	if n := countLines(joiner.LinesSince(mark), seated); n != 1 {
+		t.Fatalf("joiner was told %d times that it is seated, want once: the second join sends nothing; %s",
+			n, linesText(joiner.LinesSince(mark)))
+	}
+
+	mark = sent.Mark()
+	logins = sent.Logins()
+	command(t, sent, "cloud match send "+m.GetName()+" "+sent.Username())
+	caughtUp(t, sent)
+	if sent.Logins() != logins || sent.HeardSince(mark, "is seated in") {
+		t.Fatalf("a send typed by %s, who holds only the join node, seated or moved it: %s",
+			sent.Username(), linesText(sent.LinesSince(mark)))
+	}
+
+	mark = admin.Mark()
+	line := "cloud match send " + m.GetName() + " " + sent.Username()
+	command(t, admin, line)
+	typed := time.Now()
+	told := sent.Username() + " is seated in " + m.GetName()
+	eventually(t, 30*time.Second, "the answer to "+matchesManager+"'s "+line, func() (bool, string) {
+		connected(t, admin)
+		if admin.HeardSince(mark, told) {
+			return true, ""
+		}
+		// The lobby's agent names matches from its own picture, which follows the operator by a moment.
+		if admin.HeardSince(mark, "no match named") && time.Since(typed) > 2*time.Second {
+			mark = admin.Mark()
+			command(t, admin, line)
+			typed = time.Now()
+		}
+		return false, "lines since the send: " + linesText(admin.LinesSince(mark))
+	})
+	inTheArena(t, caller, m, gateway, sent.Username(), sent.UUID(), 1)
+	waitDimension(t, sent, arenaDimension(m), "the sent client in "+m.GetName()+"'s arena")
+}
+
+// TestMatchesWayOutWithNowhereToGo closes the lobby's door, the one place the
+// proxies fall back to, and ends a match with a player in its arena: the
+// player is taken to the holding world, the arena is unloaded, and the player
+// is disconnected at the 30-second bound and not before.
+func TestMatchesWayOutWithNowhereToGo(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	lobbies := readyServersOf(t, matchesLobbyGroup)
+	if len(lobbies) != 1 {
+		t.Fatalf("group %s has the Ready servers %v, want exactly one, whose door this test closes",
+			matchesLobbyGroup, lobbies)
+	}
+	lobby := lobbies[0]
+
+	w := joinClient(t, "wayout")
+	inTheLobby(t, caller, w)
+
+	t.Cleanup(func() { setDoor(t, caller, lobby, true) })
+	setDoor(t, caller, lobby, false)
+
+	m := startMatch(t, caller)
+	t.Cleanup(func() { endMatchIfLive(t, caller, m.GetId()) })
+	waitOpen(t, caller, m)
+	host := m.GetServer()
+	seatFromTheLobby(t, caller, gateway, w, m)
+
+	logins := w.Logins()
+	from := serverLogLen(t, host)
+	ended := time.Now()
+	endMatch(t, caller, m.GetId())
+	waitLogInOrder(t, host, from, seatedWithin, "the stand-in's onEnd with wayout still in the arena",
+		[]*regexp.Regexp{literal(fmt.Sprintf("onEnd where match=%s player=%s world=%s",
+			m.GetId(), w.UUID(), arenaWorld(m)))})
+	waitDimension(t, w, holdingDimension, "wayout taken out of the ended match's arena")
+	unloaded := literal("unloaded world=" + arenaWorld(m) + " loaded=false")
+	eventually(t, tornDownWithin, arenaWorld(m)+" unloaded and its folder gone while wayout is on "+host,
+		func() (bool, string) {
+			connected(t, w)
+			if w.Logins() != logins {
+				t.Fatalf("wayout went to another server after the end, with %s's door closed: %s", lobby, sightOf(w))
+			}
+			folders := listDirs(t, host, matchWorldsDir)[0]
+			seen := unloaded.MatchString(serverLogSince(t, host, from))
+			return seen && !slices.Contains(folders, arenaWorld(m)),
+				fmt.Sprintf("the stand-in saw the unload: %t; %s holds %v", seen, matchWorldsDir, folders)
+		})
+
+	limit := time.NewTimer(time.Until(ended.Add(wayOutBound + 15*time.Second)))
+	defer limit.Stop()
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+wait:
+	for {
+		select {
+		case <-w.Done():
+			break wait
+		case <-limit.C:
+			t.Fatalf("wayout is still connected %s after the end of %s: a player without a seat is kicked at "+
+				"%s at the latest; %s", time.Since(ended).Round(time.Second), m.GetName(), wayOutBound, sightOf(w))
+		case <-tick.C:
+			if w.Logins() != logins {
+				t.Fatalf("wayout went to another server after the end, with %s's door closed: %s", lobby, sightOf(w))
+			}
+		}
+	}
+	gone := time.Since(ended)
+	if gone < wayOutBound-time.Second {
+		t.Fatalf("wayout was disconnected %s after the end of %s (%v), before the 30-second bound, with "+
+			"nowhere to go; %s's log since the end:\n%s", gone.Round(100*time.Millisecond), m.GetName(), w.Err(),
+			host, linesNaming(serverLogSince(t, host, from), w))
+	}
+	err := w.Err()
+	if reason := fmt.Sprint(err); err == nil ||
+		!strings.Contains(reason, "match has ended") && !strings.Contains(reason, "spawnery.match.ended") {
+		t.Fatalf("wayout was disconnected with %v, want the reason \"Your match has ended.\"", err)
+	}
+	if kicked := "kicked '" + w.Username() + "' for the proxy to move on"; !strings.Contains(
+		serverLogSince(t, host, from), kicked) {
+		t.Fatalf("%s never logged %q; its lines since the end naming wayout:\n%s", host, kicked,
+			linesNaming(serverLogSince(t, host, from), w))
+	}
+	t.Logf("wayout was disconnected %s after the end of %s", gone.Round(100*time.Millisecond), m.GetName())
+}
+
+// TestMatchesTeleportGuard sends a player of one match into another match's
+// arena while that match runs, which goes through, and again once it has
+// ended while the stand-in keeps its world loaded by refusing the unload,
+// which the agent cancels. Once the stand-in lets go, the world is unloaded.
+func TestMatchesTeleportGuard(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	a, b := twoMatchesOnOneServer(t, caller)
+	host := a.GetServer()
+
+	p := joinClient(t, "guarded")
+	inTheLobby(t, caller, p)
+	seatFromTheLobby(t, caller, gateway, p, b)
+
+	standInTo(t, host, p, arenaWorld(a), true)
+	waitDimension(t, p, arenaDimension(a), "guarded in "+a.GetName()+"'s arena while it runs")
+	standInTo(t, host, p, arenaWorld(b), true)
+	waitDimension(t, p, arenaDimension(b), "guarded back in "+b.GetName()+"'s arena")
+
+	from := serverLogLen(t, host)
+	t.Cleanup(func() { serverConsoleIn(t, host, "standin release "+a.GetId()) })
+	serverConsoleIn(t, host, "standin hold "+a.GetId())
+	waitLogInOrder(t, host, from, consoleWithin, "the stand-in holding the unloads of "+a.GetName(),
+		[]*regexp.Regexp{literal("holding unloads match=" + a.GetId())})
+	endMatch(t, caller, a.GetId())
+	waitLogInOrder(t, host, from, seatedWithin, "an unload of "+arenaWorld(a)+" asked and refused", []*regexp.Regexp{
+		literal("onEnd match=" + a.GetId()),
+		literal("refused unload world=" + arenaWorld(a)),
+	})
+
+	standInTo(t, host, p, arenaWorld(a), false)
+	caughtUp(t, p)
+	if p.Dimension() != arenaDimension(b) {
+		t.Fatalf("after the refused teleport guarded is shown %s, want %s: %s", p.Dimension(), arenaDimension(b),
+			sightOf(p))
+	}
+
+	from = serverLogLen(t, host)
+	serverConsoleIn(t, host, "standin release "+a.GetId())
+	unloaded := literal("unloaded world=" + arenaWorld(a) + " loaded=false")
+	// Past 30 s of refusals the agent asks again every 30 s only.
+	eventually(t, 2*tornDownWithin, arenaWorld(a)+" unloaded and its folder gone once the stand-in let go",
+		func() (bool, string) {
+			folders := listDirs(t, host, matchWorldsDir)[0]
+			seen := unloaded.MatchString(serverLogSince(t, host, from))
+			return seen && !slices.Contains(folders, arenaWorld(a)),
+				fmt.Sprintf("the stand-in saw the unload: %t; %s holds %v", seen, matchWorldsDir, folders)
+		})
+}
+
+// TestMatchesPortalsStayInTheMatch starts a match whose attributes ask the
+// stand-in for a nether and an end beside the arena, and walks a client
+// through portals the stand-in builds at its feet: into the match's nether
+// and back, into the match's end, and out through the end's exit.
+func TestMatchesPortalsStayInTheMatch(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	m := startMatchWith(t, caller, map[string]string{"worlds": "nether,end"})
+	t.Cleanup(func() { endMatchIfLive(t, caller, m.GetId()) })
+	waitOpen(t, caller, m)
+	host := m.GetServer()
+	nether := m.GetId() + "_" + standInArena + "_nether"
+	end := m.GetId() + "_" + standInArena + "_the_end"
+	standInLine(t, host, literal("sibling world="+nether+" environment=NETHER owner="+m.GetId()))
+	standInLine(t, host, literal("sibling world="+end+" environment=THE_END owner="+m.GetId()))
+
+	p := joinClient(t, "portals")
+	inTheLobby(t, caller, p)
+	seatFromTheLobby(t, caller, gateway, p, m)
+
+	throughPortal(t, host, p, "nether", nether, "a nether portal in the arena")
+	throughPortal(t, host, p, "nether", arenaWorld(m), "a nether portal in the match's nether")
+	throughPortal(t, host, p, "end", end, "an end portal in the arena")
+	from := serverLogLen(t, host)
+	throughPortal(t, host, p, "end", arenaWorld(m), "an end portal in the match's end")
+	waitLogInOrder(t, host, from, consoleWithin, "the respawn that leaving the end is", []*regexp.Regexp{
+		literal(fmt.Sprintf("respawn player=%s reason=END_PORTAL world=%s", p.UUID(), arenaWorld(m))),
+	})
+}
+
+// matchesWithClients is the start of every test here: the cluster up, no
+// match left over, duels whole. It returns the caller pod and the gateway pod
+// the clients log in through.
+func matchesWithClients(t *testing.T) (*corev1.Pod, string) {
+	t.Helper()
+	if os.Getenv(matchesGate) != "1" {
+		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
+			"hack/e2e.sh does not -- its images never resolve and this needs a real one",
+			matchesGate)
+	}
+	applyManifest(t, matchesManifest)
+	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
+	twoReadyServers(t)
+	waitForTheWayIn(t)
+	endEveryMatch(t, caller)
+	matchGroupSettled(t)
+	return caller, readyGatewayPod(t)
+}
+
+// joinClient logs a client in through the gateway; it is closed when the
+// test ends.
+func joinClient(t *testing.T, username string) *mcjoin.Client {
+	t.Helper()
+	joinCtx, cancel := context.WithTimeout(ctx, clientJoinWithin)
+	defer cancel()
+	c, err := mcjoin.Connect(joinCtx, "127.0.0.1", tutorialJoinPort, username)
+	if err != nil {
+		t.Fatalf("log %s in through %s on port %d: %v", username, matchesGatewayGroup, tutorialJoinPort, err)
+	}
+	t.Cleanup(c.Close)
+	return c
+}
+
+// inTheLobby waits for the roster to show c on a lobby server.
+func inTheLobby(t *testing.T, caller *corev1.Pod, c *mcjoin.Client) {
+	t.Helper()
+	eventually(t, 30*time.Second, c.Username()+" in the roster on a "+matchesLobbyGroup+" server", func() (bool, string) {
+		connected(t, c)
+		p := rosterEntry(networkPicture(t, caller), c.Username())
+		if p == nil || p.GetServer() == "" {
+			return false, "not listed"
+		}
+		if group := groupOfServer(t, p.GetServer()); group != matchesLobbyGroup {
+			t.Fatalf("%s's login landed on %s of group %s, want group %s", c.Username(), p.GetServer(), group,
+				matchesLobbyGroup)
+		}
+		if p.GetUuid() != c.UUID() {
+			t.Fatalf("the roster lists %s as %s, the login answered %s", c.Username(), p.GetUuid(), c.UUID())
+		}
+		return true, ""
+	})
+}
+
+// seatFromTheLobby connects c by match id from a lobby server and waits for it
+// in m's arena.
+func seatFromTheLobby(t *testing.T, caller *corev1.Pod, gateway string, c *mcjoin.Client, m *agentpb.MatchState) {
+	t.Helper()
+	logins := c.Logins()
+	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
+		PlayerUuid: c.UUID(),
+		Target:     &agentpb.ConnectRequest_Match{Match: m.GetId()},
+	})
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != m.GetId() || got.GetTarget() != m.GetServer() {
+		t.Fatalf("connect(%s, match %s) was answered %v, want ordered into %s on %s",
+			c.Username(), m.GetId(), resp, m.GetName(), m.GetServer())
+	}
+	inTheArena(t, caller, m, gateway, c.Username(), c.UUID(), 1)
+	waitDimension(t, c, arenaDimension(m), c.Username()+" shown "+m.GetName()+"'s arena")
+	if c.Logins() <= logins {
+		t.Fatalf("%s reached %s's arena without a login on %s: %s", c.Username(), m.GetName(), m.GetServer(),
+			sightOf(c))
+	}
+}
+
+// switchTo connects c, already on m's server, to m: the answer is alreadyThere.
+func switchTo(t *testing.T, caller *corev1.Pod, c *mcjoin.Client, m *agentpb.MatchState) {
+	t.Helper()
+	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
+		PlayerUuid: c.UUID(),
+		Target:     &agentpb.ConnectRequest_Match{Match: m.GetId()},
+	})
+	if got := resp.GetConnect(); !got.GetAlreadyThere() || got.GetOrdered() || got.GetMatch() != m.GetId() ||
+		got.GetTarget() != m.GetServer() {
+		t.Fatalf("connect(%s, match %s) was answered %v, want alreadyThere on %s and no move order",
+			c.Username(), m.GetName(), resp, m.GetServer())
+	}
+}
+
+// switchLines are the stand-in's lines of a switch from one match to another,
+// in their order.
+func switchLines(uuid string, from, to *agentpb.MatchState) []*regexp.Regexp {
+	return []*regexp.Regexp{
+		literal(fmt.Sprintf("heard quit player=%s match=%s", uuid, from.GetId())),
+		literal(fmt.Sprintf("onLeave match=%s player=%s", from.GetId(), uuid)),
+		literal(fmt.Sprintf("heard join player=%s match=%s", uuid, to.GetId())),
+		literal(fmt.Sprintf("onJoin match=%s player=%s", to.GetId(), uuid)),
+		literal(fmt.Sprintf("teleported player=%s to=%s ok=true", uuid, arenaWorld(to))),
+	}
+}
+
+func waitSeated(t *testing.T, caller *corev1.Pod, m *agentpb.MatchState, uuid, what string) {
+	t.Helper()
+	eventually(t, seatedWithin, what, func() (bool, string) {
+		listed := matchByID(networkPicture(t, caller), m.GetId())
+		if listed == nil {
+			t.Fatalf("%s left the picture", m.GetName())
+		}
+		return slices.Contains(listed.GetPlayers(), uuid), fmt.Sprintf("seats: %v", listed.GetPlayers())
+	})
+}
+
+func arenaWorld(m *agentpb.MatchState) string { return m.GetId() + "_" + standInArena }
+
+func arenaDimension(m *agentpb.MatchState) string { return "minecraft:" + arenaWorld(m) }
+
+func waitDimension(t *testing.T, c *mcjoin.Client, want, what string) {
+	t.Helper()
+	eventually(t, sightWithin, what, func() (bool, string) {
+		connected(t, c)
+		return c.InPlay() && c.Dimension() == want, sightOf(c)
+	})
+}
+
+// connected fails the test once c's connection has ended.
+func connected(t *testing.T, c *mcjoin.Client) {
+	t.Helper()
+	select {
+	case <-c.Done():
+		t.Fatalf("%s was disconnected (%v); %s", c.Username(), c.Err(), sightOf(c))
+	default:
+	}
+}
+
+// command types line as c, waiting first for c to be on a server.
+func command(t *testing.T, c *mcjoin.Client, line string) {
+	t.Helper()
+	eventually(t, sightWithin, c.Username()+" on a server to type /"+line, func() (bool, string) {
+		connected(t, c)
+		return c.InPlay(), sightOf(c)
+	})
+	if err := c.Command(line); err != nil {
+		t.Fatalf("%s types /%s: %v; %s", c.Username(), line, err, sightOf(c))
+	}
+}
+
+var tokens atomic.Int64
+
+// token is a word no earlier line holds; it ends in a dot so that no token
+// is a prefix of another.
+func token(word string) string {
+	return fmt.Sprintf("%s%d.", word, tokens.Add(1))
+}
+
+// caughtUp has the stand-in answer c half a second after c asks. Every
+// packet the server sent c before it read the question has then arrived, so
+// an absence read afterwards is one.
+func caughtUp(t *testing.T, c *mcjoin.Client) {
+	t.Helper()
+	ping := token("ping")
+	mark := c.Mark()
+	command(t, c, "standin ping "+ping)
+	eventually(t, heardWithin, c.Username()+"'s ping answered", func() (bool, string) {
+		connected(t, c)
+		return c.HeardSince(mark, "pong "+ping), "lines since the ping: " + linesText(c.LinesSince(mark))
+	})
+}
+
+// wantSight waits until viewer shows each of see in its tab list and as an
+// entity and none of hidden in either, then checks again once viewer has
+// caught up.
+func wantSight(t *testing.T, where string, viewer *mcjoin.Client, see, hidden []*mcjoin.Client) {
+	t.Helper()
+	check := func() string {
+		tab := viewer.TabList()
+		shown := viewer.PlayersShown()
+		var wrong []string
+		for _, o := range see {
+			if _, ok := tab[o.UUID()]; !ok {
+				wrong = append(wrong, o.Username()+" missing from the tab list")
+			}
+			if !slices.Contains(shown, o.UUID()) {
+				wrong = append(wrong, o.Username()+" not shown as a player")
+			}
+		}
+		for _, o := range hidden {
+			if _, ok := tab[o.UUID()]; ok {
+				wrong = append(wrong, o.Username()+" in the tab list")
+			}
+			if slices.Contains(shown, o.UUID()) {
+				wrong = append(wrong, o.Username()+" shown as a player")
+			}
+		}
+		return strings.Join(wrong, "; ")
+	}
+	eventually(t, sightWithin, where+": what "+viewer.Username()+" is shown", func() (bool, string) {
+		connected(t, viewer)
+		if wrong := check(); wrong != "" {
+			return false, wrong + "; " + sightOf(viewer)
+		}
+		return true, ""
+	})
+	caughtUp(t, viewer)
+	if wrong := check(); wrong != "" {
+		t.Fatalf("%s: once %s had caught up: %s; %s", where, viewer.Username(), wrong, sightOf(viewer))
+	}
+}
+
+func markAll(clients []*mcjoin.Client) map[*mcjoin.Client]int {
+	marks := map[*mcjoin.Client]int{}
+	for _, c := range clients {
+		marks[c] = c.Mark()
+	}
+	return marks
+}
+
+// say sends a chat line as from and wants it heard by hear only.
+func say(t *testing.T, what string, from *mcjoin.Client, hear, deaf []*mcjoin.Client) {
+	t.Helper()
+	text := token("chat")
+	marks := markAll(append(slices.Clone(hear), deaf...))
+	if err := from.Chat(text); err != nil {
+		t.Fatalf("%s chats %q: %v", from.Username(), text, err)
+	}
+	wantHeard(t, what, containing(text), marks, hear, deaf)
+}
+
+// wantHeard waits until each of hear has received a line since its mark that
+// is matches, then has each of deaf catch up and checks that it has none.
+func wantHeard(t *testing.T, what string, is linePredicate, marks map[*mcjoin.Client]int, hear, deaf []*mcjoin.Client) {
+	t.Helper()
+	for _, c := range hear {
+		eventually(t, heardWithin, c.Username()+" to read "+what+" ("+is.name+")", func() (bool, string) {
+			connected(t, c)
+			return slices.ContainsFunc(c.LinesSince(marks[c]), is.match),
+				"lines since: " + linesText(c.LinesSince(marks[c]))
+		})
+	}
+	for _, c := range deaf {
+		caughtUp(t, c)
+		if lines := c.LinesSince(marks[c]); slices.ContainsFunc(lines, is.match) {
+			t.Fatalf("%s read %s (%s), which belongs to another match: %s", c.Username(), what, is.name,
+				linesText(lines))
+		}
+	}
+}
+
+type linePredicate struct {
+	name  string
+	match func(mcjoin.Line) bool
+}
+
+func containing(text string) linePredicate {
+	return linePredicate{"a line holding " + text, func(l mcjoin.Line) bool { return strings.Contains(l.Text, text) }}
+}
+
+func deathOf(c *mcjoin.Client) linePredicate {
+	return linePredicate{"a death message naming " + c.Username(), func(l mcjoin.Line) bool {
+		return strings.Contains(l.Text, "death.") && strings.Contains(l.Text, c.Username())
+	}}
+}
+
+func countLines(lines []mcjoin.Line, text string) int {
+	n := 0
+	for _, l := range lines {
+		if strings.Contains(l.Text, text) {
+			n++
+		}
+	}
+	return n
+}
+
+func linesText(lines []mcjoin.Line) string {
+	if len(lines) == 0 {
+		return "none"
+	}
+	var out []string
+	for _, l := range lines {
+		out = append(out, fmt.Sprintf("%s %q", l.Kind, l.Text))
+	}
+	return strings.Join(out, " | ")
+}
+
+// sightOf is what c is shown now, for a failure to name.
+func sightOf(c *mcjoin.Client) string {
+	tab := c.TabList()
+	var listed []string
+	for _, name := range tab {
+		listed = append(listed, name)
+	}
+	slices.Sort(listed)
+	var shown []string
+	for _, uuid := range c.PlayersShown() {
+		if name, ok := tab[uuid]; ok {
+			shown = append(shown, name)
+		} else {
+			shown = append(shown, uuid)
+		}
+	}
+	lines := c.Lines()
+	lines = lines[max(0, len(lines)-8):]
+	return fmt.Sprintf("%s is in %s (in play %t, %d login(s)); tab list %v; players shown %v; last lines: %s",
+		c.Username(), c.Dimension(), c.InPlay(), c.Logins(), listed, shown, linesText(lines))
+}
+
+func others(c *mcjoin.Client, all []*mcjoin.Client) []*mcjoin.Client {
+	var out []*mcjoin.Client
+	for _, o := range all {
+		if o != c {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func literal(s string) *regexp.Regexp { return regexp.MustCompile(regexp.QuoteMeta(s)) }
+
+func serverLogLen(t *testing.T, server string) int {
+	t.Helper()
+	return len(serverLogOrFail(t, server))
+}
+
+func serverLogSince(t *testing.T, server string, from int) string {
+	t.Helper()
+	log := serverLogOrFail(t, server)
+	if len(log) < from {
+		t.Fatalf("%s's log is shorter than at the start of this step: its container restarted", server)
+	}
+	return log[from:]
+}
+
+// waitLogInOrder waits for lines matching want, in this order, in server's
+// log after from, and returns each one's submatches.
+func waitLogInOrder(t *testing.T, server string, from int, within time.Duration, what string, want []*regexp.Regexp) [][]string {
+	t.Helper()
+	var found [][]string
+	eventually(t, within, what+" in "+server+"'s log", func() (bool, string) {
+		since := serverLogSince(t, server, from)
+		found = nil
+		rest := since
+		for _, re := range want {
+			loc := re.FindStringSubmatchIndex(rest)
+			if loc == nil {
+				return false, fmt.Sprintf("no %q after the lines before it (in this order: %v); the log since "+
+					"this step:\n%s", re.String(), want, tailLines(since, 30))
+			}
+			var groups []string
+			for i := 0; i < len(loc); i += 2 {
+				if loc[i] < 0 {
+					groups = append(groups, "")
+				} else {
+					groups = append(groups, rest[loc[i]:loc[i+1]])
+				}
+			}
+			found = append(found, groups)
+			rest = rest[loc[1]:]
+		}
+		return true, ""
+	})
+	return found
+}
+
+func linesNaming(log string, c *mcjoin.Client) string {
+	var about []string
+	for _, line := range strings.Split(log, "\n") {
+		if strings.Contains(line, c.UUID()) || strings.Contains(line, c.Username()) {
+			about = append(about, line)
+		}
+	}
+	return strings.Join(about, "\n")
+}
+
+// serverConsoleIn types one line into a game server's console, the way
+// velocityConsoleIn does for a proxy: java is PID 1 and the container keeps
+// stdin open.
+func serverConsoleIn(t *testing.T, server, line string) {
+	t.Helper()
+	var srv spawneryv1alpha1.Server
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: server}, &srv); err != nil {
+		t.Fatalf("get server %s: %v", server, err)
+	}
+	execCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(execCtx, "kubectl", "-n", testNamespace, "exec", srv.Status.PodName,
+		"-c", podspec.ContainerName, "--", "sh", "-c", `printf '%s\n' "$1" > /proc/1/fd/0`, "console", line)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("type %q into %s's console: %v\n%s", line, server, err, out)
+	}
+}
+
+// setDoor opens or closes server's door through the stand-in there and waits
+// for the operator's picture to say so.
+func setDoor(t *testing.T, caller *corev1.Pod, server string, open bool) {
+	t.Helper()
+	verb := map[bool]string{true: "open", false: "close"}[open]
+	from := serverLogLen(t, server)
+	serverConsoleIn(t, server, "standin door "+verb)
+	waitLogInOrder(t, server, from, consoleWithin, "the stand-in's answer to door "+verb, []*regexp.Regexp{
+		literal(fmt.Sprintf("door accept=%t failure=null", open)),
+	})
+	eventually(t, consoleWithin, "the picture to show "+server+"'s door "+map[bool]string{true: "open", false: "closed"}[open],
+		func() (bool, string) {
+			listed := serverState(networkPicture(t, caller), server)
+			if listed == nil {
+				return false, "not listed"
+			}
+			return listed.GetJoinsClosed() == !open, fmt.Sprintf("joinsClosed %t", listed.GetJoinsClosed())
+		})
+}
+
+// standInTo has the stand-in teleport c to world's spawn and waits for its
+// line saying whether the teleport went through.
+func standInTo(t *testing.T, server string, c *mcjoin.Client, world string, ok bool) {
+	t.Helper()
+	from := serverLogLen(t, server)
+	command(t, c, "standin to "+world)
+	got := waitLogInOrder(t, server, from, heardWithin, c.Username()+"'s teleport to "+world, []*regexp.Regexp{
+		regexp.MustCompile(`standin to player=` + regexp.QuoteMeta(c.UUID()) + ` world=` + regexp.QuoteMeta(world) +
+			` (ok=\S+|missing)`),
+	})
+	if want := fmt.Sprintf("ok=%t", ok); got[0][1] != want {
+		t.Fatalf("the teleport of %s to %s was answered %s, want %s; %s's lines since naming %s:\n%s",
+			c.Username(), world, got[0][1], want, server, c.Username(), linesNaming(serverLogSince(t, server, from), c))
+	}
+}
+
+// throughPortal has the stand-in build a portal of kind beside c and step c
+// into it, and waits for c to be shown world.
+func throughPortal(t *testing.T, server string, c *mcjoin.Client, kind, world, what string) {
+	t.Helper()
+	from := serverLogLen(t, server)
+	command(t, c, "standin portal "+kind)
+	eventually(t, portalWithin, c.Username()+" through "+what+" into "+world, func() (bool, string) {
+		connected(t, c)
+		if c.InPlay() && c.Dimension() == "minecraft:"+world {
+			return true, ""
+		}
+		return false, sightOf(c) + "; " + server + "'s lines since the portal was asked for:\n" +
+			linesNaming(serverLogSince(t, server, from), c)
+	})
+}
+
+func startMatchWith(t *testing.T, caller *corev1.Pod, attributes map[string]string) *agentpb.MatchState {
+	t.Helper()
+	var started *agentpb.MatchState
+	eventually(t, 2*time.Minute, "a start of "+matchesGame+" with "+fmt.Sprint(attributes)+" to be taken",
+		func() (bool, string) {
+			s := openProxySession(t, caller)
+			defer s.close()
+			resp := s.ask(t, &agentpb.CloudRequest{
+				Request: &agentpb.CloudRequest_StartMatch{
+					StartMatch: &agentpb.StartMatchRequest{Game: matchesGame, Attributes: attributes},
+				},
+			})
+			if m := resp.GetStartMatch().GetMatch(); m != nil {
+				started = m
+				return true, ""
+			}
+			if resp.GetError().GetReason() == agentpb.RequestError_UNAVAILABLE {
+				return false, resp.GetError().GetMessage()
+			}
+			t.Fatalf("a start of %s was answered %v, not with a match", matchesGame, resp)
+			return false, ""
+		})
+	return started
+}
+
+// endMatchIfLive ends a match that a test may have ended itself.
+func endMatchIfLive(t *testing.T, caller *corev1.Pod, id string) {
+	t.Helper()
+	s := openProxySession(t, caller)
+	defer s.close()
+	resp := s.ask(t, &agentpb.CloudRequest{
+		Request: &agentpb.CloudRequest_EndMatch{EndMatch: &agentpb.EndMatchRequest{MatchId: id}},
+	})
+	if resp.GetEndMatch() == nil && resp.GetError().GetReason() != agentpb.RequestError_NOT_FOUND {
+		t.Errorf("ending match %s was answered %v", id, resp.GetError())
+	}
+}
