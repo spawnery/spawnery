@@ -25,6 +25,10 @@ import java.util.Objects;
  * {@code message} is the same sentence {@code kubectl get events} shows for
  * this event.
  *
+ * <p>{@code equals}, {@code hashCode} and {@code toString} cover {@code reason}
+ * and {@code match} as well, so an event built with the five-argument
+ * constructor does not equal a received {@code MatchEnded}.
+ *
  * @param kind the operator's reason, in UpperCamelCase — {@code
  *     ReadyGatePassed}, {@code PodRejected}. A string and not an enum, because
  *     the operator's vocabulary gains values. Match on the ones you know and
