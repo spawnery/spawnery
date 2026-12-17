@@ -19,7 +19,8 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
         var until: Long,
         var released: Boolean = false,
         var from: String? = null,
-        var loginSeen: Boolean = false,
+        var fromReleased: Boolean = false,
+        var longBound: Boolean = false,
     ) {
         val waits: Boolean get() = state == State.PENDING || state == State.AWAY
     }
@@ -54,23 +55,32 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
 
     fun total(): Int = byPlayer.size
 
+    /** A pending seat with a long bound, replaced inside its time, hands the bound on. */
     fun put(match: String, player: UUID) {
+        val long = waiting(player)?.takeIf { it.state == State.PENDING && it.longBound }
         remove(player)
-        add(player, Seat(match, State.PENDING, clockMillis() + UNSEEN_MILLIS))
+        val until = maxOf(long?.until ?: 0L, clockMillis() + UNSEEN_MILLIS)
+        add(player, Seat(match, State.PENDING, until, longBound = long != null))
     }
 
     /** A pending seat inside its time waits [PENDING_MILLIS] from now; an away seat keeps its rejoin time. */
     fun loginSeen(player: UUID) {
         val seat = waiting(player)?.takeIf { it.state == State.PENDING } ?: return
-        seat.loginSeen = true
+        seat.longBound = true
         seat.until = maxOf(seat.until, clockMillis() + PENDING_MILLIS)
     }
 
     /** Not for the match [player] is present in while no seat of theirs moves: that seat is renewed. */
     fun move(match: String, player: UUID) {
+        val old = byPlayer[player]
         val from = presentIn(player)
+        val fromReleased = when (old?.state) {
+            State.PRESENT -> old.released
+            State.MOVING -> old.fromReleased
+            else -> false
+        }
         remove(player)
-        add(player, Seat(match, State.MOVING, Long.MAX_VALUE, from = from))
+        add(player, Seat(match, State.MOVING, Long.MAX_VALUE, from = from, fromReleased = fromReleased))
         if (from != null) movingOut.getOrPut(from) { LinkedHashSet() } += player
     }
 
@@ -86,19 +96,24 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
         seat.released = false
         if (seat.state == State.AWAY) {
             seat.state = State.PENDING
-            seat.loginSeen = false
+            seat.longBound = true
         }
         if (seat.state == State.PENDING) {
-            seat.until = maxOf(seat.until, clockMillis() + if (seat.loginSeen) PENDING_MILLIS else UNSEEN_MILLIS)
+            seat.until = maxOf(seat.until, clockMillis() + if (seat.longBound) PENDING_MILLIS else UNSEEN_MILLIS)
         }
     }
 
-    /** A moving seat turns present again in the match it leaves, or goes when it leaves none. */
-    fun stay(player: UUID) {
+    /** Present again at once, or moving back while [switching]; released if the seat it left was, gone if it left none. */
+    fun back(player: UUID, switching: Boolean) {
         val seat = byPlayer[player]?.takeIf { it.state == State.MOVING } ?: return
-        val from = seat.from
-        remove(player)
-        if (from != null) add(player, Seat(from, State.PRESENT, Long.MAX_VALUE))
+        val from = seat.from ?: return remove(player)
+        if (switching) {
+            move(from, player)
+        } else {
+            remove(player)
+            add(player, Seat(from, State.PRESENT, Long.MAX_VALUE))
+        }
+        byPlayer.getValue(player).released = seat.fromReleased
     }
 
     fun release(match: String, player: UUID): Boolean {
@@ -174,7 +189,7 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
     }
 
     companion object {
-        /** The proxy moves the player right after the grant; a login not begun by then is not coming. */
+        /** The proxy normally moves the player within its connect timeout; a move it holds behind a longer earlier connect finds the seat gone. */
         const val UNSEEN_MILLIS = 30_000L
 
         /** From the login to the join, which a resource pack can stretch; also the bound `PendingSeats` uses. */

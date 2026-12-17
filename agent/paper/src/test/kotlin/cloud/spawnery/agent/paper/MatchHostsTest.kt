@@ -724,9 +724,9 @@ class MatchHostsTest {
         assertTrue(hosts.admits(ALICE), "the seat lapsed with the rejoin time it was renewed inside")
         assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
 
-        now += MatchSeats.UNSEEN_MILLIS - 2_000
+        now += MatchSeats.PENDING_MILLIS - 2_000
         hosts.tick()
-        assertFalse(hosts.admits(ALICE), "a renewed seat nobody logged in for outlived its 30 seconds")
+        assertFalse(hosts.admits(ALICE), "a renewed seat outlived the 300 seconds")
         assertEquals(emptyList<String>(), seatedIn(SKYDUEL_1))
     }
 
@@ -2022,6 +2022,32 @@ class MatchHostsTest {
         assertEquals(listOf("toHolding alice"), steps, "a move taken back before it began replayed a step")
         assertFalse(hosts.seatedHere(ALICE))
         assertEquals(emptyList<UUID>(), tower.info().players())
+    }
+
+    @Test
+    fun `a seat taken back keeps a release the operator gave it before the move`() {
+        openMatch()
+        openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1)
+        hosts.release(release(ALICE))
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        hosts.release(release(ALICE, matchId = TOWER_1))
+        runPlayers()
+
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+        hosts.leaving(ALICE)
+        assertEquals(emptyList<String>(), seatedIn(SKYDUEL_1), "a released seat taken back before the switch took the rejoin time")
+
+        onServerIn(SKYDUEL_1)
+        hosts.release(release(ALICE))
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 23))
+        runPlayerTasks()
+        hosts.release(release(ALICE, matchId = TOWER_1))
+        runPlayers()
+
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+        hosts.leaving(ALICE)
+        assertEquals(emptyList<String>(), seatedIn(SKYDUEL_1), "a released seat moved back during the switch took the rejoin time")
     }
 
     @Test

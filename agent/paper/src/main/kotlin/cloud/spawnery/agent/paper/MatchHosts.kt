@@ -177,11 +177,7 @@ class MatchHosts(
     private fun takeBack(match: String, player: UUID): Boolean {
         val was = seats.presentIn(player)
         val back = was?.takeIf { it == match || hasRoom(it) }
-        when {
-            back == null -> seats.remove(player)
-            player in inFlight -> seats.move(back, player)
-            else -> seats.stay(player)
-        }
+        if (back == null) seats.remove(player) else seats.back(player, switching = player in inFlight)
         if (back == match) seats.release(match, player)
         return was != null && back == null
     }
