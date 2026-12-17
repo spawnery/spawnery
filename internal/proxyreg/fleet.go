@@ -187,8 +187,8 @@ func (f *Fleet) send(s *session, msg *agentpb.OperatorToProxy) {
 }
 
 // snapshot builds what a session is sent on join and on every resync: the full
-// registered list, one DrainPlayers per draining server, the group's
-// VoiceConfig when it can be read, and the NetworkState mirror.
+// registered list, the group's VoiceConfig when it can be read, the
+// NetworkState mirror, and one DrainPlayers per draining server.
 //
 // Callers hold f.mu.
 func (f *Fleet) snapshot(ctx context.Context, namespace, group string) ([]*agentpb.OperatorToProxy, error) {
@@ -227,17 +227,13 @@ func (f *Fleet) snapshot(ctx context.Context, namespace, group string) ([]*agent
 	out := []*agentpb.OperatorToProxy{{
 		Message: &agentpb.OperatorToProxy_FullSync{FullSync: sync},
 	}}
-	fallbacks := f.fallbacks(ctx, namespace, group)
-	for _, srv := range draining {
-		out = append(out, drainMessage(srv, fallbacks))
-	}
 	if cfg := f.voiceConfig(ctx, namespace, group); cfg != nil {
 		out = append(out, cfg)
 	}
 
-	// Last: ProxyRole opens the readiness gate on the FullSync, and the drains
-	// refer to its list. A state that cannot be built is skipped: losing the
-	// mirror must not cost routing.
+	// After the FullSync, on which ProxyRole opens the readiness gate, and
+	// before the drains, whose targets skip the closed doors it shows. A state
+	// that cannot be built is skipped: losing the mirror must not cost routing.
 	if f.opts.State.Reader != nil {
 		state, err := f.opts.State.Build(ctx, namespace, netstate.ForProxies)
 		if err != nil {
@@ -248,6 +244,11 @@ func (f *Fleet) snapshot(ctx context.Context, namespace, group string) ([]*agent
 				Message: &agentpb.OperatorToProxy_NetworkState{NetworkState: state},
 			})
 		}
+	}
+
+	fallbacks := f.fallbacks(ctx, namespace, group)
+	for _, srv := range draining {
+		out = append(out, drainMessage(srv, fallbacks))
 	}
 	return out, nil
 }

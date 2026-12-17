@@ -732,6 +732,57 @@ func TestAJoiningProxyIsSentTheNetworkStateAfterItsFullSync(t *testing.T) {
 	}
 }
 
+// A proxy passes over a closed door when it drains, so the picture that shows
+// the door has to be in place before the drains, on a join and on a resync.
+func TestTheNetworkStateComesBeforeTheDrains(t *testing.T) {
+	start := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	lobby := registered("lobby-0", "10.0.0.1:25565")
+	lobby.Status.PodUID = "pod-lobby"
+	draining := registered("lobby-dddd", "10.0.0.4:25565")
+	draining.Status.Phase = "Draining"
+	draining.Status.Registered = false
+	reader := newReader(t, proxyGroup("lobby"), lobby, draining)
+	agents := agent.New(func() time.Time { return start }, 5*time.Second)
+	agents.Connect("pod-lobby", agent.RoleServer)
+	if _, err := agents.ReportAcceptJoins("pod-lobby", ns, false, false); err != nil {
+		t.Fatalf("ReportAcceptJoins: %v", err)
+	}
+	f := proxyreg.New(proxyreg.Options{Reader: reader, State: netstate.Source{Reader: reader, Agents: agents}})
+
+	outbox, leave, err := f.Join(context.Background(), ns, group, "proxy-a")
+	if err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	defer leave()
+
+	check := func(when string, msgs []*agentpb.OperatorToProxy) {
+		t.Helper()
+		stateAt, drainAt := -1, -1
+		for i, msg := range msgs {
+			if s := msg.GetNetworkState(); s != nil && stateAt < 0 {
+				stateAt = i
+				closed := false
+				for _, srv := range s.GetServers() {
+					closed = closed || srv.GetName() == "lobby-0" && srv.GetJoinsClosed()
+				}
+				if !closed {
+					t.Errorf("%s: the NetworkState shows %v, want lobby-0 with its door closed", when, s.GetServers())
+				}
+			}
+			if msg.GetDrainPlayers() != nil && drainAt < 0 {
+				drainAt = i
+			}
+		}
+		if stateAt < 0 || drainAt < 0 || stateAt > drainAt {
+			t.Errorf("%s: NetworkState at %d, first DrainPlayers at %d; want both, the NetworkState first",
+				when, stateAt, drainAt)
+		}
+	}
+	check("join", drain(t, outbox))
+	f.Resync(context.Background())
+	check("resync", drain(t, outbox))
+}
+
 func TestSendStateCarriesADoorToEveryProxyOfTheNamespace(t *testing.T) {
 	start := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 	lobby := registered("lobby-0", "10.0.0.1:25565")
