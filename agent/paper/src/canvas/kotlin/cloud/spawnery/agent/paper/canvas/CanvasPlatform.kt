@@ -81,6 +81,7 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
 
     override fun listenToPortals(plugin: Plugin, portals: PortalListener) {
         server.pluginManager.registerEvents(CanvasPortalListener(portals), plugin)
+        server.pluginManager.registerEvents(CanvasCreditsListener(portals), plugin)
     }
 
     override fun listenToTeleports(plugin: Plugin, worlds: MatchWorldListener) {

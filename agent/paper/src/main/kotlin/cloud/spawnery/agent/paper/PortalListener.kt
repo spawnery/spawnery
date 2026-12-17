@@ -68,6 +68,8 @@ class PortalListener(private val rule: PortalRule, private val worldAt: (Namespa
 
     fun spawnIn(end: World, world: String): Location = (sibling(end, world) ?: end).spawnPoint()
 
+    fun showsCredits(end: World): Boolean = rule.showsCredits(end.keyValue())
+
     private fun routeFrom(from: World, kind: PortalKind, proposed: World?): Route =
         rule.route(from.keyValue(), kind, proposed?.keyValue()) { sibling(from, it) != null }
 
