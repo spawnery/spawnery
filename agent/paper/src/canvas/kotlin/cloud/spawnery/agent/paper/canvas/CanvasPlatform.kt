@@ -1,6 +1,7 @@
 package cloud.spawnery.agent.paper.canvas
 
 import cloud.spawnery.agent.paper.JoiningMarks
+import cloud.spawnery.agent.paper.MatchWorldListener
 import cloud.spawnery.agent.paper.PortalListener
 import cloud.spawnery.agent.paper.RegionSave
 import cloud.spawnery.agent.paper.RegionTicks
@@ -77,6 +78,10 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
 
     override fun listenToPortals(plugin: Plugin, portals: PortalListener) {
         server.pluginManager.registerEvents(CanvasPortalListener(portals), plugin)
+    }
+
+    override fun listenToTeleports(plugin: Plugin, worlds: MatchWorldListener) {
+        server.pluginManager.registerEvents(CanvasTeleportListener(worlds), plugin)
     }
 
     override fun listenToSpawns(plugin: Plugin) {

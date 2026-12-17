@@ -3,7 +3,9 @@ package cloud.spawnery.agent.paper
 import org.bukkit.Location
 import org.bukkit.NamespacedKey
 import org.bukkit.World
+import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
+import org.bukkit.entity.Zombie
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.event.world.WorldInitEvent
 import org.bukkit.event.world.WorldLoadEvent
@@ -74,6 +76,31 @@ class MatchWorldListenerTest {
         assertFalse(teleport(arena, arena))
         assertFalse(teleport(world("${SKYDUEL_1}_arena_nether"), arena))
         assertFalse(teleport(arena, world("world")))
+    }
+
+    private fun asyncTeleport(entity: Entity, from: World, to: World): Boolean {
+        var cancelled = false
+        listener.onAsyncTeleport(entity, Location(from, 0.0, 64.0, 0.0), Location(to, 0.5, 64.0, 0.5)) { cancelled = true }
+        return cancelled
+    }
+
+    @Test
+    fun `a player's teleport that Canvas announces with its own event is guarded the same`() {
+        val arena = world("${SKYDUEL_1}_arena")
+
+        assertTrue(asyncTeleport(player, world("world"), arena))
+        assertFalse(asyncTeleport(player, arena, arena))
+        assertFalse(asyncTeleport(player, world("${SKYDUEL_1}_arena_nether"), arena))
+        assertFalse(asyncTeleport(player, arena, world("world")))
+    }
+
+    @Test
+    fun `another entity's teleport is not guarded, as on Paper`() {
+        val zombie = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Zombie::class.java)) { _, method, _ ->
+            error("called Zombie.${method.name}")
+        } as Zombie
+
+        assertFalse(asyncTeleport(zombie, world("world"), world("${SKYDUEL_1}_arena")))
     }
 
     @Test

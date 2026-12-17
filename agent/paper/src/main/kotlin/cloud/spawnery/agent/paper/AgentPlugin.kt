@@ -451,7 +451,9 @@ class AgentPlugin : JavaPlugin(), Listener {
     // No match is live before the session starts, so every folder with a match prefix is a leftover.
     private fun keepMatchWorlds(main: World) {
         worldKeeper.sweepFoldersOf(main.worldFolder.toPath())
-        server.pluginManager.registerEvents(MatchWorldListener(worldKeeper), this)
+        val worlds = MatchWorldListener(worldKeeper)
+        server.pluginManager.registerEvents(worlds, this)
+        platform.listenToTeleports(this, worlds)
         platform.listenToSpawns(this)
         logger.info("spawnery: a match's worlds are not saved, and are unloaded and deleted after the match")
     }

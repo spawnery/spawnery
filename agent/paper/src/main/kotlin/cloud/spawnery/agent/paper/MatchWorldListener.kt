@@ -1,7 +1,10 @@
 package cloud.spawnery.agent.paper
 
 import org.bukkit.Server
+import org.bukkit.Location
 import org.bukkit.World
+import org.bukkit.entity.Entity
+import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
@@ -27,8 +30,20 @@ class MatchWorldListener(private val keeper: MatchWorldKeeper) : Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     fun onTeleport(event: PlayerTeleportEvent) {
-        val to = event.to.world ?: return
-        if (keeper.refusesTeleport(event.from.world?.keyValue() ?: "", to.keyValue())) event.isCancelled = true
+        if (refuses(event.from, event.to)) event.isCancelled = true
+    }
+
+    /**
+     * Canvas's teleportAsync fires its own `EntityTeleportAsyncEvent` and no [PlayerTeleportEvent]
+     * (read in Canvas 26.3 build 991: `Entity.teleportAsync$internal`); its listener hands it here.
+     */
+    fun onAsyncTeleport(entity: Entity, from: Location, to: Location, cancel: () -> Unit) {
+        if (entity is Player && refuses(from, to)) cancel()
+    }
+
+    private fun refuses(from: Location, to: Location): Boolean {
+        val into = to.world ?: return false
+        return keeper.refusesTeleport(from.world?.keyValue() ?: "", into.keyValue())
     }
 }
 

@@ -45,6 +45,9 @@ interface ServerPlatform {
     /** Registers what this server fires on a portal traversal beyond [portals]' own Paper events. */
     fun listenToPortals(plugin: Plugin, portals: PortalListener) {}
 
+    /** Registers what this server fires on a teleport beyond [worlds]' own `PlayerTeleportEvent`. */
+    fun listenToTeleports(plugin: Plugin, worlds: MatchWorldListener) {}
+
     /** Registers what keeps this server's record of a joining player in step with a spawn moved to another world. */
     fun listenToSpawns(plugin: Plugin) {}
 }
