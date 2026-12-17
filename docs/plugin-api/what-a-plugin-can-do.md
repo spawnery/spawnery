@@ -183,9 +183,13 @@ server nobody is being sent to.
 The proxies pass over a closed server wherever they pick one themselves: at
 login, when they rescue a player whose server dropped them, and when they move
 players off a draining server. When every candidate is closed, that path ends
-as it does with no server at all: a login is refused with Velocity's message
-that there is no server available, a dropped player is disconnected, and a
-drained player stays where they are. A send that names this server, such as
+as it does with no server at all. A login is refused with Velocity's message
+that there is no server available, or with the join-denied message when a join
+permission turned the player away from the server they were headed for. A
+dropped player is disconnected. A drained player stays on the draining server
+until a target opens, which the proxy checks again at every resync (every 30
+seconds), or until `spec.drain.timeoutSeconds` passes and the server stops with
+them on it. A send that names this server, such as
 `Target.server`, a player's `/server`, or the operator's own move, still
 lands here, which is how a spectator gets into a running round.
 
@@ -763,9 +767,8 @@ Whoever ends a match, the server then works through these steps:
    them. A player seated again in that time stays. The proxy turns the kick
    into a move to its `fallbackGroups`, passing over groups that host
    matches and servers whose door is closed, the way it rescues any kicked
-   player; with nowhere to go it
-   disconnects the player with "You were kicked from <server>: Your match has
-   ended.".
+   player; with nowhere to go it disconnects the player with "You were kicked
+   from <server>: Your match has ended.".
 5. The match's worlds are unloaded, the first attempt one to two seconds after
    step 3, and their folders deleted off the tick. An unload refused because
    somebody is still inside sends them out again and is retried every second;

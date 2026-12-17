@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.velocity
 
+import cloud.spawnery.agent.NetworkMirror
 import com.velocitypowered.api.proxy.server.RegisteredServer
 
 /**
@@ -51,5 +52,11 @@ class Router(
             return candidates.minWithOrNull(compareBy({ it.playersConnected.size }, { it.serverInfo.name }))
         }
         return null
+    }
+
+    companion object {
+        /** The proxy's own router, as the plugin builds it. */
+        fun over(directory: ServerDirectory, mirror: NetworkMirror, fill: FillSource? = null): Router =
+            Router(directory, fill, skip = mirror::hostsMatches, closed = mirror::doorClosed)
     }
 }

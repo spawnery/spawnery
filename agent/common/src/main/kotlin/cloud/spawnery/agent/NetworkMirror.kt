@@ -154,7 +154,7 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
 
     fun closedDoors(): Set<String> = snapshot.closedDoors
 
-    fun doorClosed(server: String): Boolean = server in snapshot.closedDoors
+    fun doorClosed(server: String): Boolean = snapshot.closedDoors.any { it.equals(server, ignoreCase = true) }
 
     fun acceptingTransfers(): Set<String> = snapshot.acceptingTransfers
 

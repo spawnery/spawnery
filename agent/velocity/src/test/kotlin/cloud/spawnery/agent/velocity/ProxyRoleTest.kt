@@ -58,7 +58,7 @@ class ProxyRoleTest {
     private val mirror = NetworkMirror()
     private val drain = Drain(
         players,
-        Router(directory, skip = mirror::hostsMatches, closed = mirror::doorClosed),
+        Router.over(directory, mirror),
         { message, error -> logs += message to error },
     )
     private val state = ProxyState(slots = 500)

@@ -1,6 +1,7 @@
 package cloud.spawnery.agent.velocity
 
 import cloud.spawnery.agent.NetworkMirror
+import cloud.spawnery.agent.pb.GroupState
 import com.velocitypowered.api.proxy.Player
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -379,6 +380,39 @@ class RouterTest {
 
         assertEquals("lobby-1", router.choose(listOf("lobby"))?.serverInfo?.name)
         assertEquals(0, tally.pending("lobby-2"))
+    }
+
+    @Test
+    fun `the plugin's router passes over a match group and a closed door from the mirror`() {
+        val registry = FakeRegistry()
+        val directory = ServerDirectory(registry) { _, _ -> }
+        directory.apply(
+            listOf(
+                Backend("skyduel-1", "10.0.0.1:25565", "skyduel"),
+                Backend("lobby-1", "10.0.0.2:25565", "lobby"),
+                Backend("lobby-2", "10.0.0.3:25565", "lobby"),
+            ),
+        )
+        fakeServer(registry, "lobby-2").players = players(3)
+        val mirror = NetworkMirror().apply {
+            apply(
+                closedDoors("lobby-1").toBuilder()
+                    .addGroups(GroupState.newBuilder().setName("skyduel").setHostsMatches(true))
+                    .build(),
+            )
+        }
+
+        assertEquals("lobby-2", Router.over(directory, mirror).choose(listOf("skyduel", "lobby"))?.serverInfo?.name)
+    }
+
+    @Test
+    fun `a closed door is matched whatever the case of the name, as the exclusion is`() {
+        val registry = FakeRegistry()
+        val directory = lobby(registry, "Lobby-1", "lobby-2")
+        fakeServer(registry, "lobby-2").players = players(3)
+        val mirror = NetworkMirror().apply { apply(closedDoors("lobby-1")) }
+
+        assertEquals("lobby-2", Router.over(directory, mirror).choose(listOf("lobby"))?.serverInfo?.name)
     }
 
     private companion object {

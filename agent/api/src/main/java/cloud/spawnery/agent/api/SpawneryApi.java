@@ -627,7 +627,9 @@ public interface SpawneryApi {
      *
      * <p><b>Nobody is moved.</b> The players already here go on playing until
      * they leave on their own. What changes is only whether the proxies send
-     * anybody new.
+     * anybody new: wherever a proxy picks a server itself, at login, when it
+     * rescues a player whose server dropped them, and when it moves players
+     * off a draining server, it passes over a closed one.
      *
      * <p><b>The phase does not change, and neither does the routing table.</b>
      * A closed server is still {@link ServerPhase#READY} — the phase is the
