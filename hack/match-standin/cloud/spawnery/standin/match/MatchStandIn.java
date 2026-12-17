@@ -267,9 +267,13 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     private void watchWorlds() {
         Set<UUID> online = new HashSet<>();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            String now = p.getWorld().getName();
-            String before = worldOf.put(p.getUniqueId(), now);
             online.add(p.getUniqueId());
+            String now = p.getWorld().getName();
+            // Canvas names the new world before it places the player there, and isValid is false until it has.
+            if (!p.isValid()) {
+                continue;
+            }
+            String before = worldOf.put(p.getUniqueId(), now);
             if (before != null && !before.equals(now)) {
                 changedWorld(p.getUniqueId(), before, now);
             }

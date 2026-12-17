@@ -58,6 +58,10 @@ const (
 	// WayOut.WAIT_MILLIS in agent/paper.
 	wayOutBound = 30 * time.Second
 	deadFor     = 10 * time.Second
+	// Three of the agent's once-a-second visibility checks.
+	apartFor = 3 * time.Second
+	// A show the server answers APART waits for the next of those checks.
+	togetherWithin = 5 * time.Second
 )
 
 // TestMatchesKeepPlayersApart puts two clients in one match and a third in
@@ -87,23 +91,30 @@ func TestMatchesKeepPlayersApart(t *testing.T) {
 	wantSight(t, "a2 placed beside a1", a2, []*mcjoin.Client{a1}, []*mcjoin.Client{b1})
 	wantSight(t, "a2 placed beside a1", b1, nil, []*mcjoin.Client{a1, a2})
 
+	holding := holdingWorldOf(t, host, a1.UUID())
+	from := serverLogLen(t, host)
 	for _, c := range all {
 		command(t, c, "standin to holding")
 	}
 	for _, c := range all {
 		waitDimension(t, c, holdingDimension, c.Username()+" in the holding world")
+		placedIn(t, host, from, c, holding)
 	}
 	for _, c := range all {
 		wantSight(t, "all three at the holding world's spawn", c, nil, others(c, all))
 	}
 	say(t, "a1's chat in the holding world", a1, []*mcjoin.Client{a1, a2}, []*mcjoin.Client{b1})
 
+	from = serverLogLen(t, host)
 	command(t, a1, "standin to "+arenaWorld(a))
 	command(t, a2, "standin to "+arenaWorld(a))
 	command(t, b1, "standin to "+arenaWorld(b))
 	waitDimension(t, a1, arenaDimension(a), "a1 back in "+a.GetName()+"'s arena")
 	waitDimension(t, a2, arenaDimension(a), "a2 back in "+a.GetName()+"'s arena")
 	waitDimension(t, b1, arenaDimension(b), "b1 back in "+b.GetName()+"'s arena")
+	placedIn(t, host, from, a1, arenaWorld(a))
+	placedIn(t, host, from, a2, arenaWorld(a))
+	placedIn(t, host, from, b1, arenaWorld(b))
 	wantSight(t, "back in the arenas", a1, []*mcjoin.Client{a2}, []*mcjoin.Client{b1})
 	wantSight(t, "back in the arenas", a2, []*mcjoin.Client{a1}, []*mcjoin.Client{b1})
 	wantSight(t, "back in the arenas", b1, nil, []*mcjoin.Client{a1, a2})
@@ -116,7 +127,7 @@ func TestMatchesKeepPlayersApart(t *testing.T) {
 	command(t, a1, "me "+emote)
 	wantHeard(t, "a1's /me", containing(emote), marks, []*mcjoin.Client{a1, a2}, []*mcjoin.Client{b1})
 
-	from := serverLogLen(t, host)
+	from = serverLogLen(t, host)
 	for _, c := range all {
 		command(t, c, "standin team apart")
 	}
@@ -209,6 +220,7 @@ func TestMatchesSwitchAsPlayersSeeIt(t *testing.T) {
 		append(switchLines(mover.UUID(), a, b), literal(fmt.Sprintf("lingering match=%s player=%s",
 			b.GetId(), mover.UUID()))))
 	waitDimension(t, mover, holdingDimension, "mover in the holding world, switched and not yet placed")
+	placedIn(t, host, from, mover, holdingWorldOf(t, host, mover.UUID()))
 	if mover.Logins() != logins {
 		t.Fatalf("mover logged in %d time(s) during the switch: a switch between two matches of one server "+
 			"keeps the connection", mover.Logins()-logins)
@@ -634,15 +646,16 @@ func TestMatchesPortalsStayInTheMatch(t *testing.T) {
 // TestMatchesHideAcrossRegionsOnCanvas stands two clients of one match at the
 // same x and z, one in the arena and one in the match's nether, which Canvas
 // ticks on two regions, and has the one in the arena leave for the holding
-// world and come back: the agent hides each from the other and shows them
-// again, every call on the viewer's region touching the other's tracker.
-// Neither may be shown the other's player entity while they stand in
-// different worlds, and each must be shown the other once they stand
-// together. Then the two swap roles. What each was shown is logged either way.
+// world and come back. On Canvas the agent shows two players to each other
+// only while they stand in one world, so neither may be shown the other, as a
+// player entity or in the tab list, while they stand apart, and each must be
+// shown the other within togetherWithin once they share a world again. Then
+// the two swap roles. What each was shown is logged either way.
 func TestMatchesHideAcrossRegionsOnCanvas(t *testing.T) {
 	if !onCanvas() {
-		t.Skipf("%s is %q: a match's worlds tick on regions of their own on Canvas only, so only there does a hide "+
-			"between two of them cross threads", matchesServerEnv, matchesServer)
+		t.Skipf("%s is %q: only Canvas hides two players of one match from each other while they stand in "+
+			"different worlds; Paper and Purpur keep a match-mate in another world in the tab list",
+			matchesServerEnv, matchesServer)
 	}
 	caller, gateway := matchesWithClients(t)
 	m := startMatchWith(t, caller, map[string]string{"worlds": "nether"})
@@ -665,10 +678,12 @@ func TestMatchesHideAcrossRegionsOnCanvas(t *testing.T) {
 	acrossRegions(t, host, m, nether, b, a)
 }
 
-// acrossRegions sends stayer into the nether and mover out to the holding
-// world and back into the arena, watching both clients for a ghost: the
-// other's player entity shown while the two stand in different worlds. Then
-// it brings stayer back into the arena and wants each shown the other.
+// acrossRegions sends stayer into the nether and waits for each to drop the
+// other from the tab list. It then sends mover out to the holding world and
+// back into the arena at stayer's x and z, sampling both clients until
+// apartFor after mover's return: in any sample, either shown the other as a
+// player entity or listing them is a failure. Then it brings stayer back into
+// the arena and wants each shown the other within togetherWithin.
 func acrossRegions(t *testing.T, host string, m *agentpb.MatchState, nether string, mover, stayer *mcjoin.Client) {
 	t.Helper()
 	round := mover.Username() + " out and back while " + stayer.Username() + " waits in the nether"
@@ -676,36 +691,38 @@ func acrossRegions(t *testing.T, host string, m *agentpb.MatchState, nether stri
 	waitDimension(t, stayer, "minecraft:"+nether, stayer.Username()+" in "+nether)
 	caughtUp(t, mover)
 	caughtUp(t, stayer)
-	t.Logf("%s: %s left the arena, before any hide: %s | %s", round, stayer.Username(), sightOf(mover), sightOf(stayer))
+	t.Logf("%s: %s left the arena: %s | %s", round, stayer.Username(), sightOf(mover), sightOf(stayer))
 	for _, pair := range [][2]*mcjoin.Client{{mover, stayer}, {stayer, mover}} {
 		if slices.Contains(pair[0].PlayersShown(), pair[1].UUID()) {
-			t.Errorf("%s: %s is still shown %s after %s left the arena, before the agent hid or showed anyone",
+			t.Errorf("%s: %s is still shown %s as a player after %s left the arena",
 				round, pair[0].Username(), pair[1].Username(), stayer.Username())
 		}
 	}
+	tabUntil(t, round+": each dropped from the other's tab list, the two in different worlds", mover, stayer, false)
 
-	// From here until stayer leaves the nether, which mover never enters, any sighting is a ghost.
-	stop := watchGhosts(t, mover, stayer)
+	// From here until stayer leaves the nether, which mover never enters, the two never share a world.
+	stop := watchApart(t, mover, stayer)
+	from := serverLogLen(t, host)
 	command(t, mover, "standin to holding")
 	waitDimension(t, mover, holdingDimension, mover.Username()+" in the holding world")
-	tabUntil(t, round+": each hidden from the other's tab list", mover, stayer, false)
+	placedIn(t, host, from, mover, holdingWorldOf(t, host, mover.UUID()))
 	moverAt := standInTo(t, host, mover, arenaWorld(m), true)
 	waitDimension(t, mover, arenaDimension(m), mover.Username()+" back in the arena")
-	tabUntil(t, round+": each back in the other's tab list", mover, stayer, true)
+	time.Sleep(apartFor)
 	caughtUp(t, mover)
 	caughtUp(t, stayer)
-	ghosts, samples := stop()
-	t.Logf("%s: %s stood at %s, %s at %s; after the show: %s | %s", round, stayer.Username(), stayerAt,
-		mover.Username(), moverAt, sightOf(mover), sightOf(stayer))
+	sightings, samples := stop()
+	t.Logf("%s: %s stood at %s, %s at %s; %s after mover's return: %s | %s", round, stayer.Username(), stayerAt,
+		mover.Username(), moverAt, apartFor, sightOf(mover), sightOf(stayer))
 	if !sameColumn(stayerAt, moverAt) {
 		t.Fatalf("%s: %s stood at %s and %s at %s, want one x and z, where each would be in the other's range "+
 			"in a world they shared", round, stayer.Username(), stayerAt, mover.Username(), moverAt)
 	}
-	if len(ghosts) > 0 {
-		t.Errorf("%s: in %d samples across the hide and the show, a client was shown a player standing in another "+
-			"world: %s", round, samples, strings.Join(ghosts, "; "))
+	if len(sightings) > 0 {
+		t.Errorf("%s: in %d samples, a client was shown a player of its match standing in another world: %s",
+			round, samples, strings.Join(sightings, "; "))
 	} else {
-		t.Logf("%s: no ghost in %d samples across the hide and the show", round, samples)
+		t.Logf("%s: neither shown nor listed the other in %d samples", round, samples)
 	}
 
 	standInTo(t, host, stayer, arenaWorld(m), true)
@@ -713,12 +730,13 @@ func acrossRegions(t *testing.T, host string, m *agentpb.MatchState, nether stri
 	together(t, round+": both back in the arena", mover, stayer)
 }
 
-// watchGhosts samples every 20 ms whether either client is shown the other's
-// player entity, for a stretch in which the two never share a world. The
-// function it returns stops the sampling and gives, per viewer, the first and
-// the last sighting and their count, with the number of samples taken; the
-// sampling also stops when the test ends.
-func watchGhosts(t *testing.T, a, b *mcjoin.Client) func() ([]string, int) {
+// watchApart samples every 20 ms whether either client is shown the other as
+// a player entity or lists them in the tab list, for a stretch in which the
+// two never share a world. The function it returns stops the sampling and
+// gives, per viewer and kind, the first and the last sighting and their
+// count, with the number of samples taken; the sampling also stops when the
+// test ends.
+func watchApart(t *testing.T, a, b *mcjoin.Client) func() ([]string, int) {
 	type sighting struct {
 		first, last string
 		count       int
@@ -742,16 +760,22 @@ func watchGhosts(t *testing.T, a, b *mcjoin.Client) func() ([]string, int) {
 			samples++
 			for _, pair := range [][2]*mcjoin.Client{{a, b}, {b, a}} {
 				viewer, other := pair[0], pair[1]
-				if !slices.Contains(viewer.PlayersShown(), other.UUID()) {
-					continue
-				}
-				at := fmt.Sprintf("%s (%s in %s, %s in %s)", time.Now().Format("15:04:05.000"),
-					viewer.Username(), viewer.Dimension(), other.Username(), other.Dimension())
-				key := viewer.Username() + " shown " + other.Username()
-				if s := seen[key]; s != nil {
-					s.last, s.count = at, s.count+1
-				} else {
-					seen[key] = &sighting{first: at, last: at, count: 1}
+				_, listed := viewer.TabList()[other.UUID()]
+				for key, saw := range map[string]bool{
+					viewer.Username() + " shown " + other.Username() + " as a player": slices.Contains(
+						viewer.PlayersShown(), other.UUID()),
+					viewer.Username() + " lists " + other.Username() + " in the tab list": listed,
+				} {
+					if !saw {
+						continue
+					}
+					at := fmt.Sprintf("%s (%s in %s, %s in %s)", time.Now().Format("15:04:05.000"),
+						viewer.Username(), viewer.Dimension(), other.Username(), other.Dimension())
+					if s := seen[key]; s != nil {
+						s.last, s.count = at, s.count+1
+					} else {
+						seen[key] = &sighting{first: at, last: at, count: 1}
+					}
 				}
 			}
 		}
@@ -781,24 +805,26 @@ func tabUntil(t *testing.T, what string, a, b *mcjoin.Client, listed bool) {
 	})
 }
 
-// together waits for a and b, standing in one world, to be shown each other
-// in the tab list and as an entity, and fails the test without stopping it
-// when one stays unseen.
+// together waits up to togetherWithin for a and b, standing in one world, to
+// be shown each other in the tab list and as an entity, and fails the test
+// without stopping it when one stays unseen.
 func together(t *testing.T, what string, a, b *mcjoin.Client) {
 	t.Helper()
 	shows := func(viewer, other *mcjoin.Client) bool {
 		_, listed := viewer.TabList()[other.UUID()]
 		return listed && slices.Contains(viewer.PlayersShown(), other.UUID())
 	}
-	for until := time.Now().Add(sightWithin); ; time.Sleep(500 * time.Millisecond) {
+	start := time.Now()
+	for until := start.Add(togetherWithin); ; time.Sleep(100 * time.Millisecond) {
 		connected(t, a)
 		connected(t, b)
 		if shows(a, b) && shows(b, a) {
-			t.Logf("%s: each is shown the other: %s | %s", what, sightOf(a), sightOf(b))
+			t.Logf("%s: each is shown the other after %s: %s | %s", what,
+				time.Since(start).Round(100*time.Millisecond), sightOf(a), sightOf(b))
 			return
 		}
 		if time.Now().After(until) {
-			t.Errorf("%s: after %s %s shows %s: %t, %s shows %s: %t; %s | %s", what, sightWithin, a.Username(),
+			t.Errorf("%s: after %s %s shows %s: %t, %s shows %s: %t; %s | %s", what, togetherWithin, a.Username(),
 				b.Username(), shows(a, b), b.Username(), a.Username(), shows(b, a), sightOf(a), sightOf(b))
 			return
 		}
@@ -1252,7 +1278,7 @@ func standInTo(t *testing.T, server string, c *mcjoin.Client, world string, ok b
 }
 
 // throughPortal has the stand-in build a portal of kind beside c and step c
-// into it, and waits for c to be shown world.
+// into it, and waits for c to be shown world and placed there.
 func throughPortal(t *testing.T, server string, c *mcjoin.Client, kind, world, what string) {
 	t.Helper()
 	from := serverLogLen(t, server)
@@ -1264,6 +1290,20 @@ func throughPortal(t *testing.T, server string, c *mcjoin.Client, kind, world, w
 		}
 		return false, sightOf(c) + "; " + server + "'s lines since the portal was asked for:\n" +
 			linesNaming(serverLogSince(t, server, from), c)
+	})
+	placedIn(t, server, from, c, world)
+}
+
+// placedIn waits for the stand-in's line, since from, that the server has
+// placed c in world. After a change of world c types again only once it has:
+// Canvas shows the client the new dimension before it places the player, and
+// answers a command or a chat line from a player it has not placed with
+// chat.disabled.options. standInTo's own line already comes after the placing.
+func placedIn(t *testing.T, server string, from int, c *mcjoin.Client, world string) {
+	t.Helper()
+	waitLogInOrder(t, server, from, heardWithin, c.Username()+" placed in "+world, []*regexp.Regexp{
+		regexp.MustCompile(`changed world player=` + regexp.QuoteMeta(c.UUID()) + ` from=\S+ to=` +
+			regexp.QuoteMeta(world) + `\b`),
 	})
 }
 
