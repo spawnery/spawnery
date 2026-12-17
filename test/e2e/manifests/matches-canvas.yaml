@@ -1,0 +1,199 @@
+# The manifest of the matches run on Canvas, hack/e2e-matches-canvas.sh:
+# matches.yaml with its duels group on the Canvas image. Lobby and gateway stay
+# as they are there, and so does everything else; matches.yaml says why each
+# piece is the way it is. hack/e2e-matches.sh builds the images this names,
+# loads them into the node and checks that this file names what it loaded.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minecraft
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: velocity-forwarding-secret
+  namespace: minecraft
+stringData:
+  secret: e2e-forwarding-secret
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: Network
+metadata:
+  name: production
+  namespace: minecraft
+spec:
+  forwardingSecretRef:
+    name: velocity-forwarding-secret
+  defaults:
+    minecraftVersion: "26.3"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 2Gi
+      limits:
+        memory: 2Gi
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: caller
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  replicas: 1
+  image: ghcr.io/spawnery/velocity:e2e-no-such-tag
+  expose:
+    type: ClusterIP
+    clusterIP:
+      address: mc.e2e.test
+  routing:
+    fallbackGroups:
+      - lobby
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-velocity
+  namespace: minecraft
+data:
+  velocity.toml: |
+    [advanced]
+    login-ratelimit = 0
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: gateway
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  replicas: 1
+  image: ghcr.io/spawnery/velocity:4.2.0-0.38.0
+  resources:
+    requests:
+      cpu: 100m
+      memory: 1Gi
+    limits:
+      memory: 1Gi
+  expose:
+    type: NodePort
+    nodePort:
+      port: 30001
+  routing:
+    fallbackGroups:
+      - duels
+      - lobby
+  config:
+    onlineMode: false
+  configOverlay:
+    name: gateway-velocity
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: lobby
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  type: Ephemeral
+  image: ghcr.io/spawnery/purpur:26.3-0.38.0
+  maxPlayers: 20
+  scaling:
+    minReplicas: 1
+    maxReplicas: 1
+    spareSlots: 0
+  extraPlugins:
+    claimName: match-plugins
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: e2e-match-plugins
+spec:
+  capacity:
+    storage: 1Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: minecraft
+    name: match-plugins
+  hostPath:
+    path: /var/lib/spawnery-e2e/match-plugins
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: match-plugins
+  namespace: minecraft
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: e2e-match-plugins
+  resources:
+    requests:
+      storage: 1Mi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: e2e-match-files
+spec:
+  capacity:
+    storage: 1Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: minecraft
+    name: match-files
+  hostPath:
+    path: /var/lib/spawnery-e2e/match-files
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: match-files
+  namespace: minecraft
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: e2e-match-files
+  resources:
+    requests:
+      storage: 1Mi
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: duels
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  type: Ephemeral
+  image: ghcr.io/spawnery/canvas:26.3-0.38.0
+  maxPlayers: 8
+  scaling:
+    minReplicas: 2
+    maxReplicas: 2
+    spareSlots: 0
+  extraPlugins:
+    claimName: match-plugins
+  extraFiles:
+    claimName: match-files
+  matches:
+    perServer: 2
+    games:
+      - name: skyduel
+        maxPlayers: 4
+        rejoinSeconds: 15

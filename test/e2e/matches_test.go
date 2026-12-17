@@ -19,6 +19,7 @@ limitations under the License.
 package e2e
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"os"
@@ -47,8 +48,11 @@ const (
 	// resolve; hack/e2e-matches.sh loads a real game image and the stand-in
 	// plugin that hosts the game.
 	matchesGate = "SPAWNERY_E2E_MATCHES"
+	// hack/e2e-matches-canvas.sh names its own manifest, whose match group
+	// runs the Canvas image, and the server that image carries.
+	matchesManifestEnv = "SPAWNERY_E2E_MATCHES_MANIFEST"
+	matchesServerEnv   = "SPAWNERY_E2E_MATCHES_SERVER"
 
-	matchesManifest     = "test/e2e/manifests/matches.yaml"
 	matchesGroup        = "duels"
 	matchesLobbyGroup   = "lobby"
 	matchesProxyGroup   = "caller"
@@ -66,6 +70,29 @@ const (
 	serverReplacedWithin = 6 * time.Minute
 )
 
+var (
+	matchesManifest = cmp.Or(os.Getenv(matchesManifestEnv), "test/e2e/manifests/matches.yaml")
+	// The server the match group runs, purpur or canvas: the image's name.
+	matchesServer = cmp.Or(os.Getenv(matchesServerEnv), "purpur")
+)
+
+func onCanvas() bool { return matchesServer == "canvas" }
+
+// applyMatches applies the run's manifest and checks that its match group
+// runs the server the run names.
+func applyMatches(t *testing.T) {
+	t.Helper()
+	applyManifest(t, matchesManifest)
+	var g spawneryv1alpha1.ServerGroup
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesGroup}, &g); err != nil {
+		t.Fatalf("get ServerGroup %s: %v", matchesGroup, err)
+	}
+	if want := "ghcr.io/spawnery/" + matchesServer + ":"; !strings.HasPrefix(g.Spec.Image, want) {
+		t.Fatalf("ServerGroup %s runs %s, want %s<tag>: the manifest %s and %s=%q disagree",
+			matchesGroup, g.Spec.Image, want, matchesManifest, matchesServerEnv, os.Getenv(matchesServerEnv))
+	}
+}
+
 // TestMatchesStartAndEnd starts, numbers and ends matches of a game through a
 // proxy's session, the way a plugin would, and reads each result back from the
 // network picture that session is sent.
@@ -76,7 +103,7 @@ func TestMatchesStartAndEnd(t *testing.T) {
 			matchesGate)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	proxy := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 
@@ -169,7 +196,7 @@ func TestMatchesSeatAndDoor(t *testing.T) {
 		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 	waitForTheWayIn(t)
@@ -566,7 +593,7 @@ func TestMatchesSizeAndRetire(t *testing.T) {
 		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	waitForTheWayIn(t)
 	endEveryMatch(t, caller)
@@ -845,9 +872,8 @@ const (
 // ends its player is sent on to the lobby, the world unloaded and its folder
 // deleted. A folder named like a match world that a server starts with is gone
 // once it is up. Visibility, messages, respawn and portals are the tests' in
-// matches_with_clients_test.go, and Canvas is covered by the unit tests of its
-// seam and docs/guides/canvas.md's measurements: this runs on Purpur. Every log line it
-// reads names this run's match, so it can run again on a kept cluster.
+// matches_with_clients_test.go. Every log line it reads names this run's
+// match, so it can run again on a kept cluster.
 func TestMatchesIsolateWorlds(t *testing.T) {
 	if os.Getenv(matchesGate) != "1" {
 		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
@@ -859,7 +885,7 @@ func TestMatchesIsolateWorlds(t *testing.T) {
 		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 	waitForTheWayIn(t)
@@ -1170,7 +1196,7 @@ func TestMatchesSwitchInProcess(t *testing.T) {
 		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 	waitForTheWayIn(t)
@@ -1338,7 +1364,7 @@ func TestMatchesCommandsStatusAndEvents(t *testing.T) {
 			matchesGate)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 	waitForTheWayIn(t)

@@ -26,6 +26,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -628,6 +629,186 @@ func TestMatchesPortalsStayInTheMatch(t *testing.T) {
 	})
 }
 
+// TestMatchesHideAcrossRegionsOnCanvas stands two clients of one match at the
+// same x and z, one in the arena and one in the match's nether, which Canvas
+// ticks on two regions, and has the one in the arena leave for the holding
+// world and come back: the agent hides each from the other and shows them
+// again, every call on the viewer's region touching the other's tracker.
+// Neither may be shown the other's player entity while they stand in
+// different worlds, and each must be shown the other once they stand
+// together. Then the two swap roles. What each was shown is logged either way.
+func TestMatchesHideAcrossRegionsOnCanvas(t *testing.T) {
+	if !onCanvas() {
+		t.Skipf("%s is %q: a match's worlds tick on regions of their own on Canvas only, so only there does a hide "+
+			"between two of them cross threads", matchesServerEnv, matchesServer)
+	}
+	caller, gateway := matchesWithClients(t)
+	m := startMatchWith(t, caller, map[string]string{"worlds": "nether"})
+	t.Cleanup(func() { endMatchIfLive(t, caller, m.GetId()) })
+	waitOpen(t, caller, m)
+	host := m.GetServer()
+	nether := m.GetId() + "_" + standInArena + "_nether"
+	standInLine(t, host, literal("sibling world="+nether+" environment=NETHER owner="+m.GetId()))
+
+	a := joinClient(t, "regions_a")
+	b := joinClient(t, "regions_b")
+	for _, c := range []*mcjoin.Client{a, b} {
+		inTheLobby(t, caller, c)
+		seatFromTheLobby(t, caller, gateway, c, m)
+	}
+	wantSight(t, "both in "+m.GetName()+"'s arena", a, []*mcjoin.Client{b}, nil)
+	wantSight(t, "both in "+m.GetName()+"'s arena", b, []*mcjoin.Client{a}, nil)
+
+	acrossRegions(t, host, m, nether, a, b)
+	acrossRegions(t, host, m, nether, b, a)
+}
+
+// acrossRegions sends stayer into the nether and mover out to the holding
+// world and back into the arena, watching both clients for a ghost: the
+// other's player entity shown while the two stand in different worlds. Then
+// it brings stayer back into the arena and wants each shown the other.
+func acrossRegions(t *testing.T, host string, m *agentpb.MatchState, nether string, mover, stayer *mcjoin.Client) {
+	t.Helper()
+	round := mover.Username() + " out and back while " + stayer.Username() + " waits in the nether"
+	stayerAt := standInTo(t, host, stayer, nether, true)
+	waitDimension(t, stayer, "minecraft:"+nether, stayer.Username()+" in "+nether)
+	caughtUp(t, mover)
+	caughtUp(t, stayer)
+	t.Logf("%s: %s left the arena, before any hide: %s | %s", round, stayer.Username(), sightOf(mover), sightOf(stayer))
+	for _, pair := range [][2]*mcjoin.Client{{mover, stayer}, {stayer, mover}} {
+		if slices.Contains(pair[0].PlayersShown(), pair[1].UUID()) {
+			t.Errorf("%s: %s is still shown %s after %s left the arena, before the agent hid or showed anyone",
+				round, pair[0].Username(), pair[1].Username(), stayer.Username())
+		}
+	}
+
+	// From here until stayer leaves the nether, which mover never enters, any sighting is a ghost.
+	stop := watchGhosts(t, mover, stayer)
+	command(t, mover, "standin to holding")
+	waitDimension(t, mover, holdingDimension, mover.Username()+" in the holding world")
+	tabUntil(t, round+": each hidden from the other's tab list", mover, stayer, false)
+	moverAt := standInTo(t, host, mover, arenaWorld(m), true)
+	waitDimension(t, mover, arenaDimension(m), mover.Username()+" back in the arena")
+	tabUntil(t, round+": each back in the other's tab list", mover, stayer, true)
+	caughtUp(t, mover)
+	caughtUp(t, stayer)
+	ghosts, samples := stop()
+	t.Logf("%s: %s stood at %s, %s at %s; after the show: %s | %s", round, stayer.Username(), stayerAt,
+		mover.Username(), moverAt, sightOf(mover), sightOf(stayer))
+	if !sameColumn(stayerAt, moverAt) {
+		t.Fatalf("%s: %s stood at %s and %s at %s, want one x and z, where each would be in the other's range "+
+			"in a world they shared", round, stayer.Username(), stayerAt, mover.Username(), moverAt)
+	}
+	if len(ghosts) > 0 {
+		t.Errorf("%s: in %d samples across the hide and the show, a client was shown a player standing in another "+
+			"world: %s", round, samples, strings.Join(ghosts, "; "))
+	} else {
+		t.Logf("%s: no ghost in %d samples across the hide and the show", round, samples)
+	}
+
+	standInTo(t, host, stayer, arenaWorld(m), true)
+	waitDimension(t, stayer, arenaDimension(m), stayer.Username()+" back in the arena")
+	together(t, round+": both back in the arena", mover, stayer)
+}
+
+// watchGhosts samples every 20 ms whether either client is shown the other's
+// player entity, for a stretch in which the two never share a world. The
+// function it returns stops the sampling and gives, per viewer, the first and
+// the last sighting and their count, with the number of samples taken; the
+// sampling also stops when the test ends.
+func watchGhosts(t *testing.T, a, b *mcjoin.Client) func() ([]string, int) {
+	type sighting struct {
+		first, last string
+		count       int
+	}
+	stop := make(chan struct{})
+	halt := sync.OnceFunc(func() { close(stop) })
+	t.Cleanup(halt)
+	done := make(chan struct{})
+	seen := map[string]*sighting{}
+	samples := 0
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+			}
+			samples++
+			for _, pair := range [][2]*mcjoin.Client{{a, b}, {b, a}} {
+				viewer, other := pair[0], pair[1]
+				if !slices.Contains(viewer.PlayersShown(), other.UUID()) {
+					continue
+				}
+				at := fmt.Sprintf("%s (%s in %s, %s in %s)", time.Now().Format("15:04:05.000"),
+					viewer.Username(), viewer.Dimension(), other.Username(), other.Dimension())
+				key := viewer.Username() + " shown " + other.Username()
+				if s := seen[key]; s != nil {
+					s.last, s.count = at, s.count+1
+				} else {
+					seen[key] = &sighting{first: at, last: at, count: 1}
+				}
+			}
+		}
+	}()
+	return func() ([]string, int) {
+		halt()
+		<-done
+		var out []string
+		for key, s := range seen {
+			out = append(out, fmt.Sprintf("%s in %d sample(s), first at %s, last at %s", key, s.count, s.first, s.last))
+		}
+		slices.Sort(out)
+		return out, samples
+	}
+}
+
+// tabUntil waits until a and b each list the other in their tab lists, or
+// each does not.
+func tabUntil(t *testing.T, what string, a, b *mcjoin.Client, listed bool) {
+	t.Helper()
+	eventually(t, sightWithin, what, func() (bool, string) {
+		connected(t, a)
+		connected(t, b)
+		_, aLists := a.TabList()[b.UUID()]
+		_, bLists := b.TabList()[a.UUID()]
+		return aLists == listed && bLists == listed, sightOf(a) + " | " + sightOf(b)
+	})
+}
+
+// together waits for a and b, standing in one world, to be shown each other
+// in the tab list and as an entity, and fails the test without stopping it
+// when one stays unseen.
+func together(t *testing.T, what string, a, b *mcjoin.Client) {
+	t.Helper()
+	shows := func(viewer, other *mcjoin.Client) bool {
+		_, listed := viewer.TabList()[other.UUID()]
+		return listed && slices.Contains(viewer.PlayersShown(), other.UUID())
+	}
+	for until := time.Now().Add(sightWithin); ; time.Sleep(500 * time.Millisecond) {
+		connected(t, a)
+		connected(t, b)
+		if shows(a, b) && shows(b, a) {
+			t.Logf("%s: each is shown the other: %s | %s", what, sightOf(a), sightOf(b))
+			return
+		}
+		if time.Now().After(until) {
+			t.Errorf("%s: after %s %s shows %s: %t, %s shows %s: %t; %s | %s", what, sightWithin, a.Username(),
+				b.Username(), shows(a, b), b.Username(), a.Username(), shows(b, a), sightOf(a), sightOf(b))
+			return
+		}
+	}
+}
+
+// sameColumn compares the x and z of two world,x,y,z positions.
+func sameColumn(p, q string) bool {
+	pp, qq := strings.Split(p, ","), strings.Split(q, ",")
+	return len(pp) == 4 && len(qq) == 4 && pp[1] == qq[1] && pp[3] == qq[3]
+}
+
 // matchesWithClients is the start of every test here: the cluster up, no
 // match left over, duels whole. It returns the caller pod and the gateway pod
 // the clients log in through.
@@ -638,7 +819,7 @@ func matchesWithClients(t *testing.T) (*corev1.Pod, string) {
 			"hack/e2e.sh does not -- its images never resolve and this needs a real one",
 			matchesGate)
 	}
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 	waitForTheWayIn(t)
@@ -1051,19 +1232,21 @@ func setDoor(t *testing.T, caller *corev1.Pod, server string, open bool) {
 }
 
 // standInTo has the stand-in teleport c to world's spawn and waits for its
-// line saying whether the teleport went through.
-func standInTo(t *testing.T, server string, c *mcjoin.Client, world string, ok bool) {
+// line saying whether the teleport went through. It returns where the
+// stand-in found c once the teleport had completed, as world,x,y,z.
+func standInTo(t *testing.T, server string, c *mcjoin.Client, world string, ok bool) string {
 	t.Helper()
 	from := serverLogLen(t, server)
 	command(t, c, "standin to "+world)
 	got := waitLogInOrder(t, server, from, heardWithin, c.Username()+"'s teleport to "+world, []*regexp.Regexp{
 		regexp.MustCompile(`standin to player=` + regexp.QuoteMeta(c.UUID()) + ` world=` + regexp.QuoteMeta(world) +
-			` (ok=\S+|missing)`),
+			` (ok=\S+|missing)(?: at=(\S+))?`),
 	})
 	if want := fmt.Sprintf("ok=%t", ok); got[0][1] != want {
 		t.Fatalf("the teleport of %s to %s was answered %s, want %s; %s's lines since naming %s:\n%s",
 			c.Username(), world, got[0][1], want, server, c.Username(), linesNaming(serverLogSince(t, server, from), c))
 	}
+	return got[0][2]
 }
 
 // throughPortal has the stand-in build a portal of kind beside c and step c
