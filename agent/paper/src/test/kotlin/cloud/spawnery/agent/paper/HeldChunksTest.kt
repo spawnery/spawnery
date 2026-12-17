@@ -93,7 +93,7 @@ class HeldChunksTest {
     }
 
     @Test
-    fun `a level chunk's flag is cleared at its position, on its region`() {
+    fun `a level chunk's flag is cleared at its position`() {
         val level = FakeLevelChunk()
         val other = FakeLevelChunk()
         val world = worldHolding(FakeChunkHolder(level, 2, -1), FakeChunkHolder(other, 0, 0))

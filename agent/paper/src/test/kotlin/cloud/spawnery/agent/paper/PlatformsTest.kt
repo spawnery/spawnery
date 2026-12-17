@@ -224,6 +224,73 @@ class PlatformsTest {
         assertEquals(listOf("discard 0,0"), steps)
     }
 
+    private inner class FakeChunks(
+        private val held: List<Pair<Int, Int>>?,
+        private val loaded: Set<Pair<Int, Int>>,
+        private val failUnload: Boolean = false,
+        private val failMark: Boolean = false,
+    ) : WorldChunks {
+        override fun held() = held
+
+        override fun loaded() = loaded.toList()
+
+        override fun isLoaded(x: Int, z: Int) = (x to z) in loaded
+
+        override fun unload(x: Int, z: Int) {
+            check(!failUnload) { "Cannot unload chunk asynchronously" }
+            steps += "unload $x,$z"
+        }
+
+        override fun markSaved(x: Int, z: Int) {
+            check(!failMark) { "no chunk holder manager" }
+            steps += "mark $x,$z"
+        }
+
+        override fun markRestSaved() {
+            steps += "mark the rest"
+        }
+    }
+
+    private fun unloadHolding(chunks: WorldChunks): List<WorldUnload> {
+        val answers = mutableListOf<WorldUnload>()
+        val failures = WarnOnce(logger)
+        containUnload(world, failures, { answers += it }) { answer ->
+            discardHeldThenUnload(world.name, chunks, failures, answer, { x, z, task -> onRegion += (x to z) to task }, { onGlobal += it }) {
+                steps += "unload the world"
+                answer { WorldUnload.UNLOADED }
+            }
+        }
+        onRegion.forEach { it.second() }
+        onGlobal.forEach { it() }
+        return answers
+    }
+
+    @Test
+    fun `every held level chunk is discarded on its region, a loaded one unloaded and any other marked saved`() {
+        val answers = unloadHolding(FakeChunks(held = listOf(0 to 0, 1 to -1, 2 to 2), loaded = setOf(0 to 0, 5 to 5)))
+        assertEquals(listOf(0 to 0, 1 to -1, 2 to 2), onRegion.map { it.first })
+        assertEquals(listOf("unload 0,0", "mark 1,-1", "mark 2,2", "mark the rest", "unload the world"), steps)
+        assertEquals(listOf(WorldUnload.UNLOADED), answers)
+        assertEquals(emptyList<LogRecord>(), records)
+    }
+
+    @Test
+    fun `where the holders cannot be read, the loaded chunks are discarded`() {
+        unloadHolding(FakeChunks(held = null, loaded = setOf(3 to 4)))
+        assertEquals(listOf(3 to 4), onRegion.map { it.first })
+        assertEquals(listOf("unload 3,4", "mark the rest", "unload the world"), steps)
+    }
+
+    @Test
+    fun `a failure to mark a held chunk and one to unload a loaded chunk are each logged once`() {
+        val answers = unloadHolding(FakeChunks(held = listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1), loaded = setOf(1 to 0, 1 to 1), failUnload = true, failMark = true))
+        assertEquals(listOf("mark the rest", "unload the world"), steps)
+        assertEquals(listOf(WorldUnload.UNLOADED), answers)
+        assertEquals(2, records.size)
+        assertTrue(records.all { it.message.contains(world.name) }, records.map { it.message }.toString())
+        assertEquals(setOf("no chunk holder manager", "Cannot unload chunk asynchronously"), records.map { it.thrown.message }.toSet())
+    }
+
     @Test
     fun `a warning is given once per key, and the oldest key is forgotten past the capacity`() {
         val warnings = WarnOnce(logger, capacity = 2)
