@@ -12,9 +12,11 @@ class FakeChunk(var unsaved: Boolean = true) {
     fun tryMarkSaved(): Boolean = unsaved.also { unsaved = false }
 }
 
-class FakeFullChunk {
+open class FakeFullChunk {
     fun tryMarkSaved(): Boolean = error("a full chunk was marked off its region")
 }
+
+class FakeFullChunkKind : FakeFullChunk()
 
 class FakeChunkHolder(private val chunk: Any?) {
     fun getCurrentChunk(): Any? = chunk
@@ -37,23 +39,21 @@ class FakeCraftWorld(private val level: FakeServerLevel) {
 
 class UnfinishedChunksTest {
     private val records = mutableListOf<LogRecord>()
-    private val chunks = UnfinishedChunks(
-        WarnOnce(
-            Logger.getAnonymousLogger().apply {
-                useParentHandlers = false
-                addHandler(object : Handler() {
-                    override fun publish(record: LogRecord) {
-                        records += record
-                    }
+    private val failures = WarnOnce(
+        Logger.getAnonymousLogger().apply {
+            useParentHandlers = false
+            addHandler(object : Handler() {
+                override fun publish(record: LogRecord) {
+                    records += record
+                }
 
-                    override fun flush() {}
+                override fun flush() {}
 
-                    override fun close() {}
-                })
-            },
-        ),
-        FakeFullChunk::class.java.name,
+                override fun close() {}
+            })
+        },
     )
+    private val chunks = UnfinishedChunks(failures, FakeFullChunk::class.java.name)
 
     private fun worldHolding(vararg held: Any?) =
         FakeCraftWorld(FakeServerLevel(FakeChunkTaskScheduler(FakeHolderManager(held.map(::FakeChunkHolder)))))
@@ -67,6 +67,28 @@ class UnfinishedChunksTest {
 
         assertFalse(flagged.unsaved)
         assertEquals(emptyList<LogRecord>(), records)
+    }
+
+    @Test
+    fun `a chunk whose class extends the full chunk's is left alone`() {
+        val flagged = FakeChunk()
+
+        assertEquals(1, chunks.markSaved(worldHolding(FakeFullChunkKind(), flagged), "w"))
+
+        assertFalse(flagged.unsaved)
+        assertEquals(emptyList<LogRecord>(), records)
+    }
+
+    @Test
+    fun `a full chunk class the server cannot load clears nothing and says so once`() {
+        val flagged = FakeChunk()
+        val unknown = UnfinishedChunks(failures, "net.minecraft.world.level.chunk.NoSuchChunk")
+
+        assertEquals(0, unknown.markSaved(worldHolding(flagged), "w1"))
+        assertEquals(0, unknown.markSaved(worldHolding(flagged), "w2"))
+
+        assertTrue(flagged.unsaved)
+        assertEquals(1, records.size)
     }
 
     @Test

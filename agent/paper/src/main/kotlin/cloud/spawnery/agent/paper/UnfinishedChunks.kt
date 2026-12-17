@@ -17,12 +17,17 @@ class UnfinishedChunks(private val failures: WarnOnce, private val fullChunk: St
         val holders = call(scheduler.javaClass.getField("chunkHolderManager").get(scheduler), "getChunkHolders") as List<*>
         holders.count { holder ->
             val chunk = call(holder!!, "getCurrentChunk")
-            chunk != null && chunk.javaClass.name != fullChunk && call(chunk, "tryMarkSaved") == true
+            chunk != null && !fullChunkClass(chunk).isInstance(chunk) && call(chunk, "tryMarkSaved") == true
         }
     } catch (e: Exception) {
         failures.warn("unfinished chunks", "spawnery could not discard the unfinished chunks of world $name, so its unload writes them; this is logged once", e)
         0
     }
+
+    private var full: Class<*>? = null
+
+    private fun fullChunkClass(chunk: Any): Class<*> =
+        full ?: Class.forName(fullChunk, false, chunk.javaClass.classLoader).also { full = it }
 
     private fun call(target: Any, method: String): Any? =
         methods.getOrPut(target.javaClass to method) { target.javaClass.getMethod(method) }.invoke(target)
