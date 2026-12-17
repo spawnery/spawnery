@@ -149,6 +149,81 @@ class PlatformsTest {
         assertInstanceOf(IllegalArgumentException::class.java, records[0].thrown)
     }
 
+    private val onRegion = mutableListOf<Pair<Pair<Int, Int>, () -> Unit>>()
+    private val onGlobal = mutableListOf<() -> Unit>()
+    private val steps = mutableListOf<String>()
+
+    private fun unloadDiscarding(
+        chunks: List<Pair<Int, Int>>,
+        discard: (Int, Int) -> Unit = { x, z -> steps += "discard $x,$z" },
+        global: (() -> Unit) -> Unit = { onGlobal += it },
+        unload: () -> WorldUnload = { WorldUnload.UNLOADED },
+    ): List<WorldUnload> {
+        val answers = mutableListOf<WorldUnload>()
+        val failures = WarnOnce(logger)
+        containUnload(world, failures, { answers += it }) { answer ->
+            discardThenUnload(world.name, chunks, failures, answer, { x, z, task -> onRegion += (x to z) to task }, global, discard) {
+                steps += "unload"
+                val result = unload()
+                answer { result }
+            }
+        }
+        return answers
+    }
+
+    @Test
+    fun `the loaded chunks are discarded on their regions before the unload starts on the global tick`() {
+        val answers = unloadDiscarding(listOf(0 to 0, 1 to -1))
+        assertEquals(listOf(0 to 0, 1 to -1), onRegion.map { it.first })
+        assertEquals(emptyList<String>(), steps)
+
+        onRegion[1].second()
+        assertEquals(emptyList<() -> Unit>(), onGlobal)
+        onRegion[0].second()
+        assertEquals(1, onGlobal.size)
+        assertEquals(emptyList<WorldUnload>(), answers)
+
+        onGlobal.single()()
+        assertEquals(listOf("discard 1,-1", "discard 0,0", "unload"), steps)
+        assertEquals(listOf(WorldUnload.UNLOADED), answers)
+        assertEquals(emptyList<LogRecord>(), records)
+    }
+
+    @Test
+    fun `a world holding no loaded chunk unloads at once`() {
+        val answers = unloadDiscarding(emptyList(), global = { error("the unload waited for the global tick") })
+        assertEquals(listOf("unload"), steps)
+        assertEquals(listOf(WorldUnload.UNLOADED), answers)
+    }
+
+    @Test
+    fun `a failed discard is logged once and the unload goes ahead`() {
+        val answers = unloadDiscarding(listOf(0 to 0, 0 to 1), discard = { _, _ -> throw IllegalStateException("Cannot unload chunk asynchronously") })
+        onRegion.forEach { it.second() }
+        onGlobal.single()()
+        assertEquals(listOf("unload"), steps)
+        assertEquals(listOf(WorldUnload.UNLOADED), answers)
+        assertEquals(1, records.size)
+        assertTrue(records[0].message.contains(world.name), records[0].message)
+    }
+
+    @Test
+    fun `a failure of the unload on the later global tick is a refusal`() {
+        val answers = unloadDiscarding(listOf(0 to 0), unload = { throw IllegalStateException("Can only unload worlds on global tick") })
+        onRegion.single().second()
+        onGlobal.single()()
+        assertEquals(listOf(WorldUnload.REFUSED), answers)
+        assertEquals(1, records.size)
+    }
+
+    @Test
+    fun `a global scheduler that refuses the unload is a refusal`() {
+        val answers = unloadDiscarding(listOf(0 to 0), global = { throw IllegalStateException("plugin disabled") })
+        onRegion.single().second()
+        assertEquals(listOf(WorldUnload.REFUSED), answers)
+        assertEquals(listOf("discard 0,0"), steps)
+    }
+
     @Test
     fun `a warning is given once per key, and the oldest key is forgotten past the capacity`() {
         val warnings = WarnOnce(logger, capacity = 2)

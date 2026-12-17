@@ -6,10 +6,12 @@ import cloud.spawnery.agent.paper.RegionTicks
 import cloud.spawnery.agent.paper.RespawnListener
 import cloud.spawnery.agent.paper.ServerPlatform
 import cloud.spawnery.agent.paper.TickSample
+import cloud.spawnery.agent.paper.UnfinishedChunks
 import cloud.spawnery.agent.paper.WarnOnce
 import cloud.spawnery.agent.paper.WorldUnload
 import cloud.spawnery.agent.paper.canvasUnload
 import cloud.spawnery.agent.paper.containUnload
+import cloud.spawnery.agent.paper.discardThenUnload
 import io.canvasmc.canvas.region.RegionTickData.Frame
 import io.canvasmc.canvas.region.WorldRegionizer.ChunkRegion
 import org.bukkit.World
@@ -22,6 +24,7 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     private var skipNoted = false
     private val unloadFailures = WarnOnce(plugin.logger)
     private val unknownResults = WarnOnce(plugin.logger)
+    private val unfinishedChunks = UnfinishedChunks(unloadFailures)
 
     override fun ticks(): TickSample {
         val regions = mutableListOf<TickSample>()
@@ -50,9 +53,20 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     }
 
     // Bukkit.unloadWorld only throws on Canvas, and save=false is ignored:
-    // the unload writes the world's chunks.
+    // the unload writes every chunk not marked saved.
     override fun unloadWorld(world: World, done: (WorldUnload) -> Unit) = containUnload(world, unloadFailures, done) { answer ->
-        server.unloadWorldAsync(world, false) { result -> answer { canvasUnload(result.name, unknownResults) } }
+        discardThenUnload(
+            world.name,
+            world.loadedChunks.map { it.x to it.z },
+            unloadFailures,
+            answer,
+            onRegion = { x, z, task -> server.regionScheduler.execute(plugin, world, x, z) { task() } },
+            onGlobal = { task -> server.globalRegionScheduler.execute(plugin) { task() } },
+            discard = { x, z -> world.unloadChunk(x, z, false) },
+        ) {
+            unfinishedChunks.markSaved(world, world.name)
+            server.unloadWorldAsync(world, false) { result -> answer { canvasUnload(result.name, unknownResults) } }
+        }
     }
 
     override fun listenToRespawns(plugin: Plugin, respawns: RespawnListener) {

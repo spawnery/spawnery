@@ -5,6 +5,7 @@ import org.bukkit.World
 import org.bukkit.plugin.Plugin
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -20,18 +21,21 @@ interface ServerPlatform {
     fun saveRegions(): List<CompletableFuture<*>>
 
     /**
-     * Unloads [world] without asking it to save and calls [done] exactly once.
+     * Unloads [world], discarding the chunks it has not saved as far as the server allows, and
+     * calls [done] exactly once.
      *
      * [WorldUnload.REFUSED] covers players still inside, an unload already under way, a world that
      * is no longer loaded, and an exception from the server (logged once per world), so a caller
      * that retries must expect the world to be gone by then. For the default world Paper answers
      * REFUSED and Canvas STOPPED.
      *
-     * On Paper [done] runs before this returns, on the calling thread. On Canvas it may run either
-     * way: FAIL_PLAYERS_PRESENT came back before the call returned, on the calling thread, and a
-     * completed unload later on the world's `<name> shutdown thread` (measured on Canvas 26.3 build
-     * 991; the other refusals were not measured). There [done] must make no Bukkit call other than
-     * handing on to a scheduler. An exception from [done] is logged and goes no further.
+     * On Paper [done] runs before this returns, on the calling thread. On Canvas the unload starts
+     * on a later global tick once the regions holding the world's loaded chunks have run, or at
+     * once if it holds none; FAIL_PLAYERS_PRESENT came back before Canvas's call returned, on the
+     * calling thread, and a completed unload later on the world's `<name> shutdown thread`
+     * (measured on Canvas 26.3 build 991; the other refusals were not measured). There [done] must
+     * make no Bukkit call other than handing on to a scheduler. An exception from [done] is logged
+     * and goes no further.
      */
     fun unloadWorld(world: World, done: (WorldUnload) -> Unit)
 
@@ -106,6 +110,43 @@ class PaperPlatform(private val server: Server, logger: Logger) : ServerPlatform
                 WorldUnload.STOPPED
             }
         }
+    }
+}
+
+/**
+ * Runs [discard] for each of [chunks] through [onRegion] and, once all have run, [unload] through
+ * [onGlobal]: Canvas runs no region task of a world whose unload has begun. A failure of [discard]
+ * is logged once and the rest go ahead; one of the later [unload] is a refusal given to [answer].
+ */
+fun discardThenUnload(
+    world: String,
+    chunks: List<Pair<Int, Int>>,
+    failures: WarnOnce,
+    answer: (() -> WorldUnload) -> Unit,
+    onRegion: (x: Int, z: Int, task: () -> Unit) -> Unit,
+    onGlobal: (task: () -> Unit) -> Unit,
+    discard: (x: Int, z: Int) -> Unit,
+    unload: () -> Unit,
+) {
+    if (chunks.isEmpty()) return unload()
+    val left = AtomicInteger(chunks.size)
+    for ((x, z) in chunks) {
+        onRegion(x, z) {
+            try {
+                discard(x, z)
+            } catch (e: Exception) {
+                failures.warn("discard", "spawnery could not discard the loaded chunks of world $world, so its unload writes them; this is logged once", e)
+            }
+            if (left.decrementAndGet() == 0) refusing(answer) { onGlobal { refusing(answer, unload) } }
+        }
+    }
+}
+
+private fun refusing(answer: (() -> WorldUnload) -> Unit, step: () -> Unit) {
+    try {
+        step()
+    } catch (e: Exception) {
+        answer { throw e }
     }
 }
 
