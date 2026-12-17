@@ -302,9 +302,9 @@ func TestMatchesSwitchAsPlayersSeeIt(t *testing.T) {
 	waitLogInOrder(t, host, from, seatedWithin, "other's real join into "+a.GetName()+" after it came back",
 		[]*regexp.Regexp{
 			literal("heard quit player=" + uuid),
-			regexp.MustCompile(regexp.QuoteMeta(other.Username()) + `\[[^\]]*\] logged in with entity id`),
-			literal(fmt.Sprintf("heard join player=%s match=%s", uuid, a.GetId())),
 			literal(fmt.Sprintf("onJoin match=%s player=%s", a.GetId(), uuid)),
+			literal(fmt.Sprintf("heard join player=%s match=%s", uuid, a.GetId())),
+			regexp.MustCompile(regexp.QuoteMeta(other.Username()) + `\[[^\]]*\] logged in with entity id`),
 			literal(fmt.Sprintf("teleported player=%s to=%s ok=true", uuid, arenaWorld(a))),
 		})
 	quits := strings.Count(serverLogSince(t, host, from), "heard quit player="+uuid)
