@@ -210,15 +210,17 @@ func (s Source) Build(ctx context.Context, namespace string, audience Audience) 
 		return nil, fmt.Errorf("list proxies in %s: %w", namespace, err)
 	}
 	// A draining proxy is not Ready, yet moves the players it still holds by
-	// its group's list.
+	// its group's list. One with no fresh count may hold players: after an
+	// operator restart, or before a starting proxy has reported.
 	canHoldPlayers := map[string]bool{}
 	for i := range proxies.Items {
 		pod := &proxies.Items[i]
 		if !pod.DeletionTimestamp.IsZero() {
 			continue
 		}
-		players := s.Agents.Lookup(string(pod.UID)).Players
-		if podReady(pod) || players > 0 {
+		report := s.Agents.Lookup(string(pod.UID))
+		players := report.Players
+		if podReady(pod) || players > 0 || report.PlayersStale {
 			canHoldPlayers[pod.Labels[podspec.LabelGroup]] = true
 		}
 		state.Proxies = append(state.Proxies, &agentpb.ProxyState{

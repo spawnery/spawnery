@@ -949,9 +949,10 @@ message NetworkState {
   // by name, then id. Empty from an operator older than this field.
   repeated MatchState matches = 6;
   // Each proxy group's fallback list, sorted by proxy group; a proxy group
-  // without one is left out, and so is one with no proxy that is Ready or
-  // holds players. A list can name a group this picture leaves out. Empty
-  // from an operator older than this field.
+  // without one is left out, and so is one with no proxy that is Ready,
+  // holds players, or has no fresh player count with the operator. A list
+  // can name a group this picture leaves out. Empty from an operator older
+  // than this field.
   repeated ProxyFallbacks proxy_fallbacks = 7;
 }
 

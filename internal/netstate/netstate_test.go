@@ -1082,6 +1082,14 @@ func TestOnlyAProxyGroupThatCanHoldAPlayerNamesItsFallbacks(t *testing.T) {
 	draining := proxyGroupFallingBackTo("ns", "draining", "hub")
 	draining.Spec.Replicas = 0
 	draining.Status.ReadyReplicas = 0
+	emptied := proxyGroupFallingBackTo("ns", "emptied", "hub")
+	emptied.Spec.Replicas = 0
+	emptied.Status.ReadyReplicas = 0
+	unreported := proxyGroupFallingBackTo("ns", "unreported", "hub")
+	unreported.Spec.Replicas = 0
+	unreported.Status.ReadyReplicas = 0
+	silent := proxyGroupFallingBackTo("ns", "silent", "hub")
+	silent.Status.ReadyReplicas = 0
 	src, reg := source(t,
 		ephemeralGroup("ns", "lobby"),
 		ephemeralGroup("ns", "hub"),
@@ -1095,17 +1103,31 @@ func TestOnlyAProxyGroupThatCanHoldAPlayerNamesItsFallbacks(t *testing.T) {
 		deletedPod,
 		draining,
 		proxyPodOf("ns", "draining", "draining-a", false),
+		emptied,
+		proxyPodOf("ns", "emptied", "emptied-a", false),
+		unreported,
+		proxyPodOf("ns", "unreported", "unreported-a", false),
+		silent,
+		proxyPodOf("ns", "silent", "silent-a", false),
 	)
 	reg.Connect("draining-a-uid", agent.RoleProxy)
 	if err := reg.ReportPlayers("draining-a-uid", 2, 100); err != nil {
 		t.Fatalf("ReportPlayers: %v", err)
 	}
+	reg.Connect("emptied-a-uid", agent.RoleProxy)
+	if err := reg.ReportPlayers("emptied-a-uid", 0, 100); err != nil {
+		t.Fatalf("ReportPlayers: %v", err)
+	}
+	reg.Connect("silent-a-uid", agent.RoleProxy)
 
 	got, err := src.Build(context.Background(), "ns", netstate.ForServers)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if want := []string{"draining: hub", "gateway: lobby"}; !slices.Equal(fallbacksOf(got), want) {
+	// unreported is a draining proxy after an operator restart; starting is a
+	// group scaled up from zero whose proxy has not dialled in.
+	want := []string{"draining: hub", "gateway: lobby", "silent: hub", "starting: hub", "unreported: hub"}
+	if !slices.Equal(fallbacksOf(got), want) {
 		t.Errorf("proxy fallbacks = %q, want %q", fallbacksOf(got), want)
 	}
 }

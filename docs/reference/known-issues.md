@@ -185,8 +185,8 @@ match can read as full with nobody on it.
 
 When a match ends, the agent kicks each of its players for the proxy to move
 them to its `fallbackGroups`, and it waits up to 30 seconds for room where
-every proxy group with a Ready proxy, or a proxy still holding players, falls
-back to ([What the server keeps
+every proxy group with a proxy that is Ready, still holds players, or has
+not reported to the operator lately falls back to ([What the server keeps
 apart](../guides/matches.md#what-the-server-keeps-apart)). Its judgement and
 the proxy's differ in four ways:
 

@@ -416,9 +416,10 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * Each proxy group's fallback list, sorted by proxy group; a proxy group
-   * without one is left out, and so is one with no proxy that is Ready or
-   * holds players. A list can name a group this picture leaves out. Empty
-   * from an operator older than this field.
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
    * </pre>
    *
    * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -430,9 +431,10 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * Each proxy group's fallback list, sorted by proxy group; a proxy group
-   * without one is left out, and so is one with no proxy that is Ready or
-   * holds players. A list can name a group this picture leaves out. Empty
-   * from an operator older than this field.
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
    * </pre>
    *
    * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -445,9 +447,10 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * Each proxy group's fallback list, sorted by proxy group; a proxy group
-   * without one is left out, and so is one with no proxy that is Ready or
-   * holds players. A list can name a group this picture leaves out. Empty
-   * from an operator older than this field.
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
    * </pre>
    *
    * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -459,9 +462,10 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * Each proxy group's fallback list, sorted by proxy group; a proxy group
-   * without one is left out, and so is one with no proxy that is Ready or
-   * holds players. A list can name a group this picture leaves out. Empty
-   * from an operator older than this field.
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
    * </pre>
    *
    * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -473,9 +477,10 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * Each proxy group's fallback list, sorted by proxy group; a proxy group
-   * without one is left out, and so is one with no proxy that is Ready or
-   * holds players. A list can name a group this picture leaves out. Empty
-   * from an operator older than this field.
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
    * </pre>
    *
    * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -2873,9 +2878,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -2890,9 +2896,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -2907,9 +2914,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -2924,9 +2932,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -2948,9 +2957,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -2969,9 +2979,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -2992,9 +3003,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3016,9 +3028,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3037,9 +3050,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3058,9 +3072,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3080,9 +3095,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3100,9 +3116,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3120,9 +3137,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3134,9 +3152,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3151,9 +3170,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3169,9 +3189,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3183,9 +3204,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
@@ -3198,9 +3220,10 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Each proxy group's fallback list, sorted by proxy group; a proxy group
-     * without one is left out, and so is one with no proxy that is Ready or
-     * holds players. A list can name a group this picture leaves out. Empty
-     * from an operator older than this field.
+     * without one is left out, and so is one with no proxy that is Ready,
+     * holds players, or has no fresh player count with the operator. A list
+     * can name a group this picture leaves out. Empty from an operator older
+     * than this field.
      * </pre>
      *
      * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
