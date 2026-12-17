@@ -21,15 +21,34 @@ class FakeJoiningServer {
     fun getAllLevels(): Iterable<FakeJoiningLevel> = levels
 }
 
+class FakeUnloadTicket(var present: Boolean = false) {
+    fun isPresent(): Boolean = present
+}
+
 class FakeJoiningLevel(private val server: FakeJoiningServer) {
     @JvmField
     val `canvas$joiningPlayers` = CopyOnWriteArrayList<String>()
+
+    @JvmField
+    val `canvas$unloadTicket` = FakeUnloadTicket()
+
+    var locks = 0
 
     init {
         server.levels += this
     }
 
     fun getServer(): FakeJoiningServer = server
+
+    @JvmName("canvas\$obtainWorldStageLock")
+    fun obtain() {
+        locks++
+    }
+
+    @JvmName("canvas\$releaseWorldStageLock")
+    fun release() {
+        locks--
+    }
 
     @JvmName("canvas\$incrementJoiningPlayers")
     fun increment(key: String) {
@@ -107,6 +126,18 @@ class JoiningMarksTest {
         assertFalse(marks.moveTo("skyduel_fan", mainWorld))
 
         assertEquals(listOf("skyduel_fan"), main.`canvas$joiningPlayers`)
+    }
+
+    @Test
+    fun `a spawn in a world Canvas is unloading leaves the marks where they are`() {
+        arena.`canvas$joiningPlayers` += "skyduel_fan"
+        main.`canvas$unloadTicket`.present = true
+
+        assertFalse(marks.moveTo("skyduel_fan", mainWorld))
+
+        assertEquals(emptyList<String>(), main.`canvas$joiningPlayers`)
+        assertEquals(listOf("skyduel_fan"), arena.`canvas$joiningPlayers`)
+        assertEquals(0, main.locks, "the stage lock is released")
     }
 
     @Test

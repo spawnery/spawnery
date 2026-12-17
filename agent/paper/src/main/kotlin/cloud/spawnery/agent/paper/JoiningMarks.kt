@@ -14,28 +14,44 @@ import org.bukkit.event.Listener
  * world they spawn in.
  */
 class JoiningMarks(private val failures: WarnOnce) {
-    /** [spawn] is a CraftWorld. Answers whether a mark moved; a failure is logged once. */
-    fun moveTo(name: String, spawn: Any): Boolean = try {
-        val target = call(spawn, "getHandle")!!
-        val levels = call(call(target, "getServer")!!, "getAllLevels") as Iterable<*>
-        var moved = false
-        for (level in levels) {
-            if (level == null || level === target) continue
-            repeat(marks(level).count { it == name }) {
-                level.javaClass.getMethod(DECREMENT, String::class.java).invoke(level, name)
-                moved = true
+    /**
+     * [spawn] is a CraftWorld. Answers whether a mark moved; a failure is logged once. A spawn in a
+     * world being unloaded moves nothing, as Canvas marks no such world (`PrepareSpawnTask.start`).
+     */
+    fun moveTo(name: String, spawn: Any): Boolean {
+        try {
+            val target = call(spawn, "getHandle")!!
+            val others = (call(call(target, "getServer")!!, "getAllLevels") as Iterable<*>)
+                .filterNotNull()
+                .filter { it !== target && name in marks(it) }
+            if (others.isEmpty() || !markIn(target, name)) return false
+            for (level in others) {
+                repeat(marks(level).count { it == name }) {
+                    level.javaClass.getMethod(DECREMENT, String::class.java).invoke(level, name)
+                }
             }
+            return true
+        } catch (e: Exception) {
+            failures.warn(
+                "joining marks",
+                "spawnery could not move the joining mark of $name to the world they spawn in, " +
+                    "so Canvas may refuse to unload the world their saved data names; this is logged once",
+                e,
+            )
+            return false
         }
-        if (moved && name !in marks(target)) target.javaClass.getMethod(INCREMENT, String::class.java).invoke(target, name)
-        moved
-    } catch (e: Exception) {
-        failures.warn(
-            "joining marks",
-            "spawnery could not move the joining mark of $name to the world they spawn in, " +
-                "so Canvas may refuse to unload the world their saved data names; this is logged once",
-            e,
-        )
-        false
+    }
+
+    // Under the world's stage lock, as Canvas checks the unload ticket before it marks.
+    private fun markIn(level: Any, name: String): Boolean {
+        call(level, OBTAIN)
+        try {
+            if (call(level.javaClass.getField(TICKET).get(level), "isPresent") == true) return false
+            if (name !in marks(level)) level.javaClass.getMethod(INCREMENT, String::class.java).invoke(level, name)
+            return true
+        } finally {
+            call(level, RELEASE)
+        }
     }
 
     private fun call(target: Any, method: String): Any? = target.javaClass.getMethod(method).invoke(target)
@@ -46,6 +62,9 @@ class JoiningMarks(private val failures: WarnOnce) {
         const val MARKS = "canvas\$joiningPlayers"
         const val INCREMENT = "canvas\$incrementJoiningPlayers"
         const val DECREMENT = "canvas\$decrementJoiningPlayers"
+        const val TICKET = "canvas\$unloadTicket"
+        const val OBTAIN = "canvas\$obtainWorldStageLock"
+        const val RELEASE = "canvas\$releaseWorldStageLock"
     }
 }
 
