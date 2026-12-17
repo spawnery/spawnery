@@ -1,8 +1,9 @@
-# The manifest of the LuckPerms run: matches.yaml's network, lobby, gateway
-# and two-server duels group, with the real LuckPerms beside the stand-in on
-# the duels servers. hack/e2e-matches-luckperms.sh builds the images, loads
-# them into the node, fills both plugin directories and checks that this file
-# names what it loaded.
+# The manifest of the LuckPerms run, hack/e2e-matches-luckperms.sh:
+# matches.yaml with the real LuckPerms beside the stand-in on the duels
+# servers, through a plugins claim of their own, and room for one more duels
+# server. Everything else is as it is there, and matches.yaml says why each
+# piece is the way it is. hack/e2e-matches.sh builds the images this names,
+# loads them into the node and checks that this file names what it loaded.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -26,8 +27,6 @@ spec:
     name: velocity-forwarding-secret
   defaults:
     minecraftVersion: "26.3"
-    # test/e2e/manifests/ondemand.yaml says why a memory limit is needed here
-    # and why the CPU request is this small.
     resources:
       requests:
         cpu: 100m
@@ -35,7 +34,6 @@ spec:
       limits:
         memory: 2Gi
 ---
-# Only its pod is needed: the test authenticates as it (see matches.yaml).
 apiVersion: spawnery.cloud/v1alpha1
 kind: ProxyGroup
 metadata:
@@ -111,7 +109,6 @@ spec:
   extraPlugins:
     claimName: match-plugins
 ---
-# The stand-in alone, for the lobby. matches.yaml says why a hostPath volume.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -144,13 +141,14 @@ spec:
     requests:
       storage: 1Mi
 ---
-# The stand-in, LuckPerms and LuckPerms/libs/ with its libraries, for duels.
-# LuckPerms writes its H2 database and its remapped jars into
-# plugins/LuckPerms/, which the entrypoint's copy puts on each pod's own disk.
+# The stand-in, LuckPerms and LuckPerms/libs/ with its libraries, which
+# hack/e2e-matches.sh copies here from MATCHES_EXTRA_PLUGINS. LuckPerms writes
+# its H2 database and its remapped jars into plugins/LuckPerms/, which the
+# entrypoint's copy puts on each pod's own disk.
 apiVersion: v1
 kind: PersistentVolume
 metadata:
-  name: e2e-luckperms-plugins
+  name: e2e-match-extra-plugins
 spec:
   capacity:
     storage: 1Mi
@@ -160,21 +158,53 @@ spec:
   storageClassName: ""
   claimRef:
     namespace: minecraft
-    name: luckperms-plugins
+    name: match-extra-plugins
   hostPath:
-    path: /var/lib/spawnery-e2e/luckperms-plugins
+    path: /var/lib/spawnery-e2e/match-extra-plugins
     type: Directory
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: luckperms-plugins
+  name: match-extra-plugins
   namespace: minecraft
 spec:
   accessModes:
     - ReadWriteMany
   storageClassName: ""
-  volumeName: e2e-luckperms-plugins
+  volumeName: e2e-match-extra-plugins
+  resources:
+    requests:
+      storage: 1Mi
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: e2e-match-files
+spec:
+  capacity:
+    storage: 1Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: minecraft
+    name: match-files
+  hostPath:
+    path: /var/lib/spawnery-e2e/match-files
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: match-files
+  namespace: minecraft
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: e2e-match-files
   resources:
     requests:
       storage: 1Mi
@@ -193,12 +223,17 @@ spec:
   maxPlayers: 8
   scaling:
     minReplicas: 2
-    maxReplicas: 2
+    # A changeover builds its first new server before it retires an old one,
+    # and a group already at maxReplicas never begins (ScalingLimited says so).
+    maxReplicas: 3
     spareSlots: 0
   extraPlugins:
-    claimName: luckperms-plugins
+    claimName: match-extra-plugins
+  extraFiles:
+    claimName: match-files
   matches:
     perServer: 2
     games:
       - name: skyduel
         maxPlayers: 4
+        rejoinSeconds: 15

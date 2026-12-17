@@ -29,7 +29,8 @@
 # nether portal and the end's exit keep a player inside the match. The
 # stand-in also runs on the lobby, where it hosts no game. Not part of
 # `make e2e`, whose images never resolve. hack/e2e-matches-canvas.sh runs
-# this script with the match group on Canvas.
+# this script with the match group on Canvas, hack/e2e-matches-luckperms.sh
+# with the real LuckPerms beside the stand-in on the match group.
 #
 # Under rootless podman:
 #
@@ -47,6 +48,9 @@ RUNTIME="${KIND_EXPERIMENTAL_PROVIDER:-docker}"
 MATCHES_SERVER="${MATCHES_SERVER:-purpur}"
 MATCHES_MANIFEST="${MATCHES_MANIFEST:-test/e2e/manifests/matches.yaml}"
 MATCHES_TESTS="${MATCHES_TESTS:-TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch}"
+# hack/e2e-matches-luckperms.sh sets this: a directory on this host whose
+# content goes, with the stand-in, into EXTRA_PLUGIN_DIR on the node.
+MATCHES_EXTRA_PLUGINS="${MATCHES_EXTRA_PLUGINS:-}"
 
 # test/e2e's helpers look the operator up in this namespace.
 OPERATOR_NAMESPACE=platform-system
@@ -54,6 +58,7 @@ OPERATOR_NAMESPACE=platform-system
 # The hostPaths of the PersistentVolumes in the manifest.
 PLUGIN_DIR=/var/lib/spawnery-e2e/match-plugins
 FILES_DIR=/var/lib/spawnery-e2e/match-files
+EXTRA_PLUGIN_DIR=/var/lib/spawnery-e2e/match-extra-plugins
 # test/e2e/matches_test.go's leftoverWorld and controlWorld.
 LEFTOVER_WORLD=world/dimensions/minecraft/e2e00000-0000-4000-8000-000000000001_leftover
 CONTROL_WORLD=world/dimensions/minecraft/e2e-control
@@ -140,6 +145,10 @@ if ! grep -q "path: ${FILES_DIR}$" "$manifest"; then
 	echo "$manifest does not mount ${FILES_DIR}, where this run puts the leftover match folder." >&2
 	exit 1
 fi
+if [ -n "$MATCHES_EXTRA_PLUGINS" ] && ! grep -q "path: ${EXTRA_PLUGIN_DIR}$" "$manifest"; then
+	echo "$manifest does not mount ${EXTRA_PLUGIN_DIR}, where this run puts ${MATCHES_EXTRA_PLUGINS}." >&2
+	exit 1
+fi
 
 # dockerTools emits a gzipped archive; `kind load image-archive` wants a plain tar.
 archive() {
@@ -166,6 +175,13 @@ echo "putting the stand-in plugin into ${node}:${PLUGIN_DIR}"
 "$RUNTIME" exec "$node" mkdir -p "$PLUGIN_DIR"
 "$RUNTIME" cp "$standin" "${node}:${PLUGIN_DIR}/match-standin.jar"
 "$RUNTIME" exec "$node" ls -l "$PLUGIN_DIR"
+if [ -n "$MATCHES_EXTRA_PLUGINS" ]; then
+	echo "putting the stand-in plugin and ${MATCHES_EXTRA_PLUGINS} into ${node}:${EXTRA_PLUGIN_DIR}"
+	"$RUNTIME" exec "$node" mkdir -p "$EXTRA_PLUGIN_DIR"
+	"$RUNTIME" cp "$standin" "${node}:${EXTRA_PLUGIN_DIR}/match-standin.jar"
+	"$RUNTIME" cp "${MATCHES_EXTRA_PLUGINS}/." "${node}:${EXTRA_PLUGIN_DIR}"
+	"$RUNTIME" exec "$node" ls -lR "$EXTRA_PLUGIN_DIR"
+fi
 echo "putting a leftover match folder and a control folder into ${node}:${FILES_DIR}"
 "$RUNTIME" exec "$node" sh -c "mkdir -p '${FILES_DIR}/${LEFTOVER_WORLD}' '${FILES_DIR}/${CONTROL_WORLD}' &&
 	echo leftover >'${FILES_DIR}/${LEFTOVER_WORLD}/marker' &&

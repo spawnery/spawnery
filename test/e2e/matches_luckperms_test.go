@@ -28,6 +28,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
@@ -44,27 +45,43 @@ const (
 	luckPermsPlugin   = "LuckPerms"
 	// Plugin names are compared case-sensitively, so this matches no plugin.
 	luckPermsMisspelt = "luckperms"
+	standInPlugin     = "MatchStandIn"
 	probeNode         = "standin.probe"
 	// hack/match-standin gives every player this node through an attachment.
 	standInJoinNode = "spawnery.cloud.match.join"
 
 	grantedWithin = 30 * time.Second
-	// Two duels servers replaced one after the other, each a Purpur start.
+	// One new duels server, two old ones retired one after the other, one more
+	// new one: two Purpur starts and two drains.
 	rolledWithin = 12 * time.Minute
+
+	switchKept = "kept"
+	switchLost = "lost"
+
+	// Read from LuckPerms 5.5.96: its PlayerQuitEvent listener swaps the
+	// player's permissible for DummyPermissibleBase, whose hasPermission is
+	// false and whose addAttachment returns null, and only PlayerLoginEvent
+	// injects its own again.
+	attachmentRefused = "addAttachment answered null: LuckPerms' quit listener heard the replayed quit and left " +
+		"the player its dummy permissible, which LuckPerms replaces only at a login"
 )
 
 // TestMatchesSwitchWithLuckPerms gives a client a permission through the real
 // LuckPerms' console command and switches it between two matches of one
-// server. Without switchSkipPlugins it records whether the permission
-// survives the replayed quit and join; with LuckPerms on the list it requires
-// that it does. Each server's line at load names LuckPerms among the plugins
-// that hear the replay only without the list, and a misspelt name on the list
-// draws the agent's warning.
+// server. Without switchSkipPlugins the permission and the stand-in's own
+// node have to be lost, or the run cannot show what the list changes; with
+// LuckPerms on the list both have to survive. Each server's line at load
+// names LuckPerms among the plugins that hear the replay only without the
+// list, and a misspelt name on the list draws the agent's warning.
 func TestMatchesSwitchWithLuckPerms(t *testing.T) {
 	if os.Getenv(luckPermsGate) != "1" {
 		t.Skipf("set %s=1 to run the LuckPerms switch; hack/e2e-matches-luckperms.sh does", luckPermsGate)
 	}
-	applyManifest(t, luckPermsManifest)
+	if matchesManifest != luckPermsManifest {
+		t.Fatalf("%s=1 with %s=%q; the LuckPerms switch needs %s, as hack/e2e-matches-luckperms.sh sets it",
+			luckPermsGate, matchesManifestEnv, os.Getenv(matchesManifestEnv), luckPermsManifest)
+	}
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	waitForTheWayIn(t)
 	gateway := readyGatewayPod(t)
@@ -80,9 +97,17 @@ func TestMatchesSwitchWithLuckPerms(t *testing.T) {
 	if len(saved) != 0 {
 		t.Fatalf("ServerGroup %s starts with switchSkipPlugins %v; %s has none", matchesGroup, saved, luckPermsManifest)
 	}
+	patched := false
 	t.Cleanup(func() {
 		endEveryMatch(t, caller)
+		if !patched {
+			return
+		}
 		patchMatchGroup(t, func(spec *spawneryv1alpha1.ServerGroupSpec) { spec.Matches.SwitchSkipPlugins = saved })
+		if t.Failed() {
+			t.Logf("switchSkipPlugins put back to %v; not waiting for the roll, the test has failed", saved)
+			return
+		}
 		serversOnSkipList(t, saved)
 	})
 
@@ -97,9 +122,14 @@ func TestMatchesSwitchWithLuckPerms(t *testing.T) {
 	endEveryMatch(t, caller)
 	without := switchWithLuckPerms(t, caller, gateway, "lp_without")
 	t.Logf("MEASURED without switchSkipPlugins: %s", without)
+	if v := without.verdict(); v != switchLost {
+		t.Fatalf("INCONCLUSIVE: without switchSkipPlugins the switch came out %s, not %s, so a switch with %s "+
+			"on the list cannot show what the list changes: %s", v, switchLost, luckPermsPlugin, without)
+	}
 
 	endEveryMatch(t, caller)
 	skip := []string{luckPermsPlugin, luckPermsMisspelt}
+	patched = true
 	patchMatchGroup(t, func(spec *spawneryv1alpha1.ServerGroupSpec) { spec.Matches.SwitchSkipPlugins = skip })
 	for _, srv := range serversOnSkipList(t, skip) {
 		log := serverLogOrFail(t, srv)
@@ -121,35 +151,54 @@ func TestMatchesSwitchWithLuckPerms(t *testing.T) {
 	}
 	with := switchWithLuckPerms(t, caller, gateway, "lp_with")
 	t.Logf("MEASURED with switchSkipPlugins %v: %s", skip, with)
-	if !with.probeAfter || !with.probeLater {
-		t.Fatalf("with %s on switchSkipPlugins the permission given through it did not survive the switch: %s",
-			luckPermsPlugin, with)
+	if v := with.verdict(); v != switchKept || len(with.standInThrew) > 0 || len(with.luckPermsThrew) > 0 {
+		t.Fatalf("with %s on switchSkipPlugins the switch came out %s, want %s with no replayed listener failing: %s",
+			luckPermsPlugin, v, switchKept, with)
 	}
 }
 
-// switchOutcome is what /standin has answered for one switched player.
+// switchOutcome is what /standin has answered for one switched player, and
+// what the server logged about the replay.
 type switchOutcome struct {
-	server                             string
-	probeAfter, probeLater             bool
-	joinNodeAfter                      bool
-	listenerFailures, permissionsLines int
+	server                       string
+	probeAfter, probeLater       bool
+	joinNodeAfter                bool
+	standInThrew, luckPermsThrew []string
+	permissionsLines             int
 }
 
+// verdict is kept or lost when the LuckPerms node at both asks and the
+// stand-in's own node agree; anything else is a finding of its own.
 func (o switchOutcome) verdict() string {
-	if o.probeAfter && o.probeLater {
-		return "kept"
+	switch {
+	case o.probeAfter && o.probeLater && o.joinNodeAfter:
+		return switchKept
+	case !o.probeAfter && !o.probeLater && !o.joinNodeAfter:
+		return switchLost
+	case o.probeAfter != o.probeLater:
+		return "mixed: " + probeNode + " changed between the two asks"
+	default:
+		return "mixed: " + probeNode + " and " + standInJoinNode + " disagree"
 	}
-	if !o.probeAfter && !o.probeLater {
-		return "lost"
-	}
-	return "changed between the two asks"
 }
 
 func (o switchOutcome) String() string {
-	return fmt.Sprintf("%s on %s: %s %t right after the switch and %t 5 s later; %s %t; "+
-		"%d replayed-listener warning(s) naming MatchStandIn, %d permissions line(s) of the stand-in after the switch",
+	s := fmt.Sprintf("%s on %s: %s %t right after the switch and %t 5 s later; %s %t; "+
+		"%d replayed-listener warning(s) naming %s, %d naming %s; %d permissions line(s) of the stand-in after the switch",
 		o.verdict(), o.server, probeNode, o.probeAfter, o.probeLater, standInJoinNode, o.joinNodeAfter,
-		o.listenerFailures, o.permissionsLines)
+		len(o.standInThrew), standInPlugin, len(o.luckPermsThrew), luckPermsPlugin, o.permissionsLines)
+	refused := false
+	for _, thrown := range o.standInThrew {
+		s += "; " + standInPlugin + " threw " + thrown
+		refused = refused || (strings.Contains(thrown, "NullPointerException") && strings.Contains(thrown, "PermissionAttachment"))
+	}
+	for _, thrown := range o.luckPermsThrew {
+		s += "; " + luckPermsPlugin + " threw " + thrown
+	}
+	if refused {
+		s += "; " + attachmentRefused
+	}
+	return s
 }
 
 // switchWithLuckPerms seats a new client in one of two matches on one server,
@@ -193,7 +242,8 @@ func switchWithLuckPerms(t *testing.T, caller *corev1.Pod, gateway, username str
 	out.probeLater = standInHas(t, host, c, probeNode)
 
 	since := serverLogSince(t, host, from)
-	out.listenerFailures = len(linesContaining(since, "a listener of MatchStandIn failed"))
+	out.standInThrew = replayFailures(since, standInPlugin)
+	out.luckPermsThrew = replayFailures(since, luckPermsPlugin)
 	out.permissionsLines = len(linesContaining(since, "permissions player="+c.Username()+" "))
 	var about []string
 	for _, line := range strings.Split(since, "\n") {
@@ -209,6 +259,27 @@ func switchWithLuckPerms(t *testing.T, caller *corev1.Pod, gateway, username str
 	return out
 }
 
+// replayFailures returns, for each warning in log that a listener of plugin
+// failed on a replayed event, the three lines after it: the agent logs the
+// throwable there, its message first and then its frames.
+func replayFailures(log, plugin string) []string {
+	lines := strings.Split(log, "\n")
+	var out []string
+	for i, line := range lines {
+		if !strings.Contains(line, "a listener of "+plugin+" failed on the ") {
+			continue
+		}
+		var thrown []string
+		for _, next := range lines[i+1 : min(len(lines), i+4)] {
+			if next = strings.TrimSpace(next); next != "" {
+				thrown = append(thrown, next)
+			}
+		}
+		out = append(out, strings.Join(thrown, " / "))
+	}
+	return out
+}
+
 // standInHas asks the stand-in, as c, whether c holds node, and returns its answer.
 func standInHas(t *testing.T, server string, c *mcjoin.Client, node string) bool {
 	t.Helper()
@@ -221,13 +292,14 @@ func standInHas(t *testing.T, server string, c *mcjoin.Client, node string) bool
 	return got[0][1] == "true"
 }
 
-// serversOnSkipList waits for the group's two servers to be Ready on the pod
-// spec for skip, with no other server left, and returns their names.
+// serversOnSkipList waits until every server of the group is Ready on the pod
+// spec for skip, at least minReplicas of them and none on another, and
+// returns their names.
 func serversOnSkipList(t *testing.T, skip []string) []string {
 	t.Helper()
 	want := strings.Join(skip, ",")
 	var names []string
-	eventually(t, rolledWithin, fmt.Sprintf("two Ready servers of %s with %s=%q and no other",
+	eventually(t, rolledWithin, fmt.Sprintf("the servers of %s Ready with %s=%q and no other",
 		matchesGroup, podspec.EnvSwitchSkipPlugins, want), func() (bool, string) {
 		var g spawneryv1alpha1.ServerGroup
 		if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesGroup}, &g); err != nil {
@@ -235,6 +307,11 @@ func serversOnSkipList(t *testing.T, skip []string) []string {
 		}
 		servers := nonFailedServersInGroup(t, matchesGroup)
 		seen := []string{fmt.Sprintf("observedGeneration %d of %d", g.Status.ObservedGeneration, g.Generation)}
+		for _, kind := range []string{spawneryv1alpha1.ConditionProgressing, spawneryv1alpha1.ConditionScalingLimited} {
+			if c := meta.FindStatusCondition(g.Status.Conditions, kind); c != nil {
+				seen = append(seen, fmt.Sprintf("%s %s %s: %s", kind, c.Status, c.Reason, c.Message))
+			}
+		}
 		names = nil
 		for _, srv := range servers {
 			got, known := skipEnvOf(srv)
@@ -244,7 +321,8 @@ func serversOnSkipList(t *testing.T, skip []string) []string {
 				names = append(names, srv.Name)
 			}
 		}
-		done := g.Status.ObservedGeneration == g.Generation && len(servers) == 2 && len(names) == 2
+		done := g.Status.ObservedGeneration == g.Generation && len(names) == len(servers) &&
+			g.Spec.Scaling != nil && int32(len(names)) >= g.Spec.Scaling.MinReplicas
 		return done, strings.Join(seen, " | ")
 	})
 	return names
@@ -284,7 +362,7 @@ func heardAtLoad(t *testing.T, server, log string) []string {
 			strings.Join(linesContaining(log, "spawnery:"), "\n"))
 	}
 	heard := strings.Split(found[1], ", ")
-	if !slices.Contains(heard, "MatchStandIn") {
+	if !slices.Contains(heard, standInPlugin) {
 		t.Fatalf("%s names %v as hearing the replay, without the stand-in, which listens to both", server, heard)
 	}
 	return heard
