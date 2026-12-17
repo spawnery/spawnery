@@ -409,7 +409,7 @@ class AgentPlugin : JavaPlugin(), Listener {
 
     private fun holdIn(main: World) {
         // The spawn is a block position; vanilla stands a player in the middle of it.
-        val holding = HoldingWorld(main.name, main.spawnLocation.add(0.5, 0.0, 0.5))
+        val holding = HoldingWorld(main.name) { main.spawnLocation.add(0.5, 0.0, 0.5) }
         this.holding = holding
         server.globalRegionScheduler.execute(this) { main.setGameRule(GameRules.RESPAWN_RADIUS, 0) }
         val sight = VisibilityListener(this, holding, matchHosts::seatOf, logger)

@@ -9,16 +9,16 @@ import org.bukkit.plugin.Plugin
  * waits between matches: no damage, no building, no interaction
  * ([HoldingWorldListener]).
  *
- * [spawn] is captured once at enable and handed out as a copy: the login
- * event that reads it is async, and the server's map of worlds by name is a
- * plain map the global region changes.
+ * [spawn] is asked at every call, from any thread (the login event that asks
+ * is async), and returns a new [Location] each time, since a listener may
+ * move the one it is handed.
  */
-class HoldingWorld(val name: String, private val spawn: Location) {
+class HoldingWorld(val name: String, private val spawn: () -> Location) {
     enum class Damage { ALLOWED, CANCELLED, BACK_TO_SPAWN }
 
     fun protects(entityWorld: String): Boolean = entityWorld == name
 
-    fun spawnAt(): Location = spawn.clone()
+    fun spawnAt(): Location = spawn()
 
     /** A mob below the world is left to die there, or it would fall forever. */
     fun damage(entityWorld: String, player: Boolean, void: Boolean): Damage = when {
