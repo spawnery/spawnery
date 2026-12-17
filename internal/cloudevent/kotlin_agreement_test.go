@@ -74,6 +74,49 @@ func TestTheAgentsLevelTableNamesReasonsThisOperatorHas(t *testing.T) {
 	}
 }
 
+// The feed prints these two kinds one line each. A rename on either side
+// brings the merging back with no visible error.
+func TestTheFeedsOneLineKindsAreTheObserversMatchReasons(t *testing.T) {
+	const feed = "agent/common/src/main/kotlin/cloud/spawnery/agent/CloudFeed.kt"
+	const observer = "internal/matchevents/observer.go"
+	kotlin, err := os.ReadFile(testenv.RepoPath(t, feed))
+	if err != nil {
+		t.Fatalf("read the agent's feed: %v", err)
+	}
+	goSrc, err := os.ReadFile(testenv.RepoPath(t, observer))
+	if err != nil {
+		t.Fatalf("read the match observer: %v", err)
+	}
+
+	block := regexp.MustCompile(`(?s)private val ONE_LINE_EACH = setOf\((.*?)\)`).FindSubmatch(kotlin)
+	if block == nil {
+		t.Fatalf("found no `private val ONE_LINE_EACH = setOf(...)` in %s", feed)
+	}
+	inFeed := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"([A-Za-z]+)"`).FindAllSubmatch(block[1], -1) {
+		inFeed[string(m[1])] = true
+	}
+	inObserver := map[string]bool{}
+	for _, m := range regexp.MustCompile(`ReasonMatch[A-Za-z]*\s*=\s*"([A-Za-z]+)"`).FindAllSubmatch(goSrc, -1) {
+		inObserver[string(m[1])] = true
+	}
+	if len(inFeed) == 0 || len(inObserver) == 0 {
+		t.Fatalf("scanned %d names in %s and %d in %s; a scanner that finds nothing passes anything",
+			len(inFeed), feed, len(inObserver), observer)
+	}
+
+	for name := range inFeed {
+		if !inObserver[name] {
+			t.Errorf("%s prints %q one line each, but %s has no ReasonMatch… constant with that value", feed, name, observer)
+		}
+	}
+	for name := range inObserver {
+		if !inFeed[name] {
+			t.Errorf("%s records %q, which %s does not print one line each", observer, name, feed)
+		}
+	}
+}
+
 // reasonsInThisOperator collects every `Reason… = "…"` constant and every reason spelled as a literal in an Eventf call under internal/.
 func reasonsInThisOperator(t *testing.T) map[string]bool {
 	t.Helper()
