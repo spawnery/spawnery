@@ -122,8 +122,8 @@ with the stand-in game plugin and test clients: a match's worlds from their
 creation to their deleted folders, the seat check, the
 [switch between two matches on one
 server](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server),
-who sees and hears whom, the way out, the teleport guard and portals.
-CANVAS_E2E_RESULT
+who sees and hears whom, the way out, the teleport guard and portals. All
+eleven of its tests passed on 2026-12-17 with Canvas 26.3 build 991.
 
 - Creating a world works only on the global tick. From any other thread
   Canvas throws `IllegalStateException: Cannot create worlds off global tick`.
@@ -139,13 +139,18 @@ CANVAS_E2E_RESULT
   answers `FAIL_PLAYERS_PRESENT` and throws nothing. Ten cycles left no world
   object reachable and the heap no higher than before.
 - Canvas never reads the `save` argument: its unload writes every chunk not
-  marked saved. Before the unload the agent therefore discards each loaded
-  chunk on its region with `unloadChunk(x, z, false)` and clears the unsaved
-  flag of the chunks below full status, then unloads on the next global tick.
-  Measured on 2026-12-17 on a plain Canvas process with view distance 10 and
-  a client in the world for 10 seconds: a void world wrote 9.1 MB of region
-  files before this and about 2.6 KB of data files after it, a normal world
-  13.4 MB before and 0.6 to 0.7 MB after. What is still written is listed in
+  marked saved. Before the unload the agent therefore discards every level
+  chunk the world still holds on its region, with `unloadChunk(x, z, false)`
+  while it is loaded and by clearing its unsaved flag once it has left full
+  status, clears the flag of the chunks below that, then unloads on the next
+  global tick. Measured on 2026-12-17 on a plain Canvas process with view
+  distance 10 and a client in the world for 10 seconds: a void world wrote
+  9.1 MB of region files before this and about 2.6 KB of data files after it,
+  a normal world 13.4 MB before and 0.6 to 0.7 MB after. A client that went
+  from a normal world into an end world, sat through the credits and quit
+  left 368 chunks (4.6 MB) and 643 chunks (2.9 MB) written before the level
+  chunks past full status were discarded too, and 57 chunks (0.9 MB) and none
+  (0.15 MB) after. What is still written is listed in
   [known issues](../reference/known-issues.md#on-canvas-a-match-worlds-unload-still-writes-some-chunks).
   The agent deletes the folder in the callback, so nothing stays. Purpur
   writes no chunks at its unload.
@@ -184,7 +189,12 @@ CANVAS_E2E_RESULT
   platform in the target world itself. On the way back from a match's nether
   Canvas built a new portal rather than finding the one the player came
   through; Purpur found it. Leaving an end is a respawn through
-  `PlayerRespawnAsyncEvent`, after the end credits the first time.
+  `PlayerRespawnAsyncEvent`. Canvas shows the end credits the first time a
+  player leaves any world of the end type, where Paper and Purpur show them
+  only for the server's own end, and the player stays in the end until the
+  client says the credits are over. The agent denies
+  `PlayerViewEndCreditsEvent` for a match's end, so the player leaves it at
+  once, as on Purpur.
 - A respawn after death fires only `PlayerRespawnAsyncEvent`, never
   `PlayerRespawnEvent`. Read from the server's code, not measured.
 

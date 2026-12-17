@@ -399,8 +399,8 @@ and hears whom across two matches, chat, `/me` and a team message included,
 a switch as both players see it, a dead player's switch and a rejoin,
 `/cloud match join` and `send` typed by players, the way out with the lobby's
 door closed, the teleport guard, and portals into a match's nether and end.
-`make e2e-matches-canvas` runs the same with the match group on Canvas:
-CANVAS_E2E_RESULT. `make e2e-matches-luckperms` runs the switch with
+`make e2e-matches-canvas` runs ten of them, and one of its own, with the
+match group on Canvas, and all eleven passed on 2026-12-17. `make e2e-matches-luckperms` runs the switch with
 LuckPerms, above. [Part of the match
 isolation](../reference/known-issues.md#part-of-the-match-isolation-has-not-run)
 lists what has never run anywhere.

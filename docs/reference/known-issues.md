@@ -243,8 +243,8 @@ stand-in game plugin and test clients that read the tab list, the player
 entities they are shown and chat, and that speak, die, respawn and walk
 through portals. Its twelve tests passed on 2026-12-17; [What has
 run](../guides/matches.md#what-has-run) lists what they cover. `make
-e2e-matches-canvas` runs eleven of them, and one of its own, with the match
-group on Canvas: CANVAS_E2E_RESULT.
+e2e-matches-canvas` runs ten of them, and one of its own, with the match
+group on Canvas; all eleven passed on 2026-12-17.
 
 Never run anywhere: an unload refused because a player is still inside the
 world, two players of one match on different regions of one Canvas world,
@@ -302,9 +302,11 @@ measured: such a call could race on the other region's tracker.
 ## On Canvas, a match world's unload still writes some chunks
 
 Canvas's `unloadWorldAsync` writes every chunk not marked saved, whatever the
-agent asks. The agent discards the loaded chunks and clears the unsaved flag
-of unfinished ones first, which leaves full chunks with scheduled block or
-fluid ticks, entity and point-of-interest chunks, and chunks that unloaded on
-their own before the match ended: a normal world with a player in it for 10
-seconds still wrote 0.6 to 0.7 MB on 2026-12-17, deleted with the folder
-right after. See [Canvas servers](../guides/canvas.md#match-worlds).
+agent asks. The agent discards every level chunk the world holds and clears
+the unsaved flag of unfinished ones first, which leaves chunks marked unsaved
+again between the discard and the unload (probably by scheduled block or
+fluid ticks; not checked), entity and point-of-interest chunks, and chunks that unloaded on their own
+before the match ended: on 2026-12-17 a normal world with a player in it for
+10 seconds still wrote 0.6 to 0.7 MB, and one a player had left for an end
+world wrote 57 chunks (0.9 MB), deleted with the folder right after. See
+[Canvas servers](../guides/canvas.md#match-worlds).
