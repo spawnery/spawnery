@@ -221,14 +221,49 @@ func TestGamesHosted(t *testing.T) {
 		return ServerView{Name: name, Phase: phase.Ready, Registered: true, MatchHost: true,
 			MatchesReported: true, HostedGames: games}
 	}
+	stale := func(v ServerView) ServerView { v.PodHash = "old"; return v }
+	current := func(v ServerView) ServerView { v.PodHash = "current"; return v }
 	group := matchGroup("ns", "duels", "production", "skyduel", "tower", "maze")
 	for _, tc := range []struct {
 		name    string
 		views   []ServerView
+		lost    []string
 		status  metav1.ConditionStatus
 		reason  string
 		message string
 	}{
+		{
+			name:   "a roll that adds a game, before a new server has reported",
+			views: []ServerView{
+				stale(host("a", "skyduel", "tower")),
+				current(ServerView{Name: "b", Phase: phase.Ready, Registered: true, MatchHost: true}),
+				current(starting("c")),
+			},
+			status: metav1.ConditionUnknown,
+			reason: spawneryv1alpha1.ReasonAwaitingReports,
+		},
+		{
+			name:    "a roll that adds a game, judged on the new servers",
+			views:   []ServerView{stale(host("a", "skyduel", "tower")), current(host("b", "skyduel", "maze"))},
+			status:  metav1.ConditionFalse,
+			reason:  spawneryv1alpha1.ReasonNoHost,
+			message: "no Ready, registered server of this group hosts tower; a server hosts a game once a plugin on it calls hostGame",
+		},
+		{
+			name:   "a game lost to an older group",
+			views:  []ServerView{host("a", "skyduel", "maze")},
+			lost:   []string{"tower"},
+			status: metav1.ConditionTrue,
+			reason: spawneryv1alpha1.ReasonHosted,
+		},
+		{
+			name:    "a lost game beside one nobody hosts",
+			views:   []ServerView{host("a", "skyduel")},
+			lost:    []string{"tower"},
+			status:  metav1.ConditionFalse,
+			reason:  spawneryv1alpha1.ReasonNoHost,
+			message: "no Ready, registered server of this group hosts maze; a server hosts a game once a plugin on it calls hostGame",
+		},
 		{
 			name:    "nobody hosts tower or maze",
 			views:   []ServerView{host("a", "skyduel"), host("b", "skyduel")},
@@ -270,7 +305,7 @@ func TestGamesHosted(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := gamesHosted(group, tc.views)
+			got := gamesHosted(group, tc.views, "current", tc.lost)
 			if got == nil {
 				t.Fatal("gamesHosted = nil for a group with spec.matches, want a condition")
 			}
@@ -287,7 +322,7 @@ func TestGamesHosted(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "lobby", Namespace: "ns"},
 		Spec:       spawneryv1alpha1.ServerGroupSpec{Type: spawneryv1alpha1.ServerGroupEphemeral},
 	}
-	if got := gamesHosted(plain, []ServerView{host("a")}); got != nil {
+	if got := gamesHosted(plain, []ServerView{host("a")}, "", nil); got != nil {
 		t.Errorf("gamesHosted = %+v for a group without spec.matches, want no condition", got)
 	}
 }

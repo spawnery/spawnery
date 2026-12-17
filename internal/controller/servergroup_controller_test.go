@@ -4596,6 +4596,21 @@ func TestAMatchGroupSaysWhenNobodyHostsAGame(t *testing.T) {
 		t.Errorf("GamesHosted = %+v once the server hosts tower, want True/Hosted", got)
 	}
 
+	setMatches(t, f.ctx, f.c, f.group, &spawneryv1alpha1.MatchesSpec{
+		PerServer: 2,
+		Games: []spawneryv1alpha1.GameSpec{
+			{Name: "tower", MaxPlayers: 8}, {Name: "skyduel", MaxPlayers: 8}, {Name: "maze", MaxPlayers: 8},
+		},
+	})
+	if got := hosted(); got == nil || got.Status != metav1.ConditionUnknown ||
+		got.Reason != spawneryv1alpha1.ReasonAwaitingReports {
+		t.Errorf("GamesHosted = %+v once maze is added and the group rolls, want Unknown/AwaitingReports: "+
+			"the outdated server cannot host maze", got)
+	}
+	if got := scalingEvents(rec, "GamesNotHosted"); got != 0 {
+		t.Errorf("%d GamesNotHosted events for a roll that adds a game, want none", got)
+	}
+
 	setMatches(t, f.ctx, f.c, f.group, nil)
 	if got := hosted(); got != nil {
 		t.Errorf("GamesHosted = %+v after spec.matches was removed, want none", got)

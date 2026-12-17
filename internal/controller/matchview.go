@@ -100,15 +100,25 @@ func hostedGames(
 }
 
 // gamesHosted is the group's GamesHosted condition, nil for a group without
-// spec.matches. Only Ready, registered servers that have reported count.
-func gamesHosted(group *spawneryv1alpha1.ServerGroup, views []ServerView) *metav1.Condition {
+// spec.matches. Only Ready, registered, reported servers of podHash count: an
+// outdated one cannot host a game added since. GameConflict reports the lost
+// games.
+func gamesHosted(
+	group *spawneryv1alpha1.ServerGroup,
+	views []ServerView,
+	podHash string,
+	lost []string,
+) *metav1.Condition {
 	if !group.HostsMatches() {
 		return nil
 	}
 	hosted := make(map[string]bool)
+	for _, game := range lost {
+		hosted[game] = true
+	}
 	reported := false
 	for _, v := range views {
-		if v.Phase != phase.Ready || !v.Registered || !v.MatchesReported {
+		if v.Phase != phase.Ready || !v.Registered || !v.MatchesReported || staleSpec(v, podHash) {
 			continue
 		}
 		reported = true
@@ -149,8 +159,13 @@ func gamesHosted(group *spawneryv1alpha1.ServerGroup, views []ServerView) *metav
 }
 
 // reportGamesHosted sets GamesHosted and warns once as it turns False.
-func (r *ServerGroupReconciler) reportGamesHosted(group *spawneryv1alpha1.ServerGroup, views []ServerView) {
-	condition := gamesHosted(group, views)
+func (r *ServerGroupReconciler) reportGamesHosted(
+	group *spawneryv1alpha1.ServerGroup,
+	views []ServerView,
+	podHash string,
+	lost []string,
+) {
+	condition := gamesHosted(group, views, podHash, lost)
 	if condition == nil {
 		meta.RemoveStatusCondition(&group.Status.Conditions, spawneryv1alpha1.ConditionGamesHosted)
 		return

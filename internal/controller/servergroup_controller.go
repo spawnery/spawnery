@@ -599,8 +599,8 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		floor = FloorReport{Joinable: decision.Joinable, Min: group.UpdateMinAvailable()}
 	}
 	reportProgressing(group, views, podHash, wait, floor)
-	r.reportGameConflict(ctx, group)
-	r.reportGamesHosted(group, views)
+	lost := r.reportGameConflict(ctx, group)
+	r.reportGamesHosted(group, views, podHash, lost)
 	// A failed list leaves the rotation condition as it was rather than failing
 	// the pass.
 	if pods, err := r.groupPods(ctx, group); err != nil {
