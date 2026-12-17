@@ -36,6 +36,7 @@ class VisibilityListener(
     private val online = ConcurrentHashMap<UUID, Player>()
     private val visibility = Visibility(this, sameWorld)
     private val missed = ConcurrentHashMap<UUID, ConcurrentLinkedQueue<Runnable>>()
+    private val retriedShows = WarnOnce(log)
 
     /** Any thread. */
     fun seatsChanged(players: Collection<UUID>) {
@@ -105,7 +106,13 @@ class VisibilityListener(
                     seer.showPlayer(plugin, seen)
                 }
             } catch (e: Exception) {
-                log.log(Level.WARNING, "spawnery could not ${if (visible) "show" else "hide"} ${seen.name} to ${seer.name}", e)
+                val message = "spawnery could not ${if (visible) "show" else "hide"} ${seen.name} to ${seer.name}"
+                // Either player may have changed world since the check above. The show is asked again every second.
+                if (visible && sameWorld) {
+                    retriedShows.warn("$viewer $target", "$message; this is logged once per pair", e)
+                    return@run Shown.APART
+                }
+                log.log(Level.WARNING, message, e)
             }
             Shown.DONE
         }
