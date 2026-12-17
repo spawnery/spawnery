@@ -74,6 +74,16 @@ func eventsOn(t *testing.T, ctx context.Context, clientset *kubernetes.Clientset
 	}
 }
 
+// firstEventWritten fails the test when the first event of a series is not in the API server within the wait,
+// so a slow create does not run into the broadcaster's retry and surface as a different failure.
+func firstEventWritten(t *testing.T, ctx context.Context, clientset *kubernetes.Clientset, ns, name string) {
+	t.Helper()
+	got := eventsOn(t, ctx, clientset, ns, name, 1, func([]eventsv1.Event) bool { return true })
+	if len(got) != 1 {
+		t.Fatalf("%d events about %s after the wait, want the first one", len(got), name)
+	}
+}
+
 func TestTwoEndsOnOneServerAreTwoEventsInTheAPIServer(t *testing.T) {
 	c, ctx := testenv.Client(t)
 	ns := testenv.Namespace(t, ctx, c)
@@ -99,7 +109,7 @@ func TestTwoEndsOnOneServerAreTwoEventsInTheAPIServer(t *testing.T) {
 		}
 		end("skyduel-1")
 		// A series that arrives before its first event is written waits for the broadcaster's ten-second retry.
-		eventsOn(t, ctx, clientset, ns, "duels-b", 1, func([]eventsv1.Event) bool { return true })
+		firstEventWritten(t, ctx, clientset, ns, "duels-b")
 		end("skyduel-2")
 
 		got := eventsOn(t, ctx, clientset, ns, "duels-b", 1, func(on []eventsv1.Event) bool {
@@ -118,7 +128,7 @@ func TestTwoEndsOnOneServerAreTwoEventsInTheAPIServer(t *testing.T) {
 		second.ID, second.Number = "m2", 2
 
 		o.MatchEnded(first, match.EndServerLost)
-		eventsOn(t, ctx, clientset, ns, "duels-a", 1, func([]eventsv1.Event) bool { return true })
+		firstEventWritten(t, ctx, clientset, ns, "duels-a")
 		o.MatchEnded(second, match.EndServerLost)
 
 		got := eventsOn(t, ctx, clientset, ns, "duels-a", 2, func([]eventsv1.Event) bool { return true })
