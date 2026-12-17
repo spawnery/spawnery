@@ -3,11 +3,14 @@ package cloud.spawnery.standin.match;
 import cloud.spawnery.agent.api.Match;
 import cloud.spawnery.agent.api.MatchHost;
 import cloud.spawnery.agent.api.Spawnery;
+import io.papermc.paper.event.player.AbstractRespawnEvent;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.bukkit.Axis;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -20,6 +23,8 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -29,6 +34,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.world.WorldEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
@@ -47,6 +53,11 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     private static final String WORLDS = "worlds";
     // Longer than a player's portal cooldown, which a player standing in a portal keeps renewing.
     private static final long PORTAL_STEP_IN_TICKS = 60;
+    // Canvas fires these instead of PlayerRespawnEvent and WorldUnloadEvent.
+    private static final String CANVAS_RESPAWN = "io.canvasmc.canvas.event.PlayerRespawnAsyncEvent";
+    private static final String CANVAS_UNLOAD = "io.canvasmc.canvas.event.world.WorldUnloadAsyncEvent";
+    // Canvas's unload ends 0.4 to 1.7 s after its event; past this the line reports the world still loaded.
+    private static final long UNLOAD_WAIT_TICKS = 600;
 
     private final Map<String, Match> arenas = new ConcurrentHashMap<>();
     private final Map<UUID, PermissionAttachment> attachments = new ConcurrentHashMap<>();
@@ -54,10 +65,12 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     private final Set<String> dragonsRefused = ConcurrentHashMap.newKeySet();
     // Players whose next onJoin leaves them where they stand.
     private final Set<UUID> lingering = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, String> worldOf = new ConcurrentHashMap<>();
 
     @Override
     public void onEnable() {
         getServer().getPluginManager().registerEvents(this, this);
+        listenOnCanvas();
         getServer().getCommandMap().register("standin", new StandInCommand());
         try {
             Spawnery.api().hostGame("skyduel", new MatchHost() {
@@ -161,9 +174,40 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
         getLogger().info("permissions player=" + p.getName() + " join=true manage=" + manage);
     }
 
+    private void listenOnCanvas() {
+        Class<? extends Event> respawn;
+        Class<? extends Event> unload;
+        try {
+            respawn = Class.forName(CANVAS_RESPAWN).asSubclass(Event.class);
+            unload = Class.forName(CANVAS_UNLOAD).asSubclass(Event.class);
+        } catch (ClassNotFoundException e) {
+            getLogger().info("not on Canvas: no " + e.getMessage());
+            return;
+        }
+        on(respawn, EventPriority.MONITOR, false, event -> respawned((AbstractRespawnEvent) event));
+        on(unload, EventPriority.HIGH, false, event -> refuseHeld(((WorldEvent) event).getWorld().getName(),
+                (Cancellable) event));
+        on(unload, EventPriority.MONITOR, true, event -> awaitUnload(((WorldEvent) event).getWorld().getName()));
+        // Canvas fires no PlayerChangedWorldEvent for teleportAsync.
+        Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, task -> watchWorlds(), 1, 1);
+        getLogger().info("on Canvas: listening to " + respawn.getSimpleName() + " and " + unload.getSimpleName());
+    }
+
+    private void on(Class<? extends Event> type, EventPriority priority, boolean ignoreCancelled,
+            Consumer<Event> handler) {
+        getServer().getPluginManager().registerEvent(type, this, priority, (listener, event) -> {
+            if (type.isInstance(event)) {
+                handler.accept(event);
+            }
+        }, this, ignoreCancelled);
+    }
+
     @EventHandler(priority = EventPriority.HIGH)
     public void onUnloadAsked(WorldUnloadEvent event) {
-        String name = event.getWorld().getName();
+        refuseHeld(event.getWorld().getName(), event);
+    }
+
+    private void refuseHeld(String name, Cancellable event) {
         for (String match : heldUnloads) {
             if (name.startsWith(match + "_")) {
                 event.setCancelled(true);
@@ -177,12 +221,33 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     public void onUnload(WorldUnloadEvent event) {
         String name = event.getWorld().getName();
         Match match = arenas.remove(name);
+        if (match != null) {
+            Bukkit.getGlobalRegionScheduler().run(this, task -> logUnloaded(name, match));
+        }
+    }
+
+    private void awaitUnload(String name) {
+        Match match = arenas.remove(name);
         if (match == null) {
             return;
         }
-        Bukkit.getGlobalRegionScheduler().run(this, task -> getLogger().info("unloaded world=" + name
-                + " loaded=" + (Bukkit.getWorld(NamespacedKey.minecraft(name)) != null)
-                + " owner=" + owner(name) + " worldNames=" + match.worldNames()));
+        long[] waited = {0};
+        Bukkit.getGlobalRegionScheduler().runAtFixedRate(this, task -> {
+            if (loaded(name) && ++waited[0] < UNLOAD_WAIT_TICKS) {
+                return;
+            }
+            task.cancel();
+            Bukkit.getGlobalRegionScheduler().run(this, next -> logUnloaded(name, match));
+        }, 1, 1);
+    }
+
+    private void logUnloaded(String name, Match match) {
+        getLogger().info("unloaded world=" + name + " loaded=" + loaded(name) + " owner=" + owner(name)
+                + " worldNames=" + match.worldNames());
+    }
+
+    private static boolean loaded(String name) {
+        return Bukkit.getWorld(NamespacedKey.minecraft(name)) != null;
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -196,12 +261,32 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onChangedWorld(PlayerChangedWorldEvent event) {
-        getLogger().info("changed world player=" + event.getPlayer().getUniqueId() + " from=" + event.getFrom().getName()
-                + " to=" + event.getPlayer().getWorld().getName());
+        changedWorld(event.getPlayer().getUniqueId(), event.getFrom().getName(), event.getPlayer().getWorld().getName());
+    }
+
+    private void watchWorlds() {
+        Set<UUID> online = new HashSet<>();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            String now = p.getWorld().getName();
+            String before = worldOf.put(p.getUniqueId(), now);
+            online.add(p.getUniqueId());
+            if (before != null && !before.equals(now)) {
+                changedWorld(p.getUniqueId(), before, now);
+            }
+        }
+        worldOf.keySet().retainAll(online);
+    }
+
+    private void changedWorld(UUID player, String from, String to) {
+        getLogger().info("changed world player=" + player + " from=" + from + " to=" + to);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onRespawn(PlayerRespawnEvent event) {
+        respawned(event);
+    }
+
+    private void respawned(AbstractRespawnEvent event) {
         getLogger().info("respawn player=" + event.getPlayer().getUniqueId() + " reason=" + event.getRespawnReason()
                 + " world=" + event.getRespawnLocation().getWorld().getName());
     }
@@ -255,7 +340,9 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
                     getLogger().info("linger player=" + p.getUniqueId());
                 });
                 case "portal" -> asPlayer(sender, p -> portal(p, arg));
-                case "team" -> asPlayer(sender, p -> team(p, arg));
+                // Canvas registers and removes teams on the global tick only.
+                case "team" -> asPlayer(sender, p -> Bukkit.getGlobalRegionScheduler().run(MatchStandIn.this,
+                        task -> team(p, arg)));
                 case "door" -> {
                     boolean open = arg.equals("open");
                     Spawnery.api().acceptJoins(open).whenComplete((done, failure) ->
@@ -294,8 +381,11 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
             getLogger().info("standin to player=" + p.getUniqueId() + " world=" + name + " missing");
             return;
         }
-        p.teleportAsync(world.getSpawnLocation()).thenAccept(ok -> getLogger().info(
-                "standin to player=" + p.getUniqueId() + " world=" + world.getName() + " ok=" + ok));
+        p.teleportAsync(world.getSpawnLocation()).thenAccept(ok -> {
+            Location at = p.getLocation();
+            getLogger().info("standin to player=" + p.getUniqueId() + " world=" + world.getName() + " ok=" + ok
+                    + " at=" + at.getWorld().getName() + "," + at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ());
+        });
     }
 
     /**
