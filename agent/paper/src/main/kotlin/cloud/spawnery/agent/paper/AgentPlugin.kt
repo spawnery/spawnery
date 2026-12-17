@@ -315,7 +315,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                     holdIn(server.worlds[0])
                     keepMatchWorlds(server.worlds[0])
                     server.pluginManager.registerEvents(MatchChatListener(this, matchHosts::seatOf, matchHosts::presentIn), this)
-                    logger.info("spawnery: chat, deaths and advancements reach the sender's match only; joins and quits are not announced")
+                    logger.info("spawnery: chat, /me, team messages, deaths and advancements reach the sender's match only; joins and quits are not announced")
                     val portals = PortalListener(PortalRule(server.worlds[0].keyValue(), worldKeeper::refusesTeleportInto), server::getWorld)
                     server.pluginManager.registerEvents(portals, this)
                     platform.listenToPortals(this, portals)

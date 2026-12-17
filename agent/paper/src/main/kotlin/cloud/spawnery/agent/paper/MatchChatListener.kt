@@ -3,14 +3,19 @@ package cloud.spawnery.agent.paper
 import io.papermc.paper.event.player.AsyncChatEvent
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.audience.ForwardingAudience
+import net.kyori.adventure.chat.ChatType
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.event.HoverEvent
 import org.bukkit.GameRules
+import org.bukkit.command.PluginIdentifiableCommand
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerAdvancementDoneEvent
+import org.bukkit.event.player.PlayerCommandPreprocessEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.plugin.Plugin
@@ -31,13 +36,15 @@ class MatchChatListener(
         for (player in plugin.server.onlinePlayers) online[player.uniqueId] = player
     }
 
-    private fun tell(player: UUID, message: Component) {
+    private fun tell(player: UUID, message: Component) = deliver(player) { it.sendMessage(message) }
+
+    private fun deliver(player: UUID, send: (Player) -> Unit) {
         val target = online[player] ?: return
         if (plugin.server.isOwnedByCurrentRegion(target)) {
-            target.sendMessage(message)
+            send(target)
         } else {
             // The server retires instead of running a task that comes due while its player is dead and not yet respawned.
-            target.scheduler.run(plugin, { target.sendMessage(message) }) { target.sendMessage(message) }
+            target.scheduler.run(plugin, { send(target) }) { send(target) }
         }
     }
 
@@ -45,6 +52,46 @@ class MatchChatListener(
     fun onChat(event: AsyncChatEvent) {
         val hears = chat.hearing(event.player.uniqueId)
         event.viewers().removeIf { viewer -> viewer.player()?.let { !hears(it.uniqueId) } == true }
+    }
+
+    /** A player without the permission, or a label another plugin took over, is left to the server. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onCommand(event: PlayerCommandPreprocessEvent) {
+        val typed = SpokenCommand.of(event.message) ?: return
+        val sender = event.player
+        if (!sender.hasPermission(typed.command.permission)) return
+        if (plugin.server.commandMap.getCommand(typed.label) is PluginIdentifiableCommand) return
+        val name = sender.teamDisplayName()
+        val text = Component.text(typed.text)
+        when (typed.command) {
+            SpokenCommand.EMOTE -> {
+                event.isCancelled = true
+                val emote = ChatType.EMOTE_COMMAND.bind(name)
+                for (reader in chat.emoteReaders(sender.uniqueId)) deliver(reader) { it.sendMessage(text, emote) }
+                plugin.server.consoleSender.sendMessage(Component.translatable("chat.type.emote", name, text))
+            }
+            SpokenCommand.TEAM_MESSAGE -> {
+                val team = plugin.server.scoreboardManager.mainScoreboard.getEntryTeam(sender.name)
+                val readers = chat.teamReaders(sender.uniqueId, team?.entries) ?: return
+                event.isCancelled = true
+                val teamName = teamName(team!!)
+                val incoming = ChatType.TEAM_MSG_COMMAND_INCOMING.bind(name, teamName)
+                val outgoing = ChatType.TEAM_MSG_COMMAND_OUTGOING.bind(name, teamName)
+                for (reader in readers) {
+                    val type = if (reader == sender.uniqueId) outgoing else incoming
+                    deliver(reader) { it.sendMessage(text, type) }
+                }
+            }
+        }
+    }
+
+    // As the server's PlayerTeam.getFormattedDisplayName, with /teammsg's own hover and click.
+    private fun teamName(team: Team): Component {
+        val shown = team.displayName().insertion(team.name).hoverEvent(HoverEvent.showText(Component.text(team.name)))
+        val bracketed = Component.translatable("chat.square_brackets", shown)
+        return (if (team.hasColor()) bracketed.color(team.color()) else bracketed)
+            .hoverEvent(HoverEvent.showText(Component.translatable("chat.type.team.hover")))
+            .clickEvent(ClickEvent.suggestCommand("/teammsg "))
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)

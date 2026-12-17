@@ -7,6 +7,30 @@ import java.util.UUID
 fun hears(senderSeat: String?, sender: UUID, viewerSeat: String?, viewer: UUID): Boolean =
     viewer == sender || (senderSeat != null && senderSeat == viewerSeat)
 
+/**
+ * A typed vanilla command that would reach every player on the server. The
+ * server checks [permission] only after `PlayerCommandPreprocessEvent`.
+ */
+enum class SpokenCommand(val permission: String, private val labels: Set<String>) {
+    EMOTE("minecraft.command.me", setOf("me")),
+    TEAM_MESSAGE("minecraft.command.teammsg", setOf("teammsg", "tm")),
+    ;
+
+    data class Typed(val command: SpokenCommand, val label: String, val text: String)
+
+    companion object {
+        /** Null for any other command, and for one with no text, which the server refuses as incomplete. */
+        fun of(typed: String): Typed? {
+            if (!typed.startsWith("/")) return null
+            val space = typed.indexOf(' ')
+            if (space < 0 || space == typed.length - 1) return null
+            val label = typed.substring(1, space)
+            val command = entries.firstOrNull { label.removePrefix("minecraft:") in it.labels } ?: return null
+            return Typed(command, label, typed.substring(space + 1))
+        }
+    }
+}
+
 /** The dying player's team on the server's main scoreboard, read on their region. */
 class DeathTeam(val visibility: Team.OptionStatus, val entries: Set<String>)
 
@@ -26,6 +50,14 @@ class MatchChat(
     fun hearing(sender: UUID): (UUID) -> Boolean {
         val seat = seatOf(sender)
         return { viewer -> hears(seat, sender, seatOf(viewer), viewer) }
+    }
+
+    fun emoteReaders(sender: UUID): Set<UUID> = matchOf(sender)
+
+    /** The entries of [team] in [sender]'s match; null when the sender has no team, which the server answers. */
+    fun teamReaders(sender: UUID, team: Set<String>?): Set<UUID>? {
+        if (team == null) return null
+        return matchOf(sender).filterTo(linkedSetOf()) { it == sender || nameOf(it)?.let(team::contains) == true }
     }
 
     fun announce(sender: UUID, message: Component) {

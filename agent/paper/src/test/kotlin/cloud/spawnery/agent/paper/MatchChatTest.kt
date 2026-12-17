@@ -10,6 +10,7 @@ import net.kyori.adventure.text.Component
 import org.bukkit.scoreboard.Team
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.util.UUID
@@ -160,6 +161,71 @@ class MatchChatTest {
     fun `a team that hides death messages from its own team tells the rest of the match`() {
         assertEquals(setOf(CAROL, ERIN), deathIn(team(Team.OptionStatus.FOR_OWN_TEAM)))
         assertEquals(emptyList<Component>(), logged)
+    }
+
+    @Test
+    fun `a seated player's emote reaches their match and not another`() {
+        seats[ALICE] = SKYDUEL_1
+        seats[BOB] = SKYDUEL_1
+        seats[CAROL] = TOWER_1
+        seats[DAVE] = TOWER_1
+
+        assertEquals(setOf(ALICE, BOB), chat().emoteReaders(ALICE))
+        assertEquals(setOf(CAROL, DAVE), chat().emoteReaders(DAVE))
+    }
+
+    @Test
+    fun `an emote from the holding world without a seat reaches only its sender`() {
+        seats[BOB] = SKYDUEL_1
+        seats[CAROL] = TOWER_1
+
+        assertEquals(setOf(ALICE), chat().emoteReaders(ALICE))
+    }
+
+    @Test
+    fun `a team message reaches the team's members in the sender's match only`() {
+        seats[ALICE] = SKYDUEL_1
+        seats[BOB] = SKYDUEL_1
+        seats[CAROL] = SKYDUEL_1
+        seats[DAVE] = TOWER_1
+        val team = setOf("alice", "bob", "dave")
+
+        assertEquals(setOf(ALICE, BOB), chat().teamReaders(ALICE, team))
+        assertEquals(setOf(DAVE), chat().teamReaders(DAVE, team))
+    }
+
+    @Test
+    fun `a team message from the holding world without a seat reaches only its sender`() {
+        seats[BOB] = SKYDUEL_1
+
+        assertEquals(setOf(ALICE), chat().teamReaders(ALICE, setOf("alice", "bob")))
+    }
+
+    @Test
+    fun `a sender without a team is left to the server`() {
+        seats[ALICE] = SKYDUEL_1
+        seats[BOB] = SKYDUEL_1
+
+        assertNull(chat().teamReaders(ALICE, null))
+    }
+
+    @Test
+    fun `me and team messages are read in every form the server accepts`() {
+        assertEquals(SpokenCommand.Typed(SpokenCommand.EMOTE, "me", "waves"), SpokenCommand.of("/me waves"))
+        assertEquals(SpokenCommand.Typed(SpokenCommand.EMOTE, "minecraft:me", "waves"), SpokenCommand.of("/minecraft:me waves"))
+        assertEquals(SpokenCommand.Typed(SpokenCommand.EMOTE, "me", " waves twice"), SpokenCommand.of("/me  waves twice"))
+        for (label in listOf("teammsg", "tm", "minecraft:teammsg", "minecraft:tm")) {
+            assertEquals(SpokenCommand.Typed(SpokenCommand.TEAM_MESSAGE, label, "go left"), SpokenCommand.of("/$label go left"))
+        }
+        assertEquals("minecraft.command.me", SpokenCommand.EMOTE.permission)
+        assertEquals("minecraft.command.teammsg", SpokenCommand.TEAM_MESSAGE.permission)
+    }
+
+    @Test
+    fun `say, other commands and a command the server finds incomplete are left alone`() {
+        for (typed in listOf("/say hello", "/msg bob hi", "/me", "/me ", "/ME waves", "/tm", "/minecraft:minecraft:me waves", "/mer waves", "me waves")) {
+            assertNull(SpokenCommand.of(typed), typed)
+        }
     }
 
     private fun start(): StartMatch =
