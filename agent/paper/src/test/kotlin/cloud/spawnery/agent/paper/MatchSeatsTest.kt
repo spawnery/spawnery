@@ -12,23 +12,94 @@ class MatchSeatsTest {
     private val seats = MatchSeats { now }
 
     @Test
-    fun `a pending seat counts and expires after 300 seconds`() {
+    fun `a pending seat nobody logs in for lapses after 30 seconds`() {
         seats.put(SKYDUEL_1, ALICE)
         assertEquals(1, seats.total())
         assertEquals(listOf(ALICE), seats.seated(SKYDUEL_1))
         assertEquals(emptyList<UUID>(), seats.present(SKYDUEL_1))
         assertEquals(SKYDUEL_1, seats.of(ALICE))
 
-        now += 299_999
+        now += 29_999
         assertFalse(seats.expire())
         assertEquals(1, seats.total())
+        assertEquals(SKYDUEL_1, seats.awaitedIn(ALICE))
 
         now += 1
+        assertNull(seats.awaitedIn(ALICE))
         assertTrue(seats.expire())
         assertEquals(0, seats.total())
         assertEquals(emptyList<UUID>(), seats.seated(SKYDUEL_1))
         assertNull(seats.of(ALICE))
         assertNull(seats.arrived(ALICE))
+    }
+
+    @Test
+    fun `a login seen keeps the seat for the long bound`() {
+        seats.put(SKYDUEL_1, ALICE)
+        now += 20_000
+        seats.loginSeen(ALICE)
+
+        now += 299_999
+        assertFalse(seats.expire())
+        assertEquals(SKYDUEL_1, seats.awaitedIn(ALICE))
+
+        now += 1
+        assertTrue(seats.expire())
+        assertNull(seats.of(ALICE))
+
+        seats.put(SKYDUEL_1, ALICE)
+        now += 30_000
+        seats.loginSeen(ALICE)
+        assertTrue(seats.expire(), "a login seen after the short bound kept the seat")
+    }
+
+    @Test
+    fun `a login seen leaves an away seat to its rejoin time`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.left(ALICE, rejoinMillis = 60_000)
+
+        now += 50_000
+        seats.loginSeen(ALICE)
+        now += 10_000
+
+        assertTrue(seats.expire())
+        assertNull(seats.of(ALICE))
+    }
+
+    @Test
+    fun `a repeated order renews the short bound before the login and the long one after`() {
+        seats.put(SKYDUEL_1, ALICE)
+        now += 20_000
+        seats.renew(ALICE)
+        now += 29_999
+        assertFalse(seats.expire())
+        now += 1
+        assertTrue(seats.expire(), "a renewed seat nobody logged in for outlived its 30 seconds")
+
+        seats.put(SKYDUEL_1, ALICE)
+        seats.loginSeen(ALICE)
+        now += 200_000
+        seats.renew(ALICE)
+        now += 299_999
+        assertFalse(seats.expire())
+        now += 1
+        assertTrue(seats.expire())
+        assertNull(seats.of(ALICE))
+    }
+
+    @Test
+    fun `a repeated order for an away seat waits for the login as a pending seat does`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.left(ALICE, rejoinMillis = 60_000)
+
+        now += 50_000
+        seats.renew(ALICE)
+        now += 29_999
+        assertFalse(seats.expire())
+        seats.loginSeen(ALICE)
+        now += 299_999
+        assertFalse(seats.expire())
+        assertEquals(SKYDUEL_1, seats.arrived(ALICE))
     }
 
     @Test
@@ -190,6 +261,21 @@ class MatchSeatsTest {
 
         assertEquals(SKYDUEL_2, seats.left(ALICE, rejoinMillis = 60_000))
         assertEquals(0, seats.total())
+    }
+
+    @Test
+    fun `a moving seat that stays is present again in the match it leaves`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.move(SKYDUEL_2, ALICE)
+
+        seats.stay(ALICE)
+
+        assertEquals(SKYDUEL_1, seats.of(ALICE))
+        assertEquals(SKYDUEL_1, seats.presentIn(ALICE))
+        assertEquals(listOf(ALICE), seats.present(SKYDUEL_1))
+        assertEquals(emptyList<UUID>(), seats.seated(SKYDUEL_2))
+        assertNull(seats.moved(ALICE))
+        assertEquals(1, seats.total())
     }
 
     @Test

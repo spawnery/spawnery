@@ -98,7 +98,7 @@ class MatchHosts(
     /**
      * A player on the server gets a moving seat, reported at once and taken up
      * by [switch] on their region; one elsewhere gets a pending seat for
-     * [MatchSeats.PENDING_MILLIS].
+     * [MatchSeats.UNSEEN_MILLIS], or until [letsIn] lets their login through.
      */
     fun seat(order: SeatPlayer): SeatOutcome {
         val player = parsePlayer(order.playerUuid)
@@ -151,16 +151,42 @@ class MatchHosts(
      * A seat waiting for its player, or away, ends now; its host heard
      * `onLeave` at the quit already, or never heard `onJoin`. A present one
      * ends at the player's quit, without the rejoin time. A seat in an ended
-     * match waits for the teardown.
+     * match waits for the teardown. A moving seat whose switch has not reached
+     * its fourth step is taken back.
      */
     fun release(order: ReleaseSeat) {
         val player = parsePlayer(order.playerUuid) ?: return
+        var unseated = false
         val ended = synchronized(lock) {
             val expired = seats.expire()
-            (order.matchId in live && seats.release(order.matchId, player)) || expired
+            val released = when {
+                order.matchId !in live -> false
+                seats.moving(player) && seats.of(player) == order.matchId -> {
+                    unseated = takeBack(order.matchId, player)
+                    true
+                }
+                else -> seats.release(order.matchId, player)
+            }
+            released || expired
         }
         if (ended) changed()
+        if (unseated) tell { seatsChanged(listOf(player)) }
     }
+
+    /** Under [lock]; true when the player loses the present seat they had. */
+    private fun takeBack(match: String, player: UUID): Boolean {
+        val was = seats.presentIn(player)
+        val back = was?.takeIf { it == match || hasRoom(it) }
+        when {
+            back == null -> seats.remove(player)
+            player in inFlight -> seats.move(back, player)
+            else -> seats.stay(player)
+        }
+        if (back == match) seats.release(match, player)
+        return was != null && back == null
+    }
+
+    private fun hasRoom(matchId: String): Boolean = live[matchId]?.let { seats.seated(matchId).size < it.reported.maxPlayers } == true
 
     fun admits(player: UUID): Boolean = synchronized(lock) { seats.awaitedIn(player)?.let(live::containsKey) == true }
 
@@ -168,8 +194,12 @@ class MatchHosts(
      * A waiting seat, or a present one: a client that reconnects before the
      * server has dropped its old session still holds the latter.
      */
-    fun holdsSeat(player: UUID): Boolean =
-        synchronized(lock) { (seats.awaitedIn(player) ?: seats.heldHere(player))?.let(live::containsKey) == true }
+    fun holdsSeat(player: UUID): Boolean = synchronized(lock) { holds(player) }
+
+    /** [holdsSeat] for a login; a pending seat it lets through then waits [MatchSeats.PENDING_MILLIS] for the join. */
+    fun letsIn(player: UUID): Boolean = synchronized(lock) { holds(player).also { if (it) seats.loginSeen(player) } }
+
+    private fun holds(player: UUID): Boolean = (seats.awaitedIn(player) ?: seats.heldHere(player))?.let(live::containsKey) == true
 
     /** Null for a player who holds no seat waiting for them; they are noted as on the server all the same. */
     fun arrived(player: UUID): Match? {

@@ -57,6 +57,21 @@ class SeatDoorTest {
     }
 
     @Test
+    fun `a login let in keeps its seat through a slow configuration phase`() {
+        seat(ALICE)
+        seat(BOB)
+        now += 20_000
+        assertNull(SeatDoor.turnsAway(hosts, ALICE, alreadyRefused = false))
+        assertNull(SeatDoor.turnsAway(hosts, BOB, alreadyRefused = true))
+
+        now += 60_000
+        hosts.tick()
+
+        assertTrue(hosts.arrived(ALICE) != null, "the seat lapsed between the login and the join")
+        assertNull(hosts.arrived(BOB), "a login another plugin refused kept the seat")
+    }
+
+    @Test
     fun `a login whose seat was given back is refused`() {
         seat(ALICE)
         hosts.release(ReleaseSeat.newBuilder().setMatchId(SKYDUEL_1).setPlayerUuid(ALICE.toString()).build())

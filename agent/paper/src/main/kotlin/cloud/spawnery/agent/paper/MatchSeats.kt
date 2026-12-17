@@ -19,6 +19,7 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
         var until: Long,
         var released: Boolean = false,
         var from: String? = null,
+        var loginSeen: Boolean = false,
     ) {
         val waits: Boolean get() = state == State.PENDING || state == State.AWAY
     }
@@ -55,7 +56,14 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
 
     fun put(match: String, player: UUID) {
         remove(player)
-        add(player, Seat(match, State.PENDING, clockMillis() + PENDING_MILLIS))
+        add(player, Seat(match, State.PENDING, clockMillis() + UNSEEN_MILLIS))
+    }
+
+    /** A pending seat inside its time waits [PENDING_MILLIS] from now; an away seat keeps its rejoin time. */
+    fun loginSeen(player: UUID) {
+        val seat = waiting(player)?.takeIf { it.state == State.PENDING } ?: return
+        seat.loginSeen = true
+        seat.until = maxOf(seat.until, clockMillis() + PENDING_MILLIS)
     }
 
     /** Not for the match [player] is present in while no seat of theirs moves: that seat is renewed. */
@@ -76,10 +84,21 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
     fun renew(player: UUID) {
         val seat = byPlayer[player] ?: return
         seat.released = false
-        if (seat.waits) {
+        if (seat.state == State.AWAY) {
             seat.state = State.PENDING
-            seat.until = maxOf(seat.until, clockMillis() + PENDING_MILLIS)
+            seat.loginSeen = false
         }
+        if (seat.state == State.PENDING) {
+            seat.until = maxOf(seat.until, clockMillis() + if (seat.loginSeen) PENDING_MILLIS else UNSEEN_MILLIS)
+        }
+    }
+
+    /** A moving seat turns present again in the match it leaves, or goes when it leaves none. */
+    fun stay(player: UUID) {
+        val seat = byPlayer[player]?.takeIf { it.state == State.MOVING } ?: return
+        val from = seat.from
+        remove(player)
+        if (from != null) add(player, Seat(from, State.PRESENT, Long.MAX_VALUE))
     }
 
     fun release(match: String, player: UUID): Boolean {
@@ -138,7 +157,7 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
         byMatch.getOrPut(seat.match) { LinkedHashSet() } += player
     }
 
-    private fun remove(player: UUID) {
+    fun remove(player: UUID) {
         val seat = byPlayer.remove(player) ?: return
         unlinkFrom(player, seat)
         val players = byMatch[seat.match] ?: return
@@ -155,7 +174,10 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
     }
 
     companion object {
-        /** The bound `PendingSeats` uses for a login that never completes. */
+        /** The proxy moves the player right after the grant; a login not begun by then is not coming. */
+        const val UNSEEN_MILLIS = 30_000L
+
+        /** From the login to the join, which a resource pack can stretch; also the bound `PendingSeats` uses. */
         const val PENDING_MILLIS = 300_000L
 
         /** The operator's `MaxSeatsPerServer`: it discards a report with more seats whole. */
