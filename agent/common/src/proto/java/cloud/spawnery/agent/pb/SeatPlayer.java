@@ -15,12 +15,15 @@ package cloud.spawnery.agent.pb;
  *
  * The operator moves the player only after an ok, so nobody arrives ahead of
  * their seat. A seat granted ahead of its player's arrival is not yet a player
- * on the server: it counts against the match's max_players, and lapses if they
- * have not arrived after 300 seconds. A player has at most one seat on a
- * server: granting one ends their seat in another match here. Asking again for
- * a seat already held is ok; a seat whose player is not on the server is then
- * waiting for them again, for 300 seconds or the rest of its time, whichever
- * is longer.
+ * on the server: it counts against the match's max_players, and lapses if the
+ * player's login has not reached this server within 30 seconds, or has not
+ * become a join within 300 seconds of the login. A player has at most one seat
+ * on a server: granting one ends their seat in another match here, and a seat
+ * whose login was seen hands its time on to the new one. Asking again for a
+ * seat already held is ok. A seat whose player is not on the server is then
+ * waiting for them again: one that was away, or whose login was seen, for 300
+ * seconds or the rest of its time, whichever is longer; one whose login has
+ * not been seen, for 30 seconds or the rest of its time.
  * </pre>
  *
  * Protobuf type {@code spawnery.agent.v1alpha1.SeatPlayer}
@@ -368,12 +371,15 @@ private static final long serialVersionUID = 0L;
    *
    * The operator moves the player only after an ok, so nobody arrives ahead of
    * their seat. A seat granted ahead of its player's arrival is not yet a player
-   * on the server: it counts against the match's max_players, and lapses if they
-   * have not arrived after 300 seconds. A player has at most one seat on a
-   * server: granting one ends their seat in another match here. Asking again for
-   * a seat already held is ok; a seat whose player is not on the server is then
-   * waiting for them again, for 300 seconds or the rest of its time, whichever
-   * is longer.
+   * on the server: it counts against the match's max_players, and lapses if the
+   * player's login has not reached this server within 30 seconds, or has not
+   * become a join within 300 seconds of the login. A player has at most one seat
+   * on a server: granting one ends their seat in another match here, and a seat
+   * whose login was seen hands its time on to the new one. Asking again for a
+   * seat already held is ok. A seat whose player is not on the server is then
+   * waiting for them again: one that was away, or whose login was seen, for 300
+   * seconds or the rest of its time, whichever is longer; one whose login has
+   * not been seen, for 30 seconds or the rest of its time.
    * </pre>
    *
    * Protobuf type {@code spawnery.agent.v1alpha1.SeatPlayer}

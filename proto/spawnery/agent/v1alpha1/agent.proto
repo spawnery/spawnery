@@ -429,9 +429,10 @@ message AcceptJoinsRequest {
   bool round_ended = 2;
 }
 
-// AcceptJoinsResult says the operator has it. Whether the proxies have caught
-// up shows in ServerState.joins_closed, and for round_ended in
-// ServerState.registered.
+// AcceptJoinsResult says the operator has it. Its picture of the network then
+// shows the door in ServerState.joins_closed, and the proxies act on that
+// picture once it reaches them. For round_ended, ServerState.registered is
+// the field to read.
 message AcceptJoinsResult {}
 
 // AnnounceRequest is a server describing itself.
@@ -788,12 +789,15 @@ message MatchOutcome {
 //
 // The operator moves the player only after an ok, so nobody arrives ahead of
 // their seat. A seat granted ahead of its player's arrival is not yet a player
-// on the server: it counts against the match's max_players, and lapses if they
-// have not arrived after 300 seconds. A player has at most one seat on a
-// server: granting one ends their seat in another match here. Asking again for
-// a seat already held is ok; a seat whose player is not on the server is then
-// waiting for them again, for 300 seconds or the rest of its time, whichever
-// is longer.
+// on the server: it counts against the match's max_players, and lapses if the
+// player's login has not reached this server within 30 seconds, or has not
+// become a join within 300 seconds of the login. A player has at most one seat
+// on a server: granting one ends their seat in another match here, and a seat
+// whose login was seen hands its time on to the new one. Asking again for a
+// seat already held is ok. A seat whose player is not on the server is then
+// waiting for them again: one that was away, or whose login was seen, for 300
+// seconds or the rest of its time, whichever is longer; one whose login has
+// not been seen, for 30 seconds or the rest of its time.
 message SeatPlayer {
   // The order's id, which the SeatOutcome echoes.
   uint64 id = 1;
