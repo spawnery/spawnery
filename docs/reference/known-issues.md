@@ -205,6 +205,37 @@ the proxy's differ in four ways:
 
 A host that sends its players on itself in `onEnd` avoids all four.
 
+## A player who is dead when their match ends stays on the death screen
+
+When a match ends, the agent sends each of its players to the holding world
+once, as a task on the player's region (`matchGone` in the Paper agent's
+`AgentPlugin`). A player who is dead then is not moved: during the death
+animation the server refuses the teleport, as seen for a switch in `make
+e2e-matches` on 2026-12-17, and after it the server drops a task that comes
+due while its player is out of the world until the respawn. The way out's
+check each second is dropped the same way, so the player is not kicked
+either and stays on the death screen until they respawn. Without a seat the
+agent's respawn rule does not apply, and the server puts them at their
+respawn point, or at the main world's spawn without one. A respawn point in
+the ended match's world, while it is still loaded, puts them back there until
+the world keeper's next unload attempt sends them to the holding world: once
+a second for the first 30 seconds of failed attempts, then every 30 seconds.
+Read from the code and not seen happen beyond the refused teleport.
+
+## An ended match's world stays loaded while a player of another match is in it
+
+When a match ends, the world keeper sends everybody in its worlds to the
+holding world, except a player whose present seat is in another live match
+on this server: that match's host is taken to be placing them
+(`placedElsewhere` in `MatchWorldKeeper`). The unload waits while anyone is
+inside, so while such a player stays, the world stays loaded and its folder
+stays on disk. That happens when the other match's host does not move them
+out of the old world after a switch, or when a teleport took them into the
+ended match's world while it was still live, which the teleport guard
+allows. The keeper tries again once a second, after 30 seconds logs that it
+could not unload the world with the players inside, and then tries every 30
+seconds until they leave. Read from the code and not seen happen.
+
 ## Part of the match isolation has not run
 
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
