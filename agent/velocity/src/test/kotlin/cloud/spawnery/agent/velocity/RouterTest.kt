@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.velocity
 
+import cloud.spawnery.agent.NetworkMirror
 import com.velocitypowered.api.proxy.Player
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -320,6 +321,64 @@ class RouterTest {
         val router = Router(directory, skip = mirrorHosting("skyduel")::hostsMatches)
 
         assertEquals("lobby-2", router.choose(listOf("lobby", "hub"))?.serverInfo?.name)
+    }
+
+    @Test
+    fun `the login pick passes over a server whose door is closed`() {
+        val registry = FakeRegistry()
+        val directory = lobby(registry, "lobby-1", "lobby-2")
+        fakeServer(registry, "lobby-2").players = players(3)
+        val mirror = NetworkMirror().apply { apply(closedDoors("lobby-1")) }
+        val router = Router(directory, closed = mirror::doorClosed)
+
+        assertEquals("lobby-2", router.choose(listOf("lobby")) { _, _ -> true }?.serverInfo?.name)
+    }
+
+    @Test
+    fun `a group whose doors are all closed falls through, and the last one yields null`() {
+        val registry = FakeRegistry()
+        val directory = ServerDirectory(registry) { _, _ -> }
+        directory.apply(
+            listOf(
+                Backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                Backend("hub-1", "10.0.0.2:25565", "hub"),
+            ),
+        )
+        val mirror = NetworkMirror().apply { apply(closedDoors("lobby-1")) }
+        val router = Router(directory, closed = mirror::doorClosed)
+
+        assertEquals("hub-1", router.choose(listOf("lobby", "hub"))?.serverInfo?.name)
+        assertNull(router.choose(listOf("lobby")))
+    }
+
+    @Test
+    fun `a door opened again is chosen again`() {
+        val registry = FakeRegistry()
+        val directory = lobby(registry, "lobby-1", "lobby-2")
+        fakeServer(registry, "lobby-2").players = players(3)
+        val mirror = NetworkMirror().apply { apply(closedDoors("lobby-1")) }
+        val router = Router(directory, closed = mirror::doorClosed)
+        assertEquals("lobby-2", router.choose(listOf("lobby"))?.serverInfo?.name)
+
+        mirror.apply(stateOf(emptySet(), Reported("lobby-1", players = 0, slots = 20)))
+
+        assertEquals("lobby-1", router.choose(listOf("lobby"))?.serverInfo?.name)
+    }
+
+    @Test
+    fun `a Fill group never sends anybody through a closed door, nor counts them as sent there`() {
+        val registry = FakeRegistry()
+        val directory = lobby(registry, "lobby-1", "lobby-2")
+        val mirror = mirrorOf(
+            setOf("lobby"),
+            Reported("lobby-1", players = 3, slots = 20, line = 16, number = 1),
+            Reported("lobby-2", players = 10, slots = 20, line = 16, number = 2, doorClosed = true),
+        )
+        val tally = frozenTally(mirror)
+        val router = Router(directory, FillSource(mirror, tally), closed = mirror::doorClosed)
+
+        assertEquals("lobby-1", router.choose(listOf("lobby"))?.serverInfo?.name)
+        assertEquals(0, tally.pending("lobby-2"))
     }
 
     private companion object {

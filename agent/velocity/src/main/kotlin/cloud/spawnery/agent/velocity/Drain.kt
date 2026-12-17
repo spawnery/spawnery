@@ -53,7 +53,7 @@ class Drain(
             if (!move(player, fromServer, toGroups) && !loggedNoTarget) {
                 log(
                     "spawnery: no target available in $toGroups to drain '$fromServer' " +
-                        "(empty, draining, closed by a join permission, or hosting matches, which takes a seat); " +
+                        "(empty, draining, door closed, closed by a join permission, or hosting matches, which takes a seat); " +
                         "${draining.size} player(s) left in place",
                     null,
                 )
@@ -80,7 +80,7 @@ class Drain(
         if (!move(player, server, toGroups)) {
             log(
                 "spawnery: '${player.username}' arrived on draining server '$server' and " +
-                    "no target is available in $toGroups (empty, draining, closed to them by a join " +
+                    "no target is available in $toGroups (empty, draining, door closed, closed to them by a join " +
                     "permission, or hosting matches, which takes a seat); left in place",
                 null,
             )

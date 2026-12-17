@@ -154,6 +154,8 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
 
     fun closedDoors(): Set<String> = snapshot.closedDoors
 
+    fun doorClosed(server: String): Boolean = server in snapshot.closedDoors
+
     fun acceptingTransfers(): Set<String> = snapshot.acceptingTransfers
 
     fun joinRule(group: String): JoinRule? = snapshot.joinRules[group]

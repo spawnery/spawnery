@@ -55,9 +55,13 @@ class ProxyRoleTest {
     private val directory = ServerDirectory(registry) { message, error -> logs += message to error }
     private val roster = listOf(FakePlayer("alice"), FakePlayer("bob"))
     private val players = FakePlayers(roster)
-    private val drain = Drain(players, Router(directory), { message, error -> logs += message to error })
-    private val state = ProxyState(slots = 500)
     private val mirror = NetworkMirror()
+    private val drain = Drain(
+        players,
+        Router(directory, skip = mirror::hostsMatches, closed = mirror::doorClosed),
+        { message, error -> logs += message to error },
+    )
+    private val state = ProxyState(slots = 500)
 
     private var syncs = 0
 
@@ -367,6 +371,40 @@ class ProxyRoleTest {
 
         assertEquals(listOf("alice" to "skyduel-1"), players.moves)
     }
+
+    @Test
+    fun `a drain follows the doors the picture shows, closing and opening again`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("lobby-2", "10.0.0.2:25565", "lobby"),
+                backend("mini-1", "10.0.1.7:25565", "mini"),
+            ),
+        )
+        roster.forEach { it.currentServer = "mini-1" }
+
+        role.onMessage(networkState(closedDoors("lobby-1")))
+        role.onMessage(drainPlayers("mini-1", "lobby"))
+        assertEquals(listOf("alice" to "lobby-2", "bob" to "lobby-2"), players.moves)
+
+        role.onMessage(networkState(stateOf(emptySet(), Reported("lobby-1", players = 0, slots = 20))))
+        role.onMessage(drainPlayers("mini-1", "lobby"))
+        assertEquals(listOf("alice" to "lobby-2", "bob" to "lobby-2", "alice" to "lobby-1", "bob" to "lobby-1"), players.moves)
+    }
+
+    @Test
+    fun `a move ordered by the operator still reaches a server whose door is closed`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby")))
+        role.onMessage(networkState(closedDoors("lobby-1")))
+        roster[0].currentServer = "mini-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "lobby-1"))
+
+        assertEquals(listOf("alice" to "lobby-1"), players.moves)
+    }
+
+    private fun networkState(state: NetworkState): OperatorToProxy =
+        OperatorToProxy.newBuilder().setNetworkState(state).build()
 
     @Test
     fun `a move for a player still connecting is made once they land`() {

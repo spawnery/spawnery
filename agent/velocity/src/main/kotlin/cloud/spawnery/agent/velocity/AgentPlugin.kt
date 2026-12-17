@@ -185,6 +185,7 @@ class AgentPlugin @Inject constructor(
             directory,
             FillSource(mirror, SentTally(System::nanoTime, mirror::appliedAtNanos)),
             skip = mirror::hostsMatches,
+            closed = mirror::doorClosed,
         )
         this.directory = directory
         this.router = router
@@ -439,7 +440,7 @@ class AgentPlugin @Inject constructor(
             if (router != null) {
                 logger.warn(
                     "spawnery: no server '${event.player.username}' may join in $fallbackGroups " +
-                        "(empty, closed to them by a join permission, or hosting matches, which takes a seat); " +
+                        "(empty, door closed, closed to them by a join permission, or hosting matches, which takes a seat); " +
                         "letting the proxy refuse the connection",
                 )
             }

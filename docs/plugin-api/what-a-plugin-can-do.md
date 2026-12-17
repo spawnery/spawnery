@@ -180,6 +180,15 @@ server nobody is being sent to.
 `acceptJoins(false)` stops the proxies sending anybody new here.
 `acceptJoins(true)` undoes it.
 
+The proxies pass over a closed server wherever they pick one themselves: at
+login, when they rescue a player whose server dropped them, and when they move
+players off a draining server. When every candidate is closed, that path ends
+as it does with no server at all: a login is refused with Velocity's message
+that there is no server available, a dropped player is disconnected, and a
+drained player stays where they are. A send that names this server, such as
+`Target.server`, a player's `/server`, or the operator's own move, still
+lands here, which is how a spectator gets into a running round.
+
 **It is not `retire`.** Retiring says the server is finished: it stops taking
 joins, empties out, and is taken down once it is empty. This says only the
 first of those, it says it for as long as you like, and you can take it back. A
@@ -753,7 +762,8 @@ Whoever ends a match, the server then works through these steps:
    group without matches, and at the latest 30 seconds after it first saw
    them. A player seated again in that time stays. The proxy turns the kick
    into a move to its `fallbackGroups`, passing over groups that host
-   matches, the way it rescues any kicked player; with nowhere to go it
+   matches and servers whose door is closed, the way it rescues any kicked
+   player; with nowhere to go it
    disconnects the player with "You were kicked from <server>: Your match has
    ended.".
 5. The match's worlds are unloaded, the first attempt one to two seconds after

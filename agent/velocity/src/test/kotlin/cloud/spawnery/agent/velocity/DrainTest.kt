@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.velocity
 
+import cloud.spawnery.agent.NetworkMirror
 import com.velocitypowered.api.proxy.server.RegisteredServer
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -316,6 +317,41 @@ class DrainTest {
         drain.landed(players.ref(FakePlayer("bob", "hub-1")))
 
         assertEquals(listOf("alice" to "lobby-1", "bob" to "lobby-1"), players.moves)
+    }
+
+    @Test
+    fun `a drain passes over a server whose door is closed, for those on it and those who land later`() {
+        val mirror = NetworkMirror().apply { apply(closedDoors("lobby-1")) }
+        val router = Router(
+            directory(
+                Backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                Backend("lobby-2", "10.0.0.2:25565", "lobby"),
+            ),
+            closed = mirror::doorClosed,
+        )
+        val players = FakePlayers(listOf(FakePlayer("alice", "hub-1")))
+        val drain = Drain(players, router, { _, _ -> })
+
+        drain.run("hub-1", listOf("lobby"))
+        drain.landed(players.ref(FakePlayer("bob", "hub-1")))
+
+        assertEquals(listOf("alice" to "lobby-2", "bob" to "lobby-2"), players.moves)
+    }
+
+    @Test
+    fun `with every door closed a drain leaves its players in place and says why`() {
+        val mirror = NetworkMirror().apply { apply(closedDoors("lobby-1")) }
+        val router = Router(directory(Backend("lobby-1", "10.0.0.1:25565", "lobby")), closed = mirror::doorClosed)
+        val players = FakePlayers(listOf(FakePlayer("alice", "hub-1")))
+        val logs = mutableListOf<String>()
+        val drain = Drain(players, router, { message, _ -> logs += message })
+
+        drain.run("hub-1", listOf("lobby"))
+        drain.landed(players.ref(FakePlayer("bob", "hub-1")))
+
+        assertTrue(players.moves.isEmpty(), players.moves.toString())
+        assertEquals(2, logs.size, logs.toString())
+        assertTrue(logs.all { it.contains("door") }, logs.toString())
     }
 
     @Test
