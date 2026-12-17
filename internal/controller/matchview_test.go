@@ -233,7 +233,7 @@ func TestGamesHosted(t *testing.T) {
 		message string
 	}{
 		{
-			name:   "a roll that adds a game, before a new server has reported",
+			name: "a roll that adds a game, before a new server has reported",
 			views: []ServerView{
 				stale(host("a", "skyduel", "tower")),
 				current(ServerView{Name: "b", Phase: phase.Ready, Registered: true, MatchHost: true}),
