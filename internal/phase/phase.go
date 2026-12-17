@@ -211,7 +211,8 @@ type Inputs struct {
 
 	// HoldsMatches: the server has a live match, an ordered one included, or
 	// hosts matches and has not reported them to this operator process while
-	// ReconnectGrace runs. Always false outside a group with spec.matches.
+	// ReconnectGrace or the first report interval of its agent's session runs.
+	// Always false outside a group with spec.matches.
 	HoldsMatches bool
 	// LiveMatch: the registry knows of a live match on this server, an ordered one included.
 	LiveMatch bool

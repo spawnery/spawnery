@@ -2448,6 +2448,10 @@ func TestDecideSizeNamesTheRulesItGrowsFor(t *testing.T) {
 		Views:       []ServerView{ready("a", 0, 100)},
 		MinReplicas: 1, Boost: 1, MaxReplicas: 10, MaxPlayers: 100,
 	}
+	outdated := host("a", 0)
+	outdated.PodHash = "old"
+	matchChangeover := matchInputs(outdated)
+	matchChangeover.PodHash = "current"
 	for _, tc := range []struct {
 		name          string
 		in            ScalingInputs
@@ -2463,6 +2467,9 @@ func TestDecideSizeNamesTheRulesItGrowsFor(t *testing.T) {
 		{"minReplicas", ScalingInputs{MinReplicas: 2, MaxReplicas: 10, MaxPlayers: 100},
 			[]GrowthRule{GrowForMinReplicas}, 0, 0},
 		{"a boost", boosted, []GrowthRule{GrowForBoost}, 0, 0},
+		{"minReplicas and a boost", ScalingInputs{MinReplicas: 2, Boost: 1, MaxReplicas: 10, MaxPlayers: 100},
+			[]GrowthRule{GrowForMinReplicas, GrowForBoost}, 0, 0},
+		{"the changeover of a match group", matchChangeover, []GrowthRule{GrowForChangeover}, 0, 0},
 		{"the changeover", ScalingInputs{
 			Views:       []ServerView{staleReady("a", 60, 100, "old"), staleReady("b", 60, 100, "old")},
 			PodHash:     "current",

@@ -564,8 +564,9 @@ func DecideSize(in ScalingInputs) SizeDecision {
 	return decision
 }
 
-// growthRules names the rules that asked for a pass's creates. The cold start
-// is named only when nothing else asked: it adds a server only then.
+// growthRules names the rules that asked for a pass's creates. The changeover
+// is named for the places only it asks for, and for the cold start when
+// nothing else asked: it adds a server only then.
 func growthRules(in ScalingInputs, d SizeDecision, alive int32) []GrowthRule {
 	if d.FloorHeld {
 		return []GrowthRule{GrowForMinAvailable}
@@ -574,22 +575,20 @@ func growthRules(in ScalingInputs, d SizeDecision, alive int32) []GrowthRule {
 	if d.SlotsWanted > 0 {
 		rules = append(rules, GrowForSlots)
 	}
-	places := d.PlacesWanted
-	if in.PerServer > 0 && !in.ChangeoverRefused {
-		places = max(places, placesWanted(in, false))
-	}
-	if places > 0 {
+	if d.PlacesWanted > 0 {
 		rules = append(rules, GrowForMatches)
 	}
 	if in.floor() > alive {
-		switch {
-		case in.Pinned || in.MinReplicas <= alive:
-			rules = append(rules, GrowForBoost)
-		default:
+		if !in.Pinned && in.MinReplicas > alive {
 			rules = append(rules, GrowForMinReplicas)
 		}
+		if in.Pinned || in.Boost > 0 {
+			rules = append(rules, GrowForBoost)
+		}
 	}
-	if len(rules) == 0 && !in.ChangeoverRefused && coldStart(in) {
+	onlyChangeoverPlaces := in.PerServer > 0 && d.PlacesWanted == 0 && placesWanted(in, false) > 0
+	onlyColdStart := len(rules) == 0 && coldStart(in)
+	if !in.ChangeoverRefused && (onlyChangeoverPlaces || onlyColdStart) {
 		rules = append(rules, GrowForChangeover)
 	}
 	return rules
