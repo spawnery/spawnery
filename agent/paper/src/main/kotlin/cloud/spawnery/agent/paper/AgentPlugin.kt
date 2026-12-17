@@ -416,7 +416,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         val holding = HoldingWorld(main.name) { main.spawnLocation.add(0.5, 0.0, 0.5) }
         this.holding = holding
         server.globalRegionScheduler.execute(this) { main.setGameRule(GameRules.RESPAWN_RADIUS, 0) }
-        val sight = VisibilityListener(this, holding, matchHosts::seatOf, logger)
+        val sight = VisibilityListener(this, holding, matchHosts::seatOf, logger, sameWorld = !platform.showsAcrossWorlds)
         this.sight = sight
         server.pluginManager.registerEvents(sight, this)
         val replay = SwitchReplay(name, switchSkip) { message, error -> logger.log(Level.WARNING, message, error) }

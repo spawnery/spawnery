@@ -16,6 +16,9 @@ enum class WorldUnload { UNLOADED, REFUSED, STOPPED }
 
 /** What differs between Paper and Canvas. Every method is called on the global region thread. */
 interface ServerPlatform {
+    /** Whether `Player.showPlayer` works for a viewer and a target in two different worlds. */
+    val showsAcrossWorlds: Boolean get() = true
+
     fun ticks(): TickSample
 
     fun saveRegions(): List<CompletableFuture<*>>

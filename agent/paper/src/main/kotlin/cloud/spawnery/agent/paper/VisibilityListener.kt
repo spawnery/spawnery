@@ -17,9 +17,11 @@ import java.util.logging.Logger
 
 /**
  * Registered only on a server whose group hosts matches. Feeds [Visibility]
- * from the seats, from [check] (the holding world, once a second on each
- * player's region) and from the events below, and hides or shows with the
- * plugin-keyed calls, which another plugin's `showPlayer` cannot lift.
+ * from the seats, from [check] (the holding world and the player's world, once
+ * a second on each player's region) and from the events below, and hides or
+ * shows with the plugin-keyed calls, which another plugin's `showPlayer`
+ * cannot lift. With [sameWorld] a show is given only within one world; see
+ * [Visibility].
  *
  * The server sends a newcomer's tab list after PlayerJoinEvent, so the hides
  * a join decides run in the join itself wherever this thread owns the viewer.
@@ -29,9 +31,10 @@ class VisibilityListener(
     private val holding: HoldingWorld,
     private val seatOf: (UUID) -> String?,
     private val log: Logger,
+    private val sameWorld: Boolean,
 ) : Listener, Viewers {
     private val online = ConcurrentHashMap<UUID, Player>()
-    private val visibility = Visibility(this)
+    private val visibility = Visibility(this, sameWorld)
     private val missed = ConcurrentHashMap<UUID, ConcurrentLinkedQueue<Runnable>>()
 
     /** Any thread. */
@@ -43,8 +46,9 @@ class VisibilityListener(
     fun check(player: Player) {
         val late = missed[player.uniqueId]
         while (late != null) (late.poll() ?: break).run()
-        val inHolding = holding.protects(player.world.name)
-        visibility.moved(player.uniqueId) { it.copy(holding = inHolding) }
+        val world = player.world.name
+        val inHolding = holding.protects(world)
+        visibility.moved(player.uniqueId) { it.copy(holding = inHolding, world = world) }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -52,7 +56,8 @@ class VisibilityListener(
         val player = event.player
         val id = player.uniqueId
         online[id] = player
-        visibility.placed(id, Place(seatOf(id), holding.protects(player.world.name)))
+        val world = player.world.name
+        visibility.placed(id, Place(seatOf(id), holding.protects(world), world))
         // A seat change between the read above and the placing found nobody to move.
         visibility.moved(id) { it.copy(seat = seatOf(id)) }
     }
@@ -85,13 +90,14 @@ class VisibilityListener(
         }
     }
 
-    override fun call(viewer: UUID, target: UUID, visible: Boolean): () -> Boolean {
-        val seer = online[viewer] ?: return { true }
-        val seen = online[target] ?: return { true }
+    override fun call(viewer: UUID, target: UUID, visible: Boolean): () -> Shown {
+        val seer = online[viewer] ?: return { Shown.DONE }
+        val seen = online[target] ?: return { Shown.DONE }
         return run@{
             // A hide is kept by UUID, so it holds for a player who has left and comes back. A show would put
             // one who has left back in the tab list, and reveal one another plugin made invisible by default.
-            if (visible && online[target] !== seen) return@run false
+            if (visible && online[target] !== seen) return@run Shown.TARGET_GONE
+            if (visible && sameWorld && seer.world.name != seen.world.name) return@run Shown.APART
             try {
                 if (!visible) {
                     seer.hidePlayer(plugin, seen)
@@ -101,7 +107,7 @@ class VisibilityListener(
             } catch (e: Exception) {
                 log.log(Level.WARNING, "spawnery could not ${if (visible) "show" else "hide"} ${seen.name} to ${seer.name}", e)
             }
-            true
+            Shown.DONE
         }
     }
 }
