@@ -13,8 +13,10 @@ import java.util.UUID
 import java.util.logging.Level
 
 /**
- * @param onRegionOf runs a task on the player's region once they are alive;
- *   called on the global region.
+ * @param onRegionOf runs a task on the player's region, waiting while they
+ *   are removed from the world; called on the global region.
+ * @param inASecond hands a task to [onRegionOf] a second from now; called
+ *   from any thread.
  */
 class BukkitSwitching(
     private val plugin: Plugin,
@@ -22,7 +24,13 @@ class BukkitSwitching(
     private val replay: SwitchReplay,
     private val sight: VisibilityListener,
     private val onRegionOf: (UUID, Runnable) -> Unit,
+    private val inASecond: (UUID, Runnable) -> Unit,
 ) : Switching {
+    override fun whenAlive(player: UUID, then: Runnable) {
+        val online = plugin.server.getPlayer(player) ?: return
+        if (online.isDead) inASecond(player) { whenAlive(player, then) } else then.run()
+    }
+
     override fun replayQuit(player: UUID) = deliver(player, "PlayerQuitEvent", PlayerQuitEvent.getHandlerList()) {
         PlayerQuitEvent(it, null as Component?, PlayerQuitEvent.QuitReason.DISCONNECTED)
     }

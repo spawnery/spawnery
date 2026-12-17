@@ -257,9 +257,16 @@ class MatchHosts(
      * last match has ended and they stand in the holding world: the other
      * plugins still hold that player's state from the match before. With no
      * seat left moving, a host the player was taken from still hears `onLeave`,
-     * and a player left without any seat goes to the holding world.
+     * and a player left without any seat goes to the holding world. For a dead
+     * player all of it waits for the respawn, and reads the seats as they are
+     * then.
      */
     private fun switch(player: UUID) {
+        val waits = callSwitching(player, "whenAlive") { switching.whenAlive(player) { switchAlive(player) } }
+        if (!waits) switchAlive(player)
+    }
+
+    private fun switchAlive(player: UUID) {
         val token = Any()
         var moving = false
         val leave = synchronized(lock) {
