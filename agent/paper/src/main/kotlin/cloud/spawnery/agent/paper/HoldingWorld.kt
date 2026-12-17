@@ -10,15 +10,15 @@ import org.bukkit.plugin.Plugin
  * ([HoldingWorldListener]).
  *
  * [spawn] is asked at every call, from any thread (the login event that asks
- * is async), and returns a new [Location] each time, since a listener may
- * move the one it is handed.
+ * is async), and handed out as a copy, since a listener may move the one it
+ * is given.
  */
 class HoldingWorld(val name: String, private val spawn: () -> Location) {
     enum class Damage { ALLOWED, CANCELLED, BACK_TO_SPAWN }
 
     fun protects(entityWorld: String): Boolean = entityWorld == name
 
-    fun spawnAt(): Location = spawn()
+    fun spawnAt(): Location = spawn().clone()
 
     /** A mob below the world is left to die there, or it would fall forever. */
     fun damage(entityWorld: String, player: Boolean, void: Boolean): Damage = when {

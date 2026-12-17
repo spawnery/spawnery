@@ -8,8 +8,10 @@ fun hears(senderSeat: String?, sender: UUID, viewerSeat: String?, viewer: UUID):
     viewer == sender || (senderSeat != null && senderSeat == viewerSeat)
 
 /**
- * A typed vanilla command that would reach every player on the server. The
- * server checks [permission] only after `PlayerCommandPreprocessEvent`.
+ * A typed vanilla command whose line the server sends past the sender's
+ * match: `/me` to every player, a team message to the team's members in
+ * every match. The server checks [permission] only after
+ * `PlayerCommandPreprocessEvent`.
  */
 enum class SpokenCommand(val permission: String, private val labels: Set<String>) {
     EMOTE("minecraft.command.me", setOf("me")),

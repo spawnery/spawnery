@@ -71,10 +71,11 @@ class MatchChatListener(
                 plugin.server.consoleSender.sendMessage(Component.translatable("chat.type.emote", name, text))
             }
             SpokenCommand.TEAM_MESSAGE -> {
-                val team = plugin.server.scoreboardManager.mainScoreboard.getEntryTeam(sender.name)
-                val readers = chat.teamReaders(sender.uniqueId, team?.entries) ?: return
+                val (team, readers) = plugin.server.scoreboardManager.mainScoreboard.getEntryTeam(sender.name)
+                    ?.let { found -> chat.teamReaders(sender.uniqueId, found.entries)?.let { found to it } }
+                    ?: return
                 event.isCancelled = true
-                val teamName = teamName(team!!)
+                val teamName = teamName(team)
                 val incoming = ChatType.TEAM_MSG_COMMAND_INCOMING.bind(name, teamName)
                 val outgoing = ChatType.TEAM_MSG_COMMAND_OUTGOING.bind(name, teamName)
                 for (reader in readers) {

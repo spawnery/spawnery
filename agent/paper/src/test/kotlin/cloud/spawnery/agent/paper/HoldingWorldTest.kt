@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class HoldingWorldTest {
-    private var spawnX = 0.5
-    private val holding = HoldingWorld("world") { Location(null, spawnX, 64.0, 0.5) }
+    private val spawn = Location(null, 0.5, 64.0, 0.5)
+    private val holding = HoldingWorld("world") { spawn }
     private val arena = MatchWorlds.name("0b7e3c1e-5d0a-4c55-9a8e-6f1d2c3b4a59", "arena")
 
     @Test
@@ -31,7 +31,9 @@ class HoldingWorldTest {
 
     @Test
     fun `a login lands where the spawn is now`() {
-        spawnX = 40.5
+        assertEquals(Location(null, 0.5, 64.0, 0.5), holding.spawnAt())
+
+        spawn.x = 40.5
 
         assertEquals(Location(null, 40.5, 64.0, 0.5), holding.spawnAt())
     }
