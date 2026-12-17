@@ -1374,6 +1374,17 @@ func TestMatchesCommandsStatusAndEvents(t *testing.T) {
 		matchGroupSettled(t)
 	})
 	free := matchGroupSettled(t)
+	eventually(t, matchStatusWithin, matchesGroup+"'s GamesHosted condition to be True", func() (bool, string) {
+		var g spawneryv1alpha1.ServerGroup
+		if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesGroup}, &g); err != nil {
+			return false, err.Error()
+		}
+		c := meta.FindStatusCondition(g.Status.Conditions, spawneryv1alpha1.ConditionGamesHosted)
+		if c == nil {
+			return false, "no GamesHosted condition"
+		}
+		return c.Status == metav1.ConditionTrue, fmt.Sprintf("%s %s: %s", c.Status, c.Reason, c.Message)
+	})
 	gateway := readyGatewayPod(t)
 
 	since := time.Now()
