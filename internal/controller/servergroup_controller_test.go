@@ -4478,7 +4478,7 @@ func TestAMatchGroupGrowsWhenItsPlacesAreTaken(t *testing.T) {
 		t.Fatalf("get group: %v", err)
 	}
 	cond := meta.FindStatusCondition(group.Status.Conditions, spawneryv1alpha1.ConditionScalingLimited)
-	wantMsg := "1 more server(s) needed to cover spareSlots 40 and spareMatches 1; maxReplicas 1 allows 0 now"
+	wantMsg := "1 more server(s) needed to cover spareMatches 1; maxReplicas 1 allows 0 now"
 	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Message != wantMsg {
 		t.Errorf("ScalingLimited = %+v, want True with %q", cond, wantMsg)
 	}
@@ -4538,6 +4538,183 @@ func TestGroupStatusCarriesMatches(t *testing.T) {
 	if s := status(f, r); s.Matches != nil || s.FreeMatchPlaces != nil {
 		t.Errorf("after spec.matches was removed: matches %v, freeMatchPlaces %v; want neither",
 			ptr.Deref(s.Matches, -1), ptr.Deref(s.FreeMatchPlaces, -1))
+	}
+}
+
+func TestAMatchGroupSaysWhenNobodyHostsAGame(t *testing.T) {
+	f := newFixture(t)
+	r := groupReconciler(f)
+	rec := newRecorder()
+	r.Recorder = rec
+	r.Matches = match.New(f.clock.Now)
+	setMatches(t, f.ctx, f.c, f.group, &spawneryv1alpha1.MatchesSpec{
+		PerServer: 2,
+		Games: []spawneryv1alpha1.GameSpec{
+			{Name: "tower", MaxPlayers: 8}, {Name: "skyduel", MaxPlayers: 8},
+		},
+	})
+	hosted := func() *metav1.Condition {
+		t.Helper()
+		f.reconcileGroup(t, r)
+		group := &spawneryv1alpha1.ServerGroup{}
+		if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(f.group), group); err != nil {
+			t.Fatalf("get group: %v", err)
+		}
+		return meta.FindStatusCondition(group.Status.Conditions, spawneryv1alpha1.ConditionGamesHosted)
+	}
+
+	if got := hosted(); got == nil || got.Status != metav1.ConditionUnknown ||
+		got.Reason != spawneryv1alpha1.ReasonAwaitingReports {
+		t.Errorf("GamesHosted = %+v while the group's first server starts, want Unknown/AwaitingReports", got)
+	}
+	servers := f.listServers(t)
+	if len(servers) != 1 {
+		t.Fatalf("got %d servers, want the floor of 1", len(servers))
+	}
+	name := servers[0].Name
+	uid := bringUpNamed(t, f, name)
+	if got := hosted(); got == nil || got.Status != metav1.ConditionUnknown {
+		t.Errorf("GamesHosted = %+v with a Ready server that has not reported, want Unknown", got)
+	}
+	if got := scalingEvents(rec, "GamesNotHosted"); got != 0 {
+		t.Errorf("%d GamesNotHosted events before any report, want none", got)
+	}
+
+	r.Matches.Report(f.ns, uid, name, f.group.Name, match.Report{Games: []string{"skyduel"}})
+	want := "no Ready, registered server of this group hosts tower; a server hosts a game once a plugin on it calls hostGame"
+	if got := hosted(); got == nil || got.Status != metav1.ConditionFalse ||
+		got.Reason != spawneryv1alpha1.ReasonNoHost || got.Message != want {
+		t.Errorf("GamesHosted = %+v with nobody hosting tower, want False/NoHost with %q", got, want)
+	}
+	hosted()
+	if got := scalingEvents(rec, "GamesNotHosted"); got != 1 {
+		t.Errorf("%d GamesNotHosted events over two passes, want one on the transition", got)
+	}
+
+	r.Matches.Report(f.ns, uid, name, f.group.Name, match.Report{Games: []string{"skyduel", "tower"}})
+	if got := hosted(); got == nil || got.Status != metav1.ConditionTrue || got.Reason != spawneryv1alpha1.ReasonHosted {
+		t.Errorf("GamesHosted = %+v once the server hosts tower, want True/Hosted", got)
+	}
+
+	setMatches(t, f.ctx, f.c, f.group, nil)
+	if got := hosted(); got != nil {
+		t.Errorf("GamesHosted = %+v after spec.matches was removed, want none", got)
+	}
+}
+
+func TestAPlainGroupHasNoGamesHostedCondition(t *testing.T) {
+	f := newFixture(t)
+	f.reconcileGroup(t, groupReconciler(f))
+	group := &spawneryv1alpha1.ServerGroup{}
+	if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(f.group), group); err != nil {
+		t.Fatalf("get group: %v", err)
+	}
+	if got := meta.FindStatusCondition(group.Status.Conditions, spawneryv1alpha1.ConditionGamesHosted); got != nil {
+		t.Errorf("GamesHosted = %+v on a group without spec.matches, want none", got)
+	}
+}
+
+func TestScalingLimitedNamesTheRuleThatIsShort(t *testing.T) {
+	group := matchGroup("ns", "duels", "production", "skyduel")
+	group.Spec.Scaling.SpareSlots = 40
+	group.Spec.Matches.SpareMatches = ptr.To[int32](3)
+	plain := group.DeepCopy()
+	plain.Spec.Matches = nil
+	for _, tc := range []struct {
+		name          string
+		group         *spawneryv1alpha1.ServerGroup
+		decision      SizeDecision
+		short, pinned string
+	}{
+		{
+			name:     "slots",
+			group:    group,
+			decision: SizeDecision{Wanted: 2, SlotsWanted: 2},
+			short:    "2 more server(s) needed to cover spareSlots 40",
+			pinned:   "spareSlots 40 asks for 2 more",
+		},
+		{
+			name:     "match places",
+			group:    group,
+			decision: SizeDecision{Wanted: 1, PlacesWanted: 1},
+			short:    "1 more server(s) needed to cover spareMatches 3",
+			pinned:   "spareMatches 3 asks for 1 more",
+		},
+		{
+			name:     "both",
+			group:    group,
+			decision: SizeDecision{Create: 1, Wanted: 3, SlotsWanted: 2, PlacesWanted: 3},
+			short:    "2 more server(s) needed to cover spareSlots 40 and 3 to cover spareMatches 3",
+			pinned:   "spareSlots 40 asks for 2 more and spareMatches 3 for 3 more",
+		},
+		{
+			name:     "only the rule above what is created",
+			group:    group,
+			decision: SizeDecision{Create: 1, Wanted: 3, SlotsWanted: 1, PlacesWanted: 3},
+			short:    "3 more server(s) needed to cover spareMatches 3",
+			pinned:   "spareMatches 3 asks for 3 more",
+		},
+		{
+			name:     "a group without spec.matches",
+			group:    plain,
+			decision: SizeDecision{Wanted: 2, SlotsWanted: 2},
+			short:    "2 more server(s) needed to cover spareSlots 40",
+			pinned:   "spareSlots 40 asks for 2 more",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shortfall(tc.group, tc.decision); got != tc.short {
+				t.Errorf("shortfall = %q, want %q", got, tc.short)
+			}
+			if got := pinnedAsks(tc.group, tc.decision); got != tc.pinned {
+				t.Errorf("pinnedAsks = %q, want %q", got, tc.pinned)
+			}
+		})
+	}
+}
+
+func TestTheCreateEventOfAMatchGroupNamesItsRules(t *testing.T) {
+	group := matchGroup("ns", "duels", "production", "skyduel")
+	plain := group.DeepCopy()
+	plain.Spec.Matches = nil
+	for _, tc := range []struct {
+		group *spawneryv1alpha1.ServerGroup
+		rules []GrowthRule
+		want  string
+	}{
+		{group, []GrowthRule{GrowForSlots}, " for spareSlots"},
+		{group, []GrowthRule{GrowForMatches}, " for spareMatches"},
+		{group, []GrowthRule{GrowForSlots, GrowForMatches}, " for spareSlots, spareMatches"},
+		{group, []GrowthRule{GrowForMinReplicas}, " for minReplicas"},
+		{group, []GrowthRule{GrowForBoost}, " for a ScaleBoost"},
+		{group, []GrowthRule{GrowForChangeover}, " for the changeover"},
+		{group, []GrowthRule{GrowForMinAvailable}, " for minAvailable"},
+		{group, nil, ""},
+		{plain, []GrowthRule{GrowForSlots}, ""},
+	} {
+		if got := growthNote(tc.group, tc.rules); got != tc.want {
+			t.Errorf("growthNote(matches %v, %v) = %q, want %q", tc.group.HostsMatches(), tc.rules, got, tc.want)
+		}
+	}
+
+	f := newFixture(t)
+	r := groupReconciler(f)
+	rec := newRecorder()
+	r.Recorder = rec
+	r.Matches = match.New(f.clock.Now)
+	setMatches(t, f.ctx, f.c, f.group, &spawneryv1alpha1.MatchesSpec{
+		PerServer: 2,
+		Games:     []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 8}},
+	})
+	f.reconcileGroup(t, r)
+	var created []string
+	for _, e := range drainEvents(rec) {
+		if eventHasReason(e, "ServerCreated") {
+			created = append(created, e)
+		}
+	}
+	if len(created) != 1 || !strings.HasSuffix(created[0], " for spareSlots, spareMatches, minReplicas") {
+		t.Errorf("ServerCreated events = %q, want one naming spareSlots, spareMatches and minReplicas", created)
 	}
 }
 

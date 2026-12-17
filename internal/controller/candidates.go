@@ -109,6 +109,10 @@ type ServerView struct {
 	// HeapExhausted: the pod refused match.HeapRefusalLimit start orders in a
 	// row for heap.
 	HeapExhausted bool
+	// MatchesReported: the pod has sent a match report this operator stored.
+	MatchesReported bool
+	// HostedGames are the group's games the pod's last match report listed.
+	HostedGames []string
 }
 
 func (v ServerView) holdsMatches() bool {

@@ -129,6 +129,14 @@ type SizeDecision struct {
 	// Wanted is how many servers the spare-slot or the spare-match rule asked
 	// for, whichever is more, before the ceiling.
 	Wanted int32
+	// SlotsWanted and PlacesWanted are what the spare-slot and the spare-match
+	// rule each asked for, before the ceiling; PlacesWanted leaves out the
+	// places only a changeover asks for, as Limited does.
+	SlotsWanted  int32
+	PlacesWanted int32
+	// GrownBy names the rules this pass's creates answer, nil when it creates
+	// nothing.
+	GrownBy []GrowthRule
 	// Surplus is how many servers the ceiling asked to have removed, whether
 	// or not that many could be nominated.
 	Surplus int32
@@ -238,6 +246,28 @@ func placesWanted(in ScalingInputs, withOutdated bool) int32 {
 		return 0
 	}
 	return (in.SpareMatches - places + in.PerServer - 1) / in.PerServer
+}
+
+// slotsWanted is how many servers count toward the size, and how many more the
+// spare-slot rule asks for.
+func slotsWanted(in ScalingInputs) (alive, wanted int32) {
+	alive = in.PendingCreates
+	capacity := in.capacity()
+	provisional := in.PendingCreates * capacity
+	for _, v := range in.Views {
+		if in.PendingDeletes[v.Name] {
+			continue
+		}
+		if v.countsTowardSize() {
+			alive++
+		}
+		provisional += provisionalCapacity(v, capacity)
+	}
+	if capacity > 0 && provisional < in.SpareSlots {
+		gap := in.SpareSlots - provisional
+		wanted = (gap + capacity - 1) / capacity
+	}
+	return alive, wanted
 }
 
 // countsPlaces is placesWanted's switch for arrived places: a waiting group
@@ -504,13 +534,65 @@ func shedSurplus(in ScalingInputs, surplus int32) (del, retire []string) {
 	return nil, retire
 }
 
+// GrowthRule is one rule a group grows for.
+type GrowthRule string
+
+const (
+	GrowForSlots        GrowthRule = "spareSlots"
+	GrowForMatches      GrowthRule = "spareMatches"
+	GrowForMinReplicas  GrowthRule = "minReplicas"
+	GrowForBoost        GrowthRule = "a ScaleBoost"
+	GrowForChangeover   GrowthRule = "the changeover"
+	GrowForMinAvailable GrowthRule = "minAvailable"
+)
+
 // DecideSize is the group's sizing rule plus condemnation, which rides
 // alongside: a node drain answers to none of decideSize's branches, so none
-// may decline or bound it.
+// may decline or bound it. It also says what each rule asked for, which
+// decides nothing.
 func DecideSize(in ScalingInputs) SizeDecision {
 	decision := decideSize(in)
 	decision.Condemn = condemned(in)
+	alive, slots := slotsWanted(in)
+	decision.SlotsWanted = slots
+	if in.PerServer > 0 {
+		decision.PlacesWanted = placesWanted(in, true)
+	}
+	if decision.Create > 0 {
+		decision.GrownBy = growthRules(in, decision, alive)
+	}
 	return decision
+}
+
+// growthRules names the rules that asked for a pass's creates. The cold start
+// is named only when nothing else asked: it adds a server only then.
+func growthRules(in ScalingInputs, d SizeDecision, alive int32) []GrowthRule {
+	if d.FloorHeld {
+		return []GrowthRule{GrowForMinAvailable}
+	}
+	var rules []GrowthRule
+	if d.SlotsWanted > 0 {
+		rules = append(rules, GrowForSlots)
+	}
+	places := d.PlacesWanted
+	if in.PerServer > 0 && !in.ChangeoverRefused {
+		places = max(places, placesWanted(in, false))
+	}
+	if places > 0 {
+		rules = append(rules, GrowForMatches)
+	}
+	if in.floor() > alive {
+		switch {
+		case in.Pinned || in.MinReplicas <= alive:
+			rules = append(rules, GrowForBoost)
+		default:
+			rules = append(rules, GrowForMinReplicas)
+		}
+	}
+	if len(rules) == 0 && !in.ChangeoverRefused && coldStart(in) {
+		rules = append(rules, GrowForChangeover)
+	}
+	return rules
 }
 
 // condemned names every server whose node is departing and whose removal has
@@ -529,24 +611,7 @@ func condemned(in ScalingInputs) []string {
 // ceiling, then demand, so a group short of capacity never also shrinks in the
 // same pass.
 func decideSize(in ScalingInputs) SizeDecision {
-	alive := in.PendingCreates
-	capacity := in.capacity()
-	provisional := in.PendingCreates * capacity
-	for _, v := range in.Views {
-		if in.PendingDeletes[v.Name] {
-			continue
-		}
-		if v.countsTowardSize() {
-			alive++
-		}
-		provisional += provisionalCapacity(v, capacity)
-	}
-
-	var wanted int32
-	if capacity > 0 && provisional < in.SpareSlots {
-		gap := in.SpareSlots - provisional
-		wanted = (gap + capacity - 1) / capacity
-	}
+	alive, wanted := slotsWanted(in)
 	need := wanted
 	if in.PerServer > 0 {
 		need = max(need, placesWanted(in, true))
