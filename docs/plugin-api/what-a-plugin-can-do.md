@@ -205,8 +205,11 @@ their own.
 
 **The phase does not change.** A closed server is still `READY`, because the
 phase is the operator's account of a server's lifecycle and shutting a door is
-not a lifecycle event. What changes is `ServerInfo.registered()`, the field a
-caller choosing where to send somebody already reads.
+not a lifecycle event. `ServerInfo.registered()` stays true as well: the
+server is still in the proxies' routing tables, which is what lets a send by
+name reach it. The agents' network picture carries the closed door beside it,
+and the proxies read it there; `ServerInfo` has no field for it, so a plugin
+that picks a server itself does not see another server's door.
 
 Your group notices: a closed server's empty seats stop counting as the group's
 free capacity, so a group sized by spare slots builds a replacement rather than
@@ -346,8 +349,10 @@ A match's start and end arrive as `MatchStarted` and `MatchEnded`, one event
 per match, and `warning()` is false for both. The `subject` is the match's
 server, or its group when the server is gone. `match()` is the match's id, the
 one `MatchInfo.id()` gives, and on `MatchEnded` `reason()` says why it ended:
-`finished`, `ended by request`, `server lost` or `retired`. Both are empty on
-every other kind and on an event from an operator older than these fields. The
+`finished`, `ended by request`, `server lost` or `retired`. `reason()` is
+empty on `MatchStarted`, and both are empty on every other kind and on an
+event from an operator older than these fields. Each event prints a line of
+its own in the chat feed of `/cloud events`, at `verbose` only. The
 message reads `match skyduel-3 of skyduel started` and `match skyduel-3 of
 skyduel ended: finished`. A match that was ordered and never
 confirmed gets neither event, a match the operator took back after its own
@@ -438,8 +443,10 @@ does not mean the player has arrived.
 
 `Target.match(id)` joins that match while it is `OPEN` or `RUNNING`, which is
 how a spectator or a returning player gets in. Asked again for a player who
-holds a seat in it but is not on its server, it keeps the seat waiting for them
-for five more minutes, or for the rest of its time if that is longer.
+holds a seat in it but is not on its server, it renews the wait: a seat whose
+player left, or whose login the server has already let through, waits five
+more minutes, and one whose player has not logged in yet 30 more seconds; a
+seat keeps the rest of its time if that is longer.
 `Target.game(name)` considers the game's `OPEN` matches with a free seat on a
 server that is registered with the proxies, open to new players, and neither
 retiring nor being deleted. It asks up to three of them, those with the most players first and ties to the lowest
@@ -517,8 +524,11 @@ check admits them. A client that reconnects by itself lands in the proxy's
 fallback groups like any login, so send them back with `Target.match(id)`, which
 also renews the waiting seat. With `rejoinSeconds: 0` the seat goes with the
 quit, and the seat check turns away a player a leaving proxy hands over. A
-seat granted to a player who never arrives expires after five minutes and
-counts against `maxPlayers` until then.
+seat granted to a player who is not on the server expires 30 seconds later
+unless their login reaches the server by then; once the server has let the
+login through, the seat waits five minutes from that moment for the join,
+which a resource pack can stretch. It counts against `maxPlayers` until
+then.
 
 A plugin that sends a seated player back into the configuration phase with
 `reenterConfiguration()` makes Paper fire a quit and then a join, so the host
@@ -625,12 +635,25 @@ These are the plugins that hear the replay, and that line is the one to check
 that registers its listener after the server has loaded hears the replay too
 and is not in that line. The
 operator passes the list to the pods as `SPAWNERY_SWITCH_SKIP_PLUGINS`, so an
-edit rolls the group. No third-party plugin has heard a replay yet; see
-[known issues](../reference/known-issues.md#the-switch-between-two-matches-has-run-with-no-third-party-plugin).
+edit rolls the group.
+
+LuckPerms needs the list. Measured on 2026-12-17 with LuckPerms 5.5.96 in
+`make e2e-matches-luckperms`: without `switchSkipPlugins` a permission
+granted through LuckPerms was gone right after a switch and still gone 5
+seconds later, and another plugin's join listener that adds a permission
+attachment failed, because LuckPerms' quit handler leaves the player a
+placeholder permissible whose `addAttachment` returns null. With `LuckPerms`
+on the list the permission
+held right after the switch and 5 seconds later. No other third-party plugin
+has heard a replay; see
+[known issues](../reference/known-issues.md#the-switch-between-two-matches-has-run-with-luckperms-only).
 
 A player who is dead when the seat is given is switched once they have
-respawned. Until then `matchOf` and the old match's `players()` name the old
-match, while the network picture already lists them under the new one. When
+respawned; the agent looks once a second. Until then `matchOf` and the old
+match's `players()` name the old match, while the network picture already
+lists them under the new one, and the seat in the new match counts against
+its `maxPlayers` with no bound: a player who stays on the death screen holds
+it until they respawn or quit. When
 the new match has been torn down before the switch begins, nothing is
 replayed and the old match's host still hears `onLeave`; the player is then
 taken to the holding world and sent on like any player without a seat, as step
@@ -644,9 +667,13 @@ a player who stays is answered by a join replay:
 - A seat in a third match, ordered before the switch reaches step 4, changes
   where it ends. The other plugins hear one quit replay and one join replay,
   and only the third match's host gets `onJoin`.
-- A seat back in the old match, ordered before step 4, runs a full switch out
-  of it and into it again: both replays, `onLeave` and then `onJoin` from the
-  same host.
+- A seat back in the old match, ordered before the switch has begun, the wait
+  for a dead player's respawn included, takes the move back: nothing is
+  replayed, no callback comes, and the player is seated in the old match as
+  before. When the old match has no free seat by then, the order is refused.
+- A seat back in the old match, ordered once the switch has begun and before
+  step 4, runs a full switch out of it and into it again: both replays,
+  `onLeave` and then `onJoin` from the same host.
 
 A player who disconnects in the middle of a switch, while the teleport is on
 its way, hears no join replay and gets no `onJoin`. The other plugins then get
@@ -721,8 +748,9 @@ full key such as `minecraft:<id>_arena` finds nothing.
 The agent turns a match world's autosave off as soon as the world exists.
 That keeps chunks from being saved while the match runs. It does not keep the
 folder unwritten: Purpur rewrites the world's small `data/*.dat` files, about
-2 KB, at every autosave and at the unload, and Canvas writes the chunks when
-it unloads the world. The folder is deleted after the match all the same, and
+2 KB, at every autosave and at the unload, and Canvas writes some chunks when
+it unloads the world, as [Canvas servers](../guides/canvas.md#match-worlds)
+measures. The folder is deleted after the match all the same, and
 a match host's working directory does not outlive its pod, so a game that
 wants a result kept writes it elsewhere before the match ends.
 
@@ -762,9 +790,14 @@ Whoever ends a match, the server then works through these steps:
    message `spawnery.match.ended`, fallback "Your match has ended.". The agent
    checks every player once a second and kicks no earlier than 5 seconds after
    it first saw them without a seat, then as soon as its own picture of the
-   network shows a registered server with a free slot and an open door in a
-   group without matches, and at the latest 30 seconds after it first saw
-   them. A player seated again in that time stays. The proxy turns the kick
+   network shows, for every proxy group, a registered server with a free slot
+   and an open door in a group without matches that the proxy group's
+   `fallbackGroups` lists, and at the latest 30 seconds after it first saw
+   them. A list that names no group of the server's picture is left out, and
+   with none left room in any group without matches counts; [Matches: what
+   the server keeps
+   apart](../guides/matches.md#what-the-server-keeps-apart) has the rule. A
+   player seated again in that time stays. The proxy turns the kick
    into a move to its `fallbackGroups`, passing over groups that host
    matches and servers whose door is closed, the way it rescues any kicked
    player; with nowhere to go it disconnects the player with "You were kicked
@@ -788,8 +821,9 @@ at the next 30-second sweep.
 ### The holding world
 
 The server's main world is the holding world of a match host: the waiting room
-between matches. Every login lands at its spawn, read once when the agent is
-enabled, and the respawn radius there is 0. A player without a seat is checked
+between matches. Every login lands at its spawn, read at each login, so a
+`/setworldspawn` on the running server moves it, and the respawn radius there
+is 0. A player without a seat is checked
 once a second and sent on by step 4 above. A seated player whom the host
 leaves there stays there; that is the host's business.
 
@@ -813,12 +847,21 @@ pairs it hid itself; a player another plugin made invisible by default stays
 invisible. One call lifts every plugin's hide at once,
 `Entity.setVisibleByDefault`: the agent hides such a pair again on the
 viewer's next tick. Entering or leaving the holding world counts at once on
-Purpur and within a second on Canvas.
+Purpur and within a second on Canvas. On Canvas two players of one match also
+see each other only while they stand in the same world, in the tab list as
+well, because Canvas cannot show a player across two worlds; see
+[Canvas servers](../guides/canvas.md#match-worlds).
 
 Chat reaches the sender's match only. The agent takes every player outside it
 off the viewers of `AsyncChatEvent` and leaves the console and other audiences;
 a player without a seat reaches only themselves. Seated players of one match
-who wait in the holding world hear each other but do not see each other. Death
+who wait in the holding world hear each other but do not see each other.
+`/me` typed by a player, and `/minecraft:me`, is cancelled and sent by the
+agent as the same emote line to the sender's match and the console.
+`/teammsg` and `/tm` go only to the members of the sender's scoreboard team
+who are in the sender's match, with the vanilla team lines. A player without
+the command's permission and a team message from a player without a team are
+left to the server, which refuses them. Death
 and advancement messages go to the dying or advancing player's match, as far
 as the world's game rules allow, and death messages follow the scoreboard
 team's death message visibility within the match; the console gets one where
@@ -831,10 +874,12 @@ found; that is read from the server's code, not measured.
 
 These are not filtered, and are yours to handle:
 
-- **`/me` reaches every player on the server** and fires no chat event. Deny
-  `minecraft.command.me` in a group that hosts matches.
-- `/say`, which needs operator rights, and `/teammsg` for a scoreboard team
-  whose members play in several matches.
+- `/say`, the console's `/me`, and a `/me` or team message run inside another
+  command such as `execute … run me`; each needs operator rights. A `/me`
+  reached through an alias in `commands.yml`. All of these reach every player
+  on the server.
+- A `me`, `teammsg` or `tm` command another plugin registers, which sends
+  wherever that plugin sends.
 - A plugin that uncancels the chat event at `MONITOR`, or adds viewers after
   `HIGHEST`. Viewers can be added but not replaced.
 - A chat plugin that cancels the event and sends its own lines, and a plugin
@@ -937,6 +982,7 @@ check's `PlayerLoginEvent`, `PlayerJoinEvent`, `PlayerQuitEvent` and
 |---|---|---|
 | `AsyncPlayerPreLoginEvent` | `HIGH` | refuses a login without a seat (the seat check) |
 | `AsyncPlayerSpawnLocationEvent` | `LOWEST` | sets the login position to the holding world's spawn |
+| `AsyncPlayerSpawnLocationEvent` (Canvas) | `MONITOR` | leaves the event alone; moves Canvas's joining mark of the player to the world they spawn in, so that world can be unloaded later |
 | `PlayerJoinEvent` | `LOWEST` | takes up the seat, or kicks a player whose seat has gone |
 | `PlayerJoinEvent` | `HIGHEST` | clears the join message |
 | `PlayerJoinEvent` | `MONITOR` | calls `onJoin`, starts the once-a-second check, works out who sees the player |
@@ -945,11 +991,12 @@ check's `PlayerLoginEvent`, `PlayerJoinEvent`, `PlayerQuitEvent` and
 | `PlayerQuitEvent` | `MONITOR` | reads only: forgets the player's checks |
 | `EntityDamageEvent`, `FoodLevelChangeEvent`, `BlockBreakEvent`, `BlockPlaceEvent`, `PlayerBucketEmptyEvent`, `PlayerBucketFillEvent`, `HangingBreakByEntityEvent`, `PlayerInteractEvent`, `PlayerInteractEntityEvent`, `PlayerDropItemEvent`, `EntityPickupItemEvent` | `LOWEST` | cancels them in the holding world |
 | `WorldInitEvent`, `WorldLoadEvent` | `MONITOR` | turns a match world's autosave off |
-| `WorldUnloadEvent` | `MONITOR`, ignoring cancelled | reads only: drops the world from `worldNames()` |
-| `PlayerTeleportEvent` | `HIGHEST`, ignoring cancelled | cancels a teleport from another world into a world of a match that is not running |
+| `WorldUnloadEvent` (Paper, Purpur), `WorldUnloadAsyncEvent` (Canvas) | `MONITOR`, ignoring cancelled | reads only: drops the world from `worldNames()` |
+| `PlayerTeleportEvent` (Paper, Purpur), `EntityTeleportAsyncEvent` (Canvas, players only) | `HIGHEST`, ignoring cancelled | cancels a teleport from another world into a world of a match that is not running |
 | `PlayerChangedWorldEvent` | `MONITOR` | reads only: whether the player is in the holding world |
 | `PlayerShowEntityEvent` | `MONITOR` | hides again, on the viewer's next tick, a pair it holds hidden |
 | `AsyncChatEvent` | `HIGHEST`, ignoring cancelled | removes viewers outside the sender's match |
+| `PlayerCommandPreprocessEvent` | `HIGHEST`, ignoring cancelled | cancels `/me` and a team message and sends them inside the sender's match |
 | `PlayerDeathEvent` | `HIGHEST`, ignoring cancelled | takes the death message and sends it to the match; keeps it on the death screen |
 | `PlayerDeathEvent` | `MONITOR`, ignoring cancelled | reads only: the world the player died in |
 | `PlayerAdvancementDoneEvent` | `HIGHEST` | takes the message and sends it to the match |
