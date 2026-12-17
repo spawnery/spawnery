@@ -845,10 +845,9 @@ const (
 // ends its player is sent on to the lobby, the world unloaded and its folder
 // deleted. A folder named like a match world that a server starts with is gone
 // once it is up. Visibility, messages, respawn and portals are covered by unit
-// tests only, since spawnery-join decodes neither the player list nor chat,
-// and Canvas by the unit tests of its seam and docs/guides/canvas.md's
-// measurements: this runs on Purpur. Every log line it reads names this run's
-// match, so it can run again on a kept cluster.
+// tests only, and Canvas by the unit tests of its seam and
+// docs/guides/canvas.md's measurements: this runs on Purpur. Every log line it
+// reads names this run's match, so it can run again on a kept cluster.
 func TestMatchesIsolateWorlds(t *testing.T) {
 	if os.Getenv(matchesGate) != "1" {
 		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
