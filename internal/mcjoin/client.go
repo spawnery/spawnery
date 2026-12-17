@@ -87,9 +87,13 @@ type Client struct {
 	// result belongs to the goroutine running the connections.
 	result *Result
 
+	// rawMu is apart from mu, which a blocked write can hold, so that Close
+	// can always reach the socket.
+	rawMu sync.Mutex
+	raw   net.Conn
+
 	mu          sync.Mutex
 	uuid        string
-	raw         net.Conn
 	conn        *framedConn
 	play        bool
 	err         error
@@ -175,8 +179,11 @@ func (c *Client) run(ctx context.Context, s *session, host string, port int) {
 			c.result = &Result{Protocol: playProtocol}
 			return s.visit(join, host, port, next, c.result)
 		}()
+		c.rawMu.Lock()
+		c.raw = nil
+		c.rawMu.Unlock()
 		c.mu.Lock()
-		c.raw, c.conn, c.play = nil, nil, false
+		c.conn, c.play = nil, false
 		c.mu.Unlock()
 		if c.isClosed() {
 			return
@@ -200,8 +207,8 @@ func (c *Client) run(ctx context.Context, s *session, host string, port int) {
 }
 
 func (c *Client) attach(raw net.Conn) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	c.rawMu.Lock()
+	defer c.rawMu.Unlock()
 	if c.isClosed() {
 		return false
 	}
@@ -241,11 +248,10 @@ func (c *Client) Close() {
 	c.closeOnce.Do(func() {
 		close(c.closed)
 		c.cancelLife()
-		c.mu.Lock()
-		raw := c.raw
-		c.mu.Unlock()
-		if raw != nil {
-			_ = raw.Close()
+		c.rawMu.Lock()
+		defer c.rawMu.Unlock()
+		if c.raw != nil {
+			_ = c.raw.Close()
 		}
 	})
 	<-c.done
@@ -426,14 +432,17 @@ func (c *Client) Respawn() error {
 	return c.send(idPlayClientCommand, mcproto.AppendVarInt(nil, 0))
 }
 
+// send writes a play packet from outside the reader. It holds mu through the
+// write: leavePlay takes mu before the reader acknowledges a configuration,
+// and a play packet after that acknowledgement makes the proxy drop the
+// player.
 func (c *Client) send(id int32, payload []byte) error {
 	c.mu.Lock()
-	conn, play := c.conn, c.play
-	c.mu.Unlock()
-	if conn == nil || !play {
+	defer c.mu.Unlock()
+	if c.conn == nil || !c.play {
 		return errors.New("the player is not on a server")
 	}
-	return conn.writePacket(id, payload)
+	return c.conn.writePacket(id, payload)
 }
 
 // resetWorld forgets what belonged to the server just left. Must hold mu.
@@ -469,15 +478,15 @@ func (c *Client) holdConfirm(send func() error) bool {
 	return true
 }
 
+// releaseConfirms holds mu through the writes, for the reason send gives.
 func (c *Client) releaseConfirms(login int) {
 	c.mu.Lock()
-	if c.logins != login {
-		c.mu.Unlock()
+	defer c.mu.Unlock()
+	if c.logins != login || !c.play {
 		return
 	}
 	held := c.held
 	c.held = nil
-	c.mu.Unlock()
 	for _, send := range held {
 		// A failed write shows up as the reader's next error.
 		if send() != nil {

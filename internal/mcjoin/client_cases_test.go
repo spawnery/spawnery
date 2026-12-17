@@ -421,6 +421,50 @@ func TestClientHoldsTeleportConfirmsForTwoTicksAfterLogin(t *testing.T) {
 	}
 }
 
+func TestClientDropsHeldConfirmsWhenASwitchBegins(t *testing.T) {
+	stray := make(chan []int32, 1)
+	s := &playServer{threshold: -1, script: func(p *playConn) error {
+		if err := p.send(idPlayLogin, loginPacket(7, "minecraft:overworld")); err != nil {
+			return err
+		}
+		pos := mcproto.AppendVarInt(nil, 3)
+		for range 6 {
+			pos = appendF64(pos, 0)
+		}
+		pos = appendF32(pos, 0)
+		pos = appendF32(pos, 0)
+		pos = binary.BigEndian.AppendUint32(pos, 0)
+		if err := p.send(idPlayPlayerPosition, pos); err != nil {
+			return err
+		}
+		if err := p.send(idPlayStartConfiguration, nil); err != nil {
+			return err
+		}
+		if _, err := p.expect(idPlayAcknowledgeConfig); err != nil {
+			return err
+		}
+		// Past the hold, then whatever the client sent in the configuration
+		// state lands in seen while configure waits for its answers.
+		time.Sleep(2 * confirmHold)
+		p.seen = nil
+		if err := configure(p); err != nil {
+			return err
+		}
+		stray <- p.seen
+		return nil
+	}}
+	connectTo(t, s, "switcher")
+	select {
+	case seen := <-stray:
+		if len(seen) > 0 {
+			t.Errorf("after acknowledging the configuration the client sent packets %x; a held teleport "+
+				"confirm there makes a proxy drop the player", seen)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the script never finished; see the server errors")
+	}
+}
+
 func TestCloseCancelsTheDialOfATransfer(t *testing.T) {
 	s := &playServer{threshold: -1, script: func(p *playConn) error {
 		if err := p.send(idPlayLogin, loginPacket(7, "minecraft:overworld")); err != nil {
