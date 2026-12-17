@@ -557,7 +557,8 @@ func (s *Server) namesAnOnDemandGroup(ctx context.Context, namespace string, req
 
 // answerAcceptJoins opens or closes the asking server's own door; the request
 // has no field naming another server. Unlike retire it is reversible and the
-// phase does not move: a closed server is Ready and not registered.
+// phase does not move: a closed server is Ready and stays registered unless
+// its round ended.
 func (s *Server) answerAcceptJoins(
 	ctx context.Context,
 	logger logr.Logger,

@@ -3049,10 +3049,11 @@ func (x *ExecuteOutcome) GetId() uint64 {
 // AcceptJoinsRequest is a server opening or closing its own door.
 //
 // Closing is not retiring: the server is not going away, and it can open
-// again. The phase stays Ready; what changes is whether the server counts as
-// capacity (and, with round_ended, whether the proxies route to it).
-// ServerState.registered and joins_closed show the result. Nobody already on
-// the server is moved.
+// again. The phase stays Ready and the server stays registered; what changes
+// is whether it counts as capacity and whether the proxies pick it when they
+// choose a server themselves. ServerState.joins_closed shows the result. With
+// round_ended the server also leaves the proxies' routing tables, which
+// ServerState.registered shows. Nobody already on the server is moved.
 //
 // Refused from a proxy.
 type AcceptJoinsRequest struct {
@@ -3113,7 +3114,8 @@ func (x *AcceptJoinsRequest) GetRoundEnded() bool {
 }
 
 // AcceptJoinsResult says the operator has it. Whether the proxies have caught
-// up shows in ServerState.registered.
+// up shows in ServerState.joins_closed, and for round_ended in
+// ServerState.registered.
 type AcceptJoinsResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields

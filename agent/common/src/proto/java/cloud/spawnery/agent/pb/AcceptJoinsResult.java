@@ -8,7 +8,8 @@ package cloud.spawnery.agent.pb;
 /**
  * <pre>
  * AcceptJoinsResult says the operator has it. Whether the proxies have caught
- * up shows in ServerState.registered.
+ * up shows in ServerState.joins_closed, and for round_ended in
+ * ServerState.registered.
  * </pre>
  *
  * Protobuf type {@code spawnery.agent.v1alpha1.AcceptJoinsResult}
@@ -201,7 +202,8 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * AcceptJoinsResult says the operator has it. Whether the proxies have caught
-   * up shows in ServerState.registered.
+   * up shows in ServerState.joins_closed, and for round_ended in
+   * ServerState.registered.
    * </pre>
    *
    * Protobuf type {@code spawnery.agent.v1alpha1.AcceptJoinsResult}
