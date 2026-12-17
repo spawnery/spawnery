@@ -32,7 +32,7 @@ tree() {
 			"$manifest" >"$tmp/tree/$rel"
 	done < <("$here/hack/image-tag-pins-agree.sh" --list
 		printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml" \
-			"$here/test/e2e/manifests/matches.yaml")
+			"$here/test/e2e/manifests/matches.yaml" "$here/test/e2e/manifests/matches-luckperms.yaml")
 	printf 'image: ghcr.io/spawnery/canvas:26.3-%s\n' "$1" >>"$tmp/tree/docs/tutorial/network.yaml"
 }
 

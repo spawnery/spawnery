@@ -1,0 +1,203 @@
+# The manifest of the LuckPerms run: matches.yaml's network, lobby, gateway
+# and two-server duels group, with the real LuckPerms beside the stand-in on
+# the duels servers. hack/e2e-matches-luckperms.sh builds the images, loads
+# them into the node, fills both plugin directories and checks that this file
+# names what it loaded.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minecraft
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: velocity-forwarding-secret
+  namespace: minecraft
+stringData:
+  secret: e2e-forwarding-secret
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: Network
+metadata:
+  name: production
+  namespace: minecraft
+spec:
+  forwardingSecretRef:
+    name: velocity-forwarding-secret
+  defaults:
+    minecraftVersion: "26.3"
+    # test/e2e/manifests/ondemand.yaml says why a memory limit is needed here
+    # and why the CPU request is this small.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 2Gi
+      limits:
+        memory: 2Gi
+---
+# Only its pod is needed: the test authenticates as it (see matches.yaml).
+apiVersion: spawnery.cloud/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: caller
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  replicas: 1
+  image: ghcr.io/spawnery/velocity:e2e-no-such-tag
+  expose:
+    type: ClusterIP
+    clusterIP:
+      address: mc.e2e.test
+  routing:
+    fallbackGroups:
+      - lobby
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-velocity
+  namespace: minecraft
+data:
+  velocity.toml: |
+    [advanced]
+    login-ratelimit = 0
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: gateway
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  replicas: 1
+  image: ghcr.io/spawnery/velocity:4.2.0-0.38.0
+  resources:
+    requests:
+      cpu: 100m
+      memory: 1Gi
+    limits:
+      memory: 1Gi
+  expose:
+    type: NodePort
+    nodePort:
+      port: 30001
+  routing:
+    fallbackGroups:
+      - duels
+      - lobby
+  config:
+    onlineMode: false
+  configOverlay:
+    name: gateway-velocity
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: lobby
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  type: Ephemeral
+  image: ghcr.io/spawnery/purpur:26.3-0.38.0
+  maxPlayers: 20
+  scaling:
+    minReplicas: 1
+    maxReplicas: 1
+    spareSlots: 0
+  extraPlugins:
+    claimName: match-plugins
+---
+# The stand-in alone, for the lobby. matches.yaml says why a hostPath volume.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: e2e-match-plugins
+spec:
+  capacity:
+    storage: 1Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: minecraft
+    name: match-plugins
+  hostPath:
+    path: /var/lib/spawnery-e2e/match-plugins
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: match-plugins
+  namespace: minecraft
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: e2e-match-plugins
+  resources:
+    requests:
+      storage: 1Mi
+---
+# The stand-in and LuckPerms, for duels. LuckPerms keeps its H2 database in
+# plugins/LuckPerms/, which the entrypoint's copy puts on each pod's own disk.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: e2e-luckperms-plugins
+spec:
+  capacity:
+    storage: 1Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: minecraft
+    name: luckperms-plugins
+  hostPath:
+    path: /var/lib/spawnery-e2e/luckperms-plugins
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: luckperms-plugins
+  namespace: minecraft
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: e2e-luckperms-plugins
+  resources:
+    requests:
+      storage: 1Mi
+---
+# No switchSkipPlugins: the test adds it and puts it back.
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: duels
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  type: Ephemeral
+  image: ghcr.io/spawnery/purpur:26.3-0.38.0
+  maxPlayers: 8
+  scaling:
+    minReplicas: 2
+    maxReplicas: 2
+    spareSlots: 0
+  extraPlugins:
+    claimName: luckperms-plugins
+  matches:
+    perServer: 2
+    games:
+      - name: skyduel
+        maxPlayers: 4

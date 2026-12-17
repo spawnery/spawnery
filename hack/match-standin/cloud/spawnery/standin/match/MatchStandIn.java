@@ -235,7 +235,7 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
         StandInCommand() {
             super("standin");
             setDescription("ping <token> | die | to <world|holding> | linger | portal nether|end | team [name]"
-                    + " | door open|close | hold <match> | release <match>");
+                    + " | door open|close | hold <match> | release <match> | has <node>");
         }
 
         @Override
@@ -269,6 +269,11 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
                     heldUnloads.remove(arg);
                     getLogger().info("released unloads match=" + arg);
                 }
+                case "has" -> asPlayer(sender, p -> {
+                    boolean value = p.hasPermission(arg);
+                    getLogger().info("has player=" + p.getUniqueId() + " node=" + arg + " value=" + value);
+                    p.sendMessage("has " + arg + " " + value);
+                });
                 default -> sender.sendMessage("/standin " + getDescription());
             }
             return true;
