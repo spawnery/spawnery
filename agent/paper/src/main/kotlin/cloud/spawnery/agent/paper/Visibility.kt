@@ -167,8 +167,7 @@ class Visibility(private val viewers: Viewers, private val sameWorld: Boolean = 
         }
     }
 
-    // The server still holds the hide the show was to lift. A later decision for the pair, queued behind
-    // this show, stands; else the record holds the pair hidden until a move of either decides again.
+    // The server still holds the hide the show was to lift.
     private fun keptApart(viewer: UUID, target: UUID) {
         synchronized(lock) {
             if (viewer !in places || queues[viewer]?.any { it.target == target } == true) return

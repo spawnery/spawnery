@@ -29,7 +29,7 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     private val unknownResults = WarnOnce(plugin.logger)
     private val unfinishedChunks = UnfinishedChunks(unloadFailures)
 
-    // Canvas throws "World mismatch" from the show and still sends the target's entity (measured 2026-12-17).
+    // Measured on this server; see Visibility.
     override val showsAcrossWorlds = false
 
     override fun ticks(): TickSample {
