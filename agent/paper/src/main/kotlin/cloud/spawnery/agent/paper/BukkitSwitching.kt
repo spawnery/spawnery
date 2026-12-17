@@ -15,8 +15,8 @@ import java.util.logging.Level
 /**
  * @param onRegionOf runs a task on the player's region, waiting while they
  *   are removed from the world; called on the global region.
- * @param inASecond passes the task on to [onRegionOf]; called from any
- *   thread.
+ * @param inASecond hands a task to [onRegionOf] a second from now; called
+ *   from any thread.
  */
 class BukkitSwitching(
     private val plugin: Plugin,
