@@ -99,6 +99,8 @@ class MatchHosts(
      * A player on the server gets a moving seat, reported at once and taken up
      * by [switch] on their region; one elsewhere gets a pending seat for
      * [MatchSeats.UNSEEN_MILLIS], or until [letsIn] lets their login through.
+     * An order back into the match a moving seat leaves, before its switch has
+     * begun, takes the move back as [release] would, with no callback.
      */
     fun seat(order: SeatPlayer): SeatOutcome {
         val player = parsePlayer(order.playerUuid)
@@ -120,6 +122,12 @@ class MatchHosts(
                     seatRefused(order.id, SeatOutcome.Refusal.NOT_JOINABLE, "match ${match.name} is still starting")
                 held == order.matchId -> {
                     seats.renew(player)
+                    seated(order.id)
+                }
+                seats.moving(player) && player !in inFlight && seats.presentIn(player) == order.matchId && hasRoom(order.matchId) -> {
+                    seats.back(player, switching = false)
+                    seats.renew(player)
+                    granted = true
                     seated(order.id)
                 }
                 !doorOpen ->
@@ -262,8 +270,14 @@ class MatchHosts(
      * then.
      */
     private fun switch(player: UUID) {
-        val waits = callSwitching(player, "whenAlive") { switching.whenAlive(player) { switchAlive(player) } }
-        if (!waits) switchAlive(player)
+        var ran = false
+        val waits = callSwitching(player, "whenAlive") {
+            switching.whenAlive(player) {
+                ran = true
+                switchAlive(player)
+            }
+        }
+        if (!waits && !ran) switchAlive(player)
     }
 
     private fun switchAlive(player: UUID) {
