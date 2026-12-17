@@ -99,9 +99,23 @@ type record struct {
 	// pending marks an ordered match the server may not know of yet, so a
 	// report without it does not mean it ended.
 	pending bool
-	ending  EndReason
-	// endings is how many end orders stand behind ending.
-	endings int
+	// marks are the end orders standing, in the order their reasons were
+	// first marked.
+	marks []mark
+}
+
+type mark struct {
+	reason EndReason
+	orders int
+}
+
+// ending is the reason the match leaves the registry for, empty when no end
+// order stands.
+func (rec record) ending() EndReason {
+	if len(rec.marks) == 0 {
+		return ""
+	}
+	return rec.marks[0].reason
 }
 
 type event struct {
@@ -328,41 +342,42 @@ func (r *Registry) Confirm(id string) {
 }
 
 // Ending marks a match whose end is about to be ordered, so whichever way it
-// leaves the registry ends it for that reason. Each call stands for one order:
-// a second one of the same reason adds to the mark, one of another reason does
-// not replace it.
+// leaves the registry ends it for that reason. Each call stands for one order,
+// counted per reason; with orders of several reasons standing, the one marked
+// first wins.
 func (r *Registry) Ending(id string, reason EndReason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	rec, ok := r.matches[id]
-	switch {
-	case !ok:
+	if !ok {
 		return
-	case rec.ending == "":
-		rec.ending, rec.endings = reason, 1
-	case rec.ending == reason:
-		rec.endings++
-	default:
-		return
+	}
+	if i := slices.IndexFunc(rec.marks, func(m mark) bool { return m.reason == reason }); i >= 0 {
+		rec.marks[i].orders++
+	} else {
+		rec.marks = append(rec.marks, mark{reason: reason, orders: 1})
 	}
 	r.matches[id] = rec
 }
 
 // Unmark takes back one Ending of that reason, for an order the server cannot
-// act on: it was not sent, or the server refused it. The mark goes with its
+// act on: it was not sent, or the server refused it. A reason goes with its
 // last order.
 func (r *Registry) Unmark(id string, reason EndReason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	rec, ok := r.matches[id]
-	if !ok || rec.endings == 0 || rec.ending != reason {
+	if !ok {
 		return
 	}
-	rec.endings--
-	if rec.endings == 0 {
-		rec.ending = ""
+	i := slices.IndexFunc(rec.marks, func(m mark) bool { return m.reason == reason })
+	if i < 0 {
+		return
+	}
+	if rec.marks[i].orders--; rec.marks[i].orders == 0 {
+		rec.marks = slices.Delete(rec.marks, i, i+1)
 	}
 	r.matches[id] = rec
 }
@@ -384,7 +399,7 @@ func (r *Registry) remove(id string) {
 	delete(r.matches, id)
 	r.settleIdle(rec.PodUID)
 	if !rec.pending {
-		r.ended(rec.Match, cmp.Or(rec.ending, EndRequested))
+		r.ended(rec.Match, cmp.Or(rec.ending(), EndRequested))
 	}
 }
 
@@ -454,7 +469,7 @@ func (r *Registry) Report(
 		r.matches[m.ID] = held
 	}
 	for _, rec := range sortedByName(confirmed) {
-		r.ended(rec.Match, cmp.Or(rec.ending, EndFinished))
+		r.ended(rec.Match, cmp.Or(rec.ending(), EndFinished))
 	}
 	r.settleIdle(podUID)
 	changed = !maps.EqualFunc(matchesBefore, r.podMatches(podUID), Match.equals) ||

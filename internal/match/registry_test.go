@@ -1024,6 +1024,33 @@ func TestAWithdrawnMarkStaysWithdrawnAcrossAReport(t *testing.T) {
 	expectEvents(t, o, "the report without it", "ended skyduel-1: finished")
 }
 
+func TestAMatchEndsForTheFirstReasonStillMarked(t *testing.T) {
+	for name, c := range map[string]struct {
+		withdrawn []EndReason
+		want      EndReason
+	}{
+		"the request withdrawn":    {[]EndReason{EndRequested}, EndRetired},
+		"both standing":            {nil, EndRequested},
+		"the retirement withdrawn": {[]EndReason{EndRetired}, EndRequested},
+		"both withdrawn":           {[]EndReason{EndRequested, EndRetired}, EndFinished},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, o := observed()
+			m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+			o.take()
+
+			r.Ending(m.ID, EndRequested)
+			r.Ending(m.ID, EndRetired)
+			for _, reason := range c.withdrawn {
+				r.Unmark(m.ID, reason)
+			}
+			r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+
+			expectEvents(t, o, "the report without it", "ended skyduel-1: "+string(c.want))
+		})
+	}
+}
+
 func TestAMarkOfAnotherReasonIsNotWithdrawnByTheWrongReason(t *testing.T) {
 	r, o := observed()
 	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
