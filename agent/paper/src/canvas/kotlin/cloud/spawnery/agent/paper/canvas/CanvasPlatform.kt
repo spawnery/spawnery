@@ -1,10 +1,12 @@
 package cloud.spawnery.agent.paper.canvas
 
+import cloud.spawnery.agent.paper.JoiningMarks
 import cloud.spawnery.agent.paper.PortalListener
 import cloud.spawnery.agent.paper.RegionSave
 import cloud.spawnery.agent.paper.RegionTicks
 import cloud.spawnery.agent.paper.RespawnListener
 import cloud.spawnery.agent.paper.ServerPlatform
+import cloud.spawnery.agent.paper.SpawnMarksListener
 import cloud.spawnery.agent.paper.TickSample
 import cloud.spawnery.agent.paper.UnfinishedChunks
 import cloud.spawnery.agent.paper.WarnOnce
@@ -75,6 +77,10 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
 
     override fun listenToPortals(plugin: Plugin, portals: PortalListener) {
         server.pluginManager.registerEvents(CanvasPortalListener(portals), plugin)
+    }
+
+    override fun listenToSpawns(plugin: Plugin) {
+        server.pluginManager.registerEvents(SpawnMarksListener(JoiningMarks(unloadFailures)), plugin)
     }
 
     // A region holds one save ticket at a time and save-all has just handed

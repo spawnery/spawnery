@@ -452,6 +452,7 @@ class AgentPlugin : JavaPlugin(), Listener {
     private fun keepMatchWorlds(main: World) {
         worldKeeper.sweepFoldersOf(main.worldFolder.toPath())
         server.pluginManager.registerEvents(MatchWorldListener(worldKeeper), this)
+        platform.listenToSpawns(this)
         logger.info("spawnery: a match's worlds are not saved, and are unloaded and deleted after the match")
     }
 
