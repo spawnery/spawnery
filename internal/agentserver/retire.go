@@ -61,6 +61,7 @@ func (s *Server) EndMatchesOn(namespace, podUID string) int {
 		if !s.opts.Servers.Send(podUID, &agentpb.OperatorToServer{
 			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: m.ID}},
 		}) {
+			s.opts.Matches.Unmark(m.ID, match.EndRetired)
 			logger.Info("could not reach a server to end its match", "server", m.Server, "match", m.Name(),
 				"reason", "retired")
 			continue

@@ -194,6 +194,38 @@ func TestAGonePodsMatchesAreForgotten(t *testing.T) {
 	}
 }
 
+// What recordMatchReport does with a report it admitted before the sweep ran.
+func TestALateReportOfASweptPodEndsNothingTwice(t *testing.T) {
+	f := newFixture(t)
+	o := orphanReconciler(f)
+	o.Matches = match.New(f.clock.Now)
+	const gone = "pod-uid-that-never-existed"
+	report := match.Report{
+		Games:   []string{"skyduel"},
+		Matches: []match.Match{{ID: "gone", Game: "skyduel", Number: 1, State: match.Open}},
+	}
+	f.agents.Connect(gone, agent.RoleServer)
+	o.Matches.Report(f.ns, gone, "duels-gone", f.group.Name, report)
+	var ends endsSeen
+	o.Matches.Observe(&ends)
+
+	if err := o.Sweep(f.ctx); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	toEnd, _, _ := o.Matches.Report(f.ns, gone, "duels-gone", f.group.Name, report)
+	o.Matches.Forget(gone)
+
+	if !slices.Equal(toEnd, []string{"gone"}) {
+		t.Errorf("the late report was answered with %v, want its match ended", toEnd)
+	}
+	if got := o.Matches.Matches(f.ns); len(got) != 0 {
+		t.Errorf("matches = %+v, want none adopted from a swept pod", got)
+	}
+	if want := (endsSeen{"gone: server lost"}); !slices.Equal(ends, want) {
+		t.Errorf("ends = %q, want %q", ends, want)
+	}
+}
+
 type endsSeen []string
 
 func (e *endsSeen) MatchStarted(match.Match) {}

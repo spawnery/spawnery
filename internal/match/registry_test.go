@@ -706,9 +706,8 @@ func TestForgettingAPodDropsItsIdleTime(t *testing.T) {
 	}
 	clock.Advance(time.Minute)
 	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
-	clock.Advance(5 * time.Second)
-	if got, ok := r.IdleFor("uid-a"); !ok || got != 5*time.Second {
-		t.Errorf("IdleFor() = %v, %v, want 5s, true", got, ok)
+	if _, ok := r.IdleFor("uid-a"); ok || r.Reported("uid-a") {
+		t.Error("a forgotten pod's late report counts as its first")
 	}
 }
 
@@ -864,6 +863,93 @@ func TestAForgottenPodLosesItsMatchesAsServerLost(t *testing.T) {
 	expectEvents(t, o, "Forget", "ended skyduel-1: server lost", "ended skyduel-2: server lost")
 }
 
+func TestAForgottenPodsReportAdoptsNothingAndIsToldToEndWhatItLists(t *testing.T) {
+	r, o := observed()
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{
+		Games:   []string{"skyduel"},
+		Matches: []Match{reported("m1", "skyduel", 1)},
+	})
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	o.take()
+	r.Forget("uid-a")
+	expectEvents(t, o, "Forget", "ended skyduel-1: server lost", "ended skyduel-2: server lost")
+
+	toEnd, heldElsewhere, changed := r.Report(ns, "uid-a", "arena-a", "arena", Report{
+		Games:   []string{"skyduel"},
+		Matches: []Match{reported("m1", "skyduel", 1), reported(m.ID, "skyduel", 2)},
+	})
+	r.Forget("uid-a")
+
+	if want := []string{"m1", m.ID}; !slices.Equal(toEnd, want) {
+		t.Errorf("toEnd = %v, want %v", toEnd, want)
+	}
+	if heldElsewhere != nil || changed {
+		t.Errorf("heldElsewhere = %v, changed = %v, want nil, false", heldElsewhere, changed)
+	}
+	if got := r.Matches(ns); len(got) != 0 {
+		t.Errorf("matches = %+v, want none adopted", got)
+	}
+	if _, idle := r.IdleFor("uid-a"); r.Reported("uid-a") || r.Hosts("uid-a", "skyduel") || idle {
+		t.Error("the forgotten pod's report was stored")
+	}
+	expectEvents(t, o, "the late report and the second Forget")
+}
+
+func TestANewPodOfTheSameServerNameReportsNormally(t *testing.T) {
+	r, o := observed()
+	confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	r.Forget("uid-a")
+	o.take()
+
+	toEnd, _, changed := r.Report(ns, "uid-a2", "arena-a", "arena", Report{
+		Games:   []string{"skyduel"},
+		Matches: []Match{reported("m1", "skyduel", 1)},
+	})
+
+	if toEnd != nil || !changed {
+		t.Errorf("toEnd = %v, changed = %v, want nil, true", toEnd, changed)
+	}
+	if !r.Reported("uid-a2") || !r.Hosts("uid-a2", "skyduel") || r.OnPod("uid-a2") != 1 {
+		t.Error("the new pod's report was not stored")
+	}
+	expectEvents(t, o, "the new pod's report")
+}
+
+func TestTheForgottenPodsAreBounded(t *testing.T) {
+	stored := func(r *Registry, podUID string) bool {
+		r.Report(ns, podUID, "arena", "arena", Report{Matches: []Match{reported("m-"+podUID, "skyduel", 1)}})
+		return r.OnPod(podUID) == 1
+	}
+	t.Run("by time", func(t *testing.T) {
+		r, clock := newTestRegistry()
+		r.Forget("uid-a")
+		clock.Advance(forgottenFor - time.Second)
+		if stored(r, "uid-a") {
+			t.Fatal("a pod forgotten moments before the bound reports normally")
+		}
+		clock.Advance(time.Second)
+		if !stored(r, "uid-a") {
+			t.Error("a pod forgotten for forgottenFor is still refused")
+		}
+	})
+	t.Run("by count", func(t *testing.T) {
+		r, clock := newTestRegistry()
+		for i := range forgottenMax + 1 {
+			r.Forget(fmt.Sprintf("uid-%d", i))
+			clock.Advance(time.Millisecond)
+		}
+		if n := len(r.forgotten); n != forgottenMax {
+			t.Errorf("%d pods remembered, want %d", n, forgottenMax)
+		}
+		if !stored(r, "uid-0") {
+			t.Error("the oldest forgotten pod is still refused")
+		}
+		if stored(r, "uid-1") {
+			t.Error("the second oldest forgotten pod reports normally")
+		}
+	})
+}
+
 func TestAnUnconfirmedMatchEndsSilently(t *testing.T) {
 	for name, end := range map[string]func(r *Registry, m Match){
 		"Release": func(r *Registry, m Match) { r.Release(m.ID) },
@@ -894,6 +980,61 @@ func TestASecondMarkDoesNotReplaceTheFirst(t *testing.T) {
 	r.Release(m.ID)
 
 	expectEvents(t, o, "Release", "ended skyduel-1: retired")
+}
+
+func TestTwoMarksByRequestOneWithdrawnStillByRequest(t *testing.T) {
+	r, o := observed()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	o.take()
+
+	r.Ending(m.ID, EndRequested)
+	r.Ending(m.ID, EndRequested)
+	r.Unmark(m.ID, EndRequested)
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+
+	expectEvents(t, o, "the report without it", "ended skyduel-1: ended by request")
+}
+
+func TestAWithdrawnMarkLeavesTheNextEndFinished(t *testing.T) {
+	r, o := observed()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	o.take()
+
+	r.Ending(m.ID, EndRequested)
+	r.Unmark(m.ID, EndRequested)
+	r.Unmark(m.ID, EndRequested)
+	r.Unmark("nobody", EndRequested)
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+
+	expectEvents(t, o, "the report without it", "ended skyduel-1: finished")
+}
+
+func TestAWithdrawnMarkStaysWithdrawnAcrossAReport(t *testing.T) {
+	r, o := observed()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	o.take()
+
+	r.Ending(m.ID, EndRequested)
+	r.Ending(m.ID, EndRequested)
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{reported(m.ID, "skyduel", 1)}})
+	r.Unmark(m.ID, EndRequested)
+	r.Unmark(m.ID, EndRequested)
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+
+	expectEvents(t, o, "the report without it", "ended skyduel-1: finished")
+}
+
+func TestAMarkOfAnotherReasonIsNotWithdrawnByTheWrongReason(t *testing.T) {
+	r, o := observed()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	o.take()
+
+	r.Ending(m.ID, EndRetired)
+	r.Ending(m.ID, EndRequested)
+	r.Unmark(m.ID, EndRequested)
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+
+	expectEvents(t, o, "the report without it", "ended skyduel-1: retired")
 }
 
 type reentrant struct {

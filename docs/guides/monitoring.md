@@ -112,8 +112,10 @@ group does not pile up series for every server it ever had.
 - **Matches:** live matches per group, game and state
   (`spawnery_matches`). A group without a live match has no series.
 
-Two counters beside them say how matches end and why starts are refused,
-`spawnery_matches_ended_total` and `spawnery_match_starts_refused_total`.
+Counters beside them say how matches end, why starts are refused, and why a
+single server did not take a start order: `spawnery_matches_ended_total`,
+`spawnery_match_starts_refused_total` and
+`spawnery_match_orders_refused_total`.
 They are kept by the leader and start from zero in a new one.
 [Matches](matches.md#metrics-and-what-to-alert-on) explains their reasons and
 what is worth an alert; the chart ships none for them.

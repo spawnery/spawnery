@@ -100,6 +100,8 @@ type record struct {
 	// report without it does not mean it ended.
 	pending bool
 	ending  EndReason
+	// endings is how many end orders stand behind ending.
+	endings int
 }
 
 type event struct {
@@ -121,6 +123,8 @@ type Registry struct {
 	refusals map[string]int
 	// idleSince has an entry for a pod that has reported and holds no match.
 	idleSince map[string]time.Time
+	// forgotten is when each pod was forgotten, keyed by pod UID.
+	forgotten map[string]time.Time
 
 	observer Observer
 	events   []event
@@ -133,6 +137,13 @@ type Registry struct {
 // exhausted.
 const HeapRefusalLimit = 3
 
+const (
+	// forgottenFor is far beyond the moments a stream can outlive its pod.
+	forgottenFor = time.Hour
+	// forgottenMax bounds a fleet that replaces pods faster than forgottenFor.
+	forgottenMax = 4096
+)
+
 func New(clock func() time.Time) *Registry {
 	return &Registry{
 		now:       clock,
@@ -141,6 +152,7 @@ func New(clock func() time.Time) *Registry {
 		revoked:   make(map[string]time.Time),
 		refusals:  make(map[string]int),
 		idleSince: make(map[string]time.Time),
+		forgotten: make(map[string]time.Time),
 	}
 }
 
@@ -316,16 +328,43 @@ func (r *Registry) Confirm(id string) {
 }
 
 // Ending marks a match whose end is about to be ordered, so whichever way it
-// leaves the registry ends it for that reason. A second mark does not replace
-// the first.
+// leaves the registry ends it for that reason. Each call stands for one order:
+// a second one of the same reason adds to the mark, one of another reason does
+// not replace it.
 func (r *Registry) Ending(id string, reason EndReason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if rec, ok := r.matches[id]; ok && rec.ending == "" {
-		rec.ending = reason
-		r.matches[id] = rec
+	rec, ok := r.matches[id]
+	switch {
+	case !ok:
+		return
+	case rec.ending == "":
+		rec.ending, rec.endings = reason, 1
+	case rec.ending == reason:
+		rec.endings++
+	default:
+		return
 	}
+	r.matches[id] = rec
+}
+
+// Unmark takes back one Ending of that reason, for an order the server cannot
+// act on: it was not sent, or the server refused it. The mark goes with its
+// last order.
+func (r *Registry) Unmark(id string, reason EndReason) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	rec, ok := r.matches[id]
+	if !ok || rec.endings == 0 || rec.ending != reason {
+		return
+	}
+	rec.endings--
+	if rec.endings == 0 {
+		rec.ending = ""
+	}
+	r.matches[id] = rec
 }
 
 // Release removes a match. A later report carrying it brings it back. A
@@ -367,7 +406,8 @@ func (r *Registry) Revoke(id string) {
 // reported ids that are revoked are returned in toEnd and not stored. changed
 // says that the pod's matches or hosted games are not what they were. A
 // confirmed match the report lacks ends for its mark, or as finished; a match
-// reported without having been ordered here starts no event.
+// reported without having been ordered here starts no event. A forgotten pod's
+// report is not stored, and every match it lists is returned in toEnd.
 func (r *Registry) Report(
 	namespace, podUID, server, group string, rep Report,
 ) (toEnd []string, heldElsewhere map[string]string, changed bool) {
@@ -375,6 +415,12 @@ func (r *Registry) Report(
 	defer r.unlock()
 
 	r.expireRevoked()
+	if at, ok := r.forgotten[podUID]; ok && r.now().Sub(at) < forgottenFor {
+		for _, m := range rep.Matches {
+			toEnd = append(toEnd, m.ID)
+		}
+		return toEnd, nil, false
+	}
 	matchesBefore, gamesBefore := r.podMatches(podUID), r.games[podUID]
 	r.games[podUID] = slices.Clone(rep.Games)
 	confirmed := make(map[string]record)
@@ -404,7 +450,8 @@ func (r *Registry) Report(
 			held = before
 			delete(confirmed, m.ID)
 		}
-		r.matches[m.ID] = record{Match: m.clone(), pending: held.pending, ending: held.ending}
+		held.Match = m.clone()
+		r.matches[m.ID] = held
 	}
 	for _, rec := range sortedByName(confirmed) {
 		r.ended(rec.Match, cmp.Or(rec.ending, EndFinished))
@@ -436,12 +483,22 @@ func sortedSet(values []string) []string {
 	return slices.Compact(slices.Sorted(slices.Values(values)))
 }
 
-// Forget drops everything about a pod that is gone. Its confirmed matches end
-// as server lost, whatever their mark.
+// Forget drops everything about a pod that is gone and refuses its later
+// reports for forgottenFor. Its confirmed matches end as server lost, whatever
+// their mark.
 func (r *Registry) Forget(podUID string) {
 	r.mu.Lock()
 	defer r.unlock()
 
+	now := r.now()
+	maps.DeleteFunc(r.forgotten, func(_ string, at time.Time) bool { return now.Sub(at) >= forgottenFor })
+	r.forgotten[podUID] = now
+	if len(r.forgotten) > forgottenMax {
+		oldest := slices.MinFunc(slices.Collect(maps.Keys(r.forgotten)), func(a, b string) int {
+			return cmp.Or(r.forgotten[a].Compare(r.forgotten[b]), cmp.Compare(a, b))
+		})
+		delete(r.forgotten, oldest)
+	}
 	delete(r.games, podUID)
 	delete(r.refusals, podUID)
 	delete(r.idleSince, podUID)
@@ -466,8 +523,8 @@ func sortedByName(records map[string]record) []record {
 	})
 }
 
-// Reported says whether the pod has sent a report since it was last forgotten.
-// Until then OnPod counts only what was ordered from it here.
+// Reported says whether the pod has sent a report that was stored; a forgotten
+// pod's never are. Until then OnPod counts only what was ordered from it here.
 func (r *Registry) Reported(podUID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
