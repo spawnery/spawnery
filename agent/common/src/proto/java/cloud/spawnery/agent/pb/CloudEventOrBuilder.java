@@ -105,4 +105,50 @@ public interface CloudEventOrBuilder extends
    * @return The warning.
    */
   boolean getWarning();
+
+  /**
+   * <pre>
+   * Why a match ended, for MatchEnded: finished, ended by request, server
+   * lost or retired. Empty for every other kind, and from an operator older
+   * than this field.
+   * </pre>
+   *
+   * <code>string reason = 6;</code>
+   * @return The reason.
+   */
+  java.lang.String getReason();
+  /**
+   * <pre>
+   * Why a match ended, for MatchEnded: finished, ended by request, server
+   * lost or retired. Empty for every other kind, and from an operator older
+   * than this field.
+   * </pre>
+   *
+   * <code>string reason = 6;</code>
+   * @return The bytes for reason.
+   */
+  com.google.protobuf.ByteString
+      getReasonBytes();
+
+  /**
+   * <pre>
+   * The id of the match, for MatchStarted and MatchEnded. Empty for every
+   * other kind, and from an operator older than this field.
+   * </pre>
+   *
+   * <code>string match = 7;</code>
+   * @return The match.
+   */
+  java.lang.String getMatch();
+  /**
+   * <pre>
+   * The id of the match, for MatchStarted and MatchEnded. Empty for every
+   * other kind, and from an operator older than this field.
+   * </pre>
+   *
+   * <code>string match = 7;</code>
+   * @return The bytes for match.
+   */
+  com.google.protobuf.ByteString
+      getMatchBytes();
 }

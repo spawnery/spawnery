@@ -29,6 +29,45 @@ class CloudEventsTest {
         // The operator's own sentence, as kubectl shows it.
         assertEquals("phase Starting -> Ready", info.message())
         assertTrue(!info.warning())
+        assertEquals("", info.reason())
+        assertEquals("", info.match())
+    }
+
+    @Test
+    fun `a match event carries its reason and its match`() {
+        val seen = mutableListOf<CloudEventInfo>()
+        bus.subscribe { seen += it }
+
+        bus.publish(
+            CloudEvent.newBuilder()
+                .setKind("MatchEnded").setSubject("duels-a").setGroup("duels")
+                .setMessage("match skyduel-3 of skyduel ended: server lost")
+                .setReason("server lost").setMatch("0c4d6e1a-9b7f-4f61-a2d5-3e8c1b7a9f20")
+                .build(),
+        )
+
+        val info = seen.single()
+        assertEquals("server lost", info.reason())
+        assertEquals("0c4d6e1a-9b7f-4f61-a2d5-3e8c1b7a9f20", info.match())
+    }
+
+    @Test
+    fun `an event from an operator that sends neither field reads them empty`() {
+        val seen = mutableListOf<CloudEventInfo>()
+        bus.subscribe { seen += it }
+        val older = CloudEvent.parseFrom(
+            CloudEvent.newBuilder()
+                .setKind("MatchEnded").setSubject("duels-a").setGroup("duels")
+                .setMessage("match skyduel-3 of skyduel ended: finished")
+                .build()
+                .toByteArray(),
+        )
+
+        bus.publish(older)
+
+        val info = seen.single()
+        assertEquals("", info.reason())
+        assertEquals("", info.match())
     }
 
     @Test

@@ -104,6 +104,21 @@ class RecordCompatibilityTest {
     }
 
     @Test
+    void theFiveArgumentCloudEventStillBuildsAndNamesNoReasonOrMatch() {
+        CloudEventInfo event = new CloudEventInfo("ReadyGatePassed", "lobby-a", "lobby", "phase Starting -> Ready", false);
+        assertEquals("", event.reason());
+        assertEquals("", event.match());
+    }
+
+    @Test
+    void aNullReasonOrMatchReadsAsEmpty() {
+        CloudEventInfo event = new CloudEventInfo("MatchEnded", "duels-a", "duels", "match skyduel-1 of skyduel ended: finished",
+                false, null, null);
+        assertEquals("", event.reason());
+        assertEquals("", event.match());
+    }
+
+    @Test
     void thePreUnschedulableConstructorStillBuildsAndReadsAsPlaceable() {
         ServerInfo server = new ServerInfo("lobby-a", "lobby", ServerPhase.READY, 1, 20, true, "", Map.of(), "", 0, false, "node-1", 20,
                 ServerResources.NONE);

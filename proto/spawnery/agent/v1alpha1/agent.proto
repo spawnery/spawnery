@@ -635,6 +635,13 @@ message CloudEvent {
   string message = 4;
   // Whether this is the ordinary case or the one somebody should look at.
   bool warning = 5;
+  // Why a match ended, for MatchEnded: finished, ended by request, server
+  // lost or retired. Empty for every other kind, and from an operator older
+  // than this field.
+  string reason = 6;
+  // The id of the match, for MatchStarted and MatchEnded. Empty for every
+  // other kind, and from an operator older than this field.
+  string match = 7;
 }
 
 // EventInterest says whether this agent has anybody to show events to.

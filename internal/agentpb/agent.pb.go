@@ -4201,7 +4201,14 @@ type CloudEvent struct {
 	// One sentence for a person, the operator's own words, verbatim.
 	Message string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
 	// Whether this is the ordinary case or the one somebody should look at.
-	Warning       bool `protobuf:"varint,5,opt,name=warning,proto3" json:"warning,omitempty"`
+	Warning bool `protobuf:"varint,5,opt,name=warning,proto3" json:"warning,omitempty"`
+	// Why a match ended, for MatchEnded: finished, ended by request, server
+	// lost or retired. Empty for every other kind, and from an operator older
+	// than this field.
+	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	// The id of the match, for MatchStarted and MatchEnded. Empty for every
+	// other kind, and from an operator older than this field.
+	Match         string `protobuf:"bytes,7,opt,name=match,proto3" json:"match,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4269,6 +4276,20 @@ func (x *CloudEvent) GetWarning() bool {
 		return x.Warning
 	}
 	return false
+}
+
+func (x *CloudEvent) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *CloudEvent) GetMatch() string {
+	if x != nil {
+		return x.Match
+	}
+	return ""
 }
 
 // EventInterest says whether this agent has anybody to show events to.
@@ -7774,14 +7795,16 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\x05match\x18\x01 \x01(\v2#.spawnery.agent.v1alpha1.MatchStateR\x05match\",\n" +
 	"\x0fEndMatchRequest\x12\x19\n" +
 	"\bmatch_id\x18\x01 \x01(\tR\amatchId\"\x10\n" +
-	"\x0eEndMatchResult\"\x84\x01\n" +
+	"\x0eEndMatchResult\"\xb2\x01\n" +
 	"\n" +
 	"CloudEvent\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
 	"\asubject\x18\x02 \x01(\tR\asubject\x12\x14\n" +
 	"\x05group\x18\x03 \x01(\tR\x05group\x12\x18\n" +
 	"\amessage\x18\x04 \x01(\tR\amessage\x12\x18\n" +
-	"\awarning\x18\x05 \x01(\bR\awarning\"'\n" +
+	"\awarning\x18\x05 \x01(\bR\awarning\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x14\n" +
+	"\x05match\x18\a \x01(\tR\x05match\"'\n" +
 	"\rEventInterest\x12\x16\n" +
 	"\x06wanted\x18\x01 \x01(\bR\x06wanted\"\xcf\x01\n" +
 	"\fRequestError\x12D\n" +

@@ -466,7 +466,8 @@ func main() {
 	cloudEvents := cloudevent.Fanout{Backends: servers, Proxies: proxies}
 	matches.Observe(matchevents.Observer{
 		Reader:   mgr.GetClient(),
-		Recorder: cloudevent.Recorder{Inner: mgr.GetEventRecorder("matches"), Sink: cloudEvents},
+		Recorder: mgr.GetEventRecorder("matches"),
+		Sink:     cloudEvents,
 		Log:      ctrl.Log.WithName("matchevents"),
 	})
 

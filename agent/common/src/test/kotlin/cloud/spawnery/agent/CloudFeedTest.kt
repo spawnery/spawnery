@@ -189,6 +189,61 @@ class CloudFeedTest {
     }
 
     @Test
+    fun `two matches ending on one server are two lines with their own notes`() {
+        assertEquals(
+            listOf(
+                "[·] duels-a: match skyduel-1 of skyduel ended: finished",
+                "[·] duels-a: match skyduel-2 of skyduel ended: server lost",
+            ),
+            lines(
+                FeedLevel.VERBOSE,
+                event("MatchEnded", "duels-a", group = "duels", message = "match skyduel-1 of skyduel ended: finished"),
+                event("MatchEnded", "duels-a", group = "duels", message = "match skyduel-2 of skyduel ended: server lost"),
+            ),
+        )
+    }
+
+    @Test
+    fun `match events on several servers are a line each`() {
+        assertEquals(
+            listOf(
+                "[·] duels-a: match skyduel-1 of skyduel started",
+                "[·] duels-b: match skyduel-2 of skyduel started",
+                "[·] duels-b: match skyduel-3 of skyduel ended: retired",
+            ),
+            lines(
+                FeedLevel.VERBOSE,
+                event("MatchStarted", "duels-a", group = "duels", message = "match skyduel-1 of skyduel started"),
+                event("MatchStarted", "duels-b", group = "duels", message = "match skyduel-2 of skyduel started"),
+                event("MatchEnded", "duels-b", group = "duels", message = "match skyduel-3 of skyduel ended: retired"),
+            ),
+        )
+    }
+
+    @Test
+    fun `match events show at verbose only`() {
+        val ended = event("MatchEnded", "duels-a", group = "duels", message = "match skyduel-1 of skyduel ended: finished")
+        assertEquals(emptyList(), lines(FeedLevel.MINIMAL, ended))
+        assertEquals(emptyList(), lines(FeedLevel.NORMAL, ended))
+    }
+
+    @Test
+    fun `match events between others leave the others merged`() {
+        assertEquals(
+            listOf(
+                "[+] 2 PodCreated in lobby (lobby-a, lobby-b)",
+                "[·] duels-a: match skyduel-1 of skyduel ended: finished",
+            ),
+            lines(
+                FeedLevel.VERBOSE,
+                event("PodCreated", "lobby-a"),
+                event("MatchEnded", "duels-a", group = "duels", message = "match skyduel-1 of skyduel ended: finished"),
+                event("PodCreated", "lobby-b"),
+            ),
+        )
+    }
+
+    @Test
     fun `off shows nothing at all`() {
         assertEquals(emptyList(), coalesce(listOf(event("StartupTimeout", "lobby-a")), FeedLevel.OFF))
     }

@@ -6,6 +6,9 @@ import cloud.spawnery.agent.pb.CloudEvent
 /** Six names fit a chat line; a forty-server scale-up printed in full is a wall. */
 private const val NAMES_SHOWN = 6
 
+/** Each names its match and why it ended, which a merged line would drop. */
+private val ONE_LINE_EACH = setOf("MatchStarted", "MatchEnded")
+
 /**
  * Collapsed here and not on the operator, so the wire stays one event per
  * transition, the same facts as `kubectl get events`.
@@ -31,10 +34,11 @@ internal fun coalesce(
     }
 
     val verbose = level == FeedLevel.VERBOSE
-    val byKey = LinkedHashMap<Pair<String, String>, MutableList<CloudEvent>>()
-    for (e in ordinary) {
+    val byKey = LinkedHashMap<Triple<String, String, Int>, MutableList<CloudEvent>>()
+    for ((i, e) in ordinary.withIndex()) {
         if (word(row(e.kind), level) == null) continue
-        val key = (if (verbose) e.kind else row(e.kind).name) to e.group
+        val own = if (e.kind in ONE_LINE_EACH) i else -1
+        val key = Triple(if (verbose) e.kind else row(e.kind).name, e.group, own)
         byKey.getOrPut(key) { mutableListOf() } += e
     }
 

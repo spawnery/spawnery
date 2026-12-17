@@ -13,6 +13,8 @@ message spawnery.agent.v1alpha1.CloudEvent 2 subject string
 message spawnery.agent.v1alpha1.CloudEvent 3 group string
 message spawnery.agent.v1alpha1.CloudEvent 4 message string
 message spawnery.agent.v1alpha1.CloudEvent 5 warning bool
+message spawnery.agent.v1alpha1.CloudEvent 6 reason string
+message spawnery.agent.v1alpha1.CloudEvent 7 match string
 message spawnery.agent.v1alpha1.CloudRequest 1 id uint64
 message spawnery.agent.v1alpha1.CloudRequest 2 connect spawnery.agent.v1alpha1.ConnectRequest oneof request
 message spawnery.agent.v1alpha1.CloudRequest 3 retire spawnery.agent.v1alpha1.RetireRequest oneof request
