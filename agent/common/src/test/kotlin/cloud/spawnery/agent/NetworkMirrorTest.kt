@@ -8,6 +8,7 @@ import cloud.spawnery.agent.pb.GameState
 import cloud.spawnery.agent.pb.GroupState
 import cloud.spawnery.agent.pb.MatchState
 import cloud.spawnery.agent.pb.NetworkState
+import cloud.spawnery.agent.pb.ProxyFallbacks
 import cloud.spawnery.agent.pb.ProxyState
 import cloud.spawnery.agent.pb.RosterEntry
 import cloud.spawnery.agent.pb.ServerState
@@ -49,15 +50,20 @@ private fun state(
 
 class NetworkMirrorTest {
     @Test
-    fun `the groups the proxies fall back to are mirrored, and a state without them names none`() {
+    fun `each proxy group's fallback list is mirrored in order, and a state without them names none`() {
         val mirror = NetworkMirror()
-        assertEquals(emptyList(), mirror.fallbackGroups())
+        assertEquals(emptyMap(), mirror.proxyFallbacks())
 
-        mirror.apply(NetworkState.newBuilder().addFallbackGroups("hub").addFallbackGroups("lobby").build())
-        assertEquals(listOf("hub", "lobby"), mirror.fallbackGroups())
+        mirror.apply(
+            NetworkState.newBuilder()
+                .addProxyFallbacks(ProxyFallbacks.newBuilder().setProxyGroup("edge").addGroups("lobby").addGroups("hub"))
+                .addProxyFallbacks(ProxyFallbacks.newBuilder().setProxyGroup("gateway").addGroups("hub"))
+                .build(),
+        )
+        assertEquals(mapOf("edge" to listOf("lobby", "hub"), "gateway" to listOf("hub")), mirror.proxyFallbacks())
 
         mirror.apply(state(groups = listOf("lobby")))
-        assertEquals(emptyList(), mirror.fallbackGroups())
+        assertEquals(emptyMap(), mirror.proxyFallbacks())
     }
 
     @Test

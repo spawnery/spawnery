@@ -20,6 +20,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -1028,12 +1029,21 @@ func proxyGroupFallingBackTo(ns, name string, groups ...string) *spawneryv1alpha
 	return g
 }
 
-func TestThePictureNamesEveryGroupAProxyFallsBackTo(t *testing.T) {
+func fallbacksOf(state *agentpb.NetworkState) []string {
+	var out []string
+	for _, f := range state.GetProxyFallbacks() {
+		out = append(out, f.GetProxyGroup()+": "+strings.Join(f.GetGroups(), ","))
+	}
+	return out
+}
+
+func TestThePictureCarriesEachProxyGroupsFallbackList(t *testing.T) {
 	src, _ := source(t,
 		ephemeralGroup("ns", "lobby"),
 		onDemandGroup("ns", "limbo"),
 		proxyGroupFallingBackTo("ns", "gateway", "skyduel", "lobby", "hub"),
 		proxyGroupFallingBackTo("ns", "edge", "lobby", "limbo"),
+		proxyGroupFallingBackTo("ns", "listless"),
 		proxyGroupFallingBackTo("other", "elsewhere", "secret"),
 	)
 
@@ -1042,9 +1052,9 @@ func TestThePictureNamesEveryGroupAProxyFallsBackTo(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Build: %v", err)
 		}
-		want := []string{"hub", "limbo", "lobby", "skyduel"}
-		if !slices.Equal(got.GetFallbackGroups(), want) {
-			t.Errorf("audience %d: fallback groups = %v, want %v", audience, got.GetFallbackGroups(), want)
+		want := []string{"edge: lobby,limbo", "gateway: skyduel,lobby,hub"}
+		if !slices.Equal(fallbacksOf(got), want) {
+			t.Errorf("audience %d: proxy fallbacks = %q, want %q", audience, fallbacksOf(got), want)
 		}
 	}
 }
@@ -1056,7 +1066,7 @@ func TestANetworkWithoutProxiesFallsBackNowhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if len(got.GetFallbackGroups()) != 0 {
-		t.Errorf("fallback groups = %v, want none", got.GetFallbackGroups())
+	if len(got.GetProxyFallbacks()) != 0 {
+		t.Errorf("proxy fallbacks = %v, want none", got.GetProxyFallbacks())
 	}
 }

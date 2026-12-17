@@ -244,50 +244,55 @@ public interface NetworkStateOrBuilder extends
 
   /**
    * <pre>
-   * Every group a proxy group of the namespace falls back to, sorted, each
-   * once. It can name a group this picture leaves out. Empty from an
-   * operator older than this field.
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
    * </pre>
    *
-   * <code>repeated string fallback_groups = 7;</code>
-   * @return A list containing the fallbackGroups.
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
    */
-  java.util.List<java.lang.String>
-      getFallbackGroupsList();
+  java.util.List<cloud.spawnery.agent.pb.ProxyFallbacks> 
+      getProxyFallbacksList();
   /**
    * <pre>
-   * Every group a proxy group of the namespace falls back to, sorted, each
-   * once. It can name a group this picture leaves out. Empty from an
-   * operator older than this field.
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
    * </pre>
    *
-   * <code>repeated string fallback_groups = 7;</code>
-   * @return The count of fallbackGroups.
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
    */
-  int getFallbackGroupsCount();
+  cloud.spawnery.agent.pb.ProxyFallbacks getProxyFallbacks(int index);
   /**
    * <pre>
-   * Every group a proxy group of the namespace falls back to, sorted, each
-   * once. It can name a group this picture leaves out. Empty from an
-   * operator older than this field.
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
    * </pre>
    *
-   * <code>repeated string fallback_groups = 7;</code>
-   * @param index The index of the element to return.
-   * @return The fallbackGroups at the given index.
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
    */
-  java.lang.String getFallbackGroups(int index);
+  int getProxyFallbacksCount();
   /**
    * <pre>
-   * Every group a proxy group of the namespace falls back to, sorted, each
-   * once. It can name a group this picture leaves out. Empty from an
-   * operator older than this field.
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
    * </pre>
    *
-   * <code>repeated string fallback_groups = 7;</code>
-   * @param index The index of the value to return.
-   * @return The bytes of the fallbackGroups at the given index.
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
    */
-  com.google.protobuf.ByteString
-      getFallbackGroupsBytes(int index);
+  java.util.List<? extends cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder> 
+      getProxyFallbacksOrBuilderList();
+  /**
+   * <pre>
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+   */
+  cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder getProxyFallbacksOrBuilder(
+      int index);
 }

@@ -166,7 +166,7 @@ message spawnery.agent.v1alpha1.NetworkState 3 players repeated spawnery.agent.v
 message spawnery.agent.v1alpha1.NetworkState 4 feed_format string
 message spawnery.agent.v1alpha1.NetworkState 5 proxies repeated spawnery.agent.v1alpha1.ProxyState
 message spawnery.agent.v1alpha1.NetworkState 6 matches repeated spawnery.agent.v1alpha1.MatchState
-message spawnery.agent.v1alpha1.NetworkState 7 fallback_groups repeated string
+message spawnery.agent.v1alpha1.NetworkState 7 proxy_fallbacks repeated spawnery.agent.v1alpha1.ProxyFallbacks
 message spawnery.agent.v1alpha1.OperatorToProxy 1 full_sync spawnery.agent.v1alpha1.FullSync oneof message
 message spawnery.agent.v1alpha1.OperatorToProxy 2 register_server spawnery.agent.v1alpha1.RegisterServer oneof message
 message spawnery.agent.v1alpha1.OperatorToProxy 3 unregister_server spawnery.agent.v1alpha1.UnregisterServer oneof message
@@ -199,6 +199,8 @@ message spawnery.agent.v1alpha1.PlayerCount 7 heap_max_bytes int64
 message spawnery.agent.v1alpha1.PlayerJoinedServer 1 player string
 message spawnery.agent.v1alpha1.PlayerJoinedServer 2 server string
 message spawnery.agent.v1alpha1.PlayerRoster 1 players repeated spawnery.agent.v1alpha1.RosterEntry
+message spawnery.agent.v1alpha1.ProxyFallbacks 1 proxy_group string
+message spawnery.agent.v1alpha1.ProxyFallbacks 2 groups repeated string
 message spawnery.agent.v1alpha1.ProxyMessage 1 hello spawnery.agent.v1alpha1.Hello oneof message
 message spawnery.agent.v1alpha1.ProxyMessage 2 player_count spawnery.agent.v1alpha1.PlayerCount oneof message
 message spawnery.agent.v1alpha1.ProxyMessage 3 player_joined_server spawnery.agent.v1alpha1.PlayerJoinedServer oneof message

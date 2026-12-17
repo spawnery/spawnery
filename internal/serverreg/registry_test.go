@@ -18,6 +18,7 @@ package serverreg_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -217,8 +218,15 @@ func TestAChangedFallbackListReachesABackendWithTheNextResync(t *testing.T) {
 		t.Fatalf("Join: %v", err)
 	}
 	defer leave()
-	if got := (<-outbox).GetNetworkState().GetFallbackGroups(); len(got) != 1 || got[0] != "lobby" {
-		t.Fatalf("on join: fallback groups = %v, want lobby", got)
+	fallbacks := func(msg *agentpb.OperatorToServer) []string {
+		f := msg.GetNetworkState().GetProxyFallbacks()
+		if len(f) != 1 || f[0].GetProxyGroup() != "gateway" {
+			t.Fatalf("proxy fallbacks = %v, want gateway's alone", f)
+		}
+		return f[0].GetGroups()
+	}
+	if got := fallbacks(<-outbox); !slices.Equal(got, []string{"lobby"}) {
+		t.Fatalf("on join: gateway falls back to %v, want lobby", got)
 	}
 
 	proxies.Spec.Routing.FallbackGroups = []string{"hub", "lobby"}
@@ -227,8 +235,8 @@ func TestAChangedFallbackListReachesABackendWithTheNextResync(t *testing.T) {
 	}
 	r.Resync(context.Background())
 
-	if got := (<-outbox).GetNetworkState().GetFallbackGroups(); len(got) != 2 || got[0] != "hub" || got[1] != "lobby" {
-		t.Errorf("on resync: fallback groups = %v, want hub and lobby", got)
+	if got := fallbacks(<-outbox); !slices.Equal(got, []string{"hub", "lobby"}) {
+		t.Errorf("on resync: gateway falls back to %v, want hub, lobby", got)
 	}
 }
 

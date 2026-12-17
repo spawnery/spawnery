@@ -330,7 +330,7 @@ func (x GroupState_Kind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GroupState_Kind.Descriptor instead.
 func (GroupState_Kind) EnumDescriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{69, 0}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{70, 0}
 }
 
 // How the proxy picks among this group's servers for a new player.
@@ -379,7 +379,7 @@ func (x GroupState_RoutingStrategy) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use GroupState_RoutingStrategy.Descriptor instead.
 func (GroupState_RoutingStrategy) EnumDescriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{69, 1}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{70, 1}
 }
 
 // STATE_UNSPECIFIED, or a value this agent predates, is unknown. ENDED is a
@@ -437,7 +437,7 @@ func (x MatchState_State) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MatchState_State.Descriptor instead.
 func (MatchState_State) EnumDescriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{72, 0}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{73, 0}
 }
 
 // ReportInterval is how often the agent should report. The operator dictates
@@ -5768,10 +5768,10 @@ type NetworkState struct {
 	// Every match that has not ended, as the servers last reported them, sorted
 	// by name, then id. Empty from an operator older than this field.
 	Matches []*MatchState `protobuf:"bytes,6,rep,name=matches,proto3" json:"matches,omitempty"`
-	// Every group a proxy group of the namespace falls back to, sorted, each
-	// once. It can name a group this picture leaves out. Empty from an
-	// operator older than this field.
-	FallbackGroups []string `protobuf:"bytes,7,rep,name=fallback_groups,json=fallbackGroups,proto3" json:"fallback_groups,omitempty"`
+	// Each proxy group's fallback list, sorted by proxy group; a proxy group
+	// without one is left out. A list can name a group this picture leaves
+	// out. Empty from an operator older than this field.
+	ProxyFallbacks []*ProxyFallbacks `protobuf:"bytes,7,rep,name=proxy_fallbacks,json=proxyFallbacks,proto3" json:"proxy_fallbacks,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -5848,9 +5848,63 @@ func (x *NetworkState) GetMatches() []*MatchState {
 	return nil
 }
 
-func (x *NetworkState) GetFallbackGroups() []string {
+func (x *NetworkState) GetProxyFallbacks() []*ProxyFallbacks {
 	if x != nil {
-		return x.FallbackGroups
+		return x.ProxyFallbacks
+	}
+	return nil
+}
+
+// ProxyFallbacks is where one proxy group sends a player it has to move.
+type ProxyFallbacks struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ProxyGroup string                 `protobuf:"bytes,1,opt,name=proxy_group,json=proxyGroup,proto3" json:"proxy_group,omitempty"`
+	// In the order the proxy tries them.
+	Groups        []string `protobuf:"bytes,2,rep,name=groups,proto3" json:"groups,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProxyFallbacks) Reset() {
+	*x = ProxyFallbacks{}
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProxyFallbacks) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProxyFallbacks) ProtoMessage() {}
+
+func (x *ProxyFallbacks) ProtoReflect() protoreflect.Message {
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProxyFallbacks.ProtoReflect.Descriptor instead.
+func (*ProxyFallbacks) Descriptor() ([]byte, []int) {
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{69}
+}
+
+func (x *ProxyFallbacks) GetProxyGroup() string {
+	if x != nil {
+		return x.ProxyGroup
+	}
+	return ""
+}
+
+func (x *ProxyFallbacks) GetGroups() []string {
+	if x != nil {
+		return x.Groups
 	}
 	return nil
 }
@@ -5905,7 +5959,7 @@ type GroupState struct {
 
 func (x *GroupState) Reset() {
 	*x = GroupState{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[69]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5917,7 +5971,7 @@ func (x *GroupState) String() string {
 func (*GroupState) ProtoMessage() {}
 
 func (x *GroupState) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[69]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5930,7 +5984,7 @@ func (x *GroupState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GroupState.ProtoReflect.Descriptor instead.
 func (*GroupState) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{69}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *GroupState) GetName() string {
@@ -6114,7 +6168,7 @@ type ServerState struct {
 
 func (x *ServerState) Reset() {
 	*x = ServerState{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[70]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6126,7 +6180,7 @@ func (x *ServerState) String() string {
 func (*ServerState) ProtoMessage() {}
 
 func (x *ServerState) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[70]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6139,7 +6193,7 @@ func (x *ServerState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerState.ProtoReflect.Descriptor instead.
 func (*ServerState) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{70}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ServerState) GetName() string {
@@ -6275,7 +6329,7 @@ type GameState struct {
 
 func (x *GameState) Reset() {
 	*x = GameState{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[71]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6287,7 +6341,7 @@ func (x *GameState) String() string {
 func (*GameState) ProtoMessage() {}
 
 func (x *GameState) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[71]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6300,7 +6354,7 @@ func (x *GameState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GameState.ProtoReflect.Descriptor instead.
 func (*GameState) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{71}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *GameState) GetName() string {
@@ -6348,7 +6402,7 @@ type MatchState struct {
 
 func (x *MatchState) Reset() {
 	*x = MatchState{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[72]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6360,7 +6414,7 @@ func (x *MatchState) String() string {
 func (*MatchState) ProtoMessage() {}
 
 func (x *MatchState) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[72]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6373,7 +6427,7 @@ func (x *MatchState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MatchState.ProtoReflect.Descriptor instead.
 func (*MatchState) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{72}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *MatchState) GetId() string {
@@ -6459,7 +6513,7 @@ type ProxyState struct {
 
 func (x *ProxyState) Reset() {
 	*x = ProxyState{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[73]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6471,7 +6525,7 @@ func (x *ProxyState) String() string {
 func (*ProxyState) ProtoMessage() {}
 
 func (x *ProxyState) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[73]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6484,7 +6538,7 @@ func (x *ProxyState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxyState.ProtoReflect.Descriptor instead.
 func (*ProxyState) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{73}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *ProxyState) GetName() string {
@@ -6556,7 +6610,7 @@ type ProxyMessage struct {
 
 func (x *ProxyMessage) Reset() {
 	*x = ProxyMessage{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[74]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6568,7 +6622,7 @@ func (x *ProxyMessage) String() string {
 func (*ProxyMessage) ProtoMessage() {}
 
 func (x *ProxyMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[74]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6581,7 +6635,7 @@ func (x *ProxyMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProxyMessage.ProtoReflect.Descriptor instead.
 func (*ProxyMessage) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{74}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ProxyMessage) GetMessage() isProxyMessage_Message {
@@ -6747,7 +6801,7 @@ type RegisteredServer struct {
 
 func (x *RegisteredServer) Reset() {
 	*x = RegisteredServer{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[75]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6759,7 +6813,7 @@ func (x *RegisteredServer) String() string {
 func (*RegisteredServer) ProtoMessage() {}
 
 func (x *RegisteredServer) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[75]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6772,7 +6826,7 @@ func (x *RegisteredServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisteredServer.ProtoReflect.Descriptor instead.
 func (*RegisteredServer) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{75}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *RegisteredServer) GetName() string {
@@ -6814,7 +6868,7 @@ type ServerJoinRule struct {
 
 func (x *ServerJoinRule) Reset() {
 	*x = ServerJoinRule{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[76]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6826,7 +6880,7 @@ func (x *ServerJoinRule) String() string {
 func (*ServerJoinRule) ProtoMessage() {}
 
 func (x *ServerJoinRule) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[76]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6839,7 +6893,7 @@ func (x *ServerJoinRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerJoinRule.ProtoReflect.Descriptor instead.
 func (*ServerJoinRule) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{76}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ServerJoinRule) GetNode() string {
@@ -6867,7 +6921,7 @@ type FullSync struct {
 
 func (x *FullSync) Reset() {
 	*x = FullSync{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[77]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6879,7 +6933,7 @@ func (x *FullSync) String() string {
 func (*FullSync) ProtoMessage() {}
 
 func (x *FullSync) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[77]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6892,7 +6946,7 @@ func (x *FullSync) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FullSync.ProtoReflect.Descriptor instead.
 func (*FullSync) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{77}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *FullSync) GetServers() []*RegisteredServer {
@@ -6911,7 +6965,7 @@ type RegisterServer struct {
 
 func (x *RegisterServer) Reset() {
 	*x = RegisterServer{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[78]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6923,7 +6977,7 @@ func (x *RegisterServer) String() string {
 func (*RegisterServer) ProtoMessage() {}
 
 func (x *RegisterServer) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[78]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6936,7 +6990,7 @@ func (x *RegisterServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterServer.ProtoReflect.Descriptor instead.
 func (*RegisterServer) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{78}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *RegisterServer) GetServer() *RegisteredServer {
@@ -6955,7 +7009,7 @@ type UnregisterServer struct {
 
 func (x *UnregisterServer) Reset() {
 	*x = UnregisterServer{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[79]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6967,7 +7021,7 @@ func (x *UnregisterServer) String() string {
 func (*UnregisterServer) ProtoMessage() {}
 
 func (x *UnregisterServer) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[79]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6980,7 +7034,7 @@ func (x *UnregisterServer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnregisterServer.ProtoReflect.Descriptor instead.
 func (*UnregisterServer) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{79}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *UnregisterServer) GetName() string {
@@ -7003,7 +7057,7 @@ type MovePlayer struct {
 
 func (x *MovePlayer) Reset() {
 	*x = MovePlayer{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[80]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7015,7 +7069,7 @@ func (x *MovePlayer) String() string {
 func (*MovePlayer) ProtoMessage() {}
 
 func (x *MovePlayer) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[80]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7028,7 +7082,7 @@ func (x *MovePlayer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MovePlayer.ProtoReflect.Descriptor instead.
 func (*MovePlayer) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{80}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *MovePlayer) GetPlayerUuid() string {
@@ -7055,7 +7109,7 @@ type DrainPlayers struct {
 
 func (x *DrainPlayers) Reset() {
 	*x = DrainPlayers{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[81]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7067,7 +7121,7 @@ func (x *DrainPlayers) String() string {
 func (*DrainPlayers) ProtoMessage() {}
 
 func (x *DrainPlayers) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[81]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7080,7 +7134,7 @@ func (x *DrainPlayers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DrainPlayers.ProtoReflect.Descriptor instead.
 func (*DrainPlayers) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{81}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *DrainPlayers) GetFromServer() string {
@@ -7117,7 +7171,7 @@ type SetReady struct {
 
 func (x *SetReady) Reset() {
 	*x = SetReady{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[82]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7129,7 +7183,7 @@ func (x *SetReady) String() string {
 func (*SetReady) ProtoMessage() {}
 
 func (x *SetReady) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[82]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7142,7 +7196,7 @@ func (x *SetReady) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetReady.ProtoReflect.Descriptor instead.
 func (*SetReady) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{82}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *SetReady) GetReady() bool {
@@ -7176,7 +7230,7 @@ type VoiceConfig struct {
 
 func (x *VoiceConfig) Reset() {
 	*x = VoiceConfig{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[83]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7188,7 +7242,7 @@ func (x *VoiceConfig) String() string {
 func (*VoiceConfig) ProtoMessage() {}
 
 func (x *VoiceConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[83]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7201,7 +7255,7 @@ func (x *VoiceConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VoiceConfig.ProtoReflect.Descriptor instead.
 func (*VoiceConfig) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{83}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *VoiceConfig) GetEnabled() bool {
@@ -7260,7 +7314,7 @@ type VoiceCounters struct {
 
 func (x *VoiceCounters) Reset() {
 	*x = VoiceCounters{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[84]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7272,7 +7326,7 @@ func (x *VoiceCounters) String() string {
 func (*VoiceCounters) ProtoMessage() {}
 
 func (x *VoiceCounters) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[84]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7285,7 +7339,7 @@ func (x *VoiceCounters) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VoiceCounters.ProtoReflect.Descriptor instead.
 func (*VoiceCounters) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{84}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *VoiceCounters) GetTotals() map[string]int64 {
@@ -7325,7 +7379,7 @@ type OperatorToProxy struct {
 
 func (x *OperatorToProxy) Reset() {
 	*x = OperatorToProxy{}
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[85]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7337,7 +7391,7 @@ func (x *OperatorToProxy) String() string {
 func (*OperatorToProxy) ProtoMessage() {}
 
 func (x *OperatorToProxy) ProtoReflect() protoreflect.Message {
-	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[85]
+	mi := &file_spawnery_agent_v1alpha1_agent_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7350,7 +7404,7 @@ func (x *OperatorToProxy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperatorToProxy.ProtoReflect.Descriptor instead.
 func (*OperatorToProxy) Descriptor() ([]byte, []int) {
-	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{85}
+	return file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *OperatorToProxy) GetMessage() isOperatorToProxy_Message {
@@ -7932,7 +7986,7 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\vRosterEntry\x12\x12\n" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
-	"\x06server\x18\x03 \x01(\tR\x06server\"\x93\x03\n" +
+	"\x06server\x18\x03 \x01(\tR\x06server\"\xbc\x03\n" +
 	"\fNetworkState\x12;\n" +
 	"\x06groups\x18\x01 \x03(\v2#.spawnery.agent.v1alpha1.GroupStateR\x06groups\x12>\n" +
 	"\aservers\x18\x02 \x03(\v2$.spawnery.agent.v1alpha1.ServerStateR\aservers\x12>\n" +
@@ -7940,8 +7994,12 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\vfeed_format\x18\x04 \x01(\tR\n" +
 	"feedFormat\x12=\n" +
 	"\aproxies\x18\x05 \x03(\v2#.spawnery.agent.v1alpha1.ProxyStateR\aproxies\x12=\n" +
-	"\amatches\x18\x06 \x03(\v2#.spawnery.agent.v1alpha1.MatchStateR\amatches\x12'\n" +
-	"\x0ffallback_groups\x18\a \x03(\tR\x0efallbackGroups\"\x9b\b\n" +
+	"\amatches\x18\x06 \x03(\v2#.spawnery.agent.v1alpha1.MatchStateR\amatches\x12P\n" +
+	"\x0fproxy_fallbacks\x18\a \x03(\v2'.spawnery.agent.v1alpha1.ProxyFallbacksR\x0eproxyFallbacks\"I\n" +
+	"\x0eProxyFallbacks\x12\x1f\n" +
+	"\vproxy_group\x18\x01 \x01(\tR\n" +
+	"proxyGroup\x12\x16\n" +
+	"\x06groups\x18\x02 \x03(\tR\x06groups\"\x9b\b\n" +
 	"\n" +
 	"GroupState\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12<\n" +
@@ -8134,7 +8192,7 @@ func file_spawnery_agent_v1alpha1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_spawnery_agent_v1alpha1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_spawnery_agent_v1alpha1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 94)
+var file_spawnery_agent_v1alpha1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 95)
 var file_spawnery_agent_v1alpha1_agent_proto_goTypes = []any{
 	(VoiceRelayState)(0),             // 0: spawnery.agent.v1alpha1.VoiceRelayState
 	(RequestError_Reason)(0),         // 1: spawnery.agent.v1alpha1.RequestError.Reason
@@ -8212,31 +8270,32 @@ var file_spawnery_agent_v1alpha1_agent_proto_goTypes = []any{
 	(*PlayerRoster)(nil),             // 73: spawnery.agent.v1alpha1.PlayerRoster
 	(*RosterEntry)(nil),              // 74: spawnery.agent.v1alpha1.RosterEntry
 	(*NetworkState)(nil),             // 75: spawnery.agent.v1alpha1.NetworkState
-	(*GroupState)(nil),               // 76: spawnery.agent.v1alpha1.GroupState
-	(*ServerState)(nil),              // 77: spawnery.agent.v1alpha1.ServerState
-	(*GameState)(nil),                // 78: spawnery.agent.v1alpha1.GameState
-	(*MatchState)(nil),               // 79: spawnery.agent.v1alpha1.MatchState
-	(*ProxyState)(nil),               // 80: spawnery.agent.v1alpha1.ProxyState
-	(*ProxyMessage)(nil),             // 81: spawnery.agent.v1alpha1.ProxyMessage
-	(*RegisteredServer)(nil),         // 82: spawnery.agent.v1alpha1.RegisteredServer
-	(*ServerJoinRule)(nil),           // 83: spawnery.agent.v1alpha1.ServerJoinRule
-	(*FullSync)(nil),                 // 84: spawnery.agent.v1alpha1.FullSync
-	(*RegisterServer)(nil),           // 85: spawnery.agent.v1alpha1.RegisterServer
-	(*UnregisterServer)(nil),         // 86: spawnery.agent.v1alpha1.UnregisterServer
-	(*MovePlayer)(nil),               // 87: spawnery.agent.v1alpha1.MovePlayer
-	(*DrainPlayers)(nil),             // 88: spawnery.agent.v1alpha1.DrainPlayers
-	(*SetReady)(nil),                 // 89: spawnery.agent.v1alpha1.SetReady
-	(*VoiceConfig)(nil),              // 90: spawnery.agent.v1alpha1.VoiceConfig
-	(*VoiceCounters)(nil),            // 91: spawnery.agent.v1alpha1.VoiceCounters
-	(*OperatorToProxy)(nil),          // 92: spawnery.agent.v1alpha1.OperatorToProxy
-	nil,                              // 93: spawnery.agent.v1alpha1.AnnounceRequest.AttributesEntry
-	nil,                              // 94: spawnery.agent.v1alpha1.StartMatchRequest.AttributesEntry
-	nil,                              // 95: spawnery.agent.v1alpha1.ReportedMatch.AttributesEntry
-	nil,                              // 96: spawnery.agent.v1alpha1.BackendPlayers.PlayersEntry
-	nil,                              // 97: spawnery.agent.v1alpha1.GroupState.AttributesEntry
-	nil,                              // 98: spawnery.agent.v1alpha1.ServerState.AttributesEntry
-	nil,                              // 99: spawnery.agent.v1alpha1.MatchState.AttributesEntry
-	nil,                              // 100: spawnery.agent.v1alpha1.VoiceCounters.TotalsEntry
+	(*ProxyFallbacks)(nil),           // 76: spawnery.agent.v1alpha1.ProxyFallbacks
+	(*GroupState)(nil),               // 77: spawnery.agent.v1alpha1.GroupState
+	(*ServerState)(nil),              // 78: spawnery.agent.v1alpha1.ServerState
+	(*GameState)(nil),                // 79: spawnery.agent.v1alpha1.GameState
+	(*MatchState)(nil),               // 80: spawnery.agent.v1alpha1.MatchState
+	(*ProxyState)(nil),               // 81: spawnery.agent.v1alpha1.ProxyState
+	(*ProxyMessage)(nil),             // 82: spawnery.agent.v1alpha1.ProxyMessage
+	(*RegisteredServer)(nil),         // 83: spawnery.agent.v1alpha1.RegisteredServer
+	(*ServerJoinRule)(nil),           // 84: spawnery.agent.v1alpha1.ServerJoinRule
+	(*FullSync)(nil),                 // 85: spawnery.agent.v1alpha1.FullSync
+	(*RegisterServer)(nil),           // 86: spawnery.agent.v1alpha1.RegisterServer
+	(*UnregisterServer)(nil),         // 87: spawnery.agent.v1alpha1.UnregisterServer
+	(*MovePlayer)(nil),               // 88: spawnery.agent.v1alpha1.MovePlayer
+	(*DrainPlayers)(nil),             // 89: spawnery.agent.v1alpha1.DrainPlayers
+	(*SetReady)(nil),                 // 90: spawnery.agent.v1alpha1.SetReady
+	(*VoiceConfig)(nil),              // 91: spawnery.agent.v1alpha1.VoiceConfig
+	(*VoiceCounters)(nil),            // 92: spawnery.agent.v1alpha1.VoiceCounters
+	(*OperatorToProxy)(nil),          // 93: spawnery.agent.v1alpha1.OperatorToProxy
+	nil,                              // 94: spawnery.agent.v1alpha1.AnnounceRequest.AttributesEntry
+	nil,                              // 95: spawnery.agent.v1alpha1.StartMatchRequest.AttributesEntry
+	nil,                              // 96: spawnery.agent.v1alpha1.ReportedMatch.AttributesEntry
+	nil,                              // 97: spawnery.agent.v1alpha1.BackendPlayers.PlayersEntry
+	nil,                              // 98: spawnery.agent.v1alpha1.GroupState.AttributesEntry
+	nil,                              // 99: spawnery.agent.v1alpha1.ServerState.AttributesEntry
+	nil,                              // 100: spawnery.agent.v1alpha1.MatchState.AttributesEntry
+	nil,                              // 101: spawnery.agent.v1alpha1.VoiceCounters.TotalsEntry
 }
 var file_spawnery_agent_v1alpha1_agent_proto_depIdxs = []int32{
 	13,  // 0: spawnery.agent.v1alpha1.CloudRequest.connect:type_name -> spawnery.agent.v1alpha1.ConnectRequest
@@ -8284,16 +8343,16 @@ var file_spawnery_agent_v1alpha1_agent_proto_depIdxs = []int32{
 	22,  // 42: spawnery.agent.v1alpha1.StatusResult.instances:type_name -> spawnery.agent.v1alpha1.InstanceStatus
 	20,  // 43: spawnery.agent.v1alpha1.StatusResult.other:type_name -> spawnery.agent.v1alpha1.ResourceUsage
 	34,  // 44: spawnery.agent.v1alpha1.ExecuteResult.outcomes:type_name -> spawnery.agent.v1alpha1.ExecuteOutcome
-	93,  // 45: spawnery.agent.v1alpha1.AnnounceRequest.attributes:type_name -> spawnery.agent.v1alpha1.AnnounceRequest.AttributesEntry
+	94,  // 45: spawnery.agent.v1alpha1.AnnounceRequest.attributes:type_name -> spawnery.agent.v1alpha1.AnnounceRequest.AttributesEntry
 	40,  // 46: spawnery.agent.v1alpha1.StartServerRequest.resources:type_name -> spawnery.agent.v1alpha1.StartResources
 	40,  // 47: spawnery.agent.v1alpha1.StartServerResult.resources:type_name -> spawnery.agent.v1alpha1.StartResources
 	47,  // 48: spawnery.agent.v1alpha1.ListRestorePointsResult.points:type_name -> spawnery.agent.v1alpha1.RestorePoint
-	94,  // 49: spawnery.agent.v1alpha1.StartMatchRequest.attributes:type_name -> spawnery.agent.v1alpha1.StartMatchRequest.AttributesEntry
-	79,  // 50: spawnery.agent.v1alpha1.StartMatchResult.match:type_name -> spawnery.agent.v1alpha1.MatchState
+	95,  // 49: spawnery.agent.v1alpha1.StartMatchRequest.attributes:type_name -> spawnery.agent.v1alpha1.StartMatchRequest.AttributesEntry
+	80,  // 50: spawnery.agent.v1alpha1.StartMatchResult.match:type_name -> spawnery.agent.v1alpha1.MatchState
 	1,   // 51: spawnery.agent.v1alpha1.RequestError.reason:type_name -> spawnery.agent.v1alpha1.RequestError.Reason
 	61,  // 52: spawnery.agent.v1alpha1.MatchReport.matches:type_name -> spawnery.agent.v1alpha1.ReportedMatch
 	6,   // 53: spawnery.agent.v1alpha1.ReportedMatch.state:type_name -> spawnery.agent.v1alpha1.MatchState.State
-	95,  // 54: spawnery.agent.v1alpha1.ReportedMatch.attributes:type_name -> spawnery.agent.v1alpha1.ReportedMatch.AttributesEntry
+	96,  // 54: spawnery.agent.v1alpha1.ReportedMatch.attributes:type_name -> spawnery.agent.v1alpha1.ReportedMatch.AttributesEntry
 	61,  // 55: spawnery.agent.v1alpha1.StartMatch.match:type_name -> spawnery.agent.v1alpha1.ReportedMatch
 	2,   // 56: spawnery.agent.v1alpha1.MatchOutcome.refusal:type_name -> spawnery.agent.v1alpha1.MatchOutcome.Refusal
 	3,   // 57: spawnery.agent.v1alpha1.SeatOutcome.refusal:type_name -> spawnery.agent.v1alpha1.SeatOutcome.Refusal
@@ -8316,56 +8375,57 @@ var file_spawnery_agent_v1alpha1_agent_proto_depIdxs = []int32{
 	63,  // 74: spawnery.agent.v1alpha1.OperatorToServer.end_match:type_name -> spawnery.agent.v1alpha1.EndMatch
 	65,  // 75: spawnery.agent.v1alpha1.OperatorToServer.seat_player:type_name -> spawnery.agent.v1alpha1.SeatPlayer
 	67,  // 76: spawnery.agent.v1alpha1.OperatorToServer.release_seat:type_name -> spawnery.agent.v1alpha1.ReleaseSeat
-	96,  // 77: spawnery.agent.v1alpha1.BackendPlayers.players:type_name -> spawnery.agent.v1alpha1.BackendPlayers.PlayersEntry
+	97,  // 77: spawnery.agent.v1alpha1.BackendPlayers.players:type_name -> spawnery.agent.v1alpha1.BackendPlayers.PlayersEntry
 	74,  // 78: spawnery.agent.v1alpha1.PlayerRoster.players:type_name -> spawnery.agent.v1alpha1.RosterEntry
-	76,  // 79: spawnery.agent.v1alpha1.NetworkState.groups:type_name -> spawnery.agent.v1alpha1.GroupState
-	77,  // 80: spawnery.agent.v1alpha1.NetworkState.servers:type_name -> spawnery.agent.v1alpha1.ServerState
+	77,  // 79: spawnery.agent.v1alpha1.NetworkState.groups:type_name -> spawnery.agent.v1alpha1.GroupState
+	78,  // 80: spawnery.agent.v1alpha1.NetworkState.servers:type_name -> spawnery.agent.v1alpha1.ServerState
 	74,  // 81: spawnery.agent.v1alpha1.NetworkState.players:type_name -> spawnery.agent.v1alpha1.RosterEntry
-	80,  // 82: spawnery.agent.v1alpha1.NetworkState.proxies:type_name -> spawnery.agent.v1alpha1.ProxyState
-	79,  // 83: spawnery.agent.v1alpha1.NetworkState.matches:type_name -> spawnery.agent.v1alpha1.MatchState
-	4,   // 84: spawnery.agent.v1alpha1.GroupState.kind:type_name -> spawnery.agent.v1alpha1.GroupState.Kind
-	97,  // 85: spawnery.agent.v1alpha1.GroupState.attributes:type_name -> spawnery.agent.v1alpha1.GroupState.AttributesEntry
-	5,   // 86: spawnery.agent.v1alpha1.GroupState.routing_strategy:type_name -> spawnery.agent.v1alpha1.GroupState.RoutingStrategy
-	78,  // 87: spawnery.agent.v1alpha1.GroupState.games:type_name -> spawnery.agent.v1alpha1.GameState
-	98,  // 88: spawnery.agent.v1alpha1.ServerState.attributes:type_name -> spawnery.agent.v1alpha1.ServerState.AttributesEntry
-	40,  // 89: spawnery.agent.v1alpha1.ServerState.resources:type_name -> spawnery.agent.v1alpha1.StartResources
-	6,   // 90: spawnery.agent.v1alpha1.MatchState.state:type_name -> spawnery.agent.v1alpha1.MatchState.State
-	99,  // 91: spawnery.agent.v1alpha1.MatchState.attributes:type_name -> spawnery.agent.v1alpha1.MatchState.AttributesEntry
-	9,   // 92: spawnery.agent.v1alpha1.ProxyMessage.hello:type_name -> spawnery.agent.v1alpha1.Hello
-	10,  // 93: spawnery.agent.v1alpha1.ProxyMessage.player_count:type_name -> spawnery.agent.v1alpha1.PlayerCount
-	71,  // 94: spawnery.agent.v1alpha1.ProxyMessage.player_joined_server:type_name -> spawnery.agent.v1alpha1.PlayerJoinedServer
-	70,  // 95: spawnery.agent.v1alpha1.ProxyMessage.heartbeat:type_name -> spawnery.agent.v1alpha1.Heartbeat
-	72,  // 96: spawnery.agent.v1alpha1.ProxyMessage.backend_players:type_name -> spawnery.agent.v1alpha1.BackendPlayers
-	73,  // 97: spawnery.agent.v1alpha1.ProxyMessage.player_roster:type_name -> spawnery.agent.v1alpha1.PlayerRoster
-	11,  // 98: spawnery.agent.v1alpha1.ProxyMessage.cloud_request:type_name -> spawnery.agent.v1alpha1.CloudRequest
-	56,  // 99: spawnery.agent.v1alpha1.ProxyMessage.event_interest:type_name -> spawnery.agent.v1alpha1.EventInterest
-	91,  // 100: spawnery.agent.v1alpha1.ProxyMessage.voice_counters:type_name -> spawnery.agent.v1alpha1.VoiceCounters
-	83,  // 101: spawnery.agent.v1alpha1.RegisteredServer.join_rule:type_name -> spawnery.agent.v1alpha1.ServerJoinRule
-	82,  // 102: spawnery.agent.v1alpha1.FullSync.servers:type_name -> spawnery.agent.v1alpha1.RegisteredServer
-	82,  // 103: spawnery.agent.v1alpha1.RegisterServer.server:type_name -> spawnery.agent.v1alpha1.RegisteredServer
-	100, // 104: spawnery.agent.v1alpha1.VoiceCounters.totals:type_name -> spawnery.agent.v1alpha1.VoiceCounters.TotalsEntry
-	0,   // 105: spawnery.agent.v1alpha1.VoiceCounters.relay_state:type_name -> spawnery.agent.v1alpha1.VoiceRelayState
-	84,  // 106: spawnery.agent.v1alpha1.OperatorToProxy.full_sync:type_name -> spawnery.agent.v1alpha1.FullSync
-	85,  // 107: spawnery.agent.v1alpha1.OperatorToProxy.register_server:type_name -> spawnery.agent.v1alpha1.RegisterServer
-	86,  // 108: spawnery.agent.v1alpha1.OperatorToProxy.unregister_server:type_name -> spawnery.agent.v1alpha1.UnregisterServer
-	88,  // 109: spawnery.agent.v1alpha1.OperatorToProxy.drain_players:type_name -> spawnery.agent.v1alpha1.DrainPlayers
-	7,   // 110: spawnery.agent.v1alpha1.OperatorToProxy.report_interval:type_name -> spawnery.agent.v1alpha1.ReportInterval
-	8,   // 111: spawnery.agent.v1alpha1.OperatorToProxy.session_deadline:type_name -> spawnery.agent.v1alpha1.SessionDeadline
-	89,  // 112: spawnery.agent.v1alpha1.OperatorToProxy.set_ready:type_name -> spawnery.agent.v1alpha1.SetReady
-	75,  // 113: spawnery.agent.v1alpha1.OperatorToProxy.network_state:type_name -> spawnery.agent.v1alpha1.NetworkState
-	12,  // 114: spawnery.agent.v1alpha1.OperatorToProxy.cloud_response:type_name -> spawnery.agent.v1alpha1.CloudResponse
-	87,  // 115: spawnery.agent.v1alpha1.OperatorToProxy.move_player:type_name -> spawnery.agent.v1alpha1.MovePlayer
-	55,  // 116: spawnery.agent.v1alpha1.OperatorToProxy.cloud_event:type_name -> spawnery.agent.v1alpha1.CloudEvent
-	90,  // 117: spawnery.agent.v1alpha1.OperatorToProxy.voice_config:type_name -> spawnery.agent.v1alpha1.VoiceConfig
-	81,  // 118: spawnery.agent.v1alpha1.AgentService.ProxySession:input_type -> spawnery.agent.v1alpha1.ProxyMessage
-	68,  // 119: spawnery.agent.v1alpha1.AgentService.ServerSession:input_type -> spawnery.agent.v1alpha1.ServerMessage
-	92,  // 120: spawnery.agent.v1alpha1.AgentService.ProxySession:output_type -> spawnery.agent.v1alpha1.OperatorToProxy
-	69,  // 121: spawnery.agent.v1alpha1.AgentService.ServerSession:output_type -> spawnery.agent.v1alpha1.OperatorToServer
-	120, // [120:122] is the sub-list for method output_type
-	118, // [118:120] is the sub-list for method input_type
-	118, // [118:118] is the sub-list for extension type_name
-	118, // [118:118] is the sub-list for extension extendee
-	0,   // [0:118] is the sub-list for field type_name
+	81,  // 82: spawnery.agent.v1alpha1.NetworkState.proxies:type_name -> spawnery.agent.v1alpha1.ProxyState
+	80,  // 83: spawnery.agent.v1alpha1.NetworkState.matches:type_name -> spawnery.agent.v1alpha1.MatchState
+	76,  // 84: spawnery.agent.v1alpha1.NetworkState.proxy_fallbacks:type_name -> spawnery.agent.v1alpha1.ProxyFallbacks
+	4,   // 85: spawnery.agent.v1alpha1.GroupState.kind:type_name -> spawnery.agent.v1alpha1.GroupState.Kind
+	98,  // 86: spawnery.agent.v1alpha1.GroupState.attributes:type_name -> spawnery.agent.v1alpha1.GroupState.AttributesEntry
+	5,   // 87: spawnery.agent.v1alpha1.GroupState.routing_strategy:type_name -> spawnery.agent.v1alpha1.GroupState.RoutingStrategy
+	79,  // 88: spawnery.agent.v1alpha1.GroupState.games:type_name -> spawnery.agent.v1alpha1.GameState
+	99,  // 89: spawnery.agent.v1alpha1.ServerState.attributes:type_name -> spawnery.agent.v1alpha1.ServerState.AttributesEntry
+	40,  // 90: spawnery.agent.v1alpha1.ServerState.resources:type_name -> spawnery.agent.v1alpha1.StartResources
+	6,   // 91: spawnery.agent.v1alpha1.MatchState.state:type_name -> spawnery.agent.v1alpha1.MatchState.State
+	100, // 92: spawnery.agent.v1alpha1.MatchState.attributes:type_name -> spawnery.agent.v1alpha1.MatchState.AttributesEntry
+	9,   // 93: spawnery.agent.v1alpha1.ProxyMessage.hello:type_name -> spawnery.agent.v1alpha1.Hello
+	10,  // 94: spawnery.agent.v1alpha1.ProxyMessage.player_count:type_name -> spawnery.agent.v1alpha1.PlayerCount
+	71,  // 95: spawnery.agent.v1alpha1.ProxyMessage.player_joined_server:type_name -> spawnery.agent.v1alpha1.PlayerJoinedServer
+	70,  // 96: spawnery.agent.v1alpha1.ProxyMessage.heartbeat:type_name -> spawnery.agent.v1alpha1.Heartbeat
+	72,  // 97: spawnery.agent.v1alpha1.ProxyMessage.backend_players:type_name -> spawnery.agent.v1alpha1.BackendPlayers
+	73,  // 98: spawnery.agent.v1alpha1.ProxyMessage.player_roster:type_name -> spawnery.agent.v1alpha1.PlayerRoster
+	11,  // 99: spawnery.agent.v1alpha1.ProxyMessage.cloud_request:type_name -> spawnery.agent.v1alpha1.CloudRequest
+	56,  // 100: spawnery.agent.v1alpha1.ProxyMessage.event_interest:type_name -> spawnery.agent.v1alpha1.EventInterest
+	92,  // 101: spawnery.agent.v1alpha1.ProxyMessage.voice_counters:type_name -> spawnery.agent.v1alpha1.VoiceCounters
+	84,  // 102: spawnery.agent.v1alpha1.RegisteredServer.join_rule:type_name -> spawnery.agent.v1alpha1.ServerJoinRule
+	83,  // 103: spawnery.agent.v1alpha1.FullSync.servers:type_name -> spawnery.agent.v1alpha1.RegisteredServer
+	83,  // 104: spawnery.agent.v1alpha1.RegisterServer.server:type_name -> spawnery.agent.v1alpha1.RegisteredServer
+	101, // 105: spawnery.agent.v1alpha1.VoiceCounters.totals:type_name -> spawnery.agent.v1alpha1.VoiceCounters.TotalsEntry
+	0,   // 106: spawnery.agent.v1alpha1.VoiceCounters.relay_state:type_name -> spawnery.agent.v1alpha1.VoiceRelayState
+	85,  // 107: spawnery.agent.v1alpha1.OperatorToProxy.full_sync:type_name -> spawnery.agent.v1alpha1.FullSync
+	86,  // 108: spawnery.agent.v1alpha1.OperatorToProxy.register_server:type_name -> spawnery.agent.v1alpha1.RegisterServer
+	87,  // 109: spawnery.agent.v1alpha1.OperatorToProxy.unregister_server:type_name -> spawnery.agent.v1alpha1.UnregisterServer
+	89,  // 110: spawnery.agent.v1alpha1.OperatorToProxy.drain_players:type_name -> spawnery.agent.v1alpha1.DrainPlayers
+	7,   // 111: spawnery.agent.v1alpha1.OperatorToProxy.report_interval:type_name -> spawnery.agent.v1alpha1.ReportInterval
+	8,   // 112: spawnery.agent.v1alpha1.OperatorToProxy.session_deadline:type_name -> spawnery.agent.v1alpha1.SessionDeadline
+	90,  // 113: spawnery.agent.v1alpha1.OperatorToProxy.set_ready:type_name -> spawnery.agent.v1alpha1.SetReady
+	75,  // 114: spawnery.agent.v1alpha1.OperatorToProxy.network_state:type_name -> spawnery.agent.v1alpha1.NetworkState
+	12,  // 115: spawnery.agent.v1alpha1.OperatorToProxy.cloud_response:type_name -> spawnery.agent.v1alpha1.CloudResponse
+	88,  // 116: spawnery.agent.v1alpha1.OperatorToProxy.move_player:type_name -> spawnery.agent.v1alpha1.MovePlayer
+	55,  // 117: spawnery.agent.v1alpha1.OperatorToProxy.cloud_event:type_name -> spawnery.agent.v1alpha1.CloudEvent
+	91,  // 118: spawnery.agent.v1alpha1.OperatorToProxy.voice_config:type_name -> spawnery.agent.v1alpha1.VoiceConfig
+	82,  // 119: spawnery.agent.v1alpha1.AgentService.ProxySession:input_type -> spawnery.agent.v1alpha1.ProxyMessage
+	68,  // 120: spawnery.agent.v1alpha1.AgentService.ServerSession:input_type -> spawnery.agent.v1alpha1.ServerMessage
+	93,  // 121: spawnery.agent.v1alpha1.AgentService.ProxySession:output_type -> spawnery.agent.v1alpha1.OperatorToProxy
+	69,  // 122: spawnery.agent.v1alpha1.AgentService.ServerSession:output_type -> spawnery.agent.v1alpha1.OperatorToServer
+	121, // [121:123] is the sub-list for method output_type
+	119, // [119:121] is the sub-list for method input_type
+	119, // [119:119] is the sub-list for extension type_name
+	119, // [119:119] is the sub-list for extension extendee
+	0,   // [0:119] is the sub-list for field type_name
 }
 
 func init() { file_spawnery_agent_v1alpha1_agent_proto_init() }
@@ -8443,7 +8503,7 @@ func file_spawnery_agent_v1alpha1_agent_proto_init() {
 		(*OperatorToServer_SeatPlayer)(nil),
 		(*OperatorToServer_ReleaseSeat)(nil),
 	}
-	file_spawnery_agent_v1alpha1_agent_proto_msgTypes[74].OneofWrappers = []any{
+	file_spawnery_agent_v1alpha1_agent_proto_msgTypes[75].OneofWrappers = []any{
 		(*ProxyMessage_Hello)(nil),
 		(*ProxyMessage_PlayerCount)(nil),
 		(*ProxyMessage_PlayerJoinedServer)(nil),
@@ -8454,7 +8514,7 @@ func file_spawnery_agent_v1alpha1_agent_proto_init() {
 		(*ProxyMessage_EventInterest)(nil),
 		(*ProxyMessage_VoiceCounters)(nil),
 	}
-	file_spawnery_agent_v1alpha1_agent_proto_msgTypes[85].OneofWrappers = []any{
+	file_spawnery_agent_v1alpha1_agent_proto_msgTypes[86].OneofWrappers = []any{
 		(*OperatorToProxy_FullSync)(nil),
 		(*OperatorToProxy_RegisterServer)(nil),
 		(*OperatorToProxy_UnregisterServer)(nil),
@@ -8474,7 +8534,7 @@ func file_spawnery_agent_v1alpha1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_spawnery_agent_v1alpha1_agent_proto_rawDesc), len(file_spawnery_agent_v1alpha1_agent_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   94,
+			NumMessages:   95,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

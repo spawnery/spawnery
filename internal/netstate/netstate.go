@@ -137,7 +137,12 @@ func (s Source) Build(ctx context.Context, namespace string, audience Audience) 
 	}
 	for i := range proxyGroups.Items {
 		g := &proxyGroups.Items[i]
-		state.FallbackGroups = append(state.FallbackGroups, g.Spec.Routing.FallbackGroups...)
+		if len(g.Spec.Routing.FallbackGroups) > 0 {
+			state.ProxyFallbacks = append(state.ProxyFallbacks, &agentpb.ProxyFallbacks{
+				ProxyGroup: g.Name,
+				Groups:     g.Spec.Routing.FallbackGroups,
+			})
+		}
 		state.Groups = append(state.Groups, &agentpb.GroupState{
 			Name: g.Name,
 			Kind: agentpb.GroupState_PROXY,
@@ -230,8 +235,9 @@ func (s Source) Build(ctx context.Context, namespace string, audience Audience) 
 	sort.Slice(state.Proxies, func(i, j int) bool { return state.Proxies[i].Name < state.Proxies[j].Name })
 	sort.Slice(state.Servers, func(i, j int) bool { return state.Servers[i].Name < state.Servers[j].Name })
 	sort.Slice(state.Players, func(i, j int) bool { return state.Players[i].Uuid < state.Players[j].Uuid })
-	slices.Sort(state.FallbackGroups)
-	state.FallbackGroups = slices.Compact(state.FallbackGroups)
+	sort.Slice(state.ProxyFallbacks, func(i, j int) bool {
+		return state.ProxyFallbacks[i].ProxyGroup < state.ProxyFallbacks[j].ProxyGroup
+	})
 	return state, nil
 }
 

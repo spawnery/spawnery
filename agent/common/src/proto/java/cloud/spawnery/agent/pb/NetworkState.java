@@ -45,8 +45,7 @@ private static final long serialVersionUID = 0L;
     feedFormat_ = "";
     proxies_ = java.util.Collections.emptyList();
     matches_ = java.util.Collections.emptyList();
-    fallbackGroups_ =
-        com.google.protobuf.LazyStringArrayList.emptyList();
+    proxyFallbacks_ = java.util.Collections.emptyList();
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -411,65 +410,75 @@ private static final long serialVersionUID = 0L;
     return matches_.get(index);
   }
 
-  public static final int FALLBACK_GROUPS_FIELD_NUMBER = 7;
+  public static final int PROXY_FALLBACKS_FIELD_NUMBER = 7;
   @SuppressWarnings("serial")
-  private com.google.protobuf.LazyStringArrayList fallbackGroups_ =
-      com.google.protobuf.LazyStringArrayList.emptyList();
+  private java.util.List<cloud.spawnery.agent.pb.ProxyFallbacks> proxyFallbacks_;
   /**
    * <pre>
-   * Every group a proxy group of the namespace falls back to, sorted, each
-   * once. It can name a group this picture leaves out. Empty from an
-   * operator older than this field.
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
    * </pre>
    *
-   * <code>repeated string fallback_groups = 7;</code>
-   * @return A list containing the fallbackGroups.
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
    */
-  public com.google.protobuf.ProtocolStringList
-      getFallbackGroupsList() {
-    return fallbackGroups_;
+  @java.lang.Override
+  public java.util.List<cloud.spawnery.agent.pb.ProxyFallbacks> getProxyFallbacksList() {
+    return proxyFallbacks_;
   }
   /**
    * <pre>
-   * Every group a proxy group of the namespace falls back to, sorted, each
-   * once. It can name a group this picture leaves out. Empty from an
-   * operator older than this field.
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
    * </pre>
    *
-   * <code>repeated string fallback_groups = 7;</code>
-   * @return The count of fallbackGroups.
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
    */
-  public int getFallbackGroupsCount() {
-    return fallbackGroups_.size();
+  @java.lang.Override
+  public java.util.List<? extends cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder> 
+      getProxyFallbacksOrBuilderList() {
+    return proxyFallbacks_;
   }
   /**
    * <pre>
-   * Every group a proxy group of the namespace falls back to, sorted, each
-   * once. It can name a group this picture leaves out. Empty from an
-   * operator older than this field.
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
    * </pre>
    *
-   * <code>repeated string fallback_groups = 7;</code>
-   * @param index The index of the element to return.
-   * @return The fallbackGroups at the given index.
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
    */
-  public java.lang.String getFallbackGroups(int index) {
-    return fallbackGroups_.get(index);
+  @java.lang.Override
+  public int getProxyFallbacksCount() {
+    return proxyFallbacks_.size();
   }
   /**
    * <pre>
-   * Every group a proxy group of the namespace falls back to, sorted, each
-   * once. It can name a group this picture leaves out. Empty from an
-   * operator older than this field.
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
    * </pre>
    *
-   * <code>repeated string fallback_groups = 7;</code>
-   * @param index The index of the value to return.
-   * @return The bytes of the fallbackGroups at the given index.
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
    */
-  public com.google.protobuf.ByteString
-      getFallbackGroupsBytes(int index) {
-    return fallbackGroups_.getByteString(index);
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.ProxyFallbacks getProxyFallbacks(int index) {
+    return proxyFallbacks_.get(index);
+  }
+  /**
+   * <pre>
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out. A list can name a group this picture leaves
+   * out. Empty from an operator older than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder getProxyFallbacksOrBuilder(
+      int index) {
+    return proxyFallbacks_.get(index);
   }
 
   private byte memoizedIsInitialized = -1;
@@ -504,8 +513,8 @@ private static final long serialVersionUID = 0L;
     for (int i = 0; i < matches_.size(); i++) {
       output.writeMessage(6, matches_.get(i));
     }
-    for (int i = 0; i < fallbackGroups_.size(); i++) {
-      com.google.protobuf.GeneratedMessage.writeString(output, 7, fallbackGroups_.getRaw(i));
+    for (int i = 0; i < proxyFallbacks_.size(); i++) {
+      output.writeMessage(7, proxyFallbacks_.get(i));
     }
     getUnknownFields().writeTo(output);
   }
@@ -559,14 +568,15 @@ private static final long serialVersionUID = 0L;
           }
           size += 1 * count;
         }
-    {
-      int dataSize = 0;
-      for (int i = 0; i < fallbackGroups_.size(); i++) {
-        dataSize += computeStringSizeNoTag(fallbackGroups_.getRaw(i));
-      }
-      size += dataSize;
-      size += 1 * getFallbackGroupsList().size();
-    }
+
+        {
+          final int count = proxyFallbacks_.size();
+          for (int i = 0; i < count; i++) {
+            size += com.google.protobuf.CodedOutputStream
+              .computeMessageSizeNoTag(proxyFallbacks_.get(i));
+          }
+          size += 1 * count;
+        }
     return size;
   }
   @java.lang.Override
@@ -603,8 +613,8 @@ private static final long serialVersionUID = 0L;
         .equals(other.getProxiesList())) return false;
     if (!getMatchesList()
         .equals(other.getMatchesList())) return false;
-    if (!getFallbackGroupsList()
-        .equals(other.getFallbackGroupsList())) return false;
+    if (!getProxyFallbacksList()
+        .equals(other.getProxyFallbacksList())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -638,9 +648,9 @@ private static final long serialVersionUID = 0L;
       hash = (37 * hash) + MATCHES_FIELD_NUMBER;
       hash = (53 * hash) + getMatchesList().hashCode();
     }
-    if (getFallbackGroupsCount() > 0) {
-      hash = (37 * hash) + FALLBACK_GROUPS_FIELD_NUMBER;
-      hash = (53 * hash) + getFallbackGroupsList().hashCode();
+    if (getProxyFallbacksCount() > 0) {
+      hash = (37 * hash) + PROXY_FALLBACKS_FIELD_NUMBER;
+      hash = (53 * hash) + getProxyFallbacksList().hashCode();
     }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
@@ -820,8 +830,13 @@ private static final long serialVersionUID = 0L;
         matchesBuilder_.clear();
       }
       bitField0_ = (bitField0_ & ~0x00000020);
-      fallbackGroups_ =
-          com.google.protobuf.LazyStringArrayList.emptyList();
+      if (proxyFallbacksBuilder_ == null) {
+        proxyFallbacks_ = java.util.Collections.emptyList();
+      } else {
+        proxyFallbacks_ = null;
+        proxyFallbacksBuilder_.clear();
+      }
+      bitField0_ = (bitField0_ & ~0x00000040);
       return this;
     }
 
@@ -900,16 +915,21 @@ private static final long serialVersionUID = 0L;
       } else {
         result.matches_ = matchesBuilder_.build();
       }
+      if (proxyFallbacksBuilder_ == null) {
+        if (((bitField0_ & 0x00000040) != 0)) {
+          proxyFallbacks_ = java.util.Collections.unmodifiableList(proxyFallbacks_);
+          bitField0_ = (bitField0_ & ~0x00000040);
+        }
+        result.proxyFallbacks_ = proxyFallbacks_;
+      } else {
+        result.proxyFallbacks_ = proxyFallbacksBuilder_.build();
+      }
     }
 
     private void buildPartial0(cloud.spawnery.agent.pb.NetworkState result) {
       int from_bitField0_ = bitField0_;
       if (((from_bitField0_ & 0x00000008) != 0)) {
         result.feedFormat_ = feedFormat_;
-      }
-      if (((from_bitField0_ & 0x00000040) != 0)) {
-        fallbackGroups_.makeImmutable();
-        result.fallbackGroups_ = fallbackGroups_;
       }
     }
 
@@ -1060,15 +1080,31 @@ private static final long serialVersionUID = 0L;
           }
         }
       }
-      if (!other.fallbackGroups_.isEmpty()) {
-        if (fallbackGroups_.isEmpty()) {
-          fallbackGroups_ = other.fallbackGroups_;
-          bitField0_ |= 0x00000040;
-        } else {
-          ensureFallbackGroupsIsMutable();
-          fallbackGroups_.addAll(other.fallbackGroups_);
+      if (proxyFallbacksBuilder_ == null) {
+        if (!other.proxyFallbacks_.isEmpty()) {
+          if (proxyFallbacks_.isEmpty()) {
+            proxyFallbacks_ = other.proxyFallbacks_;
+            bitField0_ = (bitField0_ & ~0x00000040);
+          } else {
+            ensureProxyFallbacksIsMutable();
+            proxyFallbacks_.addAll(other.proxyFallbacks_);
+          }
+          onChanged();
         }
-        onChanged();
+      } else {
+        if (!other.proxyFallbacks_.isEmpty()) {
+          if (proxyFallbacksBuilder_.isEmpty()) {
+            proxyFallbacksBuilder_.dispose();
+            proxyFallbacksBuilder_ = null;
+            proxyFallbacks_ = other.proxyFallbacks_;
+            bitField0_ = (bitField0_ & ~0x00000040);
+            proxyFallbacksBuilder_ = 
+              com.google.protobuf.GeneratedMessage.alwaysUseFieldBuilders ?
+                 internalGetProxyFallbacksFieldBuilder() : null;
+          } else {
+            proxyFallbacksBuilder_.addAllMessages(other.proxyFallbacks_);
+          }
+        }
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -1167,8 +1203,16 @@ private static final long serialVersionUID = 0L;
               break;
             } // case 50
             case 58: {
-              ensureFallbackGroupsIsMutable();
-              fallbackGroups_.add(input.readStringRequireUtf8());
+              cloud.spawnery.agent.pb.ProxyFallbacks m =
+                  input.readMessage(
+                      cloud.spawnery.agent.pb.ProxyFallbacks.parser(),
+                      extensionRegistry);
+              if (proxyFallbacksBuilder_ == null) {
+                ensureProxyFallbacksIsMutable();
+                proxyFallbacks_.add(m);
+              } else {
+                proxyFallbacksBuilder_.addMessage(m);
+              }
               break;
             } // case 58
             default: {
@@ -2809,169 +2853,352 @@ private static final long serialVersionUID = 0L;
       return matchesBuilder_;
     }
 
-    private com.google.protobuf.LazyStringArrayList fallbackGroups_ =
-        com.google.protobuf.LazyStringArrayList.emptyList();
-    private void ensureFallbackGroupsIsMutable() {
-      if (!fallbackGroups_.isModifiable()) {
-        fallbackGroups_ = new com.google.protobuf.LazyStringArrayList(fallbackGroups_);
+    private java.util.List<cloud.spawnery.agent.pb.ProxyFallbacks> proxyFallbacks_ =
+      java.util.Collections.emptyList();
+    private void ensureProxyFallbacksIsMutable() {
+      if (!((bitField0_ & 0x00000040) != 0)) {
+        proxyFallbacks_ = new java.util.ArrayList<cloud.spawnery.agent.pb.ProxyFallbacks>(proxyFallbacks_);
+        bitField0_ |= 0x00000040;
+       }
+    }
+
+    private com.google.protobuf.RepeatedFieldBuilder<
+        cloud.spawnery.agent.pb.ProxyFallbacks, cloud.spawnery.agent.pb.ProxyFallbacks.Builder, cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder> proxyFallbacksBuilder_;
+
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public java.util.List<cloud.spawnery.agent.pb.ProxyFallbacks> getProxyFallbacksList() {
+      if (proxyFallbacksBuilder_ == null) {
+        return java.util.Collections.unmodifiableList(proxyFallbacks_);
+      } else {
+        return proxyFallbacksBuilder_.getMessageList();
       }
-      bitField0_ |= 0x00000040;
     }
     /**
      * <pre>
-     * Every group a proxy group of the namespace falls back to, sorted, each
-     * once. It can name a group this picture leaves out. Empty from an
-     * operator older than this field.
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
      * </pre>
      *
-     * <code>repeated string fallback_groups = 7;</code>
-     * @return A list containing the fallbackGroups.
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
      */
-    public com.google.protobuf.ProtocolStringList
-        getFallbackGroupsList() {
-      fallbackGroups_.makeImmutable();
-      return fallbackGroups_;
+    public int getProxyFallbacksCount() {
+      if (proxyFallbacksBuilder_ == null) {
+        return proxyFallbacks_.size();
+      } else {
+        return proxyFallbacksBuilder_.getCount();
+      }
     }
     /**
      * <pre>
-     * Every group a proxy group of the namespace falls back to, sorted, each
-     * once. It can name a group this picture leaves out. Empty from an
-     * operator older than this field.
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
      * </pre>
      *
-     * <code>repeated string fallback_groups = 7;</code>
-     * @return The count of fallbackGroups.
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
      */
-    public int getFallbackGroupsCount() {
-      return fallbackGroups_.size();
+    public cloud.spawnery.agent.pb.ProxyFallbacks getProxyFallbacks(int index) {
+      if (proxyFallbacksBuilder_ == null) {
+        return proxyFallbacks_.get(index);
+      } else {
+        return proxyFallbacksBuilder_.getMessage(index);
+      }
     }
     /**
      * <pre>
-     * Every group a proxy group of the namespace falls back to, sorted, each
-     * once. It can name a group this picture leaves out. Empty from an
-     * operator older than this field.
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
      * </pre>
      *
-     * <code>repeated string fallback_groups = 7;</code>
-     * @param index The index of the element to return.
-     * @return The fallbackGroups at the given index.
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
      */
-    public java.lang.String getFallbackGroups(int index) {
-      return fallbackGroups_.get(index);
-    }
-    /**
-     * <pre>
-     * Every group a proxy group of the namespace falls back to, sorted, each
-     * once. It can name a group this picture leaves out. Empty from an
-     * operator older than this field.
-     * </pre>
-     *
-     * <code>repeated string fallback_groups = 7;</code>
-     * @param index The index of the value to return.
-     * @return The bytes of the fallbackGroups at the given index.
-     */
-    public com.google.protobuf.ByteString
-        getFallbackGroupsBytes(int index) {
-      return fallbackGroups_.getByteString(index);
-    }
-    /**
-     * <pre>
-     * Every group a proxy group of the namespace falls back to, sorted, each
-     * once. It can name a group this picture leaves out. Empty from an
-     * operator older than this field.
-     * </pre>
-     *
-     * <code>repeated string fallback_groups = 7;</code>
-     * @param index The index to set the value at.
-     * @param value The fallbackGroups to set.
-     * @return This builder for chaining.
-     */
-    public Builder setFallbackGroups(
-        int index, java.lang.String value) {
-      if (value == null) { throw new NullPointerException(); }
-      ensureFallbackGroupsIsMutable();
-      fallbackGroups_.set(index, value);
-      bitField0_ |= 0x00000040;
-      onChanged();
+    public Builder setProxyFallbacks(
+        int index, cloud.spawnery.agent.pb.ProxyFallbacks value) {
+      if (proxyFallbacksBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureProxyFallbacksIsMutable();
+        proxyFallbacks_.set(index, value);
+        onChanged();
+      } else {
+        proxyFallbacksBuilder_.setMessage(index, value);
+      }
       return this;
     }
     /**
      * <pre>
-     * Every group a proxy group of the namespace falls back to, sorted, each
-     * once. It can name a group this picture leaves out. Empty from an
-     * operator older than this field.
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
      * </pre>
      *
-     * <code>repeated string fallback_groups = 7;</code>
-     * @param value The fallbackGroups to add.
-     * @return This builder for chaining.
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
      */
-    public Builder addFallbackGroups(
-        java.lang.String value) {
-      if (value == null) { throw new NullPointerException(); }
-      ensureFallbackGroupsIsMutable();
-      fallbackGroups_.add(value);
-      bitField0_ |= 0x00000040;
-      onChanged();
+    public Builder setProxyFallbacks(
+        int index, cloud.spawnery.agent.pb.ProxyFallbacks.Builder builderForValue) {
+      if (proxyFallbacksBuilder_ == null) {
+        ensureProxyFallbacksIsMutable();
+        proxyFallbacks_.set(index, builderForValue.build());
+        onChanged();
+      } else {
+        proxyFallbacksBuilder_.setMessage(index, builderForValue.build());
+      }
       return this;
     }
     /**
      * <pre>
-     * Every group a proxy group of the namespace falls back to, sorted, each
-     * once. It can name a group this picture leaves out. Empty from an
-     * operator older than this field.
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
      * </pre>
      *
-     * <code>repeated string fallback_groups = 7;</code>
-     * @param values The fallbackGroups to add.
-     * @return This builder for chaining.
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
      */
-    public Builder addAllFallbackGroups(
-        java.lang.Iterable<java.lang.String> values) {
-      ensureFallbackGroupsIsMutable();
-      com.google.protobuf.AbstractMessageLite.Builder.addAll(
-          values, fallbackGroups_);
-      bitField0_ |= 0x00000040;
-      onChanged();
+    public Builder addProxyFallbacks(cloud.spawnery.agent.pb.ProxyFallbacks value) {
+      if (proxyFallbacksBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureProxyFallbacksIsMutable();
+        proxyFallbacks_.add(value);
+        onChanged();
+      } else {
+        proxyFallbacksBuilder_.addMessage(value);
+      }
       return this;
     }
     /**
      * <pre>
-     * Every group a proxy group of the namespace falls back to, sorted, each
-     * once. It can name a group this picture leaves out. Empty from an
-     * operator older than this field.
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
      * </pre>
      *
-     * <code>repeated string fallback_groups = 7;</code>
-     * @return This builder for chaining.
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
      */
-    public Builder clearFallbackGroups() {
-      fallbackGroups_ =
-        com.google.protobuf.LazyStringArrayList.emptyList();
-      bitField0_ = (bitField0_ & ~0x00000040);;
-      onChanged();
+    public Builder addProxyFallbacks(
+        int index, cloud.spawnery.agent.pb.ProxyFallbacks value) {
+      if (proxyFallbacksBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        ensureProxyFallbacksIsMutable();
+        proxyFallbacks_.add(index, value);
+        onChanged();
+      } else {
+        proxyFallbacksBuilder_.addMessage(index, value);
+      }
       return this;
     }
     /**
      * <pre>
-     * Every group a proxy group of the namespace falls back to, sorted, each
-     * once. It can name a group this picture leaves out. Empty from an
-     * operator older than this field.
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
      * </pre>
      *
-     * <code>repeated string fallback_groups = 7;</code>
-     * @param value The bytes of the fallbackGroups to add.
-     * @return This builder for chaining.
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
      */
-    public Builder addFallbackGroupsBytes(
-        com.google.protobuf.ByteString value) {
-      if (value == null) { throw new NullPointerException(); }
-      checkByteStringIsUtf8(value);
-      ensureFallbackGroupsIsMutable();
-      fallbackGroups_.add(value);
-      bitField0_ |= 0x00000040;
-      onChanged();
+    public Builder addProxyFallbacks(
+        cloud.spawnery.agent.pb.ProxyFallbacks.Builder builderForValue) {
+      if (proxyFallbacksBuilder_ == null) {
+        ensureProxyFallbacksIsMutable();
+        proxyFallbacks_.add(builderForValue.build());
+        onChanged();
+      } else {
+        proxyFallbacksBuilder_.addMessage(builderForValue.build());
+      }
       return this;
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public Builder addProxyFallbacks(
+        int index, cloud.spawnery.agent.pb.ProxyFallbacks.Builder builderForValue) {
+      if (proxyFallbacksBuilder_ == null) {
+        ensureProxyFallbacksIsMutable();
+        proxyFallbacks_.add(index, builderForValue.build());
+        onChanged();
+      } else {
+        proxyFallbacksBuilder_.addMessage(index, builderForValue.build());
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public Builder addAllProxyFallbacks(
+        java.lang.Iterable<? extends cloud.spawnery.agent.pb.ProxyFallbacks> values) {
+      if (proxyFallbacksBuilder_ == null) {
+        ensureProxyFallbacksIsMutable();
+        com.google.protobuf.AbstractMessageLite.Builder.addAll(
+            values, proxyFallbacks_);
+        onChanged();
+      } else {
+        proxyFallbacksBuilder_.addAllMessages(values);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public Builder clearProxyFallbacks() {
+      if (proxyFallbacksBuilder_ == null) {
+        proxyFallbacks_ = java.util.Collections.emptyList();
+        bitField0_ = (bitField0_ & ~0x00000040);
+        onChanged();
+      } else {
+        proxyFallbacksBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public Builder removeProxyFallbacks(int index) {
+      if (proxyFallbacksBuilder_ == null) {
+        ensureProxyFallbacksIsMutable();
+        proxyFallbacks_.remove(index);
+        onChanged();
+      } else {
+        proxyFallbacksBuilder_.remove(index);
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public cloud.spawnery.agent.pb.ProxyFallbacks.Builder getProxyFallbacksBuilder(
+        int index) {
+      return internalGetProxyFallbacksFieldBuilder().getBuilder(index);
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder getProxyFallbacksOrBuilder(
+        int index) {
+      if (proxyFallbacksBuilder_ == null) {
+        return proxyFallbacks_.get(index);  } else {
+        return proxyFallbacksBuilder_.getMessageOrBuilder(index);
+      }
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public java.util.List<? extends cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder> 
+         getProxyFallbacksOrBuilderList() {
+      if (proxyFallbacksBuilder_ != null) {
+        return proxyFallbacksBuilder_.getMessageOrBuilderList();
+      } else {
+        return java.util.Collections.unmodifiableList(proxyFallbacks_);
+      }
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public cloud.spawnery.agent.pb.ProxyFallbacks.Builder addProxyFallbacksBuilder() {
+      return internalGetProxyFallbacksFieldBuilder().addBuilder(
+          cloud.spawnery.agent.pb.ProxyFallbacks.getDefaultInstance());
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public cloud.spawnery.agent.pb.ProxyFallbacks.Builder addProxyFallbacksBuilder(
+        int index) {
+      return internalGetProxyFallbacksFieldBuilder().addBuilder(
+          index, cloud.spawnery.agent.pb.ProxyFallbacks.getDefaultInstance());
+    }
+    /**
+     * <pre>
+     * Each proxy group's fallback list, sorted by proxy group; a proxy group
+     * without one is left out. A list can name a group this picture leaves
+     * out. Empty from an operator older than this field.
+     * </pre>
+     *
+     * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+     */
+    public java.util.List<cloud.spawnery.agent.pb.ProxyFallbacks.Builder> 
+         getProxyFallbacksBuilderList() {
+      return internalGetProxyFallbacksFieldBuilder().getBuilderList();
+    }
+    private com.google.protobuf.RepeatedFieldBuilder<
+        cloud.spawnery.agent.pb.ProxyFallbacks, cloud.spawnery.agent.pb.ProxyFallbacks.Builder, cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder> 
+        internalGetProxyFallbacksFieldBuilder() {
+      if (proxyFallbacksBuilder_ == null) {
+        proxyFallbacksBuilder_ = new com.google.protobuf.RepeatedFieldBuilder<
+            cloud.spawnery.agent.pb.ProxyFallbacks, cloud.spawnery.agent.pb.ProxyFallbacks.Builder, cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder>(
+                proxyFallbacks_,
+                ((bitField0_ & 0x00000040) != 0),
+                getParentForChildren(),
+                isClean());
+        proxyFallbacks_ = null;
+      }
+      return proxyFallbacksBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.NetworkState)
