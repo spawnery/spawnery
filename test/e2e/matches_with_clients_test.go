@@ -59,7 +59,7 @@ const (
 	wayOutBound = 30 * time.Second
 	// sprint's maxSeconds in test/e2e/manifests/matches.yaml; it allows one live match.
 	sprintGame    = "sprint"
-	sprintSeconds = 30 * time.Second
+	sprintMaxTime = 30 * time.Second
 	// MatchSeats.UNSEEN_MILLIS in agent/paper.
 	firstSeatBound = 30 * time.Second
 	// The host reports its seats when they change; this covers that report and the picture's push.
@@ -1791,14 +1791,14 @@ func TestMatchesEndsByTheGameAndTheClock(t *testing.T) {
 	logins := p.Logins()
 	seatFromTheLobby(t, caller, gateway, p, sprint)
 
-	waitLogInOrder(t, host, from, sprintSeconds+seatedWithin, sprint.GetName()+"'s end by its clock", []*regexp.Regexp{
+	waitLogInOrder(t, host, from, sprintMaxTime+seatedWithin, sprint.GetName()+"'s end by its clock", []*regexp.Regexp{
 		literal("onEnd match=" + sprint.GetId()),
 	})
 	waitEndEvent(t, host, from, sprint, "finished")
 	// started is when the answer was read, after the order that maxSeconds counts from.
-	if lived := time.Since(started); lived < sprintSeconds-5*time.Second {
+	if lived := time.Since(started); lived < sprintMaxTime-5*time.Second {
 		t.Fatalf("%s ended %s after its start answer, before its maxSeconds of %s", sprint.GetName(),
-			lived.Round(100*time.Millisecond), sprintSeconds)
+			lived.Round(100*time.Millisecond), sprintMaxTime)
 	}
 	sentOn(t, caller, p, logins+1)
 
