@@ -85,32 +85,35 @@ func (s *Server) recordMatchReport(
 		return
 	}
 	toEnd, heldElsewhere, changed := s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, id.Group, report)
+	listed := slices.Clone(foreign)
+	for _, m := range report.Matches {
+		listed = append(listed, m.ID)
+	}
 	// The sweep forgets the agent before its matches, so a sweep that ran since
 	// admitMatchReport looked shows here. toEnd is empty when the sweep came
-	// after the store, so every listed match is ended, not only toEnd.
+	// after the store, so every listed match is ended, not only toEnd. Later
+	// reports of a forgotten pod are refused, so the ends maxEndsInFlight holds
+	// back here are never ordered: the pod is gone.
 	if !s.opts.Agents.Lookup(id.PodUID).Known {
 		s.opts.Matches.Forget(id.PodUID)
-		lost := slices.Clone(foreign)
-		for _, m := range report.Matches {
-			lost = append(lost, m.ID)
-		}
-		s.endMatches(id.PodUID, lost)
+		s.orderEnds(id.PodUID, listed)
 		return
 	}
 	for matchID, holder := range heldElsewhere {
 		logger.V(1).Info("left out a reported match another pod holds", "match", matchID, "holder", holder)
 	}
-	s.endMatches(id.PodUID, slices.Concat(foreign, toEnd))
+	s.ends.settle(id.PodUID, listed)
+	retired := slices.DeleteFunc(s.opts.Matches.Marked(id.PodUID, match.EndRetired), func(matchID string) bool {
+		return !slices.Contains(listed, matchID)
+	})
+	sent, _ := s.orderEnds(id.PodUID, slices.Concat(foreign, toEnd, retired))
+	for _, matchID := range sent {
+		if slices.Contains(retired, matchID) {
+			logger.Info("ended a match", "server", id.PodName, "match", matchID, "reason", "retired")
+		}
+	}
 	if changed && s.opts.MatchesChanged != nil {
 		s.opts.MatchesChanged(id.Namespace)
-	}
-}
-
-func (s *Server) endMatches(podUID string, ids []string) {
-	for _, id := range ids {
-		s.opts.Servers.Send(podUID, &agentpb.OperatorToServer{
-			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: id}},
-		})
 	}
 }
 

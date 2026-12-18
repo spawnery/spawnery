@@ -167,6 +167,7 @@ type Server struct {
 	executions  orders[*agentpb.ExecuteOutcome]
 	matchOrders orders[*agentpb.MatchOutcome]
 	seatOrders  orders[*agentpb.SeatOutcome]
+	ends        *endsInFlight
 	addr        atomic.Pointer[string]
 	serving     chan struct{}
 }
@@ -196,6 +197,7 @@ func New(opts Options) *Server {
 		sessions:    newSessions(),
 		requestRate: newRequestLimiter(opts.Clock),
 		pending:     newPendingMoves(opts.Clock, pendingMoveTTL(opts.ReportInterval, opts.ReconcileLag)),
+		ends:        newEndsInFlight(),
 		serving:     make(chan struct{}),
 	}
 }
@@ -313,6 +315,7 @@ func (s *Server) ServerSession(stream agentpb.AgentService_ServerSessionServer) 
 		return status.Errorf(codes.Unavailable, "join the server fanout: %v", err)
 	}
 	defer leaveFanout()
+	s.ends.reset(id.PodUID)
 
 	received, errs := recvPump(ctx, stream.Recv)
 	send := func(resp *agentpb.CloudResponse) error {
@@ -384,6 +387,7 @@ func (s *Server) sessionPrologue(streamCtx context.Context, role agent.Role, sen
 	leave := func() {
 		if s.sessions.leave(id.PodUID, gen) {
 			s.opts.Agents.Disconnect(id.PodUID)
+			s.ends.reset(id.PodUID)
 		}
 		logger.V(1).Info("session ended", "after", s.opts.Clock().Sub(openedAt))
 	}

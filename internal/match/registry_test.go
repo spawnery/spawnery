@@ -835,6 +835,25 @@ func TestMarkedRetiredGoneWithTheReport(t *testing.T) {
 	expectEvents(t, o, "the report without it", "ended skyduel-1: retired")
 }
 
+func TestMarkedNamesThePodsMatchesWithThatReasonStanding(t *testing.T) {
+	r, _ := newTestRegistry()
+	first := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	second := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	requested := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	withdrawn := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	elsewhere := confirmed(t, r, "uid-b", "arena-b", "tower")
+	for _, m := range []Match{second, first, withdrawn, elsewhere} {
+		r.Ending(m.ID, EndRetired)
+	}
+	r.Ending(second.ID, EndRequested)
+	r.Ending(requested.ID, EndRequested)
+	r.Unmark(withdrawn.ID, EndRetired)
+
+	if got, want := r.Marked("uid-a", EndRetired), []string{first.ID, second.ID}; !slices.Equal(got, want) {
+		t.Errorf("Marked = %v, want %v", got, want)
+	}
+}
+
 func TestAReleasedMatchEndedByRequestOrByItsMark(t *testing.T) {
 	r, o := observed()
 	plain := confirmed(t, r, "uid-a", "arena-a", "skyduel")

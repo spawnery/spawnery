@@ -382,6 +382,28 @@ func (r *Registry) Unmark(id string, reason EndReason) {
 	r.matches[id] = rec
 }
 
+// Marked returns the ids of the pod's matches with an end order of that reason
+// standing, sorted by name, then id.
+func (r *Registry) Marked(podUID string, reason EndReason) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	var marked []Match
+	for _, rec := range r.matches {
+		if rec.PodUID == podUID && slices.ContainsFunc(rec.marks, func(m mark) bool { return m.reason == reason }) {
+			marked = append(marked, rec.Match)
+		}
+	}
+	slices.SortFunc(marked, func(a, b Match) int {
+		return cmp.Or(cmp.Compare(a.Name(), b.Name()), cmp.Compare(a.ID, b.ID))
+	})
+	ids := make([]string, len(marked))
+	for i, m := range marked {
+		ids[i] = m.ID
+	}
+	return ids
+}
+
 // Release removes a match. A later report carrying it brings it back. A
 // confirmed match ends for its mark, or as ended by request.
 func (r *Registry) Release(id string) {
