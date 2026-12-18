@@ -498,6 +498,8 @@ type MemberResourcesSpec struct {
 // +kubebuilder:validation:XValidation:rule="self.type == 'Ephemeral' || !has(self.matches)",message="spec.matches is only allowed for type Ephemeral"
 // +kubebuilder:validation:XValidation:rule="!has(self.matches) || (!has(self.playableSlots) && (!has(self.enforcePlayableSlots) || !self.enforcePlayableSlots))",message="spec.playableSlots and spec.enforcePlayableSlots are not allowed with spec.matches: a match's seats are its game's maxPlayers"
 // +kubebuilder:validation:XValidation:rule="!has(self.matches) || self.matches.games.all(g, g.maxPlayers <= self.maxPlayers)",message="a game's maxPlayers must not exceed spec.maxPlayers"
+// +kubebuilder:validation:XValidation:rule="has(self.software) || (has(self.image) && size(self.image) > 0)",message="one of spec.software and spec.image must be set"
+// +kubebuilder:validation:XValidation:rule="!has(self.software) || self.software.type != 'velocity'",message="spec.software.type velocity is for a ProxyGroup"
 type ServerGroupSpec struct {
 	// NetworkRef names the Network this group belongs to.
 	NetworkRef ObjectRef `json:"networkRef"`
@@ -505,9 +507,17 @@ type ServerGroupSpec struct {
 	// Type selects ephemeral, persistent or on-demand operation. Immutable.
 	Type ServerGroupType `json:"type"`
 
-	// Image is the Paper base image. A digest reference is recommended.
-	// +kubebuilder:validation:MinLength=1
-	Image string `json:"image"`
+	// Image is the single-build Paper image when software is unset, and a
+	// digest reference is recommended. With software set it names the runtime
+	// image to use instead of the operator's default.
+	// +optional
+	Image string `json:"image,omitempty"`
+
+	// Software names the server software to run, fetched and prepared by the
+	// operator. Unset, the image carries the server and decides what runs.
+	// Editing it rolls the group.
+	// +optional
+	Software *SoftwareSpec `json:"software,omitempty"`
 
 	// MaxPlayers is the player capacity of a single server of this group.
 	// +kubebuilder:validation:Minimum=1
@@ -780,6 +790,11 @@ type ServerGroupStatus struct {
 	// +optional
 	// +kubebuilder:validation:Enum="";Waiting;Begun;Deferred
 	Changeover ChangeoverState `json:"changeover,omitempty"`
+
+	// Software is the build the pods are made from, with latest resolved.
+	// Absent without spec.software.
+	// +optional
+	Software *SoftwareStatus `json:"software,omitempty"`
 
 	// Conditions follow the standard Kubernetes condition contract.
 	// +optional

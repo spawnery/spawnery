@@ -368,6 +368,14 @@ spec:
                   operator restart.
                 format: date-time
                 type: string
+              serverVersion:
+                description: |-
+                  ServerVersion is the version string the server's agent reported, as the
+                  server software itself prints it, cut to 256 bytes. Kept when the
+                  operator restarts; cleared when the server gets a new pod, until that
+                  pod's agent reports.
+                maxLength: 256
+                type: string
               slots:
                 description: Slots is the player capacity reported by the agent.
                 format: int32

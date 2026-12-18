@@ -105,6 +105,29 @@ func TestS3MapsStatusCodes(t *testing.T) {
 	}
 }
 
+func TestS3ListDirsAsksForCommonPrefixesAcrossPages(t *testing.T) {
+	var delimiters []string
+	s, _ := fakeS3(t, func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		delimiters = append(delimiters, q.Get("delimiter"))
+		w.Header().Set("Content-Type", "application/xml")
+		if q.Get("continuation-token") == "" {
+			_, _ = io.WriteString(w, `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>next</NextContinuationToken>`+
+				`<CommonPrefixes><Prefix>g/a/</Prefix></CommonPrefixes></ListBucketResult>`)
+			return
+		}
+		_, _ = io.WriteString(w, `<ListBucketResult><IsTruncated>false</IsTruncated>`+
+			`<CommonPrefixes><Prefix>g/b/</Prefix></CommonPrefixes></ListBucketResult>`)
+	})
+	got, err := s.ListDirs(context.Background(), "g/")
+	if err != nil || strings.Join(got, ",") != "g/a/,g/b/" {
+		t.Fatalf("ListDirs = %v, %v; want both pages' prefixes", got, err)
+	}
+	if strings.Join(delimiters, ",") != "/,/" {
+		t.Fatalf("delimiters = %v, want / on every page", delimiters)
+	}
+}
+
 func TestS3ConfigFromEnv(t *testing.T) {
 	env := map[string]string{
 		"WORLDSYNC_ENDPOINT": "https://s3.example", "WORLDSYNC_REGION": "r",

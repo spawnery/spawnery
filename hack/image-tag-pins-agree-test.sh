@@ -83,6 +83,29 @@ EOF
 run "a two-dot upstream version parses like a one-dot one" 0 \
   "$check" --image-version 0.2.34 --velocity-version 3.5.1 --manifest "$tmp/velocity-shape.yaml"
 
+run  "the chart's default images move with imageVersion" 1 "$check" --image-version 9.9.9 \
+  --manifest "$root/charts/spawnery/values.yaml"
+says "it names the chart's values" "charts/spawnery/values.yaml pins ghcr.io/spawnery/server:" \
+  "$check" --image-version 9.9.9
+
+cat > "$tmp/generic.yaml" <<'EOF'
+images:
+  server: ghcr.io/spawnery/server:0.2.34
+  proxy: "ghcr.io/spawnery/proxy:0.2.34"
+EOF
+run "generic image tags on the current imageVersion" 0 \
+  "$check" --image-version 0.2.34 --manifest "$tmp/generic.yaml"
+
+cat > "$tmp/generic-behind.yaml" <<'EOF'
+images:
+  server: ghcr.io/spawnery/server:0.2.34
+  proxy: "ghcr.io/spawnery/proxy:0.2.15"
+EOF
+run  "a generic image tag behind imageVersion" 1 \
+  "$check" --image-version 0.2.34 --manifest "$tmp/generic-behind.yaml"
+says "it names the found tag" "ghcr.io/spawnery/proxy:0.2.15" \
+  "$check" --image-version 0.2.34 --manifest "$tmp/generic-behind.yaml"
+
 cat > "$tmp/no-image.yaml" <<'EOF'
 apiVersion: v1
 kind: Namespace

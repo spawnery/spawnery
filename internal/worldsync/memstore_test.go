@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 	"time"
 )
@@ -85,6 +86,19 @@ func TestMemStoreListsByPrefixInOrder(t *testing.T) {
 	got, _ := s.List(context.Background(), "w/")
 	if len(got) != 2 || got[0] != "w/a" || got[1] != "w/b" {
 		t.Fatalf("List = %v", got)
+	}
+}
+
+func TestMemStoreListsTheDirsOneLevelDown(t *testing.T) {
+	s := NewMemStore(time.Now)
+	for _, k := range []string{"g/b/objects/x", "g/a/manifest.json", "g/a/history/1", "g/top", "h/c/manifest.json"} {
+		if _, err := put(t, s, k, "", PutCondition{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.ListDirs(context.Background(), "g/")
+	if err != nil || !slices.Equal(got, []string{"g/a/", "g/b/"}) {
+		t.Fatalf("ListDirs = %v, %v; want [g/a/ g/b/]", got, err)
 	}
 }
 

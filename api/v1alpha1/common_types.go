@@ -16,7 +16,10 @@ limitations under the License.
 
 package v1alpha1
 
-import corev1 "k8s.io/api/core/v1"
+import (
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
 
 // Condition types used across all Spawnery resources.
 const (
@@ -95,6 +98,12 @@ const (
 	// older group of the namespace, not being deleted, also lists; it hosts no
 	// match of that game. Absent otherwise.
 	ConditionGameConflict = "GameConflict"
+	// ConditionSoftwareReady reports whether the build spec.software names is
+	// in the depot.
+	ConditionSoftwareReady = "SoftwareReady"
+	// ConditionSoftwareTested reports whether spec.software.version is one the
+	// operator's release was tested against; False is not a fault.
+	ConditionSoftwareTested = "SoftwareTested"
 )
 
 // Condition reasons.
@@ -220,6 +229,19 @@ const (
 	ReasonForwardingSecretInSync = "ForwardingSecretInSync"
 	ReasonPodsPredateTracking    = "PodsPredateTracking"
 	ReasonSecretUnresolved       = "SecretUnresolved"
+
+	// The SoftwareReady and SoftwareTested reasons.
+	ReasonSoftwareInDepot     = "InDepot"
+	ReasonSoftwarePreparing   = "Preparing"
+	ReasonPreparationFailed   = "PreparationFailed"
+	ReasonPreparationRefused  = "PreparationRefused"
+	ReasonUpstreamUnreachable = "UpstreamUnreachable"
+	ReasonDepotUnreachable    = "DepotUnreachable"
+	ReasonBuildNotFound       = "BuildNotFound"
+	ReasonDigestMismatch      = "DigestMismatch"
+	ReasonVersionUnsupported  = "VersionUnsupported"
+	ReasonTested              = "Tested"
+	ReasonUntested            = "Untested"
 )
 
 // Event reasons. These name a transition rather than a state and are emitted
@@ -235,6 +257,9 @@ const (
 	// it the pods hang in ContainerCreating and only show up later as
 	// startup failures, like a bad image would.
 	EventForwardingSecretNotFound = "ForwardingSecretNotFound"
+	// EventUntestedSoftware fires once per build a group resolves to whose
+	// version the operator's release was not tested against.
+	EventUntestedSoftware = "UntestedSoftware"
 )
 
 // ChangeoverState is a group's changeover as the network's changeover budget
@@ -257,6 +282,76 @@ const (
 	// budget and gates no later stage.
 	ChangeoverDeferred ChangeoverState = "Deferred"
 )
+
+// SoftwareType names a server software the operator can fetch and prepare.
+// +kubebuilder:validation:Enum=paper;purpur;folia;canvas;velocity
+type SoftwareType string
+
+const (
+	SoftwarePaper    SoftwareType = "paper"
+	SoftwarePurpur   SoftwareType = "purpur"
+	SoftwareFolia    SoftwareType = "folia"
+	SoftwareCanvas   SoftwareType = "canvas"
+	SoftwareVelocity SoftwareType = "velocity"
+)
+
+// SoftwareSpec names the server software a group runs. The operator fetches it
+// from upstream, prepares it once per build and keeps it in the depot, so the
+// image carries no server jar. A ServerGroup takes paper, purpur, folia or
+// canvas; a ProxyGroup takes velocity. Editing it rolls the group.
+// +kubebuilder:validation:XValidation:rule="self.version != 'latest'",message="spec.software.version names a Minecraft or Velocity version; latest belongs in build"
+type SoftwareSpec struct {
+	// Type is the software to run.
+	Type SoftwareType `json:"type"`
+
+	// Version is the Minecraft version; for velocity, the Velocity version.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=64
+	// +kubebuilder:validation:Pattern=`^[0-9A-Za-z][0-9A-Za-z._-]*$`
+	Version string `json:"version"`
+
+	// Build is an upstream build number, or latest. With latest the operator
+	// follows upstream and rolls the group when a newer build is in the depot;
+	// the build it settled on is status.software.build. Name a number to stay put.
+	// +kubebuilder:default=latest
+	// +kubebuilder:validation:Pattern=`^(latest|[0-9]+)$`
+	// +optional
+	Build string `json:"build,omitempty"`
+
+	// SHA256 is the digest of the upstream jar this group accepts. A build
+	// whose digest differs is not started.
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{64}$`
+	// +optional
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+// SoftwareStatus is the build a group's pods are made from.
+type SoftwareStatus struct {
+	Type SoftwareType `json:"type"`
+
+	Version string `json:"version"`
+
+	// Build is the resolved build number, never latest.
+	Build string `json:"build"`
+
+	// SHA256 is the digest of the upstream jar as fetched.
+	// +optional
+	SHA256 string `json:"sha256,omitempty"`
+
+	// TreeDigest identifies the prepared tree in the depot.
+	// +optional
+	TreeDigest string `json:"treeDigest,omitempty"`
+
+	// Image is the runtime image the pods run.
+	Image string `json:"image"`
+
+	// Tested is whether Version is one the operator's release was tested against.
+	Tested bool `json:"tested"`
+
+	// ResolvedAt is when Build was last resolved.
+	// +optional
+	ResolvedAt *metav1.Time `json:"resolvedAt,omitempty"`
+}
 
 // ObjectRef names another object in the same namespace.
 type ObjectRef struct {

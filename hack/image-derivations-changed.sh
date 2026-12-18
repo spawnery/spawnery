@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Decides whether the Paper and Velocity image derivations need building for a
-# given range of commits.
+# Decides whether the game image derivations need building, and the generic
+# images tested, for a given range of commits.
 #
 # Building them on every push costs minutes for derivations that change a few
 # times a year; ci.yml otherwise builds only the operator image.
@@ -22,13 +22,35 @@ base="$1"
 head="$2"
 
 # nix/ whole, so a new shared file there needs no entry. ci.yml is here so that
-# editing this job's own definition exercises it once.
+# editing this job's own definition exercises it once. The rest feeds the
+# generic images and the tests that start them: the agent, the entrypoints,
+# the binaries in the images, what they import and the pins. internal/podspec
+# is left out although the depot client reaches it: a pod-builder change should not
+# start the long image jobs.
 paths=(
 	'nix/'
 	'flake.nix'
 	'flake.lock'
 	'.github/workflows/ci.yml'
 	'hack/image-derivations-changed.sh'
+	'agent/'
+	'image/'
+	'cmd/spawnery-software/'
+	'cmd/spawnery-config/'
+	'cmd/spawnery-slp/'
+	'internal/software/'
+	'internal/render/'
+	'internal/sourcetree/'
+	'internal/prune/'
+	'internal/substitute/'
+	'internal/slp/'
+	'internal/mcproto/'
+	'internal/depot/'
+	'hack/generic-image-test.sh'
+	'hack/generic-agent-test.sh'
+	'hack/software-tree.sh'
+	'hack/agent-test.sh'
+	'hack/image-test.sh'
 )
 
 answer() {
@@ -57,10 +79,10 @@ if ! changed="$(git diff --name-only "${base}" "${head}" -- "${paths[@]}")"; the
 fi
 
 if [ -n "${changed}" ]; then
-	echo "::notice::building the Paper and Velocity images; these moved:"
+	echo "::notice::building and testing the game images; these moved:"
 	echo "${changed}"
 	answer true
 fi
 
-echo "::notice::nothing under nix/, flake.nix or flake.lock moved between ${base} and ${head}; not rebuilding the Paper and Velocity images. nightly.yml still builds them every night, which is what covers a hash breaking because bytes at a URL changed rather than because this repository did."
+echo "::notice::nothing that feeds the game images moved between ${base} and ${head}; not rebuilding them. nightly.yml still builds them every night, which is what covers a hash breaking because bytes at a URL changed rather than because this repository did."
 answer false
