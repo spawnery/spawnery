@@ -28,6 +28,11 @@
 # its world, the world unloaded, and the player disconnected at the
 # 30-second bound. A teleport into an ended match's world is cancelled, and a
 # nether portal and the end's exit keep a player inside the match. The
+# manager starts, lists and ends a match by typing /cloud match, a player
+# joins one by name, and a word that names nothing is answered where it was
+# typed. A typed join whose login the match host turns away is answered by
+# the proxy with the failed move. Last, the lobby group runs two servers for
+# the operator's group connect past closed doors. The
 # stand-in also runs on the lobby, where it hosts no game. Not part of
 # `make e2e`, whose images never resolve. hack/e2e-matches-canvas.sh runs
 # this script with the match group on Canvas, hack/e2e-matches-luckperms.sh
@@ -48,7 +53,7 @@ RUNTIME="${KIND_EXPERIMENTAL_PROVIDER:-docker}"
 # manifest that names its image, and the tests that run on it.
 MATCHES_SERVER="${MATCHES_SERVER:-purpur}"
 MATCHES_MANIFEST="${MATCHES_MANIFEST:-test/e2e/manifests/matches.yaml}"
-MATCHES_TESTS="${MATCHES_TESTS:-TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch}"
+MATCHES_TESTS="${MATCHES_TESTS:-TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch|TestMatchesCloudMatchTypedByPlayers|TestMatchesTypedJoinWhoseMoveFails|TestMatchesConnectToAGroupPassesClosedDoors}"
 # hack/e2e-matches-luckperms.sh sets this: a directory on this host whose
 # content goes, with the stand-in, into EXTRA_PLUGIN_DIR on the node.
 MATCHES_EXTRA_PLUGINS="${MATCHES_EXTRA_PLUGINS:-}"
