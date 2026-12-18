@@ -176,7 +176,7 @@ func (s *Server) seatInGame(
 	if game == nil {
 		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no group of this network hosts a game by that name")
 	}
-	if s.awaitingReports(readyMembers(state, group.Name)) {
+	if s.awaitingReports(state, group.Name) {
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
 	}
 	leaving, err := s.leavingServers(ctx, id.Namespace)

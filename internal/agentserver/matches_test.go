@@ -570,6 +570,29 @@ func TestAStartWaitsForTheFleetToReportAfterARestart(t *testing.T) {
 	}
 }
 
+// A server on its way out may still run matches that count against maxMatches.
+func TestAStartWaitsForALeavingServerToReportAfterARestart(t *testing.T) {
+	for _, leaving := range []phase.Phase{phase.Retiring, phase.Draining} {
+		t.Run(string(leaving), func(t *testing.T) {
+			out := matchServer("duels-b", "pod-b", 2)
+			out.Status.Phase = string(leaving)
+			rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), out)
+			rig.agents = agent.New(rig.clock.Now, time.Second)
+			rig.s.opts.Agents, rig.s.opts.State.Agents = rig.agents, rig.agents
+			rig.agents.MarkServing()
+			rig.host("pod-a", "duels-a")
+			rig.answer(acceptStarts)
+
+			refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", nil), agentpb.RequestError_UNAVAILABLE, "moments ago")
+
+			rig.host("pod-b", "duels-b")
+			if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-a" {
+				t.Errorf("match = %v, want it on duels-a once duels-b has reported: a %s server takes none", got, leaving)
+			}
+		})
+	}
+}
+
 func TestARetiringOrClosedServerIsNoCandidate(t *testing.T) {
 	retiring := matchServer("duels-a", "pod-a", 1)
 	retiring.Spec.Retire = true

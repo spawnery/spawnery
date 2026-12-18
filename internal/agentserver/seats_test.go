@@ -788,6 +788,24 @@ func TestAGameConnectWaitsForTheFleetToReportAfterARestart(t *testing.T) {
 	}
 }
 
+func TestAGameConnectWaitsForARetiringServerToReportAfterARestart(t *testing.T) {
+	retiring := matchServer("duels-b", "pod-b", 2)
+	retiring.Status.Phase = string(phase.Retiring)
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), retiring)
+	rig.agents = agent.New(rig.clock.Now, time.Second)
+	rig.s.opts.Agents, rig.s.opts.State.Agents = rig.agents, rig.agents
+	rig.agents.MarkServing()
+	rig.agents.Connect("proxy-a", agent.RoleProxy)
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1))
+	rig.seat(grantSeats)
+
+	rig.online(t, "lobby-a")
+	refusedWith(t, askSeat(rig.s, proxyCaller, byGame("skyduel")), agentpb.RequestError_UNAVAILABLE, "moments ago")
+	if n := len(rig.seatOrders()); n != 0 {
+		t.Errorf("seat orders = %d while the retiring duels-b had not reported, want none", n)
+	}
+}
+
 func TestASeatHeldBeforeAnUnansweredAskIsNotGivenBack(t *testing.T) {
 	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedAlice))

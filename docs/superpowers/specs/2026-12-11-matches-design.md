@@ -201,8 +201,10 @@ and restates it on every new session.
 The operator holds a registry of matches per namespace in memory, next to
 the player counts in `internal/agent`. After an operator restart the registry
 is empty until the servers report, and then it is whole again. A start or a
-connect for a game is `UNAVAILABLE` until every Ready server of the game's
-group has reported once to this operator process, or until the reconnect
+connect for a game is `UNAVAILABLE` until every server of the game's group
+that is Ready, Retiring or Draining has reported once to this operator
+process (a server on its way out takes no new match but may still run
+some), or until the reconnect
 grace (`phase.ReconnectGrace`) has passed since it started, whichever comes
 first. A server that reports later than that may hold a name the operator
 has handed out again in the meantime. That is tolerated: the id is the

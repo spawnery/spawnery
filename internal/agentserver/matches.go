@@ -171,7 +171,7 @@ func (s *Server) answerStartMatch(
 	}
 
 	members := readyMembers(state, group.Name)
-	if s.awaitingReports(members) {
+	if s.awaitingReports(state, group.Name) {
 		return refused(startRefusedAwaitingReports, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
 	}
 	limits := match.Limits{
@@ -355,9 +355,13 @@ func gameOwner(groups []spawneryv1alpha1.ServerGroup, name string) (*spawneryv1a
 }
 
 func readyMembers(state *agentpb.NetworkState, group string) []*agentpb.ServerState {
+	return membersIn(state, group, phase.Ready)
+}
+
+func membersIn(state *agentpb.NetworkState, group string, phases ...phase.Phase) []*agentpb.ServerState {
 	var members []*agentpb.ServerState
 	for _, srv := range state.GetServers() {
-		if srv.GetGroup() == group && srv.GetPhase() == string(phase.Ready) && srv.GetIncarnation() != "" {
+		if srv.GetGroup() == group && slices.Contains(phases, phase.Phase(srv.GetPhase())) && srv.GetIncarnation() != "" {
 			members = append(members, srv)
 		}
 	}
@@ -368,14 +372,15 @@ const awaitingReportsMessage = "the operator came up moments ago and not every s
 	"has told it its matches yet; the same request works shortly"
 
 // awaitingReports holds back a start or a connect by game after a restart:
-// until every server has reported, the registry misses matches, so a start
-// could overfill a server or pass maxMatches, and a connect could pass over
-// the match with room.
-func (s *Server) awaitingReports(members []*agentpb.ServerState) bool {
+// until every server that may run a match has reported, the registry misses
+// matches, so a start could overfill a server or pass maxMatches, and a
+// connect could pass over the match with room. A Retiring or Draining server
+// takes no new match but may still run some.
+func (s *Server) awaitingReports(state *agentpb.NetworkState, group string) bool {
 	if s.opts.Agents.ServingFor() >= phase.ReconnectGrace {
 		return false
 	}
-	for _, srv := range members {
+	for _, srv := range membersIn(state, group, phase.Ready, phase.Retiring, phase.Draining) {
 		if !s.opts.Matches.Reported(srv.GetIncarnation()) {
 			return true
 		}
