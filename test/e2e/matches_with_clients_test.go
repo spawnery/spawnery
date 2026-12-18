@@ -397,9 +397,10 @@ func holdingWorldOf(t *testing.T, server, uuid string) string {
 }
 
 // TestMatchesJoinAndSendFromAClient types /cloud match join and send as
-// players in the lobby: a join seats and moves its sender, one typed again at
-// once is answered with the wait, a send without the manage node moves nobody,
-// and the manager's send moves another player.
+// players in the lobby: a join seats and moves its sender, whom the proxy then
+// tells once where they are seated, one typed again at once is answered with
+// the wait, a send without the manage node moves nobody, and the manager's
+// send moves another player.
 func TestMatchesJoinAndSendFromAClient(t *testing.T) {
 	caller, gateway := matchesWithClients(t)
 	m := startMatch(t, caller)
@@ -429,11 +430,13 @@ func TestMatchesJoinAndSendFromAClient(t *testing.T) {
 		t.Fatalf("joiner logged in %d time(s) since its joins, want 1: %s", joiner.Logins()-logins,
 			linesText(joiner.LinesSince(mark)))
 	}
-	// The lobby sends the line when the operator's answer reaches it; the
-	// proxy's order travels on its own stream and can move the player first.
-	if n := countLines(joiner.LinesSince(mark), seated); n > 1 {
-		t.Fatalf("joiner was told %d times that it is seated, want at most once: the second join sends nothing; %s",
-			n, linesText(joiner.LinesSince(mark)))
+	eventually(t, heardWithin, "the proxy's line once the joiner has arrived", func() (bool, string) {
+		connected(t, joiner)
+		return joiner.HeardSince(mark, seated), "lines since the first join: " + linesText(joiner.LinesSince(mark))
+	})
+	if n := countLines(joiner.LinesSince(mark), seated); n != 1 {
+		t.Fatalf("joiner was told %d times that it is seated, want once, by the proxy: the lobby leaves the line "+
+			"to it and the second join sends nothing; %s", n, linesText(joiner.LinesSince(mark)))
 	}
 
 	mark = sent.Mark()
