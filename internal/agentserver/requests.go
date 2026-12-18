@@ -493,7 +493,7 @@ func resolveTarget(
 			if !pickableIn(srv, req.GetGroup()) {
 				continue
 			}
-			free, room :=playableFree(srv), int(srv.GetSlots()-srv.GetPlayers())
+			free, room := playableFree(srv), int(srv.GetSlots()-srv.GetPlayers())
 			if free > bestFree || (free == bestFree && room > bestRoom) {
 				best, bestFree, bestRoom = srv.GetName(), free, room
 			}
