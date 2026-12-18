@@ -12,7 +12,7 @@
 # the match's nether, which Canvas ticks on two regions, kept hidden from each
 # other while they stand in different worlds and shown once they share one.
 # Left out: the group's sizing and retirement, the commands typed in the
-# lobby, the event feed, the ends by clock and by the game, and the group
+# lobby, the plugin API's match events, the ends by clock and by the game, and the group
 # connect past closed doors, which exercise the operator, the lobby and the
 # proxy and not the match server; matches-canvas.yaml lists no sprint game.
 #

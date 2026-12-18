@@ -411,7 +411,7 @@ Tests and steps added on 2026-12-18 have not run yet: `/cloud match` start,
 list, end and join by name and `/cloud status` typed by players, a typed
 join whose move the match host turns away and the lapse of its seat, a
 connect to a group whose doors are closed, an advancement message, a dead
-player's switch taken back, the feed's and the plugin API's match events,
+player's switch taken back, the plugin API's match events,
 ends by `maxSeconds` and by the game with `maxMatches`, and the way out
 held to its bound by another proxy group's fallback list.
 `make e2e-matches-canvas` runs ten of them, and one of its own, with the

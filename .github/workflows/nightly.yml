@@ -366,7 +366,7 @@ jobs:
           teleport guard, portals into a match's nether and end, \`/cloud
           match\` and \`/cloud status\` typed by a player, a typed join whose
           move fails and its seat's lapse, a dead player's switch taken back,
-          the event feed and plugin events of match ends, ends by maxSeconds
+          plugin events of match starts and ends, ends by maxSeconds
           and by the game, the way out held by another proxy group's list,
           and a group connect past closed doors. A
           failure names the test and what it saw instead. If

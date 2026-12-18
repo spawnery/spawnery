@@ -54,7 +54,7 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     private static final String MANAGER = "matchadmin";
     private static final String JOIN_NODE = "spawnery.cloud.match.join";
     private static final List<String> MANAGER_NODES = List.of(
-            "spawnery.cloud.match.manage", "spawnery.cloud.read", "spawnery.cloud.status", "spawnery.cloud.events");
+            "spawnery.cloud.match.manage", "spawnery.cloud.read", "spawnery.cloud.status");
     // The games of test/e2e/manifests/matches.yaml; a group that lists only skyduel refuses sprint.
     private static final List<String> GAMES = List.of("skyduel", "sprint");
     // The match attribute that asks for siblings: "nether", "end" or both, comma-separated.

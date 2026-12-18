@@ -1675,48 +1675,28 @@ func TestMatchesSwitchTakenBackWhileDead(t *testing.T) {
 	}
 }
 
-// TestMatchesFeedNamesEachMatch has the manager set its event feed to
-// verbose and reads the lines of two matches of one server, which start one
-// after the other and end by one request each, sent together: each start and
-// each end has a line of its own naming its match, and the end its reason.
-// The stand-in on the host hears the same ends through the plugin API's
-// events, with the match and the reason as fields.
-func TestMatchesFeedNamesEachMatch(t *testing.T) {
+// TestMatchesPluginEventsNameEachMatch has two matches of one server start
+// one after the other and end by one request each, sent together: the
+// stand-in on the host hears each start and each end through the plugin API's
+// events, with its match as a field and the end's reason.
+//
+// The chat feed is not read here: a player's /cloud events reaches the
+// gateway only with a permission there, and Velocity without a permissions
+// plugin grants none, so it runs on the lobby, whose feed shows nothing.
+func TestMatchesPluginEventsNameEachMatch(t *testing.T) {
 	caller, _ := matchesWithClients(t)
-	admin := joinClient(t, matchesManager)
-	inTheLobby(t, caller, admin)
-	t.Cleanup(func() {
-		if admin.InPlay() {
-			_ = admin.Command("cloud events inherit")
-		}
-	})
-	answeredInPlace(t, admin, "cloud events verbose", "Feed level: verbose")
-
-	mark := admin.Mark()
 	a, b := twoMatchesOnOneServer(t, caller)
 	host := a.GetServer()
+	// From the log's start: the ids are new, and the starts may be logged before the host is known.
 	for _, m := range []*agentpb.MatchState{a, b} {
-		started := fmt.Sprintf("match %s of %s started", m.GetName(), matchesGame)
-		eventually(t, heardWithin, "the feed's line for the start of "+m.GetName(), func() (bool, string) {
-			connected(t, admin)
-			return admin.HeardSince(mark, started), "lines since the starts: " + linesText(admin.LinesSince(mark))
-		})
+		waitLogInOrder(t, host, 0, heardWithin, "the stand-in's event for the start of "+m.GetName(),
+			[]*regexp.Regexp{pluginEventLine("MatchStarted", m.GetId(), "")})
 	}
 
-	mark = admin.Mark()
 	from := serverLogLen(t, host)
 	endTogether(t, caller, a.GetId(), b.GetId())
 	for _, m := range []*agentpb.MatchState{a, b} {
-		ended := fmt.Sprintf("match %s of %s ended: ended by request", m.GetName(), matchesGame)
-		eventually(t, heardWithin, "the feed's line for the end of "+m.GetName(), func() (bool, string) {
-			connected(t, admin)
-			return admin.HeardSince(mark, ended), "lines since the ends: " + linesText(admin.LinesSince(mark))
-		})
-		waitLogInOrder(t, host, from, heardWithin, "the stand-in's event for the end of "+m.GetName(),
-			[]*regexp.Regexp{matchEnded(m.GetId(), "ended by request")})
-	}
-	if n := countLines(admin.LinesSince(mark), "MatchEnded"); n != 0 {
-		t.Fatalf("the feed merged match ends into %d line(s) naming the kind: %s", n, linesText(admin.LinesSince(mark)))
+		waitEndEvent(t, host, from, m, "ended by request")
 	}
 }
 
@@ -1813,8 +1793,8 @@ func TestMatchesEndsByTheGameAndTheClock(t *testing.T) {
 
 	waitLogInOrder(t, host, from, sprintSeconds+seatedWithin, sprint.GetName()+"'s end by its clock", []*regexp.Regexp{
 		literal("onEnd match=" + sprint.GetId()),
-		matchEnded(sprint.GetId(), "finished"),
 	})
+	waitEndEvent(t, host, from, sprint, "finished")
 	// started is when the answer was read, after the order that maxSeconds counts from.
 	if lived := time.Since(started); lived < sprintSeconds-5*time.Second {
 		t.Fatalf("%s ended %s after its start answer, before its maxSeconds of %s", sprint.GetName(),
@@ -1832,14 +1812,24 @@ func TestMatchesEndsByTheGameAndTheClock(t *testing.T) {
 	waitLogInOrder(t, host, from, seatedWithin, "the stand-in's end of "+m.GetName(), []*regexp.Regexp{
 		literal(fmt.Sprintf("end asked match=%s player=%s", m.GetId(), p.UUID())),
 		literal("onEnd match=" + m.GetId()),
-		matchEnded(m.GetId(), "finished"),
 	})
+	waitEndEvent(t, host, from, m, "finished")
 	sentOn(t, caller, p, logins)
 }
 
-// matchEnded is the stand-in's line for a MatchEnded event of the plugin API.
-func matchEnded(id, reason string) *regexp.Regexp {
-	return regexp.MustCompile(`cloud event kind=MatchEnded subject=\S+ match=` + regexp.QuoteMeta(id) +
+// waitEndEvent waits for the stand-in's line for the plugin API's MatchEnded
+// event of m, on its own: the event comes from the operator, so it is not
+// ordered against the host's callbacks.
+func waitEndEvent(t *testing.T, host string, from int, m *agentpb.MatchState, reason string) {
+	t.Helper()
+	waitLogInOrder(t, host, from, heardWithin, "the stand-in's event for the end of "+m.GetName(), []*regexp.Regexp{
+		pluginEventLine("MatchEnded", m.GetId(), reason),
+	})
+}
+
+// pluginEventLine is the stand-in's line for a match event of the plugin API.
+func pluginEventLine(kind, id, reason string) *regexp.Regexp {
+	return regexp.MustCompile(`cloud event kind=` + kind + ` subject=\S+ match=` + regexp.QuoteMeta(id) +
 		` reason=` + regexp.QuoteMeta(reason))
 }
 
