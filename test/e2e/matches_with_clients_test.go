@@ -1543,8 +1543,8 @@ func TestMatchesTypedJoinWhoseMoveFails(t *testing.T) {
 // door closed, one from a match arena is refused UNAVAILABLE and stays, and
 // one on a lobby server is answered alreadyThere and stays; with one door
 // open, the player from the arena is moved there, past the emptier server
-// whose door is closed. It runs last: the lobby group goes back to one server
-// when it ends.
+// whose door is closed, and a new login lands there too. It runs last: the
+// lobby group goes back to one server when it ends.
 func TestMatchesConnectToAGroupPassesClosedDoors(t *testing.T) {
 	caller, gateway := matchesWithClients(t)
 	x, y := twoLobbies(t, caller)
@@ -1610,6 +1610,13 @@ func TestMatchesConnectToAGroupPassesClosedDoors(t *testing.T) {
 		}
 		return true, ""
 	})
+
+	late := joinClient(t, "door_late")
+	inTheLobby(t, caller, late)
+	if p := rosterEntry(networkPicture(t, caller), late.Username()); p.GetServer() != y {
+		t.Fatalf("%s logged in and landed on %s, want %s: the proxy's own pick passes over %s, the emptier "+
+			"server, because its door is closed", late.Username(), p.GetServer(), y, x)
+	}
 }
 
 // twoLobbies runs the lobby group with two servers until the test ends and
