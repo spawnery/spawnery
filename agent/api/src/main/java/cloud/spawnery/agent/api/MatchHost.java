@@ -106,7 +106,8 @@ public interface MatchHost {
      * replayed {@code PlayerQuitEvent} has reached the listeners of every
      * enabled plugin other than the agent, this host's own included, before
      * this method runs, and the player is still on the server; see
-     * {@link #onJoin}.
+     * {@link #onJoin}. As at a quit, {@link Match#players()} and
+     * {@link SpawneryApi#matchOf} no longer count them in the match by then.
      *
      * <p>It does not come for the players still in a match that ends; see
      * {@link #onEnd}.

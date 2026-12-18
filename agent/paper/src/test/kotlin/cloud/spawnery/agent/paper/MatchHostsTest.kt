@@ -1396,7 +1396,7 @@ class MatchHostsTest {
         hosts.seat(seat(ALICE, matchId = TOWER_1, id = 24))
         hosts.seat(seat(BOB, matchId = TOWER_1, id = 25))
         runPlayers()
-        assertEquals(listOf("seats [alice]"), told)
+        assertEquals(listOf("seats [alice]", "seats [alice]"), told, "the seat she left at onLeave, then the seat she took")
 
         tower.end()
         heard.clear()
@@ -1507,7 +1507,7 @@ class MatchHostsTest {
         runGlobal()
 
         assertEquals(
-            List(4) { "seats [alice]" } + listOf("gone $SKYDUEL_1 []", "seats [alice]", "gone $TOWER_1 [alice]"),
+            List(5) { "seats [alice]" } + listOf("gone $SKYDUEL_1 []", "seats [alice]", "gone $TOWER_1 [alice]"),
             told,
         )
         assertTrue(warnings.isEmpty(), "warnings: $warnings")
@@ -1680,13 +1680,15 @@ class MatchHostsTest {
         assertEquals(listOf(ALICE.toString()), seatedIn(TOWER_1))
 
         runPlayerTasks()
-        assertEquals(listOf("replayQuit alice", "skyduel-1 leave alice", "toHolding alice"), steps)
-        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+        assertEquals(listOf("replayQuit alice", "seats [alice]", "skyduel-1 leave alice", "toHolding alice"), steps)
+        assertNull(hosts.seatOf(ALICE), "the present seat went with onLeave")
+        assertEquals(TOWER_1, hosts.heldSeatOf(ALICE))
 
         teleports.removeFirst().run()
         assertEquals(
             listOf(
                 "replayQuit alice",
+                "seats [alice]",
                 "skyduel-1 leave alice",
                 "toHolding alice",
                 "seats [alice]",
@@ -1714,6 +1716,35 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a player switched out of a match is no longer in it once its host heard onLeave`() {
+        var inLeave: Pair<List<UUID>, Match?>? = null
+        var atEnd: List<UUID>? = null
+        openMatch(
+            RecordingHost(
+                whenLeft = { match, player ->
+                    inLeave = match.players() to hosts.matchOf(player)
+                    match.end()
+                },
+                whenEnded = { atEnd = it.players() },
+            ),
+        )
+        val tower = openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1)
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayerTasks()
+        runGlobal()
+
+        assertEquals(emptyList<UUID>(), atEnd)
+        assertTrue("gone $SKYDUEL_1 []" in told, "told: $told")
+        assertEquals(emptyList<UUID>() to null, inLeave)
+
+        teleports.removeFirst().run()
+        assertSame(tower, hosts.matchOf(ALICE))
+        assertEquals(listOf("skyduel-1 leave alice", "tower-1 join alice"), heard)
+    }
+
+    @Test
     fun `a player who quits while the teleport is in flight hears onLeave once and nothing joins`() {
         openMatch()
         val tower = openMatch(game = "tower", matchId = TOWER_1)
@@ -1736,7 +1767,8 @@ class MatchHostsTest {
         val current = teleports.removeFirst()
         stale.run()
         assertTrue(steps.none { it.startsWith("replayJoin") }, "a teleport of the session that quit went on: $steps")
-        assertEquals(TOWER_1, hosts.seatOf(ALICE))
+        assertEquals(SKYDUEL_1, hosts.heldSeatOf(ALICE))
+        assertNull(hosts.seatOf(ALICE), "a teleport of the session that quit moved the seat")
         current.run()
         assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
         assertEquals(listOf("skyduel-1 leave alice", "tower-1 join alice", "tower-1 leave alice", "skyduel-1 join alice"), heard)
@@ -1834,6 +1866,7 @@ class MatchHostsTest {
         assertEquals(
             listOf(
                 "replayQuit alice",
+                "seats [alice]",
                 "skyduel-1 leave alice",
                 "toHolding alice",
                 "seats [alice]",
@@ -1927,6 +1960,7 @@ class MatchHostsTest {
         assertEquals(
             listOf(
                 "replayQuit alice",
+                "seats [alice]",
                 "skyduel-1 leave alice",
                 "toHolding alice",
                 "seats [alice]",
@@ -2002,12 +2036,15 @@ class MatchHostsTest {
         hosts.release(release(ALICE, matchId = TOWER_1))
         assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
         assertEquals(emptyList<String>(), seatedIn(TOWER_1))
-        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+        assertEquals(SKYDUEL_1, hosts.heldSeatOf(ALICE))
+        assertNull(hosts.seatOf(ALICE), "back in skyduel-1 before its host heard onJoin")
+        assertEquals(emptyList<UUID>(), skyduel.players())
         runPlayers()
 
         assertEquals(
             listOf(
                 "replayQuit alice",
+                "seats [alice]",
                 "skyduel-1 leave alice",
                 "toHolding alice",
                 "seats [alice]",
@@ -2185,6 +2222,7 @@ class MatchHostsTest {
         assertEquals(
             listOf(
                 "replayQuit alice",
+                "seats [alice]",
                 "skyduel-1 leave alice",
                 "toHolding alice",
                 "seats [alice]",
@@ -2219,6 +2257,7 @@ class MatchHostsTest {
         assertEquals(
             listOf(
                 "replayQuit alice",
+                "seats [alice]",
                 "skyduel-1 leave alice",
                 "toHolding alice",
                 "seats [alice]",
@@ -2310,6 +2349,7 @@ class MatchHostsTest {
         assertEquals(
             listOf(
                 "replayQuit alice",
+                "seats [alice]",
                 "skyduel-1 leave alice",
                 "toHolding alice",
                 "seats [alice]",

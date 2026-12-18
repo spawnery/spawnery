@@ -563,8 +563,9 @@ two servers would have caused. On the player's region, in this order:
 1. `PlayerQuitEvent` goes to the listeners of every enabled plugin, in
    priority order, except the agent's own and those of the plugins named in
    `switchSkipPlugins`.
-2. The host of the match the player leaves gets `onLeave`. A player whose
-   last match has ended gets none.
+2. The host of the match the player leaves gets `onLeave`; from then on the
+   player is in no match and sees nobody. A player whose last match has
+   ended gets none.
 3. The player is teleported to the holding world's spawn, unless they stand
    in the holding world already.
 4. The seat changes, and the agent works out again who sees the player.
@@ -577,10 +578,11 @@ that another plugin cancels, is logged as a warning, and the switch goes on
 from where the player stands.
 
 `matchOf` answers the old match during the quit replay, or nothing if it has
-ended, and the new one during the join replay. From the order to step 4 the
-server and the network picture disagree: `MatchInfo.players()` in every
-agent's `matches()` lists the player under the new match from the order on,
-while `matchOf` and the old match's `players()` still name the old one.
+ended, nothing from step 2 on, and the new match during the join replay. From
+the order to step 4 the server and the network picture disagree:
+`MatchInfo.players()` in every agent's `matches()` lists the player under the
+new match from the order on, while `matchOf` and the old match's `players()`
+name the old one until step 2 and neither match from then until step 4.
 
 The replay differs from a real quit and join. The connection stays open, so a
 plugin that reads it during the quit finds it live. The agent builds both

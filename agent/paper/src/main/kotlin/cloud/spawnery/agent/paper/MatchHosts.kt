@@ -85,8 +85,9 @@ class MatchHosts(
     fun holds(matchId: String): Boolean = synchronized(lock) { matchId in live || matchId in ending }
 
     /**
-     * The match of a present seat, or the one a moving seat leaves; that of an
-     * ended match too, until its teardown after `onEnd`.
+     * The match of a present seat, or the one a moving seat leaves until its
+     * host hears `onLeave`; that of an ended match too, until its teardown
+     * after `onEnd`.
      */
     fun seatOf(player: UUID): String? = synchronized(lock) { seats.presentIn(player) }
 
@@ -186,11 +187,11 @@ class MatchHosts(
 
     /** Under [lock]; true when the player loses the present seat they had. */
     private fun takeBack(match: String, player: UUID): Boolean {
-        val was = seats.presentIn(player)
-        val back = was?.takeIf { it == match || hasRoom(it) }
+        val present = seats.presentIn(player) != null
+        val back = seats.leaves(player)?.takeIf { it == match || hasRoom(it) }
         if (back == null) seats.remove(player) else seats.back(player, switching = player in inFlight)
         if (back == match) seats.release(match, player)
-        return was != null && back == null
+        return present && back == null
     }
 
     private fun hasRoom(matchId: String): Boolean = live[matchId]?.let { seats.seated(matchId).size < it.reported.maxPlayers } == true
@@ -299,7 +300,10 @@ class MatchHosts(
             return
         }
         callSwitching(player, "replayQuit") { switching.replayQuit(player) }
-        if (leave != null) callHost(leave, "onLeave") { leave.host.onLeave(leave, player) }
+        if (leave != null) {
+            if (synchronized(lock) { inFlight[player] === token && seats.leftFrom(player) }) tell { seatsChanged(listOf(player)) }
+            callHost(leave, "onLeave") { leave.host.onLeave(leave, player) }
+        }
         val teleported = callSwitching(player, "toHolding") { switching.toHolding(player) { switched(player, token) } }
         if (!teleported) switched(player, token)
     }

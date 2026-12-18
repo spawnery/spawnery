@@ -591,8 +591,9 @@ public interface SpawneryApi {
      * The match this player is in on this server. Empty for a player without a
      * seat here, for one who holds a seat and is not on the server, and for
      * one whose match has ended. While a player is switched between two
-     * matches on this server it names the match they leave until the seat
-     * changes, see {@link MatchHost#onJoin}.
+     * matches on this server it names the match they leave until its host
+     * gets {@link MatchHost#onLeave}, then none until the seat changes, see
+     * {@link MatchHost#onJoin}.
      *
      * <p>Local, with no stage to wait for. Servers only.
      *
