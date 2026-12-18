@@ -14,7 +14,7 @@ spec:
   networkRef:
     name: production
   type: OnDemand
-  image: ghcr.io/spawnery/purpur:26.3-0.38.0
+  image: ghcr.io/spawnery/purpur:26.3-0.39.0
   maxPlayers: 10
   # A fleet ceiling, not a per-player quota: who may have one is a question
   # about a player, and the system that knows the player answers it.
@@ -39,6 +39,13 @@ group's current generation, no member is created, and a member created by
 other means gets no pod: its own `Accepted` condition says
 `GroupNotAccepted` and quotes the group's reason. A member already running
 keeps running.
+
+A group that names [`spec.software`](server-software.md) holds starts back
+the same way while its build is not ready, that is until `SoftwareReady` is
+`True` and `status.software` is the build the spec asks for. A start answers
+`UNAVAILABLE` while the build is being prepared, and a member that needs a pod
+in that time gets none: its `Accepted` condition says `SoftwareNotReady` and
+quotes the group's reason, such as `Preparing`.
 
 A `spec.joinPermission` on an on-demand group is checked by the proxies only: a member's server does not see its own group.
 
@@ -91,8 +98,8 @@ What comes back, by reason:
 | `stopServer` | `NOT_FOUND` | no such server, including a stop that was carried out a moment ago. |
 | `deleteServer` | `REFUSED` | the group is not `OnDemand`, the key is not a label, a claim of that name was not made by this operator for that group, or the world predates the key label (only an admin can delete it). |
 | `deleteServer` | `NOT_FOUND` | no such group, or the key has neither a server nor a world, including a delete that finished a moment ago. |
-| `startServer` | `UNAVAILABLE` | also: the key's world is still being deleted, the group's Network does not exist or is not accepted yet, the operator has not yet judged the group's current spec (just after it was created or edited), or the operator has not confirmed lately that it leads, as happens for a moment after a failover. |
-| `startServer` | `REFUSED` | also: the group is not accepted, for a reason other than its Network (a claim the operator may not mount, scheduling the Network does not allow), or a ConfigMap at the group's rendered name is not the group's. The message carries the group's own reason. |
+| `startServer` | `UNAVAILABLE` | also: the key's world is still being deleted, the group's Network does not exist or is not accepted yet, the operator has not yet judged the group's current spec (just after it was created or edited), the group's build is still being prepared, its preparation failed or the API server refused the preparation Job (both are retried with no edit to the group), or upstream or the depot cannot be reached just now, or the operator has not confirmed lately that it leads, as happens for a moment after a failover. |
+| `startServer` | `REFUSED` | also: the group is not accepted, for a reason other than its Network (a claim the operator may not mount, scheduling the Network does not allow), a ConfigMap at the group's rendered name is not the group's, or the group's build cannot be had (a digest that differs from `spec.software.sha256`, a version before 1.21). The message carries the group's own reason. |
 | `restorePoints`, `listRestorePoints`, `restoreWorld` | `NOT_FOUND` | no such group, or the key has no world; for `restoreWorld` also a generation the world does not keep, unless the request repeats a restore that already went through. |
 | `restorePoints`, `listRestorePoints`, `restoreWorld` | `REFUSED` | the group is not `OnDemand`, keeps its worlds on claims, the key is one no name can be built from, or the operator runs without world sync. |
 | `restorePoints`, `listRestorePoints`, `restoreWorld` | `UNAVAILABLE` | the operator could not read the bucket just now. Ask again. |

@@ -111,11 +111,11 @@ func TestBuildNetworkPolicyAdmitsOnlyItsOwnProxies(t *testing.T) {
 
 // A backend never authenticates players, so it never needs Mojang; Paper's
 // update check fails harmlessly.
-func TestBuildNetworkPolicyEgressIsDNSAndTheOperatorOnly(t *testing.T) {
+func TestBuildNetworkPolicyEgressIsDNSTheOperatorAndTheDepotOnly(t *testing.T) {
 	p := podspec.BuildNetworkPolicy(testNetwork(), "spawnery-system")
 
-	if len(p.Spec.Egress) != 2 {
-		t.Fatalf("got %d egress rules, want exactly two (DNS, operator)", len(p.Spec.Egress))
+	if len(p.Spec.Egress) != 3 {
+		t.Fatalf("got %d egress rules, want exactly three (DNS, operator, depot)", len(p.Spec.Egress))
 	}
 
 	dns := p.Spec.Egress[0]
@@ -240,10 +240,10 @@ func TestTheProxyPolicyIsEgressOnlyAndSelectsOneGroupsProxies(t *testing.T) {
 	}
 }
 
-func TestAnOfflineProxyReachesDNSTheOperatorAndItsBackendsOnly(t *testing.T) {
+func TestAnOfflineProxyReachesDNSTheOperatorItsBackendsAndTheDepotOnly(t *testing.T) {
 	p := podspec.BuildProxyNetworkPolicy("production", proxyGroupNamed("gateway"), "spawnery-system", false, 0)
-	if len(p.Spec.Egress) != 3 {
-		t.Fatalf("got %d egress rules, want three (DNS, operator, backends)", len(p.Spec.Egress))
+	if len(p.Spec.Egress) != 4 {
+		t.Fatalf("got %d egress rules, want four (DNS, operator, backends, depot)", len(p.Spec.Egress))
 	}
 	backends := p.Spec.Egress[2]
 	if len(backends.To) != 1 || backends.To[0].PodSelector == nil || backends.To[0].NamespaceSelector != nil {
@@ -267,10 +267,10 @@ func TestAnOfflineProxyReachesDNSTheOperatorAndItsBackendsOnly(t *testing.T) {
 
 func TestAnOnlineProxyGetsTheInternetOn443MinusThePrivateRanges(t *testing.T) {
 	p := podspec.BuildProxyNetworkPolicy("production", proxyGroupNamed("gateway"), "spawnery-system", true, 0)
-	if len(p.Spec.Egress) != 4 {
-		t.Fatalf("got %d egress rules, want four (DNS, operator, backends, internet)", len(p.Spec.Egress))
+	if len(p.Spec.Egress) != 5 {
+		t.Fatalf("got %d egress rules, want five (DNS, operator, backends, depot, internet)", len(p.Spec.Egress))
 	}
-	internet := p.Spec.Egress[3]
+	internet := p.Spec.Egress[4]
 	if len(internet.To) != 1 || internet.To[0].IPBlock == nil || internet.To[0].IPBlock.CIDR != "0.0.0.0/0" {
 		t.Fatalf("the internet peer must be an ipBlock over 0.0.0.0/0; got %+v", internet.To)
 	}
@@ -337,5 +337,57 @@ func TestAProxyReachesTheBackendVoicePortOnlyWithVoice(t *testing.T) {
 	}
 	if count(off) != 0 || count(on) != 1 {
 		t.Fatalf("UDP 24454 egress rules: off=%d on=%d; want 0 and 1", count(off), count(on))
+	}
+}
+
+func TestBackendsAndProxiesMayReachTheDepot(t *testing.T) {
+	policies := map[string]*networkingv1.NetworkPolicy{
+		"backends":       podspec.BuildNetworkPolicy(testNetwork(), "spawnery-system"),
+		"offline proxy":  podspec.BuildProxyNetworkPolicy("production", proxyGroupNamed("gateway"), "spawnery-system", false, 0),
+		"online proxy":   podspec.BuildProxyNetworkPolicy("production", proxyGroupNamed("gateway"), "spawnery-system", true, 0),
+		"proxy w/ voice": podspec.BuildProxyNetworkPolicy("production", proxyGroupNamed("gateway"), "spawnery-system", false, 24454),
+	}
+	want := podspec.DepotPodLabels()
+	if len(want) != 2 || want["app.kubernetes.io/name"] != "spawnery" || want["app.kubernetes.io/component"] != "depot" {
+		t.Fatalf("DepotPodLabels() = %v, want the chart's depot selector labels", want)
+	}
+	for name, p := range policies {
+		var rules []networkingv1.NetworkPolicyEgressRule
+		for _, r := range p.Spec.Egress {
+			for _, peer := range r.To {
+				if peer.PodSelector != nil && peer.PodSelector.MatchLabels["app.kubernetes.io/component"] == "depot" {
+					rules = append(rules, r)
+				}
+			}
+		}
+		if len(rules) != 1 {
+			t.Errorf("%s: %d egress rules name the depot, want exactly one", name, len(rules))
+			continue
+		}
+		rule := rules[0]
+		if len(rule.To) != 1 {
+			t.Fatalf("%s: got %d depot peers, want exactly one", name, len(rule.To))
+		}
+		// One peer with both selectors is AND; two peers would be OR.
+		peer := rule.To[0]
+		if peer.NamespaceSelector == nil {
+			t.Fatalf("%s: the depot peer has no namespaceSelector; it would match only the policy's own namespace", name)
+		}
+		if got := peer.NamespaceSelector.MatchLabels; len(got) != 1 || got[podspec.NamespaceNameLabel] != "spawnery-system" {
+			t.Errorf("%s: depot namespaceSelector = %v, want only %s=spawnery-system", name, got, podspec.NamespaceNameLabel)
+		}
+		if got := peer.PodSelector.MatchLabels; len(got) != len(want) {
+			t.Errorf("%s: depot podSelector = %v, want %v", name, got, want)
+		} else {
+			for k, v := range want {
+				if got[k] != v {
+					t.Errorf("%s: depot podSelector[%q] = %q, want %q", name, k, got[k], v)
+				}
+			}
+		}
+		if len(rule.Ports) != 1 || rule.Ports[0].Protocol == nil || *rule.Ports[0].Protocol != corev1.ProtocolTCP ||
+			rule.Ports[0].Port == nil || rule.Ports[0].Port.IntValue() != 8080 {
+			t.Errorf("%s: depot ports = %v, want only TCP 8080", name, rule.Ports)
+		}
 	}
 }

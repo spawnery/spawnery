@@ -1,0 +1,8 @@
+[
+  {"type": "paper", "version": "26.3", "build": "271", "sha256": "16d3cbb26612f6d76468ba9e5c4245f80ae92e8f7264da82d3e1bbf36ef26680"},
+  {"type": "paper", "version": "1.21.11", "build": "132", "sha256": "5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba"},
+  {"type": "purpur", "version": "26.3", "build": "2661", "sha256": "2497b774580107ff0b9bc14fed86e87282162f9971fdaa3dd6836304b03dbcc5"},
+  {"type": "purpur", "version": "1.21.11", "build": "2568", "sha256": "ee199511bf0a970ee8459fe3a351703fec37293f00bc2de1c5cb746c7e4acc34"},
+  {"type": "canvas", "version": "26.3", "build": "991", "sha256": "bfe28853a9088d87416d415dcf930bd5fb99ee9019f7923a10c7d2eeb26aef27"},
+  {"type": "velocity", "version": "4.3.2-SNAPSHOT", "build": "59", "sha256": "6622980619aead6af068aa92cc4d0b2078c1e1e58720d17afde213149397c9df"}
+]

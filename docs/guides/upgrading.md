@@ -34,6 +34,12 @@ renderer feeds the digest, and it is
 different namespace, or restarting it with a different `--operator-namespace`
 or `POD_NAMESPACE`, rolls the whole fleet with nothing else changed.
 
+A group with `spec.software` and no `spec.image` runs the chart's
+`images.server` or `images.proxy`, so every release that moves `imageVersion`
+rolls it, proxy and server groups alike. Naming the image in the group keeps
+it where it is; see [Operator upgrades roll these
+groups](server-software.md#operator-upgrades-roll-these-groups).
+
 Every group starts as soon as the new operator is up: a server group one pod
 at a time, a proxy group blue/green across every stale pod at once, and every
 group at once unless the Network caps concurrent changeovers or the groups set
@@ -130,6 +136,11 @@ published beside it for a short transition, so the operator and the proxies
 can move first and the worlds later. The one Velocity image serves both.
 Worlds only go forward, so move a persistent group to the new version once,
 and not back.
+
+A group with `spec.software` moves to a new Minecraft version by changing
+`software.version`, without a spawnery release. Versions spawnery does not
+test also run, with a warning;
+see [Tested and untested versions](server-software.md#tested-and-untested-versions).
 
 No 26.2 image is built any more; the last release that publishes
 `purpur:26.2-<release>` is 0.30.1. A group still on one moves to 26.3 by

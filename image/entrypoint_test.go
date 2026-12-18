@@ -291,6 +291,45 @@ func TestCopiesTheAgentPluginIntoAWritablePluginsDirectory(t *testing.T) {
 	}
 }
 
+func TestTheAgentJarComesFromSpawneryAgentJar(t *testing.T) {
+	dir := t.TempDir()
+
+	paperHome := filepath.Join(dir, "opt", "paper")
+	if err := os.MkdirAll(filepath.Join(paperHome, "agent"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeLaunchFiles(t, paperHome)
+	if err := os.WriteFile(filepath.Join(paperHome, "agent", "spawnery-agent.jar"), []byte("old path"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(dir, "agent-elsewhere.jar")
+	if err := os.WriteFile(elsewhere, []byte("named by the variable"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name, want string
+		env        []string
+	}{
+		{"without the variable the old path still wins", "old path", nil},
+		{"with the variable that file wins", "named by the variable", []string{"SPAWNERY_AGENT_JAR=" + elsewhere}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := t.TempDir()
+			if _, err := runEntrypoint(t, work, 0, append([]string{"SPAWNERY_PAPER_HOME=" + paperHome}, tc.env...)...); err != nil {
+				t.Fatalf("entrypoint: %v", err)
+			}
+			got, err := os.ReadFile(filepath.Join(work, "plugins", "spawnery-agent.jar"))
+			if err != nil {
+				t.Fatalf("the agent jar is not in the plugins directory: %v", err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("plugins/spawnery-agent.jar = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestCopiesTheAgentPluginOnASecondStartEvenThoughTheFirstLeftItReadOnly(t *testing.T) {
 	dir := t.TempDir()
 

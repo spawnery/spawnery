@@ -223,3 +223,49 @@ func TestProxyGroupVoiceExposeReusesTheExposeRules(t *testing.T) {
 		t.Errorf("error = %v, want it to mention %q", err, want)
 	}
 }
+
+func TestAProxyGroupTakesOnlyVelocity(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	nodePort := spawneryv1alpha1.ExposeSpec{
+		Type:     spawneryv1alpha1.ExposeNodePort,
+		NodePort: &spawneryv1alpha1.NodePortSpec{Port: 30565},
+	}
+
+	g := proxyGroup(ns, nodePort)
+	g.Spec.Image = ""
+	g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{Type: spawneryv1alpha1.SoftwarePaper, Version: "1.21.11"}
+	err := c.Create(ctx, g)
+	if err == nil {
+		t.Fatal("created a ProxyGroup running paper")
+	}
+	if want := "velocity"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("refused as %q, want it to mention %q", err, want)
+	}
+
+	g = proxyGroup(ns, nodePort)
+	g.Spec.Image = ""
+	g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{Type: spawneryv1alpha1.SoftwareVelocity, Version: "3.4.0"}
+	if err := c.Create(ctx, g); err != nil {
+		t.Fatalf("create with velocity: %v", err)
+	}
+}
+
+func TestAProxyGroupNeedsSoftwareOrAnImage(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	g := proxyGroup(ns, spawneryv1alpha1.ExposeSpec{
+		Type:     spawneryv1alpha1.ExposeNodePort,
+		NodePort: &spawneryv1alpha1.NodePortSpec{Port: 30565},
+	})
+	g.Spec.Image = ""
+	err := c.Create(ctx, g)
+	if err == nil {
+		t.Fatal("created a group with neither spec.software nor spec.image")
+	}
+	if want := "one of spec.software and spec.image must be set"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("refused as %q, want it to mention %q", err, want)
+	}
+}

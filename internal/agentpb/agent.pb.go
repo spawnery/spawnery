@@ -557,8 +557,11 @@ type Hello struct {
 	ReadTimeoutMillis int32 `protobuf:"varint,3,opt,name=read_timeout_millis,json=readTimeoutMillis,proto3" json:"read_timeout_millis,omitempty"`
 	// Proxy agents only: SVC's own Velocity plugin (id "voicechat") is loaded, which would bind the relay's port.
 	VoicePluginLoaded bool `protobuf:"varint,4,opt,name=voice_plugin_loaded,json=voicePluginLoaded,proto3" json:"voice_plugin_loaded,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Both agents: the platform's own version string, Bukkit.getVersion() or
+	// Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+	ServerVersion string `protobuf:"bytes,5,opt,name=server_version,json=serverVersion,proto3" json:"server_version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Hello) Reset() {
@@ -617,6 +620,13 @@ func (x *Hello) GetVoicePluginLoaded() bool {
 		return x.VoicePluginLoaded
 	}
 	return false
+}
+
+func (x *Hello) GetServerVersion() string {
+	if x != nil {
+		return x.ServerVersion
+	}
+	return ""
 }
 
 // PlayerCount is the periodic report.
@@ -7521,12 +7531,13 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\aseconds\x18\x01 \x01(\x05R\aseconds\"u\n" +
 	"\x0fSessionDeadline\x12.\n" +
 	"\x13renew_after_seconds\x18\x01 \x01(\x05R\x11renewAfterSeconds\x122\n" +
-	"\x15hard_deadline_seconds\x18\x02 \x01(\x05R\x13hardDeadlineSeconds\"\x97\x01\n" +
+	"\x15hard_deadline_seconds\x18\x02 \x01(\x05R\x13hardDeadlineSeconds\"\xbe\x01\n" +
 	"\x05Hello\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x14\n" +
 	"\x05ready\x18\x02 \x01(\bR\x05ready\x12.\n" +
 	"\x13read_timeout_millis\x18\x03 \x01(\x05R\x11readTimeoutMillis\x12.\n" +
-	"\x13voice_plugin_loaded\x18\x04 \x01(\bR\x11voicePluginLoaded\"\xd8\x01\n" +
+	"\x13voice_plugin_loaded\x18\x04 \x01(\bR\x11voicePluginLoaded\x12%\n" +
+	"\x0eserver_version\x18\x05 \x01(\tR\rserverVersion\"\xd8\x01\n" +
 	"\vPlayerCount\x12\x18\n" +
 	"\aplayers\x18\x01 \x01(\x05R\aplayers\x12\x14\n" +
 	"\x05slots\x18\x02 \x01(\x05R\x05slots\x12\x10\n" +

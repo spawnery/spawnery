@@ -2,7 +2,7 @@ name: SpawneryAgent
 version: '${version}'
 bootstrapper: cloud.spawnery.agent.paper.WorldSyncBootstrap
 main: cloud.spawnery.agent.paper.AgentPlugin
-api-version: '26.3'
+api-version: '1.21'
 folia-supported: true
 authors: [paulwtf]
 description: Reports readiness and player counts to the Spawnery operator.
