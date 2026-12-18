@@ -956,6 +956,61 @@ func TestTheServerPodHasNoStartupCacheByDefault(t *testing.T) {
 	}
 }
 
+func (f *fixture) withSoftware(status *spawneryv1alpha1.SoftwareStatus) {
+	f.t.Helper()
+	f.group.Spec.Image = ""
+	f.group.Spec.Software = &spawneryv1alpha1.SoftwareSpec{
+		Type: spawneryv1alpha1.SoftwarePurpur, Version: "26.3", Build: "2661",
+	}
+	if err := f.c.Update(f.ctx, f.group); err != nil {
+		f.t.Fatal(err)
+	}
+	if status == nil {
+		return
+	}
+	f.group.Status.Software = status
+	if err := f.c.Status().Update(f.ctx, f.group); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func TestAServerPodFetchesItsSoftwareFromTheDepot(t *testing.T) {
+	f := newFixture(t)
+	f.reconc.DepotEndpoint = "http://spawnery-depot.spawnery-system.svc:8080"
+	f.withSoftware(&spawneryv1alpha1.SoftwareStatus{
+		Type: spawneryv1alpha1.SoftwarePurpur, Version: "26.3", Build: "2661",
+		TreeDigest: "1111111111111111111111111111111111111111111111111111111111111111",
+		Image:      "ghcr.io/spawnery/server:0.30.0",
+	})
+	f.createServer("lobby-sw1")
+	f.reconcile("lobby-sw1")
+
+	pod, ok := f.pod("lobby-sw1")
+	if !ok {
+		t.Fatal("no pod created")
+	}
+	if len(pod.Spec.InitContainers) != 1 || pod.Spec.InitContainers[0].Name != podspec.FetchContainerName {
+		t.Fatalf("init containers = %+v, want %s", pod.Spec.InitContainers, podspec.FetchContainerName)
+	}
+	env := pod.Spec.InitContainers[0].Env
+	if len(env) != 1 || env[0].Name != podspec.EnvDepotEndpoint ||
+		env[0].Value != "http://spawnery-depot.spawnery-system.svc:8080" {
+		t.Errorf("fetch env = %v, want only %s=http://spawnery-depot.spawnery-system.svc:8080",
+			env, podspec.EnvDepotEndpoint)
+	}
+}
+
+func TestAServerOfAnUnresolvedSoftwareGroupWaitsWithoutAnError(t *testing.T) {
+	f := newFixture(t)
+	f.createServer("lobby-sw2")
+	f.withSoftware(nil)
+	f.reconcile("lobby-sw2")
+
+	if _, ok := f.pod("lobby-sw2"); ok {
+		t.Error("a pod was created before the group's software was resolved")
+	}
+}
+
 func TestReconcileIsIdempotent(t *testing.T) {
 	f := newFixture(t)
 	f.createServer("lobby-x7k2")
@@ -1005,6 +1060,63 @@ func TestReadyGateNeedsBothSignals(t *testing.T) {
 	}
 	if len(f.registrar.registered) != 1 {
 		t.Errorf("registered = %v, want exactly one registration", f.registrar.registered)
+	}
+}
+
+func TestTheServerStatusCarriesTheReportedVersion(t *testing.T) {
+	f := newFixture(t)
+	f.createServer("lobby-x7k2")
+	f.reconcile("lobby-x7k2")
+	pod, _ := f.pod("lobby-x7k2")
+	uid := string(pod.UID)
+	f.setPodRunning("lobby-x7k2", true)
+
+	f.agents.Connect(uid, agent.RoleServer)
+	f.reconcile("lobby-x7k2")
+	if got := f.server("lobby-x7k2").Status.ServerVersion; got != "" {
+		t.Errorf("status.serverVersion = %q before the agent named one, want empty", got)
+	}
+
+	const version = "1.21.11-2568-ver/1.21.11@a1b2c3d (MC: 1.21.11)"
+	f.agents.ReportServerVersion(uid, version)
+	f.reconcile("lobby-x7k2")
+	if got := f.server("lobby-x7k2").Status.ServerVersion; got != version {
+		t.Errorf("status.serverVersion = %q, want the agent's %q", got, version)
+	}
+
+	// An operator restart forgets the registry; the pod still runs what it said.
+	f.agents.Forget(uid)
+	f.reconcile("lobby-x7k2")
+	if got := f.server("lobby-x7k2").Status.ServerVersion; got != version {
+		t.Errorf("status.serverVersion = %q once the registry forgot the pod, want %q kept", got, version)
+	}
+}
+
+// Reconcile writes status.podUID right after; the test does it by hand.
+func TestTheServerVersionGoesWithThePodThatReportedIt(t *testing.T) {
+	srv := &spawneryv1alpha1.Server{}
+	srv.Status.PodUID = "pod-a"
+	srv.Status.ServerVersion = "26.3-2661-86a804a (MC: 26.3)"
+
+	mirrorServerVersion(srv, "pod-a", agent.Snapshot{})
+	if got := srv.Status.ServerVersion; got != "26.3-2661-86a804a (MC: 26.3)" {
+		t.Errorf("status.serverVersion = %q for the same pod with nothing reported, want it kept", got)
+	}
+
+	mirrorServerVersion(srv, "pod-b", agent.Snapshot{Known: true})
+	srv.Status.PodUID = "pod-b"
+	if got := srv.Status.ServerVersion; got != "" {
+		t.Errorf("status.serverVersion = %q on a new pod that has said nothing, want the old pod's cleared", got)
+	}
+
+	mirrorServerVersion(srv, "pod-b", agent.Snapshot{Known: true, ServerVersion: "1.21.11-2568-f57bd86 (MC: 1.21.11)"})
+	if got := srv.Status.ServerVersion; got != "1.21.11-2568-f57bd86 (MC: 1.21.11)" {
+		t.Errorf("status.serverVersion = %q, want the new pod's", got)
+	}
+
+	mirrorServerVersion(srv, "", agent.Snapshot{})
+	if got := srv.Status.ServerVersion; got != "1.21.11-2568-f57bd86 (MC: 1.21.11)" {
+		t.Errorf("status.serverVersion = %q with no pod seen, want the last one kept", got)
 	}
 }
 

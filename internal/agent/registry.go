@@ -90,6 +90,9 @@ type Snapshot struct {
 	// VoiceRelay is what a proxy last said about its relay; VoiceRelayNotReported
 	// from an agent older than the field and before the first report.
 	VoiceRelay VoiceRelayState
+	// ServerVersion is what the agent's Hello said the platform runs; empty
+	// from an agent older than the field.
+	ServerVersion string
 }
 
 // VoiceRelayState is a proxy's own account of its voice relay.
@@ -159,6 +162,8 @@ type entry struct {
 	voicePlugin bool
 	voiceRelay  VoiceRelayState
 	voiceTotals map[string]int64
+
+	serverVersion string
 }
 
 // VoiceReasons are the only label values spawnery_voice_packets_total takes;
@@ -576,6 +581,16 @@ func (r *Registry) ReportVoicePlugin(key string, loaded bool) {
 	}
 }
 
+// ReportServerVersion records what an agent's Hello said the platform runs.
+// Like readTimeout it cannot change without a restart, so it has no timestamp.
+func (r *Registry) ReportServerVersion(key, version string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.entries[key]; ok {
+		e.serverVersion = version
+	}
+}
+
 func (r *Registry) ReportVoiceRelay(key string, state VoiceRelayState) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -707,6 +722,7 @@ func (r *Registry) Lookup(key string) Snapshot {
 		PlayersReportedAt: e.lastReportAt,
 		VoicePluginLoaded: e.voicePlugin,
 		VoiceRelay:        e.voiceRelay,
+		ServerVersion:     e.serverVersion,
 	}
 	if !e.connected {
 		snap.StreamDownFor = now.Sub(e.disconnectedAt)

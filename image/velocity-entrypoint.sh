@@ -6,6 +6,7 @@ set -eu
 # SPAWNERY_-prefixed like every variable this script reads; see
 # image/entrypoint.sh.
 VELOCITY_HOME="${SPAWNERY_VELOCITY_HOME:-/opt/velocity}"
+AGENT_JAR="${SPAWNERY_AGENT_JAR:-$VELOCITY_HOME/agent/spawnery-agent.jar}"
 
 spawnery-config --flavor velocity
 
@@ -112,9 +113,9 @@ if [ -d "$PLUGIN_SOURCE" ]; then
 	find plugins -xdev -exec chmod u+w {} +
 fi
 
-if [ -f "$VELOCITY_HOME/agent/spawnery-agent.jar" ]; then
+if [ -f "$AGENT_JAR" ]; then
 	mkdir -p plugins
-	cp -f "$VELOCITY_HOME/agent/spawnery-agent.jar" plugins/spawnery-agent.jar
+	cp -f "$AGENT_JAR" plugins/spawnery-agent.jar
 fi
 
 # After the agent copy, so the agent jar is never touched; before the JVM, so

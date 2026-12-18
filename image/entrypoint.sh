@@ -6,6 +6,7 @@ set -eu
 # Every variable read from the environment is SPAWNERY_-prefixed, a prefix
 # spec.env cannot set; image/reserved_env_test.go fails on an unprefixed one.
 PAPER_HOME="${SPAWNERY_PAPER_HOME:-/opt/paper}"
+AGENT_JAR="${SPAWNERY_AGENT_JAR:-$PAPER_HOME/agent/spawnery-agent.jar}"
 
 MOUNTINFO="${SPAWNERY_MOUNTINFO:-/proc/self/mountinfo}"
 FILE_SOURCE="${SPAWNERY_FILE_SOURCE:-/var/run/spawnery/files}"
@@ -135,9 +136,9 @@ fi
 
 # Copied rather than loaded where it ships: Paper writes its plugins' data
 # folders inside the plugins directory, so it cannot be read-only.
-if [ -f "$PAPER_HOME/agent/spawnery-agent.jar" ]; then
+if [ -f "$AGENT_JAR" ]; then
 	mkdir -p plugins
-	cp -f "$PAPER_HOME/agent/spawnery-agent.jar" plugins/spawnery-agent.jar
+	cp -f "$AGENT_JAR" plugins/spawnery-agent.jar
 fi
 
 # After the agent copy, so the agent jar is never touched; before the JVM, so

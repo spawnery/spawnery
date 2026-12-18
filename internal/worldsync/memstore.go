@@ -145,3 +145,27 @@ func (m *MemStore) List(_ context.Context, prefix string) ([]string, error) {
 	sort.Strings(keys)
 	return keys, nil
 }
+
+func (m *MemStore) ListDirs(_ context.Context, prefix string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.outage != nil {
+		return nil, m.outage
+	}
+	seen := map[string]bool{}
+	var dirs []string
+	for k := range m.objects {
+		rest, ok := strings.CutPrefix(k, prefix)
+		if !ok {
+			continue
+		}
+		dir, _, ok := strings.Cut(rest, "/")
+		if !ok || seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		dirs = append(dirs, prefix+dir+"/")
+	}
+	sort.Strings(dirs)
+	return dirs, nil
+}

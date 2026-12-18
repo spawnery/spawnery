@@ -23,6 +23,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -30,7 +31,9 @@ import (
 
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/cloudevent"
+	"github.com/spawnery/spawnery/internal/depot"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/software"
 )
 
 // Options are the knobs the operator binary passes to the controllers.
@@ -69,6 +72,17 @@ type Options struct {
 	// namespace before the first pod is created there. Required.
 	Bootstrapper  *Bootstrapper
 	AgentEndpoint string
+	DepotEndpoint string
+	// Upstream and Depot nil leave every group with spec.software unresolved.
+	Upstream software.Upstream
+	Depot    DepotReader
+	// ServerImage and ProxyImage run a group with spec.software and no
+	// spec.image, and ServerImage runs every preparation Job.
+	ServerImage     string
+	ProxyImage      string
+	SoftwareRefresh time.Duration
+	// ProxyEnv reaches every preparation Job unchanged.
+	ProxyEnv []corev1.EnvVar
 	// OperatorNamespace is where the operator runs, for the NetworkPolicy's
 	// egress rule; it must agree with AgentEndpoint.
 	OperatorNamespace string
@@ -131,6 +145,12 @@ func SetupAll(mgr ctrl.Manager, opts Options) error {
 		return fmt.Errorf("add orphan sweep: %w", err)
 	}
 
+	if r := newRetainer(mgr, opts); r != nil {
+		if err := mgr.Add(r); err != nil {
+			return fmt.Errorf("add retainer: %w", err)
+		}
+	}
+
 	return nil
 }
 
@@ -178,6 +198,7 @@ func newServerReconciler(mgr ctrl.Manager, opts Options) *ServerReconciler {
 		Registrar:            opts.Registrar,
 		Bootstrap:            opts.Bootstrapper,
 		AgentEndpoint:        opts.AgentEndpoint,
+		DepotEndpoint:        opts.DepotEndpoint,
 		AOTCache:             opts.AOTCache,
 		WorldSync:            opts.WorldSync,
 		WorldSyncInterval:    opts.WorldSyncInterval,
@@ -186,11 +207,44 @@ func newServerReconciler(mgr ctrl.Manager, opts Options) *ServerReconciler {
 	}
 }
 
+func newSoftwareResolver(mgr ctrl.Manager, opts Options, recorder events.EventRecorder) *SoftwareResolver {
+	if opts.Upstream == nil || opts.Depot == nil {
+		return nil
+	}
+	return &SoftwareResolver{
+		Client:            mgr.GetClient(),
+		Upstream:          opts.Upstream,
+		Depot:             opts.Depot,
+		Recorder:          recorder,
+		OperatorNamespace: opts.OperatorNamespace,
+		DepotEndpoint:     opts.DepotEndpoint,
+		ServerImage:       opts.ServerImage,
+		ProxyImage:        opts.ProxyImage,
+		ProxyEnv:          opts.ProxyEnv,
+		Refresh:           opts.SoftwareRefresh,
+		Clock:             opts.Clock,
+	}
+}
+
+// A renamed Retain would make newRetainer's type assertion fail silently.
+var _ DepotRetainer = (*depot.Client)(nil)
+
+// newRetainer is nil unless the depot can be told what is in use.
+func newRetainer(mgr ctrl.Manager, opts Options) *Retainer {
+	d, ok := opts.Depot.(DepotRetainer)
+	if !ok {
+		return nil
+	}
+	return &Retainer{Client: mgr.GetClient(), Depot: d, Interval: DefaultRetainInterval}
+}
+
 func newServerGroupReconciler(mgr ctrl.Manager, opts Options) *ServerGroupReconciler {
+	recorder := cloudevent.Recorder{Inner: mgr.GetEventRecorder("servergroup"), Sink: opts.Events}
 	return &ServerGroupReconciler{
 		Client:             mgr.GetClient(),
 		Scheme:             mgr.GetScheme(),
-		Recorder:           cloudevent.Recorder{Inner: mgr.GetEventRecorder("servergroup"), Sink: opts.Events},
+		Recorder:           recorder,
+		Software:           newSoftwareResolver(mgr, opts, recorder),
 		Agents:             opts.Agents,
 		Clock:              opts.Clock,
 		Expectations:       newExpectations(opts.Clock),
@@ -204,13 +258,16 @@ func newServerGroupReconciler(mgr ctrl.Manager, opts Options) *ServerGroupReconc
 }
 
 func newProxyGroupReconciler(mgr ctrl.Manager, opts Options) *ProxyGroupReconciler {
+	recorder := cloudevent.Recorder{Inner: mgr.GetEventRecorder("proxygroup"), Sink: opts.Events}
 	return &ProxyGroupReconciler{
 		Client:             mgr.GetClient(),
 		Scheme:             mgr.GetScheme(),
-		Recorder:           cloudevent.Recorder{Inner: mgr.GetEventRecorder("proxygroup"), Sink: opts.Events},
+		Recorder:           recorder,
+		Software:           newSoftwareResolver(mgr, opts, recorder),
 		Agents:             opts.Agents,
 		Bootstrap:          opts.Bootstrapper,
 		AgentEndpoint:      opts.AgentEndpoint,
+		DepotEndpoint:      opts.DepotEndpoint,
 		OperatorNamespace:  opts.OperatorNamespace,
 		Proxies:            opts.Proxies,
 		Clock:              opts.Clock,

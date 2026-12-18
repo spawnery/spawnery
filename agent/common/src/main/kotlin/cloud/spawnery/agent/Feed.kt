@@ -17,12 +17,23 @@ class Feed(
 ) {
     private val lock = Any()
     private val buffer = CloudFeedBuffer(clock, windowMillis) { events -> deliver(events) }
+    private var stopped = false
 
     /** Called from the network callback. */
-    fun onEvent(event: CloudEvent) = synchronized(lock) { buffer.add(event) }
+    fun onEvent(event: CloudEvent) = synchronized(lock) {
+        if (!stopped) buffer.add(event)
+    }
 
     /** Called from the platform's scheduler. */
     fun tick() = synchronized(lock) { buffer.tick() }
+
+    /** For a platform that cannot deliver chat: only [tick] would empty the buffer. */
+    fun stopDelivering() = synchronized(lock) {
+        stopped = true
+        buffer.clear()
+    }
+
+    fun pending(): Int = synchronized(lock) { buffer.size }
 
     /**
      * A backend's audience is empty by design, so without [subscribers] the
