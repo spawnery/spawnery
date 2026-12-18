@@ -279,6 +279,10 @@ func (s *Server) seated(
 		confirmation = &agentpb.MoveConfirmation{MatchName: c.Name}
 	}
 	confirming := s.opts.Proxies.Move(id.Namespace, player.GetUuid(), c.Server, confirmation)
+	if confirm && !confirming {
+		logger.Info("left a typed join's line to the asking server: a proxy of the namespace does not confirm "+
+			"moves, or the move cut a proxy's stream", "server", c.Server, "match", c.ID)
+	}
 	return connected(reqID, &agentpb.ConnectResult{Ordered: true, Target: c.Server, Match: c.ID, Confirming: confirming})
 }
 
