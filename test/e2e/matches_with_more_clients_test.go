@@ -27,6 +27,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
@@ -219,8 +220,8 @@ func suggestedOnceKnown(t *testing.T, c *mcjoin.Client, command, name string) mc
 // again past the emptier closed one.
 func TestMatchesProxyPassesClosedDoorsAtARuleAndADrain(t *testing.T) {
 	caller, _ := matchesWithClients(t)
-	annexWith(t, spawneryv1alpha1.JoinPermissionRequired)
 	x, y := twoLobbies(t, caller)
+	annexWith(t, spawneryv1alpha1.JoinPermissionRequired)
 	annex := annexReady(t, caller, false)
 
 	stay := joinClient(t, "rule_stay")
@@ -293,6 +294,12 @@ func annexWith(t *testing.T, mode spawneryv1alpha1.JoinPermissionMode) {
 	g.Spec.ExtraPlugins = nil
 	g.Spec.Scaling = &spawneryv1alpha1.ScalingSpec{MinReplicas: 1, MaxReplicas: 1}
 	g.Spec.JoinPermission = &spawneryv1alpha1.JoinPermission{Mode: mode}
+	// The fifth Purpur server of this test; at the Network's 2Gi it does not fit on a 12 GB kind node.
+	annexMemory := resource.MustParse("1Gi")
+	g.Spec.Resources = &corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: annexMemory},
+		Limits:   corev1.ResourceList{corev1.ResourceMemory: annexMemory},
+	}
 	if err := k8s.Create(ctx, g); err != nil {
 		t.Fatalf("create ServerGroup %s: %v", annexGroup, err)
 	}
