@@ -872,6 +872,47 @@ func TestEndingAMatchReachesItsServer(t *testing.T) {
 	}
 }
 
+func TestTheMarkOfAnEndOrderStandsOnlyWhileTheServerMayAct(t *testing.T) {
+	for name, c := range map[string]struct {
+		live     bool
+		reply    *agentpb.MatchOutcome
+		inFlight bool
+		want     match.EndReason
+	}{
+		"not sent":                        {false, nil, false, match.EndFinished},
+		"refused":                         {true, &agentpb.MatchOutcome{Refusal: agentpb.MatchOutcome_SHUTTING_DOWN}, false, match.EndFinished},
+		"not answered":                    {true, nil, false, match.EndRequested},
+		"not sent, another request waits": {false, nil, true, match.EndRequested},
+		"refused, another request waits":  {true, &agentpb.MatchOutcome{Refusal: agentpb.MatchOutcome_NO_HOST}, true, match.EndRequested},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+			rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+			rig.fan.live["pod-a"] = c.live
+			rig.answer(func(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+				if c.reply == nil || msg.GetEndMatch() == nil {
+					return nil
+				}
+				return &agentpb.MatchOutcome{Id: msg.GetEndMatch().GetId(), Refusal: c.reply.GetRefusal()}
+			})
+			if c.inFlight {
+				rig.matches.Ending(matchOne, match.EndRequested)
+			}
+			events := observeMatches(rig.matches)
+
+			if resp := askEndMatch(rig.s, serverCaller, matchOne); resp.GetError() == nil {
+				t.Fatalf("answer = %v, want a refusal", resp.GetResult())
+			}
+			rig.host("pod-a", "duels-a")
+
+			want := []string{"ended skyduel-1 of duels: " + string(c.want)}
+			if got := events.seen(); !slices.Equal(got, want) {
+				t.Errorf("events = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 type matchEvents struct {
 	mu  sync.Mutex
 	got []string

@@ -7,8 +7,10 @@ package cloud.spawnery.agent.pb;
 
 /**
  * <pre>
- * AcceptJoinsResult says the operator has it. Whether the proxies have caught
- * up shows in ServerState.registered.
+ * AcceptJoinsResult says the operator has it. Its picture of the network then
+ * shows the door in ServerState.joins_closed, and the proxies act on that
+ * picture once it reaches them. For round_ended, ServerState.registered is
+ * the field to read.
  * </pre>
  *
  * Protobuf type {@code spawnery.agent.v1alpha1.AcceptJoinsResult}
@@ -200,8 +202,10 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * AcceptJoinsResult says the operator has it. Whether the proxies have caught
-   * up shows in ServerState.registered.
+   * AcceptJoinsResult says the operator has it. Its picture of the network then
+   * shows the door in ServerState.joins_closed, and the proxies act on that
+   * picture once it reaches them. For round_ended, ServerState.registered is
+   * the field to read.
    * </pre>
    *
    * Protobuf type {@code spawnery.agent.v1alpha1.AcceptJoinsResult}

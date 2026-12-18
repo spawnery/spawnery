@@ -281,12 +281,14 @@ func (s *Server) orderMatch(
 		forget()
 		s.opts.Matches.Release(m.ID)
 		s.matchesChanged(namespace)
+		MatchOrdersRefused.WithLabelValues(orderRefusedNotSent).Inc()
 		return match.Match{}, false, nil
 	}
 
 	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
 	switch {
 	case !answered:
+		MatchOrdersRefused.WithLabelValues(orderRefusedNoAnswer).Inc()
 		// The order may still arrive: the id is refused from now on, and the
 		// server is told to end the match should it have started it.
 		s.opts.Matches.Revoke(m.ID)
@@ -306,9 +308,23 @@ func (s *Server) orderMatch(
 			s.opts.Matches.RefusedForHeap(c.PodUID)
 		}
 		s.matchesChanged(namespace)
+		MatchOrdersRefused.WithLabelValues(orderRefusal(outcome.GetRefusal())).Inc()
 		logger.V(1).Info("a server refused a match", "server", c.Name, "refusal", outcome.GetRefusal().String(),
 			"message", clip(outcome.GetMessage(), matchOutcomeMaxMessage))
 		return match.Match{}, false, nil
+	}
+}
+
+func orderRefusal(refusal agentpb.MatchOutcome_Refusal) string {
+	switch refusal {
+	case agentpb.MatchOutcome_LOW_HEAP:
+		return orderRefusedLowHeap
+	case agentpb.MatchOutcome_SHUTTING_DOWN:
+		return orderRefusedShuttingDown
+	case agentpb.MatchOutcome_NO_HOST:
+		return orderRefusedNoHost
+	default:
+		return orderRefusedOther
 	}
 }
 
@@ -383,6 +399,7 @@ func (s *Server) answerEndMatch(
 		Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{Id: orderID, MatchId: m.ID}},
 	}) {
 		forget()
+		s.opts.Matches.Unmark(m.ID, match.EndRequested)
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			"that match's server has no agent connected, so nothing can reach it")
 	}
@@ -390,6 +407,7 @@ func (s *Server) answerEndMatch(
 	outcome, answered := await(ctx, wait, answer, forget)
 	switch {
 	case !answered:
+		// The server may still act on the order, so its mark stands.
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			fmt.Sprintf("that match's server did not answer within %s", wait))
 	case outcome.GetOk(), outcome.GetRefusal() == agentpb.MatchOutcome_UNKNOWN_MATCH:
@@ -401,6 +419,7 @@ func (s *Server) answerEndMatch(
 			Result: &agentpb.CloudResponse_EndMatch{EndMatch: &agentpb.EndMatchResult{}},
 		}
 	default:
+		s.opts.Matches.Unmark(m.ID, match.EndRequested)
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			fmt.Sprintf("that match's server did not end it (%s): %s",
 				outcome.GetRefusal(), clip(outcome.GetMessage(), matchOutcomeMaxMessage)))

@@ -8,6 +8,7 @@ import cloud.spawnery.agent.pb.GameState
 import cloud.spawnery.agent.pb.GroupState
 import cloud.spawnery.agent.pb.MatchState
 import cloud.spawnery.agent.pb.NetworkState
+import cloud.spawnery.agent.pb.ProxyFallbacks
 import cloud.spawnery.agent.pb.ProxyState
 import cloud.spawnery.agent.pb.RosterEntry
 import cloud.spawnery.agent.pb.ServerState
@@ -48,6 +49,23 @@ private fun state(
 }
 
 class NetworkMirrorTest {
+    @Test
+    fun `each proxy group's fallback list is mirrored in order, and a state without them names none`() {
+        val mirror = NetworkMirror()
+        assertEquals(emptyMap(), mirror.proxyFallbacks())
+
+        mirror.apply(
+            NetworkState.newBuilder()
+                .addProxyFallbacks(ProxyFallbacks.newBuilder().setProxyGroup("edge").addGroups("lobby").addGroups("hub"))
+                .addProxyFallbacks(ProxyFallbacks.newBuilder().setProxyGroup("gateway").addGroups("hub"))
+                .build(),
+        )
+        assertEquals(mapOf("edge" to listOf("lobby", "hub"), "gateway" to listOf("hub")), mirror.proxyFallbacks())
+
+        mirror.apply(state(groups = listOf("lobby")))
+        assertEquals(emptyMap(), mirror.proxyFallbacks())
+    }
+
     @Test
     fun `a Fill group reads as FILL and a group without the field as SPREAD`() {
         val mirror = NetworkMirror()

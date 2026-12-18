@@ -40,6 +40,8 @@ private static final long serialVersionUID = 0L;
     subject_ = "";
     group_ = "";
     message_ = "";
+    reason_ = "";
+    match_ = "";
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -269,6 +271,106 @@ private static final long serialVersionUID = 0L;
     return warning_;
   }
 
+  public static final int REASON_FIELD_NUMBER = 6;
+  @SuppressWarnings("serial")
+  private volatile java.lang.Object reason_ = "";
+  /**
+   * <pre>
+   * Why a match ended, for MatchEnded: finished, ended by request, server
+   * lost or retired. Empty for every other kind, and from an operator older
+   * than this field.
+   * </pre>
+   *
+   * <code>string reason = 6;</code>
+   * @return The reason.
+   */
+  @java.lang.Override
+  public java.lang.String getReason() {
+    java.lang.Object ref = reason_;
+    if (ref instanceof java.lang.String) {
+      return (java.lang.String) ref;
+    } else {
+      com.google.protobuf.ByteString bs = 
+          (com.google.protobuf.ByteString) ref;
+      java.lang.String s = bs.toStringUtf8();
+      reason_ = s;
+      return s;
+    }
+  }
+  /**
+   * <pre>
+   * Why a match ended, for MatchEnded: finished, ended by request, server
+   * lost or retired. Empty for every other kind, and from an operator older
+   * than this field.
+   * </pre>
+   *
+   * <code>string reason = 6;</code>
+   * @return The bytes for reason.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getReasonBytes() {
+    java.lang.Object ref = reason_;
+    if (ref instanceof java.lang.String) {
+      com.google.protobuf.ByteString b = 
+          com.google.protobuf.ByteString.copyFromUtf8(
+              (java.lang.String) ref);
+      reason_ = b;
+      return b;
+    } else {
+      return (com.google.protobuf.ByteString) ref;
+    }
+  }
+
+  public static final int MATCH_FIELD_NUMBER = 7;
+  @SuppressWarnings("serial")
+  private volatile java.lang.Object match_ = "";
+  /**
+   * <pre>
+   * The id of the match, for MatchStarted and MatchEnded. Empty for every
+   * other kind, and from an operator older than this field.
+   * </pre>
+   *
+   * <code>string match = 7;</code>
+   * @return The match.
+   */
+  @java.lang.Override
+  public java.lang.String getMatch() {
+    java.lang.Object ref = match_;
+    if (ref instanceof java.lang.String) {
+      return (java.lang.String) ref;
+    } else {
+      com.google.protobuf.ByteString bs = 
+          (com.google.protobuf.ByteString) ref;
+      java.lang.String s = bs.toStringUtf8();
+      match_ = s;
+      return s;
+    }
+  }
+  /**
+   * <pre>
+   * The id of the match, for MatchStarted and MatchEnded. Empty for every
+   * other kind, and from an operator older than this field.
+   * </pre>
+   *
+   * <code>string match = 7;</code>
+   * @return The bytes for match.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getMatchBytes() {
+    java.lang.Object ref = match_;
+    if (ref instanceof java.lang.String) {
+      com.google.protobuf.ByteString b = 
+          com.google.protobuf.ByteString.copyFromUtf8(
+              (java.lang.String) ref);
+      match_ = b;
+      return b;
+    } else {
+      return (com.google.protobuf.ByteString) ref;
+    }
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -298,6 +400,12 @@ private static final long serialVersionUID = 0L;
     if (warning_ != false) {
       output.writeBool(5, warning_);
     }
+    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(reason_)) {
+      com.google.protobuf.GeneratedMessage.writeString(output, 6, reason_);
+    }
+    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(match_)) {
+      com.google.protobuf.GeneratedMessage.writeString(output, 7, match_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -317,6 +425,12 @@ private static final long serialVersionUID = 0L;
     if (warning_ != false) {
       size += com.google.protobuf.CodedOutputStream
         .computeBoolSize(5, warning_);
+    }
+    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(reason_)) {
+      size += com.google.protobuf.GeneratedMessage.computeStringSize(6, reason_);
+    }
+    if (!com.google.protobuf.GeneratedMessage.isStringEmpty(match_)) {
+      size += com.google.protobuf.GeneratedMessage.computeStringSize(7, match_);
     }
     return size;
   }
@@ -352,6 +466,10 @@ private static final long serialVersionUID = 0L;
         .equals(other.getMessage())) return false;
     if (getWarning()
         != other.getWarning()) return false;
+    if (!getReason()
+        .equals(other.getReason())) return false;
+    if (!getMatch()
+        .equals(other.getMatch())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -374,6 +492,10 @@ private static final long serialVersionUID = 0L;
     hash = (37 * hash) + WARNING_FIELD_NUMBER;
     hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
         getWarning());
+    hash = (37 * hash) + REASON_FIELD_NUMBER;
+    hash = (53 * hash) + getReason().hashCode();
+    hash = (37 * hash) + MATCH_FIELD_NUMBER;
+    hash = (53 * hash) + getMatch().hashCode();
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -518,6 +640,8 @@ private static final long serialVersionUID = 0L;
       group_ = "";
       message_ = "";
       warning_ = false;
+      reason_ = "";
+      match_ = "";
       return this;
     }
 
@@ -566,6 +690,12 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000010) != 0)) {
         result.warning_ = warning_;
       }
+      if (((from_bitField0_ & 0x00000020) != 0)) {
+        result.reason_ = reason_;
+      }
+      if (((from_bitField0_ & 0x00000040) != 0)) {
+        result.match_ = match_;
+      }
     }
 
     @java.lang.Override
@@ -602,6 +732,16 @@ private static final long serialVersionUID = 0L;
       }
       if (other.getWarning() != false) {
         setWarning(other.getWarning());
+      }
+      if (!other.getReason().isEmpty()) {
+        reason_ = other.reason_;
+        bitField0_ |= 0x00000020;
+        onChanged();
+      }
+      if (!other.getMatch().isEmpty()) {
+        match_ = other.match_;
+        bitField0_ |= 0x00000040;
+        onChanged();
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -654,6 +794,16 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000010;
               break;
             } // case 40
+            case 50: {
+              reason_ = input.readStringRequireUtf8();
+              bitField0_ |= 0x00000020;
+              break;
+            } // case 50
+            case 58: {
+              match_ = input.readStringRequireUtf8();
+              bitField0_ |= 0x00000040;
+              break;
+            } // case 58
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1094,6 +1244,205 @@ private static final long serialVersionUID = 0L;
     public Builder clearWarning() {
       bitField0_ = (bitField0_ & ~0x00000010);
       warning_ = false;
+      onChanged();
+      return this;
+    }
+
+    private java.lang.Object reason_ = "";
+    /**
+     * <pre>
+     * Why a match ended, for MatchEnded: finished, ended by request, server
+     * lost or retired. Empty for every other kind, and from an operator older
+     * than this field.
+     * </pre>
+     *
+     * <code>string reason = 6;</code>
+     * @return The reason.
+     */
+    public java.lang.String getReason() {
+      java.lang.Object ref = reason_;
+      if (!(ref instanceof java.lang.String)) {
+        com.google.protobuf.ByteString bs =
+            (com.google.protobuf.ByteString) ref;
+        java.lang.String s = bs.toStringUtf8();
+        reason_ = s;
+        return s;
+      } else {
+        return (java.lang.String) ref;
+      }
+    }
+    /**
+     * <pre>
+     * Why a match ended, for MatchEnded: finished, ended by request, server
+     * lost or retired. Empty for every other kind, and from an operator older
+     * than this field.
+     * </pre>
+     *
+     * <code>string reason = 6;</code>
+     * @return The bytes for reason.
+     */
+    public com.google.protobuf.ByteString
+        getReasonBytes() {
+      java.lang.Object ref = reason_;
+      if (ref instanceof String) {
+        com.google.protobuf.ByteString b = 
+            com.google.protobuf.ByteString.copyFromUtf8(
+                (java.lang.String) ref);
+        reason_ = b;
+        return b;
+      } else {
+        return (com.google.protobuf.ByteString) ref;
+      }
+    }
+    /**
+     * <pre>
+     * Why a match ended, for MatchEnded: finished, ended by request, server
+     * lost or retired. Empty for every other kind, and from an operator older
+     * than this field.
+     * </pre>
+     *
+     * <code>string reason = 6;</code>
+     * @param value The reason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReason(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      reason_ = value;
+      bitField0_ |= 0x00000020;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Why a match ended, for MatchEnded: finished, ended by request, server
+     * lost or retired. Empty for every other kind, and from an operator older
+     * than this field.
+     * </pre>
+     *
+     * <code>string reason = 6;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearReason() {
+      reason_ = getDefaultInstance().getReason();
+      bitField0_ = (bitField0_ & ~0x00000020);
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Why a match ended, for MatchEnded: finished, ended by request, server
+     * lost or retired. Empty for every other kind, and from an operator older
+     * than this field.
+     * </pre>
+     *
+     * <code>string reason = 6;</code>
+     * @param value The bytes for reason to set.
+     * @return This builder for chaining.
+     */
+    public Builder setReasonBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      reason_ = value;
+      bitField0_ |= 0x00000020;
+      onChanged();
+      return this;
+    }
+
+    private java.lang.Object match_ = "";
+    /**
+     * <pre>
+     * The id of the match, for MatchStarted and MatchEnded. Empty for every
+     * other kind, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 7;</code>
+     * @return The match.
+     */
+    public java.lang.String getMatch() {
+      java.lang.Object ref = match_;
+      if (!(ref instanceof java.lang.String)) {
+        com.google.protobuf.ByteString bs =
+            (com.google.protobuf.ByteString) ref;
+        java.lang.String s = bs.toStringUtf8();
+        match_ = s;
+        return s;
+      } else {
+        return (java.lang.String) ref;
+      }
+    }
+    /**
+     * <pre>
+     * The id of the match, for MatchStarted and MatchEnded. Empty for every
+     * other kind, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 7;</code>
+     * @return The bytes for match.
+     */
+    public com.google.protobuf.ByteString
+        getMatchBytes() {
+      java.lang.Object ref = match_;
+      if (ref instanceof String) {
+        com.google.protobuf.ByteString b = 
+            com.google.protobuf.ByteString.copyFromUtf8(
+                (java.lang.String) ref);
+        match_ = b;
+        return b;
+      } else {
+        return (com.google.protobuf.ByteString) ref;
+      }
+    }
+    /**
+     * <pre>
+     * The id of the match, for MatchStarted and MatchEnded. Empty for every
+     * other kind, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 7;</code>
+     * @param value The match to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMatch(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      match_ = value;
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the match, for MatchStarted and MatchEnded. Empty for every
+     * other kind, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 7;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearMatch() {
+      match_ = getDefaultInstance().getMatch();
+      bitField0_ = (bitField0_ & ~0x00000040);
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The id of the match, for MatchStarted and MatchEnded. Empty for every
+     * other kind, and from an operator older than this field.
+     * </pre>
+     *
+     * <code>string match = 7;</code>
+     * @param value The bytes for match to set.
+     * @return This builder for chaining.
+     */
+    public Builder setMatchBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      match_ = value;
+      bitField0_ |= 0x00000040;
       onChanged();
       return this;
     }

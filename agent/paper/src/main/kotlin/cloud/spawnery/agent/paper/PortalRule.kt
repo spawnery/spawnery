@@ -59,6 +59,9 @@ class PortalRule(private val holding: String, private val refused: (String) -> B
         if (route == Route.Unchanged || (MatchWorlds.setOf(proposed) == set && !refused(proposed))) return null
         return (route as? Route.To)?.world ?: end
     }
+
+    /** Paper shows the credits only on leaving the server's own end, which a match's never is; Canvas on leaving any. */
+    fun showsCredits(end: String): Boolean = MatchWorlds.setOf(end) == null
 }
 
 data class Spot(val x: Int, val y: Int, val z: Int)

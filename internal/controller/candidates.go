@@ -99,8 +99,9 @@ type ServerView struct {
 	// Matches counts the live matches on the pod, ordered ones included.
 	Matches int32
 	// MatchesUnknown: the host was registered and has not reported to this
-	// operator process within phase.ReconnectGrace of its start, so it may run
-	// matches the registry does not know.
+	// operator process, which began serving less than phase.ReconnectGrace ago
+	// or whose session with the host's agent began less than one report
+	// interval ago, so it may run matches the registry does not know.
 	MatchesUnknown bool
 	// MatchlessFor is how long the pod has held no match, zero while it holds
 	// one. A registered host that never reported counts from the end of
@@ -109,6 +110,10 @@ type ServerView struct {
 	// HeapExhausted: the pod refused match.HeapRefusalLimit start orders in a
 	// row for heap.
 	HeapExhausted bool
+	// MatchesReported: the pod has sent a match report this operator stored.
+	MatchesReported bool
+	// HostedGames are the group's games the pod's last match report listed.
+	HostedGames []string
 }
 
 func (v ServerView) holdsMatches() bool {

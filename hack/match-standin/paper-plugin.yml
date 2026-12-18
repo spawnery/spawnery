@@ -2,6 +2,7 @@ name: MatchStandIn
 version: '0.0.0-standin'
 main: cloud.spawnery.standin.match.MatchStandIn
 api-version: '26.3'
+folia-supported: true
 dependencies:
   server:
     SpawneryAgent:

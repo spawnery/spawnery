@@ -23,6 +23,8 @@ class CloudEvents : EventBus {
             event.group,
             event.message,
             event.warning,
+            event.reason,
+            event.match,
         )
         for (listener in listeners) {
             try {

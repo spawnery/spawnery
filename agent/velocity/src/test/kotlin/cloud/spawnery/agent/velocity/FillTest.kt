@@ -93,9 +93,10 @@ internal data class Reported(
     val line: Int = 0,
     val number: Int = 0,
     val stale: Boolean = false,
+    val doorClosed: Boolean = false,
 )
 
-internal fun mirrorOf(fillGroups: Set<String>, vararg servers: Reported): NetworkMirror {
+internal fun stateOf(fillGroups: Set<String>, vararg servers: Reported): NetworkState {
     val state = NetworkState.newBuilder()
     for (group in fillGroups) {
         state.addGroups(GroupState.newBuilder().setName(group).setRoutingStrategy(GroupState.RoutingStrategy.ROUTING_FILL))
@@ -108,11 +109,15 @@ internal fun mirrorOf(fillGroups: Set<String>, vararg servers: Reported): Networ
                 .setSlots(s.slots)
                 .setPlayableSlots(s.line)
                 .setNumber(s.number)
-                .setStale(s.stale),
+                .setStale(s.stale)
+                .setJoinsClosed(s.doorClosed),
         )
     }
-    return NetworkMirror { 1L }.apply { apply(state.build()) }
+    return state.build()
 }
+
+internal fun mirrorOf(fillGroups: Set<String>, vararg servers: Reported): NetworkMirror =
+    NetworkMirror { 1L }.apply { apply(stateOf(fillGroups, *servers)) }
 
 internal fun mirrorHosting(vararg matchGroups: String): NetworkMirror {
     val state = NetworkState.newBuilder()
@@ -121,6 +126,9 @@ internal fun mirrorHosting(vararg matchGroups: String): NetworkMirror {
     }
     return NetworkMirror().apply { apply(state.build()) }
 }
+
+internal fun closedDoors(vararg servers: String): NetworkState =
+    stateOf(emptySet(), *servers.map { Reported(it, players = 0, slots = 20, doorClosed = true) }.toTypedArray())
 
 /** A tally whose clock never moves, so nothing it records expires during a test. */
 internal fun frozenTally(mirror: NetworkMirror): SentTally = SentTally({ 1L }, mirror::appliedAtNanos)

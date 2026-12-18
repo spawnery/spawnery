@@ -13,6 +13,8 @@ message spawnery.agent.v1alpha1.CloudEvent 2 subject string
 message spawnery.agent.v1alpha1.CloudEvent 3 group string
 message spawnery.agent.v1alpha1.CloudEvent 4 message string
 message spawnery.agent.v1alpha1.CloudEvent 5 warning bool
+message spawnery.agent.v1alpha1.CloudEvent 6 reason string
+message spawnery.agent.v1alpha1.CloudEvent 7 match string
 message spawnery.agent.v1alpha1.CloudRequest 1 id uint64
 message spawnery.agent.v1alpha1.CloudRequest 2 connect spawnery.agent.v1alpha1.ConnectRequest oneof request
 message spawnery.agent.v1alpha1.CloudRequest 3 retire spawnery.agent.v1alpha1.RetireRequest oneof request
@@ -57,10 +59,12 @@ message spawnery.agent.v1alpha1.ConnectRequest 2 server string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 3 group string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 4 match string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 5 game string oneof target
+message spawnery.agent.v1alpha1.ConnectRequest 6 confirm bool
 message spawnery.agent.v1alpha1.ConnectResult 1 ordered bool
 message spawnery.agent.v1alpha1.ConnectResult 2 already_there bool
 message spawnery.agent.v1alpha1.ConnectResult 3 target string
 message spawnery.agent.v1alpha1.ConnectResult 4 match string
+message spawnery.agent.v1alpha1.ConnectResult 5 confirming bool
 message spawnery.agent.v1alpha1.DeleteServerRequest 1 group string
 message spawnery.agent.v1alpha1.DeleteServerRequest 2 key string
 message spawnery.agent.v1alpha1.DeleteServerResult 1 server string
@@ -119,6 +123,7 @@ message spawnery.agent.v1alpha1.Hello 1 version string
 message spawnery.agent.v1alpha1.Hello 2 ready bool
 message spawnery.agent.v1alpha1.Hello 3 read_timeout_millis int32
 message spawnery.agent.v1alpha1.Hello 4 voice_plugin_loaded bool
+message spawnery.agent.v1alpha1.Hello 5 confirms_moves bool
 message spawnery.agent.v1alpha1.InstanceStatus 1 name string
 message spawnery.agent.v1alpha1.InstanceStatus 2 group string
 message spawnery.agent.v1alpha1.InstanceStatus 3 proxy bool
@@ -156,14 +161,17 @@ message spawnery.agent.v1alpha1.MatchState 6 state spawnery.agent.v1alpha1.Match
 message spawnery.agent.v1alpha1.MatchState 7 players repeated string
 message spawnery.agent.v1alpha1.MatchState 8 max_players int32
 message spawnery.agent.v1alpha1.MatchState 9 attributes map<string,string>
+message spawnery.agent.v1alpha1.MoveConfirmation 1 match_name string
 message spawnery.agent.v1alpha1.MovePlayer 1 player_uuid string
 message spawnery.agent.v1alpha1.MovePlayer 2 target_server string
+message spawnery.agent.v1alpha1.MovePlayer 3 confirmation spawnery.agent.v1alpha1.MoveConfirmation
 message spawnery.agent.v1alpha1.NetworkState 1 groups repeated spawnery.agent.v1alpha1.GroupState
 message spawnery.agent.v1alpha1.NetworkState 2 servers repeated spawnery.agent.v1alpha1.ServerState
 message spawnery.agent.v1alpha1.NetworkState 3 players repeated spawnery.agent.v1alpha1.RosterEntry
 message spawnery.agent.v1alpha1.NetworkState 4 feed_format string
 message spawnery.agent.v1alpha1.NetworkState 5 proxies repeated spawnery.agent.v1alpha1.ProxyState
 message spawnery.agent.v1alpha1.NetworkState 6 matches repeated spawnery.agent.v1alpha1.MatchState
+message spawnery.agent.v1alpha1.NetworkState 7 proxy_fallbacks repeated spawnery.agent.v1alpha1.ProxyFallbacks
 message spawnery.agent.v1alpha1.OperatorToProxy 1 full_sync spawnery.agent.v1alpha1.FullSync oneof message
 message spawnery.agent.v1alpha1.OperatorToProxy 2 register_server spawnery.agent.v1alpha1.RegisterServer oneof message
 message spawnery.agent.v1alpha1.OperatorToProxy 3 unregister_server spawnery.agent.v1alpha1.UnregisterServer oneof message
@@ -196,6 +204,8 @@ message spawnery.agent.v1alpha1.PlayerCount 7 heap_max_bytes int64
 message spawnery.agent.v1alpha1.PlayerJoinedServer 1 player string
 message spawnery.agent.v1alpha1.PlayerJoinedServer 2 server string
 message spawnery.agent.v1alpha1.PlayerRoster 1 players repeated spawnery.agent.v1alpha1.RosterEntry
+message spawnery.agent.v1alpha1.ProxyFallbacks 1 proxy_group string
+message spawnery.agent.v1alpha1.ProxyFallbacks 2 groups repeated string
 message spawnery.agent.v1alpha1.ProxyMessage 1 hello spawnery.agent.v1alpha1.Hello oneof message
 message spawnery.agent.v1alpha1.ProxyMessage 2 player_count spawnery.agent.v1alpha1.PlayerCount oneof message
 message spawnery.agent.v1alpha1.ProxyMessage 3 player_joined_server spawnery.agent.v1alpha1.PlayerJoinedServer oneof message

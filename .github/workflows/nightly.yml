@@ -304,7 +304,7 @@ jobs:
   # gates no release either.
   matches-e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       NIGHTLY_LABEL: nightly-matches-red
     steps:
@@ -351,22 +351,27 @@ jobs:
 
           This job builds and loads the real Purpur and Velocity images, gives
           two servers the stand-in game plugin (\`hack/match-standin\`) from a
-          volume, and drives four tests in \`test/e2e/matches_test.go\`.
-          \`TestMatchesStartAndEnd\` starts and ends matches over a real proxy
-          agent session, checks which server each one lands on and which name
-          it gets, and deletes one server's pod. \`TestMatchesSeatAndDoor\` logs
-          a client in through the real proxy, has the operator seat it in a
-          match and move it there past the server's seat check, and follows
-          its seat through a disconnect. \`TestMatchesSizeAndRetire\` grows
-          and shrinks the group by its free match places, retires a server
-          with a match running and checks that it stays in the proxies'
-          table until that match has ended. \`TestMatchesIsolateWorlds\`
-          gives a match a world, sends a client into it twice, checks that
-          both logins first land at the holding world's spawn, ends the match
-          and waits for the client to reach the lobby and the world's folder
-          to be deleted; it also checks that a folder named like a match world
-          that a server starts with is gone. It is the only thing in this
-          repository that runs a match on a real game server.
+          volume, and drives the nineteen tests that \`hack/e2e-matches.sh\`
+          names, six in \`test/e2e/matches_test.go\` and thirteen in
+          \`test/e2e/matches_with_clients_test.go\`. The first six start and
+          end matches over a real proxy agent session, seat a client past the
+          server's seat check, grow, shrink and retire the group, follow a
+          match's world from its creation to its deleted folder, switch a
+          client between two matches of one server, and drive \`/cloud
+          match\` on the proxy's console with the group's status, conditions
+          and events. The other thirteen log test clients in and read what they
+          are shown: who sees and hears whom across two matches, a switch, a
+          dead player's switch and a rejoin, \`/cloud match join\` and
+          \`send\` typed by players, the way out with the lobby closed, the
+          teleport guard, portals into a match's nether and end, \`/cloud
+          match\` and \`/cloud status\` typed by a player, a typed join whose
+          move fails and its seat's lapse, a dead player's switch taken back,
+          plugin events of match starts and ends, ends by maxSeconds
+          and by the game, the way out held by another proxy group's list,
+          and a group connect past closed doors. A
+          failure names the test and what it saw instead. If
+          \`Nightly: the matches path on Canvas failed\` is open as well, the
+          cause is probably not Canvas.
 
           Opened automatically by \`.github/workflows/nightly.yml\`.
           EOF
@@ -380,6 +385,197 @@ jobs:
               --title "Nightly: the matches path failed" \
               --label "${NIGHTLY_LABEL}" \
               --body-file /tmp/nightly-matches-body.md
+          fi
+
+      - name: Close the report if there is one
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          existing="$(gh issue list --repo "${GITHUB_REPOSITORY}" \
+            --label "${NIGHTLY_LABEL}" --state open --json number --limit 1 \
+            --jq '.[0].number // empty' 2>/dev/null || true)"
+
+          if [ -z "${existing}" ]; then
+            exit 0
+          fi
+
+          gh issue close "${existing}" --repo "${GITHUB_REPOSITORY}" \
+            --comment "Closed by the nightly run that passed: ${RUN_URL}"
+          echo "::notice::closed ${GITHUB_REPOSITORY}#${existing}"
+
+  # The matches path with the match group on the Canvas image. Its own label,
+  # so a Canvas failure is told apart from a Purpur one; it gates no release.
+  matches-canvas-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NIGHTLY_LABEL: nightly-matches-canvas-red
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Nix
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # Nix does not retry an HTTP 416 from cache.nixos.org; a fresh invocation
+      # fetches the path again from its start.
+      - name: Fetch the dev shell
+        run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
+      - name: make e2e-matches-canvas
+        run: nix develop -c make e2e-matches-canvas
+
+      - name: Report the failure where somebody will meet it
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          gh label create "${NIGHTLY_LABEL}" \
+            --color b60205 \
+            --description "The matches end-to-end path on Canvas is failing. Closing this says the cause is fixed." \
+            2>/dev/null || true
+
+          existing="$(gh issue list --repo "${GITHUB_REPOSITORY}" \
+            --label "${NIGHTLY_LABEL}" --state open --json number --limit 1 \
+            --jq '.[0].number // empty')"
+
+          cat >/tmp/nightly-matches-canvas-body.md <<EOF
+          \`make e2e-matches-canvas\` failed on the nightly run.
+
+          | | |
+          |---|---|
+          | latest failing run | ${RUN_URL} |
+          | commit | \`${GITHUB_SHA}\` |
+          | last updated | $(date -u '+%Y-%m-%dT%H:%M:%SZ') |
+
+          This job runs \`hack/e2e-matches.sh\` through
+          \`hack/e2e-matches-canvas.sh\`: the match group is two Canvas
+          servers with the stand-in game plugin, beside a Purpur lobby and
+          the gateway of \`test/e2e/manifests/matches-canvas.yaml\`. It drives
+          the matches tests that exercise the match server, the ones the
+          script names, and \`TestMatchesHideAcrossRegionsOnCanvas\`, which
+          keeps two players of one match in the arena and in its nether,
+          two regions of Canvas, and checks that neither is shown the other
+          until they share a world. It is the only thing in this repository
+          that runs the agent's match code on Canvas. If \`Nightly: the
+          matches path failed\` is open as well, the cause is probably not
+          Canvas.
+
+          Opened automatically by \`.github/workflows/nightly.yml\`.
+          EOF
+
+          if [ -n "${existing}" ]; then
+            gh issue edit "${existing}" --repo "${GITHUB_REPOSITORY}" \
+              --body-file /tmp/nightly-matches-canvas-body.md
+            echo "::notice::updated ${GITHUB_REPOSITORY}#${existing}, which was already open"
+          else
+            gh issue create --repo "${GITHUB_REPOSITORY}" \
+              --title "Nightly: the matches path on Canvas failed" \
+              --label "${NIGHTLY_LABEL}" \
+              --body-file /tmp/nightly-matches-canvas-body.md
+          fi
+
+      - name: Close the report if there is one
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          existing="$(gh issue list --repo "${GITHUB_REPOSITORY}" \
+            --label "${NIGHTLY_LABEL}" --state open --json number --limit 1 \
+            --jq '.[0].number // empty' 2>/dev/null || true)"
+
+          if [ -z "${existing}" ]; then
+            exit 0
+          fi
+
+          gh issue close "${existing}" --repo "${GITHUB_REPOSITORY}" \
+            --comment "Closed by the nightly run that passed: ${RUN_URL}"
+          echo "::notice::closed ${GITHUB_REPOSITORY}#${existing}"
+
+  # The real LuckPerms through a switch between two matches. Its own label;
+  # it gates no release.
+  matches-luckperms-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      NIGHTLY_LABEL: nightly-matches-luckperms-red
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install Nix
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      # Nix does not retry an HTTP 416 from cache.nixos.org; a fresh invocation
+      # fetches the path again from its start.
+      - name: Fetch the dev shell
+        run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
+      - name: make e2e-matches-luckperms
+        run: nix develop -c make e2e-matches-luckperms
+
+      - name: Report the failure where somebody will meet it
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          gh label create "${NIGHTLY_LABEL}" \
+            --color b60205 \
+            --description "The match switch with LuckPerms is failing. Closing this says the cause is fixed." \
+            2>/dev/null || true
+
+          existing="$(gh issue list --repo "${GITHUB_REPOSITORY}" \
+            --label "${NIGHTLY_LABEL}" --state open --json number --limit 1 \
+            --jq '.[0].number // empty')"
+
+          cat >/tmp/nightly-matches-luckperms-body.md <<EOF
+          \`make e2e-matches-luckperms\` failed on the nightly run.
+
+          | | |
+          |---|---|
+          | latest failing run | ${RUN_URL} |
+          | commit | \`${GITHUB_SHA}\` |
+          | last updated | $(date -u '+%Y-%m-%dT%H:%M:%SZ') |
+
+          This job runs \`hack/e2e-matches.sh\` through
+          \`hack/e2e-matches-luckperms.sh\`, with the LuckPerms jar and its
+          libraries pinned in \`nix/luckperms.nix\` beside the stand-in game
+          plugin on the match servers of
+          \`test/e2e/manifests/matches-luckperms.yaml\`.
+          \`TestMatchesSwitchWithLuckPerms\` gives a client a permission
+          through LuckPerms' console command and switches it between two
+          matches of one server, first with no \`switchSkipPlugins\`, where
+          the permission must be lost or the test fails as inconclusive, and
+          then with LuckPerms on the list, where it must be kept. Its first
+          check says when LuckPerms itself did not start in the pod. If
+          \`Nightly: the matches path failed\` is open as well, the cause is
+          probably not LuckPerms.
+
+          Opened automatically by \`.github/workflows/nightly.yml\`.
+          EOF
+
+          if [ -n "${existing}" ]; then
+            gh issue edit "${existing}" --repo "${GITHUB_REPOSITORY}" \
+              --body-file /tmp/nightly-matches-luckperms-body.md
+            echo "::notice::updated ${GITHUB_REPOSITORY}#${existing}, which was already open"
+          else
+            gh issue create --repo "${GITHUB_REPOSITORY}" \
+              --title "Nightly: the match switch with LuckPerms failed" \
+              --label "${NIGHTLY_LABEL}" \
+              --body-file /tmp/nightly-matches-luckperms-body.md
           fi
 
       - name: Close the report if there is one

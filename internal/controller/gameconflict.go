@@ -38,13 +38,7 @@ func gameConflict(
 	group *spawneryv1alpha1.ServerGroup,
 	siblings []spawneryv1alpha1.ServerGroup,
 ) *metav1.Condition {
-	groups := []spawneryv1alpha1.ServerGroup{*group}
-	for i := range siblings {
-		if siblings[i].Name != group.Name {
-			groups = append(groups, siblings[i])
-		}
-	}
-	lost := match.Conflicts(groups, group.Name)
+	lost := lostGames(group, siblings)
 	if len(lost) == 0 {
 		return nil
 	}
@@ -61,22 +55,35 @@ func gameConflict(
 	}
 }
 
+// lostGames are the games the group lists and an older group of the namespace
+// owns. siblings may include the group itself.
+func lostGames(group *spawneryv1alpha1.ServerGroup, siblings []spawneryv1alpha1.ServerGroup) []string {
+	groups := []spawneryv1alpha1.ServerGroup{*group}
+	for i := range siblings {
+		if siblings[i].Name != group.Name {
+			groups = append(groups, siblings[i])
+		}
+	}
+	return match.Conflicts(groups, group.Name)
+}
+
 // reportGameConflict leaves the condition as it was when the groups cannot be
-// listed.
-func (r *ServerGroupReconciler) reportGameConflict(ctx context.Context, group *spawneryv1alpha1.ServerGroup) {
+// listed, and then returns no lost game. Otherwise it returns the lost games.
+func (r *ServerGroupReconciler) reportGameConflict(ctx context.Context, group *spawneryv1alpha1.ServerGroup) []string {
 	var siblings spawneryv1alpha1.ServerGroupList
 	if group.HostsMatches() {
 		if err := r.List(ctx, &siblings, client.InNamespace(group.Namespace)); err != nil {
 			log.FromContext(ctx).Error(err, "listing the namespace's groups for the game conflict report",
 				"group", group.Name, "namespace", group.Namespace)
-			return
+			return nil
 		}
 	}
 	if condition := gameConflict(group, siblings.Items); condition != nil {
 		meta.SetStatusCondition(&group.Status.Conditions, *condition)
-		return
+		return lostGames(group, siblings.Items)
 	}
 	meta.RemoveStatusCondition(&group.Status.Conditions, spawneryv1alpha1.ConditionGameConflict)
+	return nil
 }
 
 // matchSiblings maps an event of a group that sets spec.matches onto the other

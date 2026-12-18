@@ -33,7 +33,8 @@ import (
 )
 
 type seatCandidate struct {
-	ID, PodUID, Server  string
+	ID, Name, PodUID    string
+	Server              string
 	Number              int32
 	Players, MaxPlayers int
 	// HeldBefore is a match that listed the player before the ask: a late
@@ -84,9 +85,9 @@ func (s *Server) answerSeatConnect(
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "this operator does not run matches")
 	}
 	if _, byGame := req.GetTarget().(*agentpb.ConnectRequest_Game); byGame {
-		return s.seatInGame(ctx, logger, id, reqID, state, player, req.GetGame())
+		return s.seatInGame(ctx, logger, id, reqID, state, player, req.GetGame(), req.GetConfirm())
 	}
-	return s.seatInMatch(ctx, logger, id, reqID, state, player, req.GetMatch())
+	return s.seatInMatch(ctx, logger, id, reqID, state, player, req.GetMatch(), req.GetConfirm())
 }
 
 func (s *Server) seatInMatch(
@@ -97,6 +98,7 @@ func (s *Server) seatInMatch(
 	state *agentpb.NetworkState,
 	player *agentpb.RosterEntry,
 	matchID string,
+	confirm bool,
 ) *agentpb.CloudResponse {
 	m, ok := s.opts.Matches.Find(id.Namespace, matchID)
 	if !ok {
@@ -122,7 +124,7 @@ func (s *Server) seatInMatch(
 	}
 
 	c := seatCandidate{
-		ID: m.ID, PodUID: m.PodUID, Server: m.Server, Number: m.Number,
+		ID: m.ID, Name: m.Name(), PodUID: m.PodUID, Server: m.Server, Number: m.Number,
 		HeldBefore: listsPlayer(m, player.GetUuid()),
 	}
 	outcome, sent := s.askSeat(ctx, c, player.GetUuid())
@@ -134,7 +136,7 @@ func (s *Server) seatInMatch(
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			fmt.Sprintf("that match's server did not answer within %s", s.matchOrderWait()))
 	case outcome.GetOk():
-		return s.seated(logger, id, reqID, player, c)
+		return s.seated(logger, id, reqID, player, c, confirm)
 	}
 	logger.V(1).Info("a server refused a seat", "server", c.Server, "match", c.ID,
 		"refusal", outcome.GetRefusal().String(), "message", clip(outcome.GetMessage(), matchOutcomeMaxMessage))
@@ -163,6 +165,7 @@ func (s *Server) seatInGame(
 	state *agentpb.NetworkState,
 	player *agentpb.RosterEntry,
 	name string,
+	confirm bool,
 ) *agentpb.CloudResponse {
 	var groups spawneryv1alpha1.ServerGroupList
 	if err := s.opts.State.Reader.List(ctx, &groups, client.InNamespace(id.Namespace)); err != nil {
@@ -191,7 +194,7 @@ func (s *Server) seatInGame(
 			continue
 		}
 		cands = append(cands, seatCandidate{
-			ID: m.ID, PodUID: m.PodUID, Server: m.Server, Number: m.Number,
+			ID: m.ID, Name: m.Name(), PodUID: m.PodUID, Server: m.Server, Number: m.Number,
 			Players: len(m.Players), MaxPlayers: int(m.MaxPlayers),
 			HeldBefore: listsPlayer(m, player.GetUuid()),
 		})
@@ -205,7 +208,7 @@ func (s *Server) seatInGame(
 	for _, c := range seatOrder(cands) {
 		outcome, sent := s.askSeat(ctx, c, player.GetUuid())
 		if outcome.GetOk() {
-			return s.seated(logger, id, reqID, player, c)
+			return s.seated(logger, id, reqID, player, c, confirm)
 		}
 		logger.V(1).Info("a match did not seat a player", "server", c.Server, "match", c.ID, "sent", sent,
 			"answered", outcome != nil, "refusal", outcome.GetRefusal().String(),
@@ -264,14 +267,23 @@ func (s *Server) seated(
 	reqID uint64,
 	player *agentpb.RosterEntry,
 	c seatCandidate,
+	confirm bool,
 ) *agentpb.CloudResponse {
 	logger.V(1).Info("seated a player", "server", c.Server, "match", c.ID)
 	defer s.releaseSeatsElsewhere(id.Namespace, player.GetUuid(), c)
 	if player.GetServer() == c.Server {
 		return connected(reqID, &agentpb.ConnectResult{AlreadyThere: true, Target: c.Server, Match: c.ID})
 	}
-	s.opts.Proxies.Move(id.Namespace, player.GetUuid(), c.Server)
-	return connected(reqID, &agentpb.ConnectResult{Ordered: true, Target: c.Server, Match: c.ID})
+	var confirmation *agentpb.MoveConfirmation
+	if confirm {
+		confirmation = &agentpb.MoveConfirmation{MatchName: c.Name}
+	}
+	confirming := s.opts.Proxies.Move(id.Namespace, player.GetUuid(), c.Server, confirmation)
+	if confirm && !confirming {
+		logger.Info("left a typed join's line to the asking server: a proxy of the namespace does not confirm "+
+			"moves, or the move cut a proxy's stream", "server", c.Server, "match", c.ID)
+	}
+	return connected(reqID, &agentpb.ConnectResult{Ordered: true, Target: c.Server, Match: c.ID, Confirming: confirming})
 }
 
 // serverOf is the server of the picture the match runs on, or nil when the pod

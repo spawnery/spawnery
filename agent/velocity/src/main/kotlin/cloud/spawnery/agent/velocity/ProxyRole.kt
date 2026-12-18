@@ -2,6 +2,8 @@ package cloud.spawnery.agent.velocity
 
 import cloud.spawnery.agent.JoinRule
 import cloud.spawnery.agent.heapNow
+import cloud.spawnery.agent.joinArrivedLine
+import cloud.spawnery.agent.joinFailedLine
 import cloud.spawnery.agent.AgentRole
 import cloud.spawnery.agent.CloudConnector
 import cloud.spawnery.agent.CloudEvents
@@ -98,7 +100,8 @@ class ProxyRole(
                     .setVersion(version)
                     // Only the proxy knows its effective read timeout.
                     .setReadTimeoutMillis(readTimeoutMillis)
-                    .setVoicePluginLoaded(voicePluginLoaded),
+                    .setVoicePluginLoaded(voicePluginLoaded)
+                    .setConfirmsMoves(true),
             )
             .build()
 
@@ -207,7 +210,8 @@ class ProxyRole(
 
             // Broadcast to every proxy; only the one holding the player acts.
             OperatorToProxy.MessageCase.MOVE_PLAYER -> {
-                move(message.movePlayer.playerUuid, message.movePlayer.targetServer)
+                val order = message.movePlayer
+                move(order.playerUuid, order.targetServer, order.confirmation.matchName.takeIf { order.hasConfirmation() })
                 Directive.None
             }
 
@@ -261,7 +265,8 @@ class ProxyRole(
             else -> Directive.None
         }
 
-    private class Held(val session: Any, val target: String)
+    /** [seat] is the match a confirmed move tells the player about, null for any other move. */
+    private class Held(val session: Any, val target: String, val seat: String?)
 
     /**
      * Moves that met a connection of their player's still in flight, which
@@ -271,26 +276,42 @@ class ProxyRole(
      */
     private val held = HashMap<UUID, Held>()
 
-    private fun move(playerUuid: String, targetServer: String) {
+    private class Awaited(val session: Any, val target: String, val seat: String)
+
+    /**
+     * Confirmed moves under way, told by [landed] once their player is on the
+     * target. Any later move for the player replaces its entry. Guarded by
+     * [held].
+     */
+    private val awaited = HashMap<UUID, Awaited>()
+
+    private fun move(playerUuid: String, targetServer: String, seat: String?) {
         val player = players.all().firstOrNull { it.uuid.toString() == playerUuid } ?: return
-        move(player, targetServer)
+        move(player, targetServer, seat)
     }
 
     /** Reports whether a connection was started. */
-    private fun move(player: PlayerRef, targetServer: String): Boolean {
+    private fun move(player: PlayerRef, targetServer: String, seat: String?): Boolean {
         synchronized(held) {
             held.remove(player.uuid)
+            awaited.remove(player.uuid)
             if (player.attachedServer != player.currentServer) {
-                held[player.uuid] = Held(player.session, targetServer)
+                held[player.uuid] = Held(player.session, targetServer, seat)
                 return false
             }
         }
-        if (player.currentServer.equals(targetServer, ignoreCase = true)) return false
+        if (player.currentServer.equals(targetServer, ignoreCase = true)) {
+            if (seat != null) player.tell(joinArrivedLine(mirror.feedFormat(), seat))
+            return false
+        }
         val target = directory.server(targetServer)
         if (target == null) {
             log("spawnery: the operator asked to move '${player.username}' to '$targetServer', which this proxy does not route to", null)
+            if (seat != null) player.tell(joinFailedLine(mirror.feedFormat(), seat, targetServer))
             return false
         }
+        val awaiting = seat?.let { Awaited(player.session, targetServer, it) }
+        if (awaiting != null) synchronized(held) { awaited[player.uuid] = awaiting }
         try {
             player.moveTo(target).whenComplete { arrived, error ->
                 if (arrived != true) {
@@ -299,30 +320,51 @@ class ProxyRole(
                             "did not happen (refused by the proxy, cancelled by a plugin, or turned away by the server)",
                         error,
                     )
+                    failed(player, awaiting)
                 }
             }
         } catch (e: Exception) {
             log("spawnery: failed to move '${player.username}' to '$targetServer' as the operator ordered", e)
+            failed(player, awaiting)
             return false
         }
         return true
+    }
+
+    /** Tells the player only while [awaiting] is still the move awaited for them. */
+    private fun failed(player: PlayerRef, awaiting: Awaited?) {
+        if (awaiting == null) return
+        val current = synchronized(held) { awaited.remove(player.uuid, awaiting) }
+        if (current) player.tell(joinFailedLine(mirror.feedFormat(), awaiting.seat, awaiting.target))
     }
 
     /** Reports whether a held move started a connection. */
     private fun makeHeld(player: PlayerRef): Boolean {
         val move = synchronized(held) { held.remove(player.uuid) } ?: return false
         if (move.session != player.session) return false
-        return move(player, move.target)
+        return move(player, move.target, move.seat)
+    }
+
+    private fun arrived(player: PlayerRef) {
+        val seat = synchronized(held) {
+            val move = awaited[player.uuid] ?: return
+            if (move.session != player.session || !player.currentServer.equals(move.target, ignoreCase = true)) return
+            awaited.remove(player.uuid)
+            move.seat
+        }
+        player.tell(joinArrivedLine(mirror.feedFormat(), seat))
     }
 
     /**
-     * Makes the move held for [player], or else hands the arrival to the
-     * drain: Velocity would refuse the second of two requests in a row.
+     * Tells the player a confirmed move has landed, then makes the move held
+     * for them, or else hands the arrival to the drain: Velocity would refuse
+     * the second of two requests in a row.
      * Called for every arrival, from `ServerPostConnectEvent`, which Velocity
      * fires only after it has cleared the in-flight connection: a [move] that
      * saw it in flight has stored its target by then.
      */
     fun landed(player: PlayerRef) {
+        arrived(player)
         if (!makeHeld(player)) drain.landed(player)
     }
 
@@ -343,7 +385,10 @@ class ProxyRole(
     }
 
     fun forgetMove(player: UUID) {
-        synchronized(held) { held.remove(player) }
+        synchronized(held) {
+            held.remove(player)
+            awaited.remove(player)
+        }
     }
 
     /**

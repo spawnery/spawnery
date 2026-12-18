@@ -123,6 +123,9 @@ type entry struct {
 	emptySince     time.Time
 	lastReportAt   time.Time
 	disconnectedAt time.Time
+	// sessionAt is when the current session began. A superseding stream
+	// continues the session it takes over.
+	sessionAt time.Time
 
 	// namespace and backends are a proxy's report about each backend it knows
 	// (see AttachedTo); both stay zero for a server agent.
@@ -237,7 +240,21 @@ func (r *Registry) connect(key string, role Role, keepReady bool) {
 		e.emptySince = time.Time{}
 		e.voiceRelay = VoiceRelayNotReported
 	}
+	if !keepReady || e.sessionAt.IsZero() {
+		e.sessionAt = r.now()
+	}
 	e.disconnectedAt = time.Time{}
+}
+
+// InFirstReportInterval says whether the pod's session began less than one
+// report interval ago, so its agent may not have sent each kind of report in
+// it yet. False while the stream is down.
+func (r *Registry) InFirstReportInterval(key string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	e, ok := r.entries[key]
+	return ok && e.connected && r.now().Sub(e.sessionAt) < r.reportInterval
 }
 
 func (r *Registry) MarkReady(key string) {

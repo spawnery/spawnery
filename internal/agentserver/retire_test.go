@@ -99,6 +99,20 @@ func TestEndMatchesOnCountsNoOrderThatCouldNotBeSent(t *testing.T) {
 	}
 }
 
+func TestARetirementThatCouldNotBeSentLeavesNoMark(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.fan.live["pod-a"] = false
+	events := observeMatches(rig.matches)
+
+	rig.s.EndMatchesOn("ns", "pod-a")
+	rig.host("pod-a", "duels-a")
+
+	if got, want := events.seen(), []string{"ended skyduel-1 of duels: finished"}; !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+}
+
 func TestEndMatchesOnIncludesAMatchStillStarting(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))

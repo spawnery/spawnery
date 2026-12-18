@@ -130,6 +130,77 @@ func TestEachRefusedStartIsCountedByItsReason(t *testing.T) {
 	}
 }
 
+// duels-b takes each match, which must not hide what duels-a did not take.
+func TestEachOrderAServerDidNotTakeIsCountedByItsReason(t *testing.T) {
+	refusing := func(refusal agentpb.MatchOutcome_Refusal) func(*startRig) {
+		return func(rig *startRig) {
+			rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+				if podUID == "pod-a" {
+					return refuseStarts(refusal)(podUID, msg)
+				}
+				return acceptStarts(podUID, msg)
+			})
+		}
+	}
+	for _, tc := range []struct {
+		reason string
+		setup  func(*startRig)
+	}{
+		{reason: "low_heap", setup: refusing(agentpb.MatchOutcome_LOW_HEAP)},
+		{reason: "shutting_down", setup: refusing(agentpb.MatchOutcome_SHUTTING_DOWN)},
+		{reason: "no_host", setup: refusing(agentpb.MatchOutcome_NO_HOST)},
+		{reason: "other", setup: refusing(agentpb.MatchOutcome_REFUSAL_UNSPECIFIED)},
+		{reason: "other", setup: refusing(agentpb.MatchOutcome_UNKNOWN_MATCH)},
+		{reason: "no_answer", setup: func(rig *startRig) {
+			rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+				if podUID == "pod-a" {
+					return nil
+				}
+				return acceptStarts(podUID, msg)
+			})
+		}},
+		{reason: "not_sent", setup: func(rig *startRig) {
+			rig.fan.live["pod-a"] = false
+			rig.answer(acceptStarts)
+		}},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			if !slices.Contains(matchOrderRefusals, tc.reason) {
+				t.Fatalf("%q is not created at init", tc.reason)
+			}
+			rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+			rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+			rig.host("pod-b", "duels-b")
+			tc.setup(rig)
+			before := map[string]float64{}
+			for _, r := range matchOrderRefusals {
+				before[r] = testutil.ToFloat64(MatchOrdersRefused.WithLabelValues(r))
+			}
+
+			if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-b" {
+				t.Fatalf("match = %v, want it on duels-b after duels-a did not take it", got)
+			}
+
+			for _, r := range matchOrderRefusals {
+				want := 0.0
+				if r == tc.reason {
+					want = 1
+				}
+				if got := testutil.ToFloat64(MatchOrdersRefused.WithLabelValues(r)) - before[r]; got != want {
+					t.Errorf("orders refused (%s) moved by %v, want %v", r, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestTheOrderRefusalsCreatedAtInitAreTheSix(t *testing.T) {
+	want := []string{"low_heap", "no_answer", "no_host", "not_sent", "other", "shutting_down"}
+	if got := slices.Sorted(slices.Values(matchOrderRefusals)); !slices.Equal(got, want) {
+		t.Errorf("reasons = %v, want %v", got, want)
+	}
+}
+
 func TestTheStartRefusalsCreatedAtInitAreTheSeven(t *testing.T) {
 	want := []string{"all_refused", "awaiting_reports", "bad_attributes", "game_full", "no_server", "unavailable",
 		"unknown_game"}

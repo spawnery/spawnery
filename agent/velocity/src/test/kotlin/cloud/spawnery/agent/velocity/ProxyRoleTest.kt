@@ -7,7 +7,10 @@ import cloud.spawnery.agent.Feed
 import cloud.spawnery.agent.FeedAudience
 import cloud.spawnery.agent.FeedLevels
 import cloud.spawnery.agent.dormantConnector
+import cloud.spawnery.agent.joinArrivedLine
+import cloud.spawnery.agent.joinFailedLine
 import cloud.spawnery.agent.pb.DrainPlayers
+import cloud.spawnery.agent.pb.MoveConfirmation
 import cloud.spawnery.agent.pb.MovePlayer
 import cloud.spawnery.agent.PermissionValue
 import cloud.spawnery.agent.pb.FullSync
@@ -55,9 +58,13 @@ class ProxyRoleTest {
     private val directory = ServerDirectory(registry) { message, error -> logs += message to error }
     private val roster = listOf(FakePlayer("alice"), FakePlayer("bob"))
     private val players = FakePlayers(roster)
-    private val drain = Drain(players, Router(directory), { message, error -> logs += message to error })
-    private val state = ProxyState(slots = 500)
     private val mirror = NetworkMirror()
+    private val drain = Drain(
+        players,
+        Router.over(directory, mirror),
+        { message, error -> logs += message to error },
+    )
+    private val state = ProxyState(slots = 500)
 
     private var syncs = 0
 
@@ -369,6 +376,40 @@ class ProxyRoleTest {
     }
 
     @Test
+    fun `a drain follows the doors the picture shows, closing and opening again`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("lobby-2", "10.0.0.2:25565", "lobby"),
+                backend("mini-1", "10.0.1.7:25565", "mini"),
+            ),
+        )
+        roster.forEach { it.currentServer = "mini-1" }
+
+        role.onMessage(networkState(closedDoors("lobby-1")))
+        role.onMessage(drainPlayers("mini-1", "lobby"))
+        assertEquals(listOf("alice" to "lobby-2", "bob" to "lobby-2"), players.moves)
+
+        role.onMessage(networkState(stateOf(emptySet(), Reported("lobby-1", players = 0, slots = 20))))
+        role.onMessage(drainPlayers("mini-1", "lobby"))
+        assertEquals(listOf("alice" to "lobby-2", "bob" to "lobby-2", "alice" to "lobby-1", "bob" to "lobby-1"), players.moves)
+    }
+
+    @Test
+    fun `a move ordered by the operator still reaches a server whose door is closed`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby")))
+        role.onMessage(networkState(closedDoors("lobby-1")))
+        roster[0].currentServer = "mini-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "lobby-1"))
+
+        assertEquals(listOf("alice" to "lobby-1"), players.moves)
+    }
+
+    private fun networkState(state: NetworkState): OperatorToProxy =
+        OperatorToProxy.newBuilder().setNetworkState(state).build()
+
+    @Test
     fun `a move for a player still connecting is made once they land`() {
         role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("skyduel-1", "10.0.0.2:25565", "skyduel")))
         roster[0].attachedServer = "lobby-1"
@@ -621,6 +662,163 @@ class ProxyRoleTest {
         role.landed(players.ref(roster[0]))
 
         assertEquals(listOf("alice" to "skyduel-2"), players.moves)
+    }
+
+    private fun confirmedMove(player: UUID, server: String, match: String): OperatorToProxy =
+        OperatorToProxy.newBuilder()
+            .setMovePlayer(
+                MovePlayer.newBuilder().setPlayerUuid(player.toString()).setTargetServer(server)
+                    .setConfirmation(MoveConfirmation.newBuilder().setMatchName(match)),
+            )
+            .build()
+
+    private fun seatedLine(match: String) = "alice" to joinArrivedLine(mirror.feedFormat(), match)
+
+    @Test
+    fun `hello says this proxy confirms moves`() {
+        assertTrue(role.hello("1.2.3").hello.confirmsMoves)
+    }
+
+    @Test
+    fun `a confirmed move tells the player once they have landed, and once`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("duels-a", "10.0.0.2:25565", "duels")))
+        roster[0].currentServer = "lobby-1"
+
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+        assertEquals(listOf("alice" to "duels-a"), players.moves)
+        assertEquals(emptyList<Pair<String, String>>(), players.told, "told before the move landed")
+
+        roster[0].currentServer = "duels-a"
+        role.landed(players.ref(roster[0]))
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf(seatedLine("skyduel-1")), players.told)
+    }
+
+    @Test
+    fun `the line wears the network's format`() {
+        mirror.apply(NetworkState.newBuilder().setFeedFormat("<gray>PREFIX</gray> \$EVENT_MESSAGE").build())
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("duels-a", "10.0.0.2:25565", "duels")))
+        roster[0].currentServer = "lobby-1"
+
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+        roster[0].currentServer = "duels-a"
+        role.landed(players.ref(roster[0]))
+
+        assertTrue(players.told.single().second.startsWith("<gray>PREFIX</gray> "), players.told.toString())
+    }
+
+    @Test
+    fun `a confirmed move held for a player still connecting tells them after the held move lands`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("duels-a", "10.0.0.2:25565", "duels")))
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+        assertEquals(listOf("alice" to "duels-a"), players.moves)
+        assertEquals(emptyList<Pair<String, String>>(), players.told, "told at the landing before the held move")
+
+        roster[0].currentServer = "duels-a"
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf(seatedLine("skyduel-1")), players.told)
+    }
+
+    @Test
+    fun `a confirmed move the server turns away tells the player it failed, and nothing more`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("duels-a", "10.0.0.2:25565", "duels")))
+        roster[0].currentServer = "lobby-1"
+        roster[0].turnedAway = true
+
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to joinFailedLine(mirror.feedFormat(), "skyduel-1", "duels-a")), players.told)
+    }
+
+    @Test
+    fun `a confirmed move to a server this proxy does not route to tells the player it failed`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby")))
+        roster[0].currentServer = "lobby-1"
+
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+
+        assertEquals(listOf("alice" to joinFailedLine(mirror.feedFormat(), "skyduel-1", "duels-a")), players.told)
+    }
+
+    @Test
+    fun `a confirmed move that throws tells the player it failed`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("duels-a", "10.0.0.2:25565", "duels")))
+        roster[0].currentServer = "lobby-1"
+        roster[0].failWith = IllegalStateException("boom")
+
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+
+        assertEquals(listOf("alice" to joinFailedLine(mirror.feedFormat(), "skyduel-1", "duels-a")), players.told)
+    }
+
+    @Test
+    fun `a confirmed move for a player already on its server tells them at once`() {
+        role.onMessage(fullSync(backend("duels-a", "10.0.0.2:25565", "duels")))
+        roster[0].currentServer = "duels-a"
+
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+
+        assertEquals(emptyList<Pair<String, String>>(), players.moves)
+        assertEquals(listOf(seatedLine("skyduel-1")), players.told)
+    }
+
+    @Test
+    fun `a move without a confirmation tells nobody anything`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("duels-a", "10.0.0.2:25565", "duels")))
+        roster[0].currentServer = "lobby-1"
+
+        role.onMessage(movePlayer(roster[0].uuid, "duels-a"))
+        roster[0].currentServer = "duels-a"
+        role.landed(players.ref(roster[0]))
+        roster[1].currentServer = "lobby-1"
+        roster[1].turnedAway = true
+        role.onMessage(movePlayer(roster[1].uuid, "duels-a"))
+
+        assertEquals(emptyList<Pair<String, String>>(), players.told)
+    }
+
+    @Test
+    fun `a later move takes back the line of a confirmed one`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("duels-a", "10.0.0.2:25565", "duels"),
+                backend("hub-1", "10.0.0.3:25565", "hub"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+        roster[0].attachedServer = "duels-a"
+        role.onMessage(movePlayer(roster[0].uuid, "hub-1"))
+
+        roster[0].currentServer = "duels-a"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(emptyList<Pair<String, String>>(), players.told)
+        assertEquals(listOf("alice" to "duels-a", "alice" to "hub-1"), players.moves)
+    }
+
+    @Test
+    fun `a confirmed move is forgotten with its player`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("duels-a", "10.0.0.2:25565", "duels")))
+        roster[0].currentServer = "lobby-1"
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+
+        role.forgetMove(roster[0].uuid)
+        roster[0].currentServer = "duels-a"
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(emptyList<Pair<String, String>>(), players.told)
     }
 
     @Test

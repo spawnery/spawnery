@@ -65,4 +65,17 @@ public interface ConnectResultOrBuilder extends
    */
   com.google.protobuf.ByteString
       getMatchBytes();
+
+  /**
+   * <pre>
+   * The move carries a confirmation for the proxy to send (see
+   * ConnectRequest.confirm), so the asking agent tells the player nothing
+   * itself. False when the request did not ask, when nothing was ordered, when
+   * a proxy of the namespace cannot confirm, and from an older operator.
+   * </pre>
+   *
+   * <code>bool confirming = 5;</code>
+   * @return The confirming.
+   */
+  boolean getConfirming();
 }

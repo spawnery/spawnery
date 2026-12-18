@@ -227,7 +227,8 @@ level, so the one their LuckPerms groups set, or the default, counts again.
 | anything else | | | the operator's note |
 
 `MatchStarted` and `MatchEnded`, a match's start and end, are among
-"anything else" and show at `verbose` only.
+"anything else" and show at `verbose` only, each on a line of its own: they
+are never merged as below.
 
 Several lines of one kind in one group within a second become one
 (`[+] 5 lobby`). At `verbose` the merged line names the kind and lists up to six

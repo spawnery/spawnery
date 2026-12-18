@@ -36,7 +36,11 @@ public sealed interface Target {
         return new Server(Objects.requireNonNull(name, "name"));
     }
 
-    /** Wherever that group has the most room, chosen by the operator. */
+    /**
+     * A server of that group, chosen by the operator by the group's routing
+     * strategy among the members whose door is open and the one the player
+     * is on, see {@link SpawneryApi#acceptJoins}.
+     */
     static Target group(String name) {
         return new Group(Objects.requireNonNull(name, "name"));
     }

@@ -422,6 +422,13 @@ func openProxySession(t *testing.T, pod *corev1.Pod) *proxySession {
 		s.close()
 		t.Fatalf("the operator sent nothing on the session of %s: %v", pod.Name, err)
 	}
+	// A proxy holding no players, as the agent would say; one that does not confirm moves takes every confirmation away.
+	if err := s.stream.Send(&agentpb.ProxyMessage{
+		Message: &agentpb.ProxyMessage_Hello{Hello: &agentpb.Hello{Version: "e2e", ConfirmsMoves: true}},
+	}); err != nil {
+		s.close()
+		t.Fatalf("send the Hello of %s: %v", pod.Name, err)
+	}
 	return s
 }
 

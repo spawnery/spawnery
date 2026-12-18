@@ -181,11 +181,7 @@ class AgentPlugin @Inject constructor(
 
         val directory = ServerDirectory(VelocityRegistry(proxy), ::warn)
         val players = VelocityPlayers(proxy)
-        val router = Router(
-            directory,
-            FillSource(mirror, SentTally(System::nanoTime, mirror::appliedAtNanos)),
-            skip = mirror::hostsMatches,
-        )
+        val router = Router.over(directory, mirror, FillSource(mirror, SentTally(System::nanoTime, mirror::appliedAtNanos)))
         this.directory = directory
         this.router = router
         this.fallbackGroups = env.fallbackGroups
@@ -230,7 +226,9 @@ class AgentPlugin @Inject constructor(
         // under no plugin.
         val proxyCommands = ProxyCommands<CommandSource>(connector) { source -> (source as? Player)?.username ?: "console" }
         val command = BrigadierCommand(
-            cloudCommand(api, VelocitySource, feedLevels, mirror::feedFormat, proxyCommands, mirror::games).build(),
+            cloudCommand(
+                api, VelocitySource, feedLevels, mirror::feedFormat, proxyCommands, mirror::games, join = connector::join,
+            ).build(),
         )
         proxy.commandManager.register(
             proxy.commandManager.metaBuilder(command).plugin(this).build(),
@@ -439,7 +437,7 @@ class AgentPlugin @Inject constructor(
             if (router != null) {
                 logger.warn(
                     "spawnery: no server '${event.player.username}' may join in $fallbackGroups " +
-                        "(empty, closed to them by a join permission, or hosting matches, which takes a seat); " +
+                        "(empty, door closed, closed to them by a join permission, or hosting matches, which takes a seat); " +
                         "letting the proxy refuse the connection",
                 )
             }

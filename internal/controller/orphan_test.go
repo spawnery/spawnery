@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
@@ -191,6 +193,72 @@ func TestAGonePodsMatchesAreForgotten(t *testing.T) {
 	}
 	if want := (endsSeen{"gone: server lost"}); !slices.Equal(ends, want) {
 		t.Errorf("ends = %q, want %q", ends, want)
+	}
+}
+
+// The registry's answer to a report admitted before the sweep and stored
+// after it, and to the Forget that follows such a report.
+func TestALateReportOfASweptPodEndsNothingTwice(t *testing.T) {
+	f := newFixture(t)
+	o := orphanReconciler(f)
+	o.Matches = match.New(f.clock.Now)
+	const gone = "pod-uid-that-never-existed"
+	report := match.Report{
+		Games:   []string{"skyduel"},
+		Matches: []match.Match{{ID: "gone", Game: "skyduel", Number: 1, State: match.Open}},
+	}
+	f.agents.Connect(gone, agent.RoleServer)
+	o.Matches.Report(f.ns, gone, "duels-gone", f.group.Name, report)
+	var ends endsSeen
+	o.Matches.Observe(&ends)
+
+	if err := o.Sweep(f.ctx); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+	toEnd, _, _ := o.Matches.Report(f.ns, gone, "duels-gone", f.group.Name, report)
+	o.Matches.Forget(gone)
+
+	if !slices.Equal(toEnd, []string{"gone"}) {
+		t.Errorf("Report returned toEnd = %v, want the swept pod's match", toEnd)
+	}
+	if got := o.Matches.Matches(f.ns); len(got) != 0 {
+		t.Errorf("matches = %+v, want none adopted from a swept pod", got)
+	}
+	if want := (endsSeen{"gone: server lost"}); !slices.Equal(ends, want) {
+		t.Errorf("ends = %q, want %q", ends, want)
+	}
+}
+
+// afterPodList runs after a pod list has been read.
+type afterPodList struct {
+	client.Client
+	then func()
+}
+
+func (c afterPodList) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	err := c.Client.List(ctx, list, opts...)
+	if _, ok := list.(*corev1.PodList); ok {
+		c.then()
+	}
+	return err
+}
+
+func TestAnAgentThatConnectsDuringASweepIsNotForgotten(t *testing.T) {
+	f := newFixture(t)
+	o := orphanReconciler(f)
+	o.Matches = match.New(f.clock.Now)
+	const born = "pod-uid-born-during-the-sweep"
+	o.Client = afterPodList{Client: f.rc, then: func() {
+		f.agents.Connect(born, agent.RoleServer)
+		o.Matches.Report(f.ns, born, "duels-born", f.group.Name, match.Report{Games: []string{"skyduel"}})
+	}}
+
+	if err := o.Sweep(f.ctx); err != nil {
+		t.Fatalf("Sweep: %v", err)
+	}
+
+	if !f.agents.Lookup(born).Known || !o.Matches.Reported(born) {
+		t.Error("the sweep forgot an agent that connected after it read the pods")
 	}
 }
 

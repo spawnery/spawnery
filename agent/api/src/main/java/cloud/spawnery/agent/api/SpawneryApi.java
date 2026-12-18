@@ -130,7 +130,11 @@ public interface SpawneryApi {
      * <p>For a {@link Target.Group}, the group's {@code spec.routing.strategy}
      * decides which server: {@code Spread} (the default) takes the one with the
      * most free playable seats, {@code Fill} the fullest one still below its
-     * playable slots.
+     * playable slots. A server that has closed its door with
+     * {@link #acceptJoins} is not picked unless the player is on it; when
+     * every registered member has and the player is on none of them, the
+     * stage fails with {@code UNAVAILABLE}, and the same request works once
+     * one of them opens it again.
      *
      * <p><b>A {@link Target.Match} or a {@link Target.Game} seats the player
      * before it moves them.</b> The match's server grants the seat, then the
@@ -627,7 +631,10 @@ public interface SpawneryApi {
      *
      * <p><b>Nobody is moved.</b> The players already here go on playing until
      * they leave on their own. What changes is only whether the proxies send
-     * anybody new.
+     * anybody new: wherever a proxy picks a server itself, at login, when it
+     * rescues a player whose server dropped them, and when it moves players
+     * off a draining server, it passes over a closed one. So does the
+     * operator when it picks a server for a {@link Target#group} connect.
      *
      * <p><b>The phase does not change, and neither does the routing table.</b>
      * A closed server is still {@link ServerPhase#READY} — the phase is the

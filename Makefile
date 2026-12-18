@@ -350,6 +350,16 @@ e2e-ondemand: manifests
 e2e-matches: manifests
 	hack/e2e-matches.sh
 
+# The real LuckPerms beside the stand-in, through a match switch; run by hand.
+.PHONY: e2e-matches-luckperms
+e2e-matches-luckperms: manifests
+	hack/e2e-matches-luckperms.sh
+
+# The same with the match group on Canvas; one cluster at a time, so after e2e-matches.
+.PHONY: e2e-matches-canvas
+e2e-matches-canvas: manifests
+	hack/e2e-matches-canvas.sh
+
 # Three kind nodes, MinIO and a real game image; nightly.yml runs it.
 .PHONY: e2e-worldsync
 e2e-worldsync: manifests

@@ -65,7 +65,10 @@ condition. Every field is in the
 
 The servers also need the plugin that runs the games, in the image or from
 [a volume](plugins-from-a-volume.md). Until it calls `hostGame` for a game, the
-server is given no match of it.
+server is given no match of it. While no `Ready`, registered server of the
+group hosts a game it lists, the group's `GamesHosted` condition is `False`
+and names that game, which is how a plugin that is missing or failed to load
+shows.
 
 ## Sizing
 
@@ -73,9 +76,13 @@ Each server has `perServer` places, less the matches it runs or has been
 ordered, and the group grows when fewer than `spareMatches` are free. It
 removes no server that runs a match for lack of demand, and a server whose
 last three start orders were refused for heap counts no place until it
-accepts one. [A group that hosts
-matches](scaling-and-boosts.md#a-group-that-hosts-matches) has the arithmetic
-and the rules for pins and `maxReplicas`.
+accepts one. A server counts its places whether or not its plugin hosts the
+group's games, so a group whose plugin failed to load stays sized while its
+starts are refused, and `GamesHosted` says so. The `ServerCreated` event names
+the rules each new server was created for, and `ScalingLimited` names each
+rule the ceiling holds short. [A group that hosts
+matches](scaling-and-boosts.md#a-group-that-hosts-matches) has the arithmetic,
+the condition's states and the rules for pins and `maxReplicas`.
 
 ## Rolling and retiring
 
@@ -85,6 +92,10 @@ A server retired while it runs a match, by a rolling update, a pin or
 counted from the retirement, ends the matches still running and drains the
 server. Without it a game with `maxSeconds: 0` keeps the server, and a rolling
 update with it, waiting without bound. `WhenEmpty` reads empty as "no match".
+A host the operator has no match report of, after an operator restart, is
+held as holding matches for 45 seconds, and one whose agent connects later
+than that until its match report or for one report interval after it
+connected, so a retiring host is not taken down on its players alone.
 [Rolling a group](updates-and-drain.md#retiring-is-not-draining-and-the-difference-is-the-whole-point)
 says how the soft drain works.
 
@@ -96,25 +107,57 @@ have caused, to every plugin's listeners. A plugin that sets up a player's
 state at login and drops it at quit loses that state at the replay; permission
 plugins, protocol libraries and version translators are the usual ones. Name
 them in `switchSkipPlugins`, by the name the server gives the plugin, and
-their listeners hear no replay. An edit rolls the group. LuckPerms is one of
-them as far as its source reads. [Switching between two
-matches](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server)
+their listeners hear no replay. An edit rolls the group.
+
+LuckPerms is one of them. Measured on 2026-12-17 with LuckPerms 5.5.96 in
+`make e2e-matches-luckperms`: without `switchSkipPlugins` a player's
+LuckPerms permissions were gone right after a switch and still gone 5
+seconds later; with `LuckPerms` on the list they were kept. [Switching between
+two matches](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server)
 lists the six steps, and [known
-issues](../reference/known-issues.md#the-switch-between-two-matches-has-run-with-no-third-party-plugin)
-what has been tried with other plugins.
+issues](../reference/known-issues.md#the-switch-between-two-matches-has-run-with-luckperms-only)
+what has not been tried.
+
+A switch for a player who is dead waits until they respawn, checked once a
+second. Until then the player holds the seat in the new match with no bound,
+so a player who stays on the death screen keeps it counting against the
+match's `maxPlayers` until they respawn or quit. A seat back in the match the
+player is still in, ordered before the switch has begun, takes the move back:
+no replay, no `onLeave` and no `onJoin`.
 
 ## What the server keeps apart
 
 The agent on a match host keeps the matches of one server apart: players of
 different matches do not see each other or each other's chat, death and
 advancement messages, each match has worlds of its own, and every login waits
-in a holding world, where nothing can be broken, until it has a seat. A
-player whose match ends is moved on through the proxy's `fallbackGroups`.
+in a holding world, where nothing can be broken, until it has a seat. `/me`
+typed by a player goes to the sender's match only, and `/teammsg` to the
+members of the sender's team who play in the sender's match. On Canvas two
+players of one match see each other only while they stand in the same world.
 [What players of different matches see and
 hear](../plugin-api/what-a-plugin-can-do.md#what-players-of-different-matches-see-and-hear)
-has the full list, and [`/me` and a few other
-paths](../reference/known-issues.md#me-and-a-few-other-paths-reach-players-of-every-match)
-what still reaches every match. Deny `minecraft.command.me` on such a group.
+has the full list, and [`/say` and a few other
+paths](../reference/known-issues.md#say-and-a-few-other-paths-reach-players-of-every-match)
+what still reaches every match.
+
+A player whose match ends is kicked for the proxy to move them to its
+`fallbackGroups`. The agent waits 5 seconds after it first sees the player
+without a seat, then kicks as soon as its picture of the network shows room
+for every proxy group with a proxy that is Ready, still holds players, or
+has not reported to the operator lately, such as a starting one, in that
+proxy group's own `fallbackGroups`: a registered server with a free slot and
+an open door, in a listed group that hosts no matches. A
+proxy group scaled to zero counts until its last proxy holds nobody. It does
+not know which proxy the player is on, so a player can wait for room behind
+another proxy group's list. After 30 seconds it kicks in any case, and a
+proxy with nowhere to go then disconnects the player.
+A list that names no group of the server's picture, such as one of on-demand
+groups only, is left out of the judgement; with no list left, and from an
+operator that sends no lists, room in any group without matches counts. The
+proxies pass over a server whose door is closed whenever they pick a server
+themselves, the move of a kicked player included; [Closing this server to new
+players](../plugin-api/what-a-plugin-can-do.md#closing-this-server-to-new-players)
+has the rule.
 
 ## The `/cloud match` commands
 
@@ -169,7 +212,17 @@ that has no picture of the network yet knows no games and sends the word as
 a game. `join` starts no match: with no open match that has room, the answer
 says so. It works for players only; from the console it answers that only a
 player can join and points to `send`. Its completion offers match and game
-names to a sender who holds only the `join` node.
+names to a sender who holds only the `join` node. The answer `you are seated
+in skyduel-3` comes from the proxy once the player is on the match's server,
+and a move that fails is answered `could not join skyduel-3: the move to
+arena-x7k2 did not happen`, often after Velocity's own line about the failed
+connect. A player already on that server is answered by the server:
+`… already on arena-x7k2`. While any proxy of the network runs an agent
+that cannot send the line, the server the player typed on sends it when the
+operator answers, and the line is lost when the move takes the player away
+first. The player hears nothing when the proxy holding them is between two
+streams to the operator as the move is ordered, or when its stream is
+renewed with the move still queued: the move is lost with it.
 
 **`send <match> <players…>`** seats each named player in the match and moves
 them, at most eight names per command. A name typed twice counts once, a
@@ -184,7 +237,8 @@ second. A player typing `join` once a second would keep a lobby's queue
 plugin from starting and filling matches, so the agent lets each player have
 one `join` on its way at a time and none within 2 seconds of the last one
 that went out. One typed sooner is answered `wait a moment before joining
-again` and sends nothing. A `send` with eight names spends all 8 of a
+again` and sends nothing; the answer is lost when the other join's move
+closes the player's connection to the server first. A `send` with eight names spends all 8 of a
 server's at once, so seating many players is better done from a proxy.
 
 `/cloud status` shows a match host's matches against its places:
@@ -231,14 +285,13 @@ match skyduel-3 of skyduel ended: finished
 kubectl -n minecraft get events --field-selector reason=MatchEnded
 ```
 
-The message of `MatchEnded` ends in one of four reasons, the text after the
-last `: `, and each reason has an event action of its own. `MatchStarted`
-has the action `StartMatch`.
+The message of `MatchEnded` ends in one of four reasons, and each reason has
+an event action of its own. `MatchStarted` has the action `StartMatch`.
 
 | Reason | Action | Given when |
 |---|---|---|
 | `finished` | `EndMatchFinished` | the server's report no longer lists the match and nobody ordered its end: the game ended it, its `maxSeconds` ran out, or it was still starting 60 seconds after the order |
-| `ended by request` | `EndMatchRequested` | an end ordered through `endMatch` or `/cloud match end` was done, or the server no longer knew the match. [An order that never reached the server](../reference/known-issues.md#an-end-that-never-reached-the-server-can-read-ended-by-request) can leave this reason on an end the game made |
+| `ended by request` | `EndMatchRequested` | an end ordered through `endMatch` or `/cloud match end` was done, or the server no longer knew the match. An order that could not be sent or that the server refused leaves no trace; [one it did not answer in time](../reference/known-issues.md#an-end-the-server-did-not-answer-in-time-can-read-ended-by-request) can leave this reason on an end the game made |
 | `server lost` | `EndMatchServerLost` | the server's pod is gone while the match was live. The orphan sweep notices that, and it takes a pod being deleted as live until it is gone, so the event comes up to the pod's termination grace plus one sweep interval (`--orphan-interval`, a minute by default) after the pod was deleted. This reason wins over any end that was ordered |
 | `retired` | `EndMatchRetired` | a retired server's `spec.update.maxStaleSeconds` ran out while it held the match, and the operator ended its matches before the drain |
 
@@ -257,29 +310,23 @@ operator leads, or before the new leader has heard from its server, gets no
 `MatchEnded` and is not counted. When both the `Server` and its group are
 gone, nothing is recorded.
 
-Kubernetes folds events into a series by a key of the object with its
-resourceVersion, the type, the reason and the action; the message is not in
-it. For matches that is one series per server, kind and end reason, as long
-as the `Server`'s resourceVersion holds, and it moves whenever the `Server`'s
-status is written. A further event with the same key joins the series when
-it comes within six minutes of the last one, and can still join up to twelve
-minutes later, depending on when the recorder sweeps its cache. The series
-keeps the first match's message, and its count is written at 2, then every
-30 minutes and once more when the series ends. So `kubectl get events`
-answers whether a server starts and ends matches and why they end, and does
-not list matches. Measured on 2026-12-13 against client-go's fake clientset:
-two events on one object gave one Event with `series.count` 2. The minute
-figures are read in client-go v0.36.0's
-`tools/events/event_broadcaster.go`. The metrics below and the cloud event
-feed carry one entry per match.
+Each event names its match as the related object: kind `Match`, the match's
+name, and its id as the UID. No `Match` object exists; the reference keeps
+the events of two matches apart, since Kubernetes folds events with the same
+object, related object, type, reason and action into one series. Every start
+and every end is therefore an Event of its own, kept for the API server's
+event TTL (`--event-ttl`, an hour by default). Measured on 2026-12-17 against
+envtest's kube-apiserver: two ends recorded on one `Server` without a related
+object came back as one Event with a series count of 2, and with the match as
+related object as two Events, each with its own message. `kubectl get events`
+does not show the related object in its default columns; the message names
+the match.
 
 Each event also goes to the agents as a cloud event of kind `MatchStarted` or
-`MatchEnded`, so a plugin subscribed to `events()` hears every one. In the
-chat feed of `/cloud events` both kinds show at `verbose` only, as
-`arena-x7k2: match skyduel-3 of skyduel ended: finished`. The feed merges the
-events of one kind and one group that arrive within a second: two matches
-ending on one server show as one line with the first one's note, and matches
-ending on two servers as `2 MatchEnded in arena (arena-x7k2, arena-p9q4)`. A
+`MatchEnded`, so a plugin subscribed to `events()` hears every one, with the
+match's id and, on `MatchEnded`, the end reason as fields of their own. In the
+chat feed of `/cloud events` both kinds show at `verbose` only, each on a line
+of its own, as `arena-x7k2: match skyduel-3 of skyduel ended: finished`. A
 server that dies shows at lower levels through its own `PodLost` warning.
 
 ## Metrics and what to alert on
@@ -288,14 +335,15 @@ server that dies shows at lower levels through its own `PodLost` warning.
 |---|---|---|
 | `spawnery_matches{namespace,network,group,game,state}` | gauge | live matches, read at scrape time; `state` is `starting`, `open` or `running`, and an ordered match counts as `starting` |
 | `spawnery_match_starts_refused_total{reason}` | counter | match starts the operator refused, one per request |
+| `spawnery_match_orders_refused_total{reason}` | counter | start orders a single server did not take, one per order, whether or not another server then took the match |
 | `spawnery_matches_ended_total{reason}` | counter | matches that ended, by the four reasons above |
 
 No label names a match, a match id or a player. A group with no live match
 has no `spawnery_matches` series, so sum it `or vector(0)` where a panel needs
-a number. Both counters are kept by the leader and start from zero in a new
+a number. The counters are kept by the leader and start from zero in a new
 leader. Every reason is present at 0 from the start, so a network without
-matches gains eleven series that read 0: four end reasons and seven refusal
-reasons.
+matches gains seventeen series that read 0: four end reasons, seven refusal
+reasons and six order refusal reasons.
 
 A start is refused for one of seven reasons:
 
@@ -309,9 +357,19 @@ A start is refused for one of seven reasons:
 | `all_refused` | every server asked refused the order, did not answer in time or could not be reached |
 | `unavailable` | the operator could not read the network, or runs without matches |
 
-The operator asks up to three servers for one start. A server that refuses
-while another takes the match is not counted; the request counts once, and
-only when it is refused.
+The operator asks up to three servers for one start. The request counts once
+in `spawnery_match_starts_refused_total`, and only when it is refused. Each
+server that did not take its order counts once in
+`spawnery_match_orders_refused_total`, by one of six reasons:
+
+| `reason` | Why |
+|---|---|
+| `low_heap` | the server's free heap was below `minFreeHeap` |
+| `shutting_down` | the server was shutting down |
+| `no_host` | no plugin on the server hosts the game |
+| `no_answer` | the server did not answer in time; it is told to end the match should it have started it |
+| `not_sent` | the order could not be sent, since the server has no agent connected |
+| `other` | any other refusal |
 
 None of these has an alert in the chart. Rules worth writing:
 
@@ -319,7 +377,10 @@ None of these has an alert in the chart. Rules worth writing:
   are waiting for rounds that do not come. Look at `status.freeMatchPlaces`,
   `maxReplicas` and whether the game plugin loaded. A server whose plugin
   never calls `hostGame` is never asked, so a missing plugin shows here as
-  `no_server`.
+  `no_server`, and on the group as `GamesHosted` `False`.
+- `spawnery_match_orders_refused_total{reason="low_heap"}` rising while starts
+  still succeed: servers are short of heap and the others take up their
+  matches.
 - `spawnery_matches_ended_total{reason="server lost"}` rising: servers die with
   rounds on them. Their `PodLost` events say which.
 - `retired` rising during rolls: each one is a round `maxStaleSeconds` cut
@@ -334,14 +395,30 @@ page.
 ## What has run
 
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
-stand-in game plugin, and all six of its tests passed on 2026-12-13. One of
-them starts, lists and ends a match through `/cloud match` on the proxy's
-console, follows `status.matches` and `status.freeMatchPlaces`, and sees the
-`MatchStarted` and `MatchEnded` events for an end by request and for a lost
-server. Two real clients went through matches by
-hand on 2026-12-13, on Purpur and on Canvas. [Part of the match
-isolation](../reference/known-issues.md#part-of-the-match-isolation-is-checked-only-by-hand-and-part-not-at-all)
-lists what each covered and what has never run anywhere.
+stand-in game plugin and test clients that read their tab list, the players
+they are shown and their chat, and that speak, die, respawn and walk through
+portals. All nineteen of its tests passed on 2026-12-18. They start, list and
+end matches over a proxy's agent session and through `/cloud match` on the
+proxy's console, follow `status.matches`, `status.freeMatchPlaces` and
+`GamesHosted`, see the `MatchStarted` and `MatchEnded` events for an end by
+request and for a lost server, grow, shrink and retire the group, and follow
+a match's worlds to their deleted folders. With clients they check who sees
+and hears whom across two matches, chat, `/me` and a team message included,
+a switch as both players see it, a dead player's switch and a rejoin,
+`/cloud match join` and `send` typed by players, the way out with the lobby's
+door closed, the teleport guard, and portals into a match's nether and end.
+They also check `/cloud match` start, list, end and join by name and
+`/cloud status` typed by players, a typed join whose move the match host
+turns away and the lapse of its seat, a connect to a group whose doors are
+closed, an advancement message, a dead player's switch taken back, the
+plugin API's match events, ends by `maxSeconds` and by the game with
+`maxMatches`, and the way out held to its bound by another proxy group's
+fallback list. `make e2e-matches-canvas` runs eleven of them, and one of
+its own, with the match group on Canvas, and all twelve passed on
+2026-12-18. `make e2e-matches-luckperms` runs the switch with
+LuckPerms, above. [Part of the match
+isolation](../reference/known-issues.md#part-of-the-match-isolation-has-not-run)
+lists what has never run anywhere.
 
-`join`, `send`, the match counts of `/cloud status` and the metrics are not
-in the run; they have unit tests and have not yet run on a cluster.
+The metrics are not in the runs; they have unit tests and have not yet run on
+a cluster.

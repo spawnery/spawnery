@@ -1,15 +1,21 @@
 package cloud.spawnery.agent.paper.canvas
 
+import cloud.spawnery.agent.paper.HeldChunks
+import cloud.spawnery.agent.paper.JoiningMarks
+import cloud.spawnery.agent.paper.MatchWorldListener
 import cloud.spawnery.agent.paper.PortalListener
 import cloud.spawnery.agent.paper.RegionSave
 import cloud.spawnery.agent.paper.RegionTicks
 import cloud.spawnery.agent.paper.RespawnListener
 import cloud.spawnery.agent.paper.ServerPlatform
+import cloud.spawnery.agent.paper.SpawnMarksListener
 import cloud.spawnery.agent.paper.TickSample
 import cloud.spawnery.agent.paper.WarnOnce
+import cloud.spawnery.agent.paper.WorldChunks
 import cloud.spawnery.agent.paper.WorldUnload
 import cloud.spawnery.agent.paper.canvasUnload
 import cloud.spawnery.agent.paper.containUnload
+import cloud.spawnery.agent.paper.discardHeldThenUnload
 import io.canvasmc.canvas.region.RegionTickData.Frame
 import io.canvasmc.canvas.region.WorldRegionizer.ChunkRegion
 import org.bukkit.World
@@ -22,6 +28,10 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     private var skipNoted = false
     private val unloadFailures = WarnOnce(plugin.logger)
     private val unknownResults = WarnOnce(plugin.logger)
+    private val heldChunks = HeldChunks(unloadFailures)
+
+    // Measured on this server; see Visibility.
+    override val showsAcrossWorlds = false
 
     override fun ticks(): TickSample {
         val regions = mutableListOf<TickSample>()
@@ -50,9 +60,38 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
     }
 
     // Bukkit.unloadWorld only throws on Canvas, and save=false is ignored:
-    // the unload writes the world's chunks.
+    // the unload writes every chunk not marked saved.
     override fun unloadWorld(world: World, done: (WorldUnload) -> Unit) = containUnload(world, unloadFailures, done) { answer ->
-        server.unloadWorldAsync(world, false) { result -> answer { canvasUnload(result.name, unknownResults) } }
+        discardHeldThenUnload(
+            world.name,
+            chunksOf(world),
+            unloadFailures,
+            answer,
+            onRegion = { x, z, task -> server.regionScheduler.execute(plugin, world, x, z) { task() } },
+            onGlobal = { task -> server.globalRegionScheduler.execute(plugin) { task() } },
+        ) {
+            server.unloadWorldAsync(world, false) { result -> answer { canvasUnload(result.name, unknownResults) } }
+        }
+    }
+
+    private fun chunksOf(world: World) = object : WorldChunks {
+        override fun held() = heldChunks.levelChunks(world, world.name)
+
+        override fun loaded() = world.loadedChunks.map { it.x to it.z }
+
+        override fun isLoaded(x: Int, z: Int) = world.isChunkLoaded(x, z)
+
+        override fun unload(x: Int, z: Int) {
+            world.unloadChunk(x, z, false)
+        }
+
+        override fun markSaved(x: Int, z: Int) {
+            heldChunks.markSaved(world, x, z)
+        }
+
+        override fun markRestSaved() {
+            heldChunks.markSaved(world, world.name)
+        }
     }
 
     override fun listenToRespawns(plugin: Plugin, respawns: RespawnListener) {
@@ -61,6 +100,19 @@ class CanvasPlatform(private val plugin: Plugin) : ServerPlatform {
 
     override fun listenToPortals(plugin: Plugin, portals: PortalListener) {
         server.pluginManager.registerEvents(CanvasPortalListener(portals), plugin)
+        server.pluginManager.registerEvents(CanvasCreditsListener(portals), plugin)
+    }
+
+    override fun listenToTeleports(plugin: Plugin, worlds: MatchWorldListener) {
+        server.pluginManager.registerEvents(CanvasTeleportListener(worlds), plugin)
+    }
+
+    override fun listenToUnloads(plugin: Plugin, worlds: MatchWorldListener) {
+        server.pluginManager.registerEvents(CanvasUnloadListener(worlds), plugin)
+    }
+
+    override fun listenToSpawns(plugin: Plugin) {
+        server.pluginManager.registerEvents(SpawnMarksListener(JoiningMarks(unloadFailures)), plugin)
     }
 
     // A region holds one save ticket at a time and save-all has just handed

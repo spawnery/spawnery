@@ -368,6 +368,31 @@ count as a shortfall, so the rollout can still retire an outdated server to
 make room. A shortage that remains when the outdated servers' places are
 counted is demand, and the group answers it like a shortage of slots.
 
+A server counts its `perServer` places whether or not a plugin on it hosts
+the group's games. A group whose game plugin is missing or failed to load
+therefore looks sized while every start of its games is refused. Counting no
+places there would grow it to `maxReplicas` instead, so the sizing stays, and
+the `GamesHosted` condition says it: `False` with reason `NoHost` names,
+sorted, every game no `Ready`, registered server of the group on the current
+spec hosts, among the servers that have reported their games, and a
+`GamesNotHosted` warning event comes as it turns `False`. It is `True` with
+reason `Hosted` once each game has a host, `Unknown` with reason
+`AwaitingReports` while no such server has reported, and absent on a group
+without `spec.matches`. A game the group lost to an older group shows under
+`GameConflict` instead.
+
+```bash
+kubectl get servergroup arena -n minecraft \
+  -o jsonpath='{.status.conditions[?(@.type=="GamesHosted")]}'
+```
+
+The `ServerCreated` event of a match group names the rules a new server was
+created for: `created server arena-x7k2 for spareMatches`, or `spareSlots`,
+`minReplicas`, `a ScaleBoost`, `the changeover` or `minAvailable`, several
+separated by commas. At the ceiling, `ScalingLimited` names each rule that is
+short with its own number, for example `2 more server(s) needed to cover
+spareMatches 2; maxReplicas 10 allows 0 now`.
+
 A server is removed for lack of demand only once it has had neither a player
 nor a match for `scaleDownStabilizationSeconds`, and only if the others still
 leave `spareMatches` places. A lowered `maxReplicas` likewise waits for a
@@ -394,7 +419,12 @@ any retired server: when its players have left.
 `WhenEmpty` reads "empty" as "no match" in such a group. A server with a live
 match counts as occupied for the PodDisruptionBudget, so the eviction API
 leaves it alone. After an operator restart, a match host counts as holding
-matches until it has reported them or 45 seconds have passed.
+matches until it has reported them or 45 seconds have passed. A host whose
+agent connects later than that is held the same way until its match report
+or for one report interval (`--report-interval`, 5 seconds by default) after
+it connected: an agent sends its match report as a message of its own after
+its player report, so a retiring host is not judged empty on its players
+alone.
 
 ## Two things a boost is not
 

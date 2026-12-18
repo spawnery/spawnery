@@ -163,7 +163,9 @@ class CloudCommandTest {
     private var now = 0L
 
     private fun tree(api: SpawneryApi): CommandDispatcher<Int> =
-        CommandDispatcher<Int>().also { it.register(cloudCommand(api, adapter, levels, { format }, games = games, clock = { now })) }
+        CommandDispatcher<Int>().also {
+            it.register(cloudCommand(api, adapter, levels, { format }, games = games, clock = { now }, join = connector::join))
+        }
 
     private fun run(command: String, api: SpawneryApi = api()): Int = tree(api).execute(command, 0)
 
@@ -1311,6 +1313,59 @@ class CloudCommandTest {
         val line = sent.single()
         assertTrue(line.startsWith("<green>✔</green> "), line)
         assertTrue(plain(line).contains("skyduel-1") && plain(line).contains("duels-a"), line)
+    }
+
+    @Test
+    fun `match join asks for the proxy's line and leaves it to a proxy that sends it`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        run("cloud match join skyduel-1", matchApi())
+
+        assertTrue(requested.single().connect.confirm, "the join did not ask for the proxy's line")
+        answer {
+            setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1).setConfirming(true))
+        }
+
+        assertEquals(emptyList<String>(), sent, "the server spoke over the proxy's line")
+    }
+
+    @Test
+    fun `match join leaves a confirming answer open for the next join`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        answer {
+            setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1).setConfirming(true))
+        }
+        now += 2_000
+
+        tree.execute("cloud match join skyduel-1", 0)
+
+        assertEquals(2, requested.size, "the second join waited on the first: $sent")
+    }
+
+    @Test
+    fun `match send asks no proxy for a line`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        run("cloud match send skyduel-1 Alex", matchApi())
+
+        assertFalse(requested.single().connect.confirm)
+    }
+
+    @Test
+    fun `the proxy's lines read like the command's own`() {
+        format = "<gray>PREFIX</gray> ${Feed.MESSAGE_TOKEN}"
+
+        val arrived = joinArrivedLine(format, "skyduel-1")
+        val failed = joinFailedLine(format, "skyduel-1", "duels-a")
+
+        assertEquals("<gray>PREFIX</gray> <green>✔</green> ", arrived.substringBefore("<green>you"))
+        assertEquals("PREFIX ✔ you are seated in skyduel-1", plain(arrived))
+        assertEquals("PREFIX ✘ could not join skyduel-1: the move to duels-a did not happen", plain(failed))
+        assertEquals(
+            Feed.DEFAULT_FORMAT.replace(Feed.MESSAGE_TOKEN, Layout.ok("<green>you are seated in </green><aqua>skyduel-1</aqua>")),
+            joinArrivedLine("", "skyduel-1"),
+            "a blank format is an operator older than the field",
+        )
     }
 
     @Test

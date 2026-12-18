@@ -4,6 +4,7 @@ import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer
 import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.proxy.server.RegisteredServer
+import net.kyori.adventure.text.minimessage.MiniMessage
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -32,6 +33,9 @@ interface PlayerRef {
      * whether the player got there; nothing has to wait for it.
      */
     fun moveTo(target: RegisteredServer): CompletableFuture<Boolean>
+
+    /** Sends one MiniMessage line, which survives a server switch: the proxy holds the connection. */
+    fun tell(message: String)
 }
 
 interface Players {
@@ -77,4 +81,8 @@ internal class VelocityPlayer(private val player: Player) : PlayerRef {
 
     override fun moveTo(target: RegisteredServer): CompletableFuture<Boolean> =
         player.createConnectionRequest(target).connectWithIndication()
+
+    override fun tell(message: String) {
+        player.sendMessage(MiniMessage.miniMessage().deserialize(message))
+    }
 }

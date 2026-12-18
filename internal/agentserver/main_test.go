@@ -33,6 +33,10 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "%d match start refusal series at init, want the seven reasons\n", n)
 		os.Exit(1)
 	}
+	if n := testutil.CollectAndCount(agentserver.MatchOrdersRefused); n != 6 {
+		fmt.Fprintf(os.Stderr, "%d match order refusal series at init, want the six reasons\n", n)
+		os.Exit(1)
+	}
 	code := m.Run()
 	_ = testenv.Stop()
 	os.Exit(code)

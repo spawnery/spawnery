@@ -10,10 +10,12 @@ package cloud.spawnery.agent.pb;
  * AcceptJoinsRequest is a server opening or closing its own door.
  *
  * Closing is not retiring: the server is not going away, and it can open
- * again. The phase stays Ready; what changes is whether the server counts as
- * capacity (and, with round_ended, whether the proxies route to it).
- * ServerState.registered and joins_closed show the result. Nobody already on
- * the server is moved.
+ * again. The phase stays Ready and the server stays registered; what changes
+ * is whether it counts as capacity and whether the proxies pick it when they
+ * choose a server themselves, or the operator for a ConnectRequest naming its
+ * group. ServerState.joins_closed shows the result. With
+ * round_ended the server also leaves the proxies' routing tables, which
+ * ServerState.registered shows. Nobody already on the server is moved.
  *
  * Refused from a proxy.
  * </pre>
@@ -272,10 +274,12 @@ private static final long serialVersionUID = 0L;
    * AcceptJoinsRequest is a server opening or closing its own door.
    *
    * Closing is not retiring: the server is not going away, and it can open
-   * again. The phase stays Ready; what changes is whether the server counts as
-   * capacity (and, with round_ended, whether the proxies route to it).
-   * ServerState.registered and joins_closed show the result. Nobody already on
-   * the server is moved.
+   * again. The phase stays Ready and the server stays registered; what changes
+   * is whether it counts as capacity and whether the proxies pick it when they
+   * choose a server themselves, or the operator for a ConnectRequest naming its
+   * group. ServerState.joins_closed shows the result. With
+   * round_ended the server also leaves the proxies' routing tables, which
+   * ServerState.registered shows. Nobody already on the server is moved.
    *
    * Refused from a proxy.
    * </pre>

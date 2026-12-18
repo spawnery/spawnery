@@ -17,6 +17,7 @@ import cloud.spawnery.agent.pb.BoostRequest
 import cloud.spawnery.agent.pb.CloudRequest
 import cloud.spawnery.agent.pb.CloudResponse
 import cloud.spawnery.agent.pb.ConnectRequest
+import cloud.spawnery.agent.pb.ConnectResult as PbConnectResult
 import cloud.spawnery.agent.pb.DeleteServerRequest
 import cloud.spawnery.agent.pb.EndMatchRequest
 import cloud.spawnery.agent.pb.ExecuteRequest
@@ -49,8 +50,18 @@ class CloudConnector(
     private val sendRequest: (CloudRequest) -> Unit,
 ) {
     fun connect(player: UUID, to: Target): CompletionStage<ConnectResult> =
-        requests.start<ConnectResult> { id ->
-            val request = ConnectRequest.newBuilder().setPlayerUuid(player.toString())
+        askConnect(player, to, confirm = false).mapped(::toConnectResult)
+
+    /**
+     * A connect typed as `/cloud match join`: the operator may hand the line
+     * telling the player where they are to the proxy that moves them.
+     */
+    fun join(player: UUID, to: Target): CompletionStage<Joined> =
+        askConnect(player, to, confirm = true).mapped { Joined(toConnectResult(it), it.confirming) }
+
+    private fun askConnect(player: UUID, to: Target, confirm: Boolean): CompletableFuture<PbConnectResult> =
+        requests.start { id ->
+            val request = ConnectRequest.newBuilder().setPlayerUuid(player.toString()).setConfirm(confirm)
             when (to) {
                 is Target.Server -> request.setServer(to.name())
                 is Target.Group -> request.setGroup(to.name())
@@ -59,6 +70,9 @@ class CloudConnector(
             }
             sendRequest(CloudRequest.newBuilder().setId(id).setConnect(request).build())
         }
+
+    private fun toConnectResult(result: PbConnectResult): ConnectResult =
+        ConnectResult(result.ordered, result.alreadyThere, result.target, result.match)
 
     /** "Already retiring" fails rather than succeeding quietly; see the operator's RetireResult. */
     fun retire(server: String): CompletionStage<Void> =
@@ -339,15 +353,7 @@ class CloudConnector(
     fun answer(response: CloudResponse) {
         when {
             response.hasError() -> requests.fail(response.id, asException(response.error))
-            response.hasConnect() -> requests.complete(
-                response.id,
-                ConnectResult(
-                    response.connect.ordered,
-                    response.connect.alreadyThere,
-                    response.connect.target,
-                    response.connect.match,
-                ),
-            )
+            response.hasConnect() -> requests.complete(response.id, response.connect)
             response.hasRetire() -> requests.complete(response.id, null)
             response.hasUnretire() -> requests.complete(response.id, null)
             response.hasStatus() -> requests.complete(response.id, toNetworkStatus(response.status))
@@ -418,6 +424,26 @@ class CloudConnector(
         // The operator's one-minute restoreTimeout plus a margin for the way there and back.
         const val RESTORE_TIMEOUT_MILLIS: Long = 75_000
     }
+}
+
+/** @param confirming the proxy tells the player once they arrive, so the caller tells them nothing. */
+data class Joined(val result: ConnectResult, val confirming: Boolean)
+
+/** Not thenApply, which would wrap a failure in a CompletionException the caller has never seen before. */
+internal fun <A, B> CompletableFuture<A>.mapped(transform: (A) -> B): CompletableFuture<B> {
+    val out = CompletableFuture<B>()
+    whenComplete { value, failure ->
+        if (failure != null) {
+            out.completeExceptionally(failure)
+        } else {
+            try {
+                out.complete(transform(value))
+            } catch (e: Exception) {
+                out.completeExceptionally(e)
+            }
+        }
+    }
+    return out
 }
 
 fun dormantConnector(): CloudConnector =

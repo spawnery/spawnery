@@ -74,6 +74,10 @@ func (r *OrphanReconciler) Start(ctx context.Context) error {
 func (r *OrphanReconciler) Sweep(ctx context.Context) error {
 	logger := log.FromContext(ctx)
 
+	// Before the pod list: an agent that connects after it belongs to a pod the
+	// list may not have.
+	agentKeys := r.Agents.Keys()
+
 	// Managed-by alone, not role=server: the registry pruning below must see
 	// proxy pods too.
 	pods := &corev1.PodList{}
@@ -132,7 +136,7 @@ func (r *OrphanReconciler) Sweep(ctx context.Context) error {
 		}
 	}
 
-	for _, key := range r.Agents.Keys() {
+	for _, key := range agentKeys {
 		if !liveUIDs[key] {
 			r.Agents.Forget(key)
 			if r.Matches != nil {
