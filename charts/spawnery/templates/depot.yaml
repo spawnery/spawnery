@@ -1,0 +1,266 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spawnery-depot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+---
+# The account preparation pods write to the depot as. It holds no rights: a
+# pod gets a token for it, audience spawnery-depot, and nothing else.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: spawnery-prepare
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+automountServiceAccountToken: false
+---
+# The depot reviews the tokens it is shown.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: spawnery-depot-{{ .Release.Namespace }}-auth-delegator
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: spawnery-depot
+    namespace: {{ .Release.Namespace }}
+---
+# A write is bound to the pod that carries its token, so the depot reads it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: spawnery-depot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: spawnery-depot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: spawnery-depot
+subjects:
+  - kind: ServiceAccount
+    name: spawnery-depot
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: spawnery-depot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  {{- with .Values.depot.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.depot.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: spawnery-depot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "spawnery.depotSelectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: spawnery-depot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "spawnery.depotSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "spawnery.depotSelectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: spawnery-depot
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: depot
+          image: {{ include "spawnery.depotImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.depot.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: builds
+              mountPath: /var/lib/spawnery-depot
+      volumes:
+        - name: builds
+          persistentVolumeClaim:
+            claimName: spawnery-depot
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+# Selecting the depot makes it default-deny for ingress. The probes are TCP
+# connects from the kubelet, which no selector names; whether policy applies
+# to them is CNI-dependent, as for the operator.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spawnery-depot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "spawnery.depotSelectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        # Game and proxy pods, from every namespace the operator manages.
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              spawnery.cloud/managed-by: spawnery-operator
+        # The operator, which retains builds.
+        - podSelector:
+            matchLabels:
+              {{- include "spawnery.selectorLabels" . | nindent 14 }}
+        # The preparation pods, which upload.
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/component: prepare
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+# Upstream is on the internet, so the preparation pods may reach any public
+# address but no private range: a pod that runs a downloaded jar must not
+# reach into the cluster or the network around it. A proxy inside those
+# ranges needs networkPolicy.prepareEgressExtra.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spawnery-prepare
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.depotLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: prepare
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "spawnery.depotSelectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8080
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fc00::/7
+              - fe80::/10
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80
+    {{- with .Values.networkPolicy.prepareEgressExtra }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

@@ -132,6 +132,8 @@ func (r *packRecorder) Delete(context.Context, string) error { return nil }
 
 func (r *packRecorder) List(context.Context, string) ([]string, error) { return nil, nil }
 
+func (r *packRecorder) ListDirs(context.Context, string) ([]string, error) { return nil, nil }
+
 func TestNoPackOutgrowsTheCap(t *testing.T) {
 	smallPacks(t)
 	data := t.TempDir()

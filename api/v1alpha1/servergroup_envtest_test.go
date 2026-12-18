@@ -1306,3 +1306,123 @@ func TestOnlyAnEphemeralGroupWithMatchesHostsThem(t *testing.T) {
 		t.Fatalf("lifetime without maxSeconds = %d, want 3600", got)
 	}
 }
+
+func TestAServerGroupNeedsSoftwareOrAnImage(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	neither := ephemeralGroup(ns, "neither")
+	neither.Spec.Image = ""
+	err := c.Create(ctx, neither)
+	if err == nil {
+		t.Fatal("created a group with neither spec.software nor spec.image")
+	}
+	if want := "one of spec.software and spec.image must be set"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("refused as %q, want it to mention %q", err, want)
+	}
+
+	onlySoftware := ephemeralGroup(ns, "only-software")
+	onlySoftware.Spec.Image = ""
+	onlySoftware.Spec.Software = &spawneryv1alpha1.SoftwareSpec{Type: spawneryv1alpha1.SoftwarePurpur, Version: "1.21.11"}
+	if err := c.Create(ctx, onlySoftware); err != nil {
+		t.Fatalf("create with only spec.software: %v", err)
+	}
+
+	if err := c.Create(ctx, ephemeralGroup(ns, "only-image")); err != nil {
+		t.Fatalf("create with only spec.image: %v", err)
+	}
+}
+
+func TestAServerGroupRefusesVelocity(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	g := ephemeralGroup(ns, "velocity")
+	g.Spec.Image = ""
+	g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{Type: spawneryv1alpha1.SoftwareVelocity, Version: "3.4.0"}
+	err := c.Create(ctx, g)
+	if err == nil {
+		t.Fatal("created a ServerGroup running velocity")
+	}
+	if want := "velocity"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("refused as %q, want it to mention %q", err, want)
+	}
+}
+
+func TestTheVersionIsNeverLatest(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	g := ephemeralGroup(ns, "version-latest")
+	g.Spec.Image = ""
+	g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{Type: spawneryv1alpha1.SoftwarePaper, Version: "latest"}
+	err := c.Create(ctx, g)
+	if err == nil {
+		t.Fatal("created a group whose software version is latest")
+	}
+	if want := "latest belongs in build"; !strings.Contains(err.Error(), want) {
+		t.Fatalf("refused as %q, want it to mention %q", err, want)
+	}
+}
+
+func TestBuildDefaultsToLatestAndTakesOnlyDigits(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	for build, ok := range map[string]bool{"2661": true, "latest": true, "v2": false, "26a": false} {
+		g := ephemeralGroup(ns, "build-"+strings.ToLower(build))
+		g.Spec.Image = ""
+		g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{Type: spawneryv1alpha1.SoftwarePaper, Version: "1.21.11", Build: build}
+		err := c.Create(ctx, g)
+		if ok && err != nil {
+			t.Errorf("build %q refused: %v", build, err)
+		}
+		if !ok && err == nil {
+			t.Errorf("build %q accepted", build)
+		}
+	}
+
+	g := ephemeralGroup(ns, "build-unset")
+	g.Spec.Image = ""
+	g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{Type: spawneryv1alpha1.SoftwarePaper, Version: "1.21.11"}
+	if err := c.Create(ctx, g); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	var got spawneryv1alpha1.ServerGroup
+	if err := c.Get(ctx, client.ObjectKeyFromObject(g), &got); err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if got.Spec.Software.Build != "latest" {
+		t.Fatalf("stored build = %q, want latest", got.Spec.Software.Build)
+	}
+}
+
+func TestSoftwareVersionIsKeptOutOfPaths(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	for i, tc := range []struct {
+		version string
+		ok      bool
+	}{
+		{"1.21.11-rc3", true},
+		{"4.3.2-SNAPSHOT", true},
+		{"26.3", true},
+		{"../x", false},
+		{"26/3", false},
+		{"", false},
+		{"-1", false},
+		{strings.Repeat("1", 65), false},
+	} {
+		g := ephemeralGroup(ns, fmt.Sprintf("version-%d", i))
+		g.Spec.Image = ""
+		g.Spec.Software = &spawneryv1alpha1.SoftwareSpec{Type: spawneryv1alpha1.SoftwarePurpur, Version: tc.version}
+		err := c.Create(ctx, g)
+		if tc.ok && err != nil {
+			t.Errorf("version %q refused: %v", tc.version, err)
+		}
+		if !tc.ok && err == nil {
+			t.Errorf("version %q accepted", tc.version)
+		}
+	}
+}

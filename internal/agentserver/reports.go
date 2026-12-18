@@ -15,9 +15,26 @@ package agentserver
 
 import (
 	"fmt"
+	"unicode/utf8"
 
 	"github.com/spawnery/spawnery/internal/agentpb"
 )
+
+// ServerVersionMaxLength is the MaxLength of Server.status.serverVersion.
+const ServerVersionMaxLength = 256
+
+// boundedServerVersion cuts rather than refuses: a version string's start
+// says the most, and a refusal would leave the status saying nothing.
+func boundedServerVersion(version string) string {
+	if len(version) <= ServerVersionMaxLength {
+		return version
+	}
+	cut := ServerVersionMaxLength
+	for cut > 0 && !utf8.RuneStart(version[cut]) {
+		cut--
+	}
+	return version[:cut]
+}
 
 // Every roster entry is fanned out to every agent in the namespace, and
 // grpc-java refuses inbound messages above 4 MiB: 2048 entries at these

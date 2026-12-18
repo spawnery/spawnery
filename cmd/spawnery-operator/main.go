@@ -20,10 +20,12 @@ package main
 import (
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -49,6 +51,7 @@ import (
 	"github.com/spawnery/spawnery/internal/certs"
 	"github.com/spawnery/spawnery/internal/cloudevent"
 	"github.com/spawnery/spawnery/internal/controller"
+	"github.com/spawnery/spawnery/internal/depot"
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/leaderonly"
 	"github.com/spawnery/spawnery/internal/leaseguard"
@@ -60,6 +63,7 @@ import (
 	"github.com/spawnery/spawnery/internal/proxyreg"
 	"github.com/spawnery/spawnery/internal/rbacaudit"
 	"github.com/spawnery/spawnery/internal/serverreg"
+	"github.com/spawnery/spawnery/internal/software"
 	"github.com/spawnery/spawnery/internal/statepush"
 	"github.com/spawnery/spawnery/internal/version"
 	"github.com/spawnery/spawnery/internal/worldsync"
@@ -268,8 +272,60 @@ func managerOptions(f managerFlags) manager.Options {
 				return obj, nil
 			},
 		},
+		// The Role grants Jobs in the operator's namespace alone.
+		&batchv1.Job{}: {
+			Namespaces: map[string]cache.Config{f.operatorNamespace: {}},
+			Label:      labels.SelectorFromSet(podspec.PrepareJobLabels()),
+		},
 	}
 	return opts
+}
+
+// operatorDepotToken is where the chart projects the operator's token for the
+// depot (audience spawnery-depot).
+const operatorDepotToken = "/var/run/spawnery/depot/token"
+
+func defaultDepotEndpoint(operatorNamespace string) string {
+	return fmt.Sprintf("http://spawnery-depot.%s.svc:%d", operatorNamespace, podspec.DepotPort)
+}
+
+// softwareFlags checks the flags behind spec.software. An unset
+// --depot-endpoint derives from the operator's namespace; one set to empty
+// is refused like a missing default image.
+func softwareFlags(
+	depotEndpoint string, depotSet bool, operatorNamespace, serverImage, proxyImage string, refresh time.Duration,
+) (string, error) {
+	if !depotSet {
+		depotEndpoint = defaultDepotEndpoint(operatorNamespace)
+	}
+	switch {
+	case depotEndpoint == "":
+		return "", fmt.Errorf("--depot-endpoint is empty: no pod of a group with spec.software could fetch its build")
+	case serverImage == "":
+		return "", fmt.Errorf("--server-image is empty: a ServerGroup with spec.software and no spec.image " +
+			"would have nothing to run, and no build could be prepared")
+	case proxyImage == "":
+		return "", fmt.Errorf("--proxy-image is empty: a ProxyGroup with spec.software and no spec.image " +
+			"would have nothing to run")
+	case refresh <= 0:
+		return "", fmt.Errorf("--software-refresh %s is not positive: every group with build latest "+
+			"would ask upstream on every pass", refresh)
+	}
+	return depotEndpoint, nil
+}
+
+func newDepotClient(endpoint string) *depot.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	// The depot is inside the cluster; HTTPS_PROXY is for upstream.
+	transport.Proxy = nil
+	return &depot.Client{
+		Base: endpoint,
+		HTTP: &http.Client{Timeout: 10 * time.Second, Transport: transport},
+		Token: func() (string, error) {
+			raw, err := os.ReadFile(operatorDepotToken)
+			return strings.TrimSpace(string(raw)), err
+		},
+	}
 }
 
 func main() {
@@ -295,6 +351,13 @@ func main() {
 		worldSync               bool
 		worldSyncInterval       time.Duration
 		publishAgentEndpoint    bool
+		serverImage             string
+		proxyImage              string
+		depotEndpoint           string
+		softwareRefresh         time.Duration
+		upstreamFill            string
+		upstreamPurpur          string
+		upstreamCanvas          string
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "address the metrics endpoint binds to")
@@ -371,6 +434,21 @@ func main() {
 			"selector; needs POD_NAME, POD_UID and POD_IPS from the downward API. Off only for a run "+
 			"outside a pod, where no agent can reach the operator through the Service anyway")
 
+	upstream := software.DefaultEndpoints()
+	flag.StringVar(&serverImage, "server-image", "",
+		"image a ServerGroup with spec.software and no spec.image runs, and every preparation Job runs; required")
+	flag.StringVar(&proxyImage, "proxy-image", "",
+		"image a ProxyGroup with spec.software and no spec.image runs; required")
+	flag.StringVar(&depotEndpoint, "depot-endpoint", "",
+		"base URL of the depot that holds prepared builds; unset means "+
+			"http://spawnery-depot.<operator-namespace>.svc:8080")
+	flag.DurationVar(&softwareRefresh, "software-refresh", 1*time.Hour,
+		"how often a group with build latest asks upstream for a newer build")
+	flag.StringVar(&upstreamFill, "upstream-fill", upstream.Fill,
+		"PaperMC's Fill API, for paper, folia and velocity")
+	flag.StringVar(&upstreamPurpur, "upstream-purpur", upstream.Purpur, "the Purpur API")
+	flag.StringVar(&upstreamCanvas, "upstream-canvas", upstream.Canvas, "the Canvas API")
+
 	opts := zap.Options{Development: false}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -380,6 +458,13 @@ func main() {
 	setupLog.Info("starting spawnery-operator", "version", version.Version)
 
 	if err := validateAgentFlags(operatorNamespace, renewAfter, hardDeadline); err != nil {
+		setupLog.Error(err, "refusing to start")
+		os.Exit(1)
+	}
+	depotSet := false
+	flag.Visit(func(f *flag.Flag) { depotSet = depotSet || f.Name == "depot-endpoint" })
+	depotEndpoint, err := softwareFlags(depotEndpoint, depotSet, operatorNamespace, serverImage, proxyImage, softwareRefresh)
+	if err != nil {
 		setupLog.Error(err, "refusing to start")
 		os.Exit(1)
 	}
@@ -596,6 +681,13 @@ func main() {
 			CA:     provider.CABundle,
 		},
 		AgentEndpoint:     agentEndpoint(operatorNamespace),
+		DepotEndpoint:     depotEndpoint,
+		Upstream:          software.NewUpstream(software.Endpoints{Fill: upstreamFill, Purpur: upstreamPurpur, Canvas: upstreamCanvas}),
+		Depot:             newDepotClient(depotEndpoint),
+		ServerImage:       serverImage,
+		ProxyImage:        proxyImage,
+		SoftwareRefresh:   softwareRefresh,
+		ProxyEnv:          controller.ProxyEnv(os.Getenv),
 		OperatorNamespace: operatorNamespace,
 		Proxies:           proxies,
 		State:             statePush,

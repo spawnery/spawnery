@@ -16,6 +16,10 @@ class CloudFeedBuffer(
     private val pending = mutableListOf<CloudEvent>()
     private var openedAt = 0L
 
+    val size: Int get() = pending.size
+
+    fun clear() = pending.clear()
+
     fun add(event: CloudEvent) {
         if (pending.isEmpty()) {
             openedAt = clock()

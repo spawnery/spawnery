@@ -107,6 +107,8 @@ type ServerGroupReconciler struct {
 
 	// Retention is nil when the operator runs without --world-sync.
 	Retention RetentionPublisher
+
+	Software *SoftwareResolver
 }
 
 // +kubebuilder:rbac:groups=spawnery.cloud,resources=servergroups,verbs=get;list;watch
@@ -168,6 +170,14 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	if networkFound {
 		schedulingMessage, schedulingOK = podspec.SchedulingRefusal(network,
 			podspec.EffectiveScheduling(network, group.Spec.Scheduling), group.Namespace)
+	}
+
+	// Outside the Accepted switch: the build can be prepared while the
+	// Network is still missing.
+	softwareReady, softwareRequeue, err := r.Software.Reconcile(ctx, group,
+		group.Spec.Software, group.Spec.Image, &group.Status.Software, &group.Status.Conditions)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 
 	requeue := ResyncInterval
@@ -244,6 +254,9 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		foreignConfigMap = true
 		requeue = networkRetryInterval
 	}
+	if softwareRequeue > 0 && softwareRequeue < requeue {
+		requeue = softwareRequeue
+	}
 
 	views, servers, err := r.collectViews(ctx, group)
 	if err != nil {
@@ -259,9 +272,9 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 	// Published below, once the backoff is known; see blockedReplacement.
 
-	// Sizing needs a usable Network, mountable claims, allowed scheduling and our
-	// own ConfigMap; a Server created without them would never get a working pod
-	// and would be replaced over and over.
+	// Sizing needs a usable Network, mountable claims, allowed scheduling, our
+	// own ConfigMap and the build in the depot; a Server created without them
+	// would never get a working pod and would be replaced over and over.
 	//
 	// The rule for other steps: whatever keeps the eviction API off an occupied
 	// pod, or moves players off a departing node, does not depend on the Network.
@@ -269,7 +282,11 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	// branches on mayResize internally. Condemning without being able to rebuild
 	// means running below capacity; that is accepted, the node evicts the players
 	// regardless.
-	mayResize := networkUsable && volumesOK && schedulingOK && !foreignConfigMap
+	mayResize := networkUsable && volumesOK && schedulingOK && !foreignConfigMap && softwareReady
+	notDecided := "the group's network is not usable"
+	if networkUsable && volumesOK && schedulingOK && !foreignConfigMap && !softwareReady {
+		notDecided = "the group's software is not ready"
+	}
 
 	// Gated on mayResize: with no Network found, net is the zero value and the
 	// hash would not describe what the group renders later. Computed once per pass,
@@ -360,6 +377,8 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		blocked = blockedReplacement{Reason: "its Network is missing or not accepted"}
 	case !volumesOK:
 		blocked = blockedReplacement{Reason: "a claim it mounts cannot be served; see its Accepted condition"}
+	case !softwareReady:
+		blocked = blockedReplacement{Reason: "its software is not ready; see its SoftwareReady condition"}
 	case !backoff.MayCreate:
 		blocked = blockedReplacement{
 			Reason:  "its servers are failing to start and it is backing off",
@@ -441,7 +460,7 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 		if !sized {
 			// Nothing was decided, so False is not a verdict.
-			limited.Message = "scaling is not being decided: the group's network is not usable"
+			limited.Message = "scaling is not being decided: " + notDecided
 		}
 		// The event goes on the flank only.
 		was := meta.IsStatusConditionTrue(group.Status.Conditions, spawneryv1alpha1.ConditionScalingLimited)
@@ -512,8 +531,8 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	case !sized:
 		// Nothing was decided, as in ScalingLimited's !sized case; the failure
 		// count above runs regardless of the Network.
-		backingOff.Message = "backoff is not being decided: the group's network is not usable"
-		degraded.Message = "backoff is not being decided: the group's network is not usable"
+		backingOff.Message = "backoff is not being decided: " + notDecided
+		degraded.Message = "backoff is not being decided: " + notDecided
 	case backoff.RetryAfter > 0:
 		backingOff.Status = metav1.ConditionTrue
 		backingOff.Reason = spawneryv1alpha1.ReasonCrashLoopBackoff

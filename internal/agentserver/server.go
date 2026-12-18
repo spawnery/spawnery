@@ -428,6 +428,7 @@ func (s *Server) handle(
 		if m.Hello.GetReady() {
 			s.opts.Agents.MarkReady(id.PodUID)
 		}
+		s.opts.Agents.ReportServerVersion(id.PodUID, boundedServerVersion(m.Hello.GetServerVersion()))
 	case *agentpb.ServerMessage_EventInterest:
 		s.opts.Servers.SetInterest(id.PodUID, m.EventInterest.GetWanted())
 	case *agentpb.ServerMessage_Ready:
@@ -567,10 +568,12 @@ func (s *Server) handleProxy(
 		// readiness probe. The read timeout is, because it lives in a file
 		// the operator never reads; zero comes from older agents and is ignored.
 		logger.V(1).Info("proxy connected", "version", m.Hello.GetVersion(),
+			"serverVersion", boundedServerVersion(m.Hello.GetServerVersion()),
 			"readTimeoutMillis", m.Hello.GetReadTimeoutMillis())
 		s.opts.Agents.ReportReadTimeout(id.PodUID, id.Namespace,
 			time.Duration(m.Hello.GetReadTimeoutMillis())*time.Millisecond)
 		s.opts.Agents.ReportVoicePlugin(id.PodUID, m.Hello.GetVoicePluginLoaded())
+		s.opts.Agents.ReportServerVersion(id.PodUID, boundedServerVersion(m.Hello.GetServerVersion()))
 	case *agentpb.ProxyMessage_PlayerCount:
 		if err := s.opts.Agents.ReportPlayers(id.PodUID,
 			m.PlayerCount.GetPlayers(), m.PlayerCount.GetSlots()); err != nil {

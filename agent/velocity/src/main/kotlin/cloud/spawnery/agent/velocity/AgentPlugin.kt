@@ -259,6 +259,7 @@ class AgentPlugin @Inject constructor(
             events = events,
             voicePluginLoaded = voicePlugin,
             voice = voice,
+            serverVersion = proxy.version.version,
         )
 
         val scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->

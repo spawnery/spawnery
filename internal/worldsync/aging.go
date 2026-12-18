@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -73,23 +72,24 @@ func (a *Ager) AgeOnce(ctx context.Context) error {
 
 func (a *Ager) ageGroup(ctx context.Context, group string, policy Retention, now time.Time) error {
 	groupPrefix := WorldPrefix(a.Base, group)
-	keys, err := a.Store.List(ctx, groupPrefix)
+	dirs, err := a.Store.ListDirs(ctx, groupPrefix)
 	if err != nil {
 		return err
 	}
-	history := map[string][]Point{}
-	for _, k := range keys {
-		key, rest, ok := strings.Cut(strings.TrimPrefix(k, groupPrefix), "/")
-		if !ok {
+	var errs []error
+	for _, dir := range dirs {
+		entries, err := ListHistory(ctx, a.Store, dir)
+		if err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+		if len(entries) == 0 {
 			continue
 		}
-		if p, ok := ParseHistoryKey(rest); ok {
-			history[key] = append(history[key], p)
+		points := make([]Point, len(entries))
+		for i, e := range entries {
+			points[i] = e.Point
 		}
-	}
-	var errs []error
-	for key, points := range history {
-		sort.SliceStable(points, func(i, j int) bool { return points[i].Generation > points[j].Generation })
+		key := strings.TrimSuffix(strings.TrimPrefix(dir, groupPrefix), "/")
 		// The current generation is not in the listing, and was taken no
 		// earlier than the newest entry.
 		bound := append([]Point{{Taken: points[0].Taken}}, points...)

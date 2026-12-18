@@ -154,7 +154,25 @@ func BuildNetworkPolicy(
 						{Protocol: &tcp, Port: ptr.To(intstr.FromInt32(AgentPort))},
 					},
 				},
+				depotEgressRule(operatorNamespace),
 			},
+		},
+	}
+}
+
+// depotEgressRule is in every policy, software or not: whether a pod fetches
+// is decided per group, and the policy is per network.
+func depotEgressRule(operatorNamespace string) networkingv1.NetworkPolicyEgressRule {
+	tcp := corev1.ProtocolTCP
+	return networkingv1.NetworkPolicyEgressRule{
+		To: []networkingv1.NetworkPolicyPeer{{
+			NamespaceSelector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{NamespaceNameLabel: operatorNamespace},
+			},
+			PodSelector: &metav1.LabelSelector{MatchLabels: DepotPodLabels()},
+		}},
+		Ports: []networkingv1.NetworkPolicyPort{
+			{Protocol: &tcp, Port: ptr.To(intstr.FromInt32(DepotPort))},
 		},
 	}
 }
@@ -227,6 +245,7 @@ func BuildProxyNetworkPolicy(
 			Port:     ptr.To(intstr.FromInt32(voiceBackendPort)),
 		})
 	}
+	egress = append(egress, depotEgressRule(operatorNamespace))
 	if onlineMode {
 		egress = append(egress, networkingv1.NetworkPolicyEgressRule{
 			To: []networkingv1.NetworkPolicyPeer{{
