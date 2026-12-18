@@ -450,8 +450,9 @@ func (s *Server) answerConnect(
 }
 
 // resolveTarget turns a request's target into one registered server name; for
-// a group, the registered member with the most free playable slots, or under
-// Fill the one chooseFill picks. pending is the operator's own tally of players
+// a group, the registered member with an open door and the most free playable
+// slots, or under Fill the one chooseFill picks among those. A named server is
+// taken whatever its door says. pending is the operator's own tally of players
 // sent to a server and not yet in its count; only Fill reads it.
 func resolveTarget(
 	state *agentpb.NetworkState,
@@ -468,7 +469,7 @@ func resolveTarget(
 	case fillsGroup(state, req.GetGroup()):
 		var cands []fillCandidate
 		for _, srv := range state.GetServers() {
-			if srv.GetGroup() != req.GetGroup() || !srv.GetRegistered() {
+			if !pickableIn(srv, req.GetGroup()) {
 				continue
 			}
 			cands = append(cands, fillCandidate{
@@ -484,10 +485,10 @@ func resolveTarget(
 	case req.GetGroup() != "":
 		best, bestFree, bestRoom := "", -1, -1
 		for _, srv := range state.GetServers() {
-			if srv.GetGroup() != req.GetGroup() || !srv.GetRegistered() {
+			if !pickableIn(srv, req.GetGroup()) {
 				continue
 			}
-			free, room := playableFree(srv), int(srv.GetSlots()-srv.GetPlayers())
+			free, room :=playableFree(srv), int(srv.GetSlots()-srv.GetPlayers())
 			if free > bestFree || (free == bestFree && room > bestRoom) {
 				best, bestFree, bestRoom = srv.GetName(), free, room
 			}
@@ -497,6 +498,10 @@ func resolveTarget(
 		}
 	}
 	return "", false
+}
+
+func pickableIn(srv *agentpb.ServerState, group string) bool {
+	return srv.GetGroup() == group && srv.GetRegistered() && !srv.GetJoinsClosed()
 }
 
 func noTally(string) int32 { return 0 }

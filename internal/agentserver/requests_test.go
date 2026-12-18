@@ -251,6 +251,7 @@ func routedGroupFixture(t *testing.T, strategy spawneryv1alpha1.RoutingStrategy,
 			Spec:       spawneryv1alpha1.ServerSpec{GroupRef: spawneryv1alpha1.ObjectRef{Name: "lobby"}},
 			Status: spawneryv1alpha1.ServerStatus{
 				Phase: "Ready", Players: players, Slots: 10, PlayableSlots: playable, Registered: true,
+				PodUID: "pod-" + name,
 			},
 		}
 	}
@@ -890,6 +891,85 @@ func TestAGroupWhoseServersAreAllFullStillResolves(t *testing.T) {
 		Target: &agentpb.ConnectRequest_Group{Group: "duels"},
 	}, noPending); !ok || got != "duels-a" {
 		t.Errorf("target = %q ok=%v, want duels-a: full is not unroutable", got, ok)
+	}
+}
+
+func TestAGroupTargetPassesOverAClosedDoor(t *testing.T) {
+	for _, strategy := range []agentpb.GroupState_RoutingStrategy{
+		agentpb.GroupState_ROUTING_SPREAD, agentpb.GroupState_ROUTING_FILL,
+	} {
+		state := &agentpb.NetworkState{
+			Groups: []*agentpb.GroupState{{Name: "lobby", RoutingStrategy: strategy}},
+			Servers: []*agentpb.ServerState{
+				{Name: "lobby-a", Group: "lobby", Players: 5, Slots: 10, Number: 1, Registered: true, JoinsClosed: true},
+				{Name: "lobby-b", Group: "lobby", Players: 0, Slots: 10, Number: 2, Registered: true, JoinsClosed: true},
+				{Name: "lobby-c", Group: "lobby", Players: 1, Slots: 10, Number: 3, Registered: true},
+			},
+		}
+		got, ok := resolveTarget(state, &agentpb.ConnectRequest{
+			Target: &agentpb.ConnectRequest_Group{Group: "lobby"},
+		}, noPending)
+		if !ok || got != "lobby-c" {
+			t.Errorf("%v: target = %q ok=%v, want lobby-c, the only member whose door is open", strategy, got, ok)
+		}
+	}
+}
+
+func TestAGroupWhoseEveryDoorIsClosedResolvesToNothing(t *testing.T) {
+	for _, strategy := range []agentpb.GroupState_RoutingStrategy{
+		agentpb.GroupState_ROUTING_SPREAD, agentpb.GroupState_ROUTING_FILL,
+	} {
+		state := &agentpb.NetworkState{
+			Groups: []*agentpb.GroupState{{Name: "lobby", RoutingStrategy: strategy}},
+			Servers: []*agentpb.ServerState{
+				{Name: "lobby-a", Group: "lobby", Slots: 10, Registered: true, JoinsClosed: true},
+				{Name: "lobby-b", Group: "lobby", Slots: 10, Registered: true, JoinsClosed: true},
+			},
+		}
+		if got, ok := resolveTarget(state, &agentpb.ConnectRequest{
+			Target: &agentpb.ConnectRequest_Group{Group: "lobby"},
+		}, noPending); ok {
+			t.Errorf("%v: target = %q, want nothing: every member has closed its door", strategy, got)
+		}
+	}
+}
+
+func TestANamedServerWithAClosedDoorStillResolves(t *testing.T) {
+	state := networkWith(nil, []*agentpb.ServerState{
+		{Name: "lobby-a", Group: "lobby", Slots: 10, Registered: true, JoinsClosed: true},
+	})
+	got, ok := resolveTarget(state, &agentpb.ConnectRequest{
+		Target: &agentpb.ConnectRequest_Server{Server: "lobby-a"},
+	}, noPending)
+	if !ok || got != "lobby-a" {
+		t.Errorf("target = %q ok=%v, want lobby-a: a send by name lands behind a closed door", got, ok)
+	}
+}
+
+func TestAConnectToAGroupWhoseEveryDoorIsClosedIsNotFound(t *testing.T) {
+	for _, strategy := range []spawneryv1alpha1.RoutingStrategy{
+		spawneryv1alpha1.RoutingSpread, spawneryv1alpha1.RoutingFill,
+	} {
+		_, players, s := routedGroupFixture(t, strategy, 3, 0)
+		for _, pod := range []string{"pod-lobby-a", "pod-lobby-b"} {
+			s.opts.Agents.Connect(pod, agent.RoleServer)
+			if _, err := s.opts.Agents.ReportAcceptJoins(pod, "ns", false, false); err != nil {
+				t.Fatalf("ReportAcceptJoins %s: %v", pod, err)
+			}
+		}
+
+		got := s.answerCloudRequest(context.Background(), logr.Discard(),
+			grpcauth.Identity{Namespace: "ns", PodName: "gateway-0", PodUID: "proxy-a", Role: agent.RoleProxy},
+			&agentpb.CloudRequest{
+				Id: 1,
+				Request: &agentpb.CloudRequest_Connect{Connect: &agentpb.ConnectRequest{
+					PlayerUuid: players[0],
+					Target:     &agentpb.ConnectRequest_Group{Group: "lobby"},
+				}},
+			})
+		if got.GetError().GetReason() != agentpb.RequestError_NOT_FOUND {
+			t.Errorf("%s: response = %+v, want NOT_FOUND as for a group with no registered server", strategy, got)
+		}
 	}
 }
 
