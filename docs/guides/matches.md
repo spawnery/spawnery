@@ -259,15 +259,22 @@ kubectl -n minecraft get servergroup arena \
 ordered ones and those on outdated servers included.
 
 `status.freeMatchPlaces` is how many more matches the group's servers could
-start now, the figure a removal must leave at `spareMatches`. It counts the
-free places of servers that are `Ready`, registered, open to joins and
-reporting, and that have reported their matches since the operator started.
-It counts nothing on a server that refused its last three orders for heap, is
-retiring, is held after an `unretire`, is on a departing node or is about to
-be removed. An outdated server counts only while the group waits for its turn
+start now, the figure the removal of a current server must leave at
+`spareMatches`. It counts the free places of servers that are `Ready`,
+registered, open to joins and reporting, and that have reported their matches
+since the operator started. It counts nothing on a server that refused its
+last three orders for heap, is retiring, is held after an `unretire`, is on a
+departing node or is about to be removed. An outdated server counts only while the group waits for its turn
 in the network's changeover budget. A server that is still starting counts
 nowhere here, although the growth rule already credits it, so right after a
 scale-up the figure can sit below `spareMatches` while the group is growing.
+
+Removing an outdated server must leave `spareMatches` free places on the
+servers of both specs, because a start falls back to an outdated server while
+no current one has room. During a rolling update the last outdated server
+with free places therefore stays until its replacement is `Ready`. At
+`maxReplicas`, with every server outdated and every free place on the one
+idle server, the update waits until a match ends somewhere and frees a place.
 
 ## Events
 

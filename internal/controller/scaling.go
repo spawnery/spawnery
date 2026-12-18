@@ -708,6 +708,12 @@ func decideSize(in ScalingInputs) SizeDecision {
 		pool := deletable(in)
 		free := readyFree(pool)
 		places := readyMatchPlaces(in)
+		var arrivedPlaces int32
+		if in.PerServer > 0 {
+			for _, v := range pool {
+				arrivedPlaces += readyPlaces(v, in.PerServer)
+			}
+		}
 		// During a changeover only stale servers are demand candidates; otherwise,
 		// while maxUnavailable is spent, the demand rule would delete the cold
 		// start's own replacement (youngest first) and coldStart would rebuild it.
@@ -743,8 +749,13 @@ func decideSize(in ScalingInputs) SizeDecision {
 				if v.holdsMatches() || (v.MatchHost && v.WasRegistered && v.MatchlessFor < in.Stabilization) {
 					continue
 				}
-				if in.countsPlaces(v) && places-readyPlaces(v, in.PerServer) < in.SpareMatches {
-					continue
+				// Starts fall back to outdated hosts, so their places stand until
+				// current ones have arrived, though the growth rule no longer counts them.
+				if in.PerServer > 0 {
+					p := readyPlaces(v, in.PerServer)
+					if arrivedPlaces-p < in.SpareMatches || (in.countsPlaces(v) && places-p < in.SpareMatches) {
+						continue
+					}
 				}
 				// Each candidate on its own, so an infeasible head of the list does
 				// not hide a feasible tail.

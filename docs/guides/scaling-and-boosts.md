@@ -351,12 +351,12 @@ once it accepts one.
 
 The group's status shows both sides. `status.matches` counts the live matches
 on its servers, ordered and outdated ones included. `status.freeMatchPlaces`
-is the free places a removal is weighed against: it counts only servers that
-have arrived, are `Ready`, registered and open, and are neither retiring,
-held, heap-exhausted nor unheard from since the operator started, so it leaves
-out the starting servers that `places` credits. Right after a scale-up it can
-sit below `spareMatches` while the group grows. Both fields are absent on a
-group without `spec.matches`.
+is the free places the removal of a current server is weighed against: it
+counts only servers that have arrived, are `Ready`, registered and open, and
+are neither retiring, held, heap-exhausted nor unheard from since the operator
+started, so it leaves out the starting servers that `places` credits. Right
+after a scale-up it can sit below `spareMatches` while the group grows. Both
+fields are absent on a group without `spec.matches`.
 
 A start goes to a server on the current spec first and falls back to an
 outdated one only when no current server has room, so during a rolling update
@@ -395,7 +395,12 @@ spareMatches 2; maxReplicas 10 allows 0 now`.
 
 A server is removed for lack of demand only once it has had neither a player
 nor a match for `scaleDownStabilizationSeconds`, and only if the others still
-leave `spareMatches` places. A lowered `maxReplicas` likewise waits for a
+leave `spareMatches` places. For an outdated server those are the places
+that have arrived on servers of both specs, since starts fall back to outdated
+servers: a rolling update keeps the last outdated server with free places
+until its replacement is `Ready`, and at `maxReplicas` with every server
+outdated the cold start waits until a match ends and frees a place elsewhere.
+A lowered `maxReplicas` likewise waits for a
 server without a match, while a pin retires the occupied servers with the
 fewest matches first.
 

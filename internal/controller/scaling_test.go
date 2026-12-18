@@ -2240,6 +2240,46 @@ func TestAMatchGroupAtItsCeilingRetiresWhileItsCurrentHostIsFull(t *testing.T) {
 	}
 }
 
+func TestAChangeoverKeepsTheOutdatedHostItsFreePlacesAreOnUntilTheNewOneIsReady(t *testing.T) {
+	replacement := func(p phase.Phase) ServerView {
+		return ServerView{Name: "new-1", Phase: p, Slots: 120, EmptyFor: time.Second, MatchHost: true, PodHash: "new"}
+	}
+	full := outdatedHost(host("old-2", 2))
+	for _, tc := range []struct {
+		name  string
+		views []ServerView
+	}{
+		{"replacement starting", []ServerView{outdatedHost(idleHost("old-1", time.Hour)), replacement(phase.Starting)}},
+		{"replacement pending", []ServerView{outdatedHost(idleHost("old-1", time.Hour)), replacement(phase.Pending)}},
+		{"beside a full outdated host", []ServerView{
+			outdatedHost(idleHost("old-1", time.Hour)), full, replacement(phase.Starting)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := matchInputs(tc.views...)
+			in.PodHash, in.MaxUnavailable = "new", 1
+			if got := DecideSize(in); len(got.Delete) != 0 {
+				t.Errorf("decision = %+v, want old-1 kept: it holds the only free places that have arrived", got)
+			}
+
+			in.Views = append(slices.Clone(in.Views), outdatedHost(host("old-3", 1)))
+			if got := DecideSize(in); !slices.Equal(got.Delete, []string{"old-1"}) {
+				t.Errorf("decision = %+v, want old-1 deleted once old-3's free place covers the spare", got)
+			}
+		})
+	}
+}
+
+func TestAMatchGroupAtItsCeilingWithEveryPlaceTakenElsewhereKeepsItsIdleOutdatedHost(t *testing.T) {
+	in := matchInputs(outdatedHost(idleHost("a", time.Hour)), outdatedHost(host("b", 2)), outdatedHost(host("c", 2)))
+	in.MaxReplicas, in.PodHash, in.MaxUnavailable = 3, "new", 1
+
+	got := DecideSize(in)
+	if len(got.Delete) != 0 || got.Create != 0 || !got.ColdStartBlocked {
+		t.Errorf("decision = %+v, want a kept and the cold start blocked: a holds the only free places, "+
+			"so the cold start waits for b or c to free one", got)
+	}
+}
+
 func TestAWaitingMatchGroupDoesNotBeginThroughItsPlaces(t *testing.T) {
 	in := matchInputs(outdatedHost(host("a", 1)), outdatedHost(host("b", 1)))
 	in.PodHash, in.ChangeoverRefused = "new", true
