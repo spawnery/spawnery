@@ -398,9 +398,9 @@ func holdingWorldOf(t *testing.T, server, uuid string) string {
 
 // TestMatchesJoinAndSendFromAClient types /cloud match join and send as
 // players in the lobby: a join seats and moves its sender, whom the proxy then
-// tells once where they are seated, one typed again at once is answered with
-// the wait, a send without the manage node moves nobody, and the manager's
-// send moves another player.
+// tells once where they are seated, one typed again at once seats and moves
+// nobody a second time, a send without the manage node moves nobody, and the
+// manager's send moves another player.
 func TestMatchesJoinAndSendFromAClient(t *testing.T) {
 	caller, gateway := matchesWithClients(t)
 	m := startMatch(t, caller)
@@ -419,11 +419,6 @@ func TestMatchesJoinAndSendFromAClient(t *testing.T) {
 	command(t, joiner, "cloud match join "+matchesGame)
 	command(t, joiner, "cloud match join "+matchesGame)
 	seated := "you are seated in " + m.GetName()
-	eventually(t, heardWithin, "the answers to two joins typed at once", func() (bool, string) {
-		connected(t, joiner)
-		return joiner.HeardSince(mark, "wait a moment before joining again"),
-			"lines since the first join: " + linesText(joiner.LinesSince(mark))
-	})
 	inTheArena(t, caller, m, gateway, joiner.Username(), joiner.UUID(), 1)
 	waitDimension(t, joiner, arenaDimension(m), "joiner in "+m.GetName()+"'s arena")
 	if joiner.Logins() != logins+1 {
@@ -438,6 +433,10 @@ func TestMatchesJoinAndSendFromAClient(t *testing.T) {
 		t.Fatalf("joiner was told %d times that it is seated, want once, by the proxy: the lobby leaves the line "+
 			"to it and the second join sends nothing; %s", n, linesText(joiner.LinesSince(mark)))
 	}
+	// Not required: Velocity forwards a command within its command-rate-limit
+	// ahead of the one before, and the refusal can lose to the other's move.
+	t.Logf("the lobby's wait line for the second join was heard: %v",
+		joiner.HeardSince(mark, "wait a moment before joining again"))
 
 	mark = sent.Mark()
 	logins = sent.Logins()
