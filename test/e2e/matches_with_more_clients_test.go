@@ -27,6 +27,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
@@ -215,7 +216,7 @@ func suggestedOnceKnown(t *testing.T, c *mcjoin.Client, command, name string) mc
 // listed before lobby in the gateway's fallback list. A login that annex's
 // join permission turns away lands on the open lobby server and not on the
 // emptier one. With the permission relaxed, a login lands on annex; that
-// server is retired, and the drain moves the player to the open lobby server,
+// server is deleted, and the drain moves the player to the open lobby server,
 // again past the emptier closed one.
 func TestMatchesProxyPassesClosedDoorsAtARuleAndADrain(t *testing.T) {
 	caller, _ := matchesWithClients(t)
@@ -264,7 +265,10 @@ func TestMatchesProxyPassesClosedDoorsAtARuleAndADrain(t *testing.T) {
 		})
 
 	logins := guest.Logins()
-	retireServer(t, caller, annex)
+	// A retired server drains only once its replacement is Ready; a deleted one drains at once.
+	if err := k8s.Delete(ctx, &spawneryv1alpha1.Server{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: annex}}); err != nil {
+		t.Fatalf("delete Server %s: %v", annex, err)
+	}
 	eventually(t, seatedWithin, guest.Username()+" drained off "+annex, func() (bool, string) {
 		connected(t, guest)
 		p := rosterEntry(networkPicture(t, caller), guest.Username())
