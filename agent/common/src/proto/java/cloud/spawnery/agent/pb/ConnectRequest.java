@@ -278,7 +278,8 @@ private static final long serialVersionUID = 0L;
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
    * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
    * agent connected, does not answer in time, is shutting down, or refuses
@@ -300,7 +301,8 @@ private static final long serialVersionUID = 0L;
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
    * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
    * agent connected, does not answer in time, is shutting down, or refuses
@@ -334,7 +336,8 @@ private static final long serialVersionUID = 0L;
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
    * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
    * agent connected, does not answer in time, is shutting down, or refuses
@@ -1255,7 +1258,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1278,7 +1282,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1313,7 +1318,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1349,7 +1355,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1377,7 +1384,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1404,7 +1412,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses

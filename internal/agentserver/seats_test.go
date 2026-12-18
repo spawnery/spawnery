@@ -486,6 +486,25 @@ func TestAConnectToAMatchBehindAClosedDoorIsRefused(t *testing.T) {
 	}
 }
 
+// A closed door keeps out new players; the server grants a seat its player
+// already holds (SeatOutcome.NOT_JOINABLE).
+func TestAConnectToAMatchBehindAClosedDoorSeatsAPlayerHoldingASeatInIt(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedAlice))
+	rig.closeDoor(t, "pod-a")
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	resp := askSeat(rig.s, proxyCaller, byMatch(matchOne))
+
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetTarget() != "duels-a" || got.GetMatch() != matchOne {
+		t.Fatalf("answer = %v, want a move to duels-a ordered for match %s", resp.GetResult(), matchOne)
+	}
+	if orders := rig.seatOrders(); len(orders) != 1 || orders[0].GetMatchId() != matchOne {
+		t.Errorf("seat orders = %v, want alice's seat in %s asked for", orders, matchOne)
+	}
+}
+
 func TestAGameConnectSkipsAMatchBehindAClosedDoor(t *testing.T) {
 	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
 	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedBob))

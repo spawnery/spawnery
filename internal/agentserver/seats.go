@@ -113,7 +113,7 @@ func (s *Server) seatInMatch(
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			"that match's server is not on this network just now, so nobody can be seated in it")
 	}
-	if srv.GetJoinsClosed() {
+	if srv.GetJoinsClosed() && !listsPlayer(m, player.GetUuid()) {
 		return refuse(reqID, agentpb.RequestError_REFUSED,
 			"that match's server has closed its door, so it gives no new seats until it opens it again")
 	}
