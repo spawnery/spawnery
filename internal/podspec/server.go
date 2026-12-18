@@ -195,7 +195,15 @@ func BuildServerPod(
 	srv *spawneryv1alpha1.Server,
 	agentEndpoint string,
 ) (*corev1.Pod, error) {
-	if group.Spec.Image == "" {
+	sw, err := resolvedSoftware(group.Spec.Software, group.Status.Software)
+	if err != nil {
+		return nil, fmt.Errorf("server group %q: %w", group.Name, err)
+	}
+	image := group.Spec.Image
+	if sw != nil {
+		image = sw.Image
+	}
+	if image == "" {
 		return nil, fmt.Errorf("server group %q has no image", group.Name)
 	}
 	if agentEndpoint == "" {
@@ -296,7 +304,7 @@ func BuildServerPod(
 
 	container := corev1.Container{
 		Name:  ContainerName,
-		Image: group.Spec.Image,
+		Image: image,
 		// Stdin lets `kubectl attach` reach the console. StdinOnce would close stdin
 		// after the first attached client leaves; a TTY would switch Paper and
 		// Velocity to terminal console output.
@@ -389,6 +397,10 @@ func BuildServerPod(
 		pod.Spec.NodeSelector = scheduling.NodeSelector
 		pod.Spec.Tolerations = scheduling.Tolerations
 		pod.Spec.Affinity = scheduling.Affinity
+	}
+
+	if sw != nil {
+		withSoftware(pod, sw)
 	}
 
 	// Stamped from the Network's status so the Secret has one reader. An absent
@@ -485,12 +497,14 @@ func renderUserMounts(list []spawneryv1alpha1.Mount) ([]corev1.Volume, []corev1.
 var reservedVolumeNames = []string{
 	AgentVolumeName, ConfigVolumeName, ConfigOverlayVolumeName, DataVolumeName,
 	TmpVolumeName, FileSourceVolumeName, PluginSourceVolumeName, AOTCacheVolumeName,
+	SoftwareVolumeName,
 }
 
 // checkMountCollision refuses a user mount that reuses an operator volume
 // name or collides with an operator path; the API server accepts nested
 // mounts. AgentMountPath and ConfigMountPath refuse equal, under and above,
-// since a mount there would shadow a credential. DataMountPath and
+// since a mount there would shadow a credential; SoftwareMountPath does too,
+// since one would shadow the verified server tree. DataMountPath and
 // TmpMountPath refuse only an exact match, as mounting inside them is a
 // feature; ServerConfigDirPath is the exception. FileSourceMountPath and
 // PluginSourceMountPath have no entry because they live under
@@ -505,7 +519,7 @@ func checkMountCollision(m spawneryv1alpha1.Mount) error {
 
 	user := path.Clean(m.MountPath)
 
-	for _, reserved := range []string{AgentMountPath, ConfigMountPath} {
+	for _, reserved := range []string{AgentMountPath, ConfigMountPath, SoftwareMountPath} {
 		clean := path.Clean(reserved)
 		switch {
 		case user == clean:

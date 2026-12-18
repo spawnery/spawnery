@@ -58,12 +58,34 @@ public interface HelloOrBuilder extends
 
   /**
    * <pre>
+   * Both agents: the platform's own version string, Bukkit.getVersion() or
+   * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+   * </pre>
+   *
+   * <code>string server_version = 5;</code>
+   * @return The serverVersion.
+   */
+  java.lang.String getServerVersion();
+  /**
+   * <pre>
+   * Both agents: the platform's own version string, Bukkit.getVersion() or
+   * Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+   * </pre>
+   *
+   * <code>string server_version = 5;</code>
+   * @return The bytes for serverVersion.
+   */
+  com.google.protobuf.ByteString
+      getServerVersionBytes();
+
+  /**
+   * <pre>
    * Proxy agents only: the agent tells a player about a MovePlayer that
    * carries a confirmation. False from an older agent; the operator then puts
    * no confirmation on a move.
    * </pre>
    *
-   * <code>bool confirms_moves = 5;</code>
+   * <code>bool confirms_moves = 6;</code>
    * @return The confirmsMoves.
    */
   boolean getConfirmsMoves();

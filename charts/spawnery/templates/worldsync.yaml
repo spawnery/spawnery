@@ -66,6 +66,7 @@ spec:
             - --endpoint=unix:///csi/csi.sock
             - --root=/worldsync
             - --max-files={{ int .Values.worldSync.maxFiles }}
+            - --min-free={{ .Values.worldSync.minFree }}
           env:
             - name: NODE_NAME
               valueFrom:

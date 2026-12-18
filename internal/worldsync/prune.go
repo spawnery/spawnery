@@ -70,22 +70,12 @@ func Prune(ctx context.Context, st Store, prefix string, req PruneRequest) (int,
 	if cache == nil {
 		cache = ObjectCache{}
 	}
-	keptNames, err := entryObjects(ctx, st, kept, cache)
-	if err != nil {
-		return 0, err
-	}
-	droppedNames, err := entryObjects(ctx, st, dropped, cache)
-	if err != nil {
-		return 0, err
-	}
 	named := map[string]bool{}
 	for _, f := range req.Current.Files {
 		named[f.Object] = true
 	}
-	for _, objs := range keptNames {
-		for _, o := range objs {
-			named[o] = true
-		}
+	if err := foldObjects(ctx, st, kept, cache, req.Cache != nil, named); err != nil {
+		return 0, err
 	}
 	candidates := map[string]bool{}
 	if req.Replaced != nil {
@@ -93,10 +83,8 @@ func Prune(ctx context.Context, st Store, prefix string, req PruneRequest) (int,
 			candidates[f.Object] = true
 		}
 	}
-	for _, objs := range droppedNames {
-		for _, o := range objs {
-			candidates[o] = true
-		}
+	if err := foldObjects(ctx, st, dropped, cache, false, candidates); err != nil {
+		return 0, err
 	}
 
 	// Entries first: an entry whose objects are gone would restore a broken world.
@@ -153,14 +141,16 @@ func Prune(ctx context.Context, st Store, prefix string, req PruneRequest) (int,
 	return deleted, errors.Join(errs...)
 }
 
-// entryObjects skips an entry that is gone: nothing can restore it, and
-// nothing it named is kept by it.
-func entryObjects(ctx context.Context, st Store, entries []HistoryEntry, cache ObjectCache) (map[string][]string, error) {
-	out := make(map[string][]string, len(entries))
+// foldObjects adds what entries name to one set, since consecutive
+// generations name mostly the same objects. It skips an entry that is gone:
+// nothing can restore it, and nothing it named is kept by it.
+func foldObjects(ctx context.Context, st Store, entries []HistoryEntry, cache ObjectCache, remember bool, into map[string]bool) error {
 	var missing []HistoryEntry
 	for _, e := range entries {
 		if objs, ok := cache[e.Key]; ok {
-			out[e.Key] = objs
+			for _, o := range objs {
+				into[o] = true
+			}
 		} else {
 			missing = append(missing, e)
 		}
@@ -178,10 +168,15 @@ func entryObjects(ctx context.Context, st Store, entries []HistoryEntry, cache O
 				return err
 			}
 			mu.Lock()
-			out[e.Key], cache[e.Key] = objs, objs
+			for _, o := range objs {
+				into[o] = true
+			}
+			if remember {
+				cache[e.Key] = objs
+			}
 			mu.Unlock()
 			return nil
 		})
 	}
-	return out, g.Wait()
+	return g.Wait()
 }

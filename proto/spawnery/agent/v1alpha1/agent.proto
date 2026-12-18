@@ -63,10 +63,13 @@ message Hello {
   int32 read_timeout_millis = 3;
   // Proxy agents only: SVC's own Velocity plugin (id "voicechat") is loaded, which would bind the relay's port.
   bool voice_plugin_loaded = 4;
+  // Both agents: the platform's own version string, Bukkit.getVersion() or
+  // Velocity's ProxyVersion.getVersion(). Empty from an older agent.
+  string server_version = 5;
   // Proxy agents only: the agent tells a player about a MovePlayer that
   // carries a confirmation. False from an older agent; the operator then puts
   // no confirmation on a move.
-  bool confirms_moves = 5;
+  bool confirms_moves = 6;
 }
 
 // PlayerCount is the periodic report.

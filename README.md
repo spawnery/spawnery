@@ -21,6 +21,10 @@ metadata:
 spec:
   networkRef: { name: production }
   type: Ephemeral
+  software:             # or image:, naming a single-build image
+    type: purpur
+    version: "26.3"
+    build: latest
   maxPlayers: 100
   scaling:
     minReplicas: 1
@@ -31,6 +35,11 @@ spec:
 Scaling follows free player slots rather than CPU, and a server with players is
 never deleted: before it stops, its players are moved onto a fallback through
 the proxy.
+
+`software` names the build and lets the cluster fetch it once into its own
+depot; `image` names a published image that carries one build. The
+[guide](https://docs.spawnery.cloud/guides/server-software/) covers the
+difference.
 
 ## How it works
 
@@ -113,7 +122,7 @@ is your first run. To install directly:
 
 ```bash
 helm install spawnery oci://ghcr.io/spawnery/charts/spawnery \
-  --version 0.38.0 \
+  --version 0.40.0 \
   --namespace spawnery-system --create-namespace
 ```
 

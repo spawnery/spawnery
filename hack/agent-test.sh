@@ -7,12 +7,15 @@
 # knows from the mirror. Each phase is described where it starts.
 #
 # AGENT_TEST_ONLY=voice runs the voice phase alone, AGENT_TEST_ONLY=snapshot
-# the snapshot phase.
+# the snapshot phase. SOFTWARE_DIR and VELOCITY_SOFTWARE_DIR are server trees
+# mounted at /opt/server, for the generic images (hack/generic-agent-test.sh).
 set -euo pipefail
 
 CONTAINER="${CONTAINER:-docker}"
 IMAGE="${IMAGE:?IMAGE must be set}"
 VELOCITY_IMAGE="${VELOCITY_IMAGE:?VELOCITY_IMAGE must be set}"
+SOFTWARE_DIR="${SOFTWARE_DIR:-}"
+VELOCITY_SOFTWARE_DIR="${VELOCITY_SOFTWARE_DIR:-}"
 STUBOP="${STUBOP:?STUBOP must be set}"
 VOICEPROBE="${VOICEPROBE:?VOICEPROBE must be set}"
 # nix build .#luckperms-standin: a LuckPerms jar per platform that is present
@@ -174,6 +177,12 @@ start_stub() {
 start_agent() {
 	local name="$1" volume="$2" agent_dir="$3" config_dir="$4" endpoint="$5" image="$6"
 	shift 6
+	local software=()
+	if [ "$image" = "$IMAGE" ] && [ -n "$SOFTWARE_DIR" ]; then
+		software=(-v "$SOFTWARE_DIR:/opt/server:ro")
+	elif [ "$image" = "$VELOCITY_IMAGE" ] && [ -n "$VELOCITY_SOFTWARE_DIR" ]; then
+		software=(-v "$VELOCITY_SOFTWARE_DIR:/opt/server:ro")
+	fi
 	# The snapshot phase prepares its volumes before the server starts.
 	"$CONTAINER" volume inspect "$volume" >/dev/null 2>&1 || "$CONTAINER" volume create "$volume" >/dev/null
 	"$CONTAINER" run -d -i --name "$name" \
@@ -186,6 +195,7 @@ start_agent() {
 		-v "$agent_dir:/var/run/spawnery:ro" \
 		-v "$config_dir:/etc/spawnery:ro" \
 		-e SPAWNERY_OPERATOR_ENDPOINT="$endpoint" \
+		"${software[@]}" \
 		"$@" \
 		"$image" >/dev/null
 }
@@ -212,6 +222,20 @@ require_luckperms_survived() {
 # fails even though the line is there.
 log_has() {
 	grep -q -- "$2" <<<"$("$CONTAINER" logs "$1" 2>&1)"
+}
+
+# require_every_feature <container> - on a tested version no feature may be
+# disabled for a missing server API, and nothing may fail to link at all.
+require_every_feature() {
+	local missing
+	missing="$(grep -E 'is unavailable on this server version|java\.lang\.(NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|AbstractMethodError|IncompatibleClassChangeError)' \
+		<<<"$("$CONTAINER" logs "$1" 2>&1)" || true)"
+	if [ -n "$missing" ]; then
+		echo "the agent met a server API this version lacks:" >&2
+		printf '%s\n' "$missing" >&2
+		exit 1
+	fi
+	echo "no feature was disabled and nothing failed to link"
 }
 
 # Dormant and hung look the same on the wire; only the container log tells them apart.
@@ -293,6 +317,19 @@ await_event() {
 		fi
 		sleep 2
 	done
+}
+
+# require_server_version <events file> <what> - the platform's own version,
+# which reaches Server.status.serverVersion.
+require_server_version() {
+	local version
+	version="$(jq -rs '[.[] | select(.kind == "hello")] | first | .serverVersion // ""' <"$1")"
+	if [ -z "$version" ]; then
+		echo "the $2's Hello named no server version" >&2
+		jq -c 'select(.kind == "hello")' <"$1" >&2
+		exit 1
+	fi
+	echo "the $2 reports server version '$version'"
 }
 
 # count_events <kind> <events file> - refuses a non-number, because
@@ -454,7 +491,8 @@ SNAP_CONTROL=/data/.spawnery-worldsync
 SNAP_FORCELOAD="forceload add 1600 1600"
 SNAP_CHUNK_X=100
 SNAP_CHUNK_Z=100
-SNAP_REGION=/data/world/dimensions/minecraft/overworld/region
+# Set by snapshot_phase from the version the first server names.
+SNAP_REGION=""
 SNAP_MARKER="data modify storage spawnery:agent_test marker set value 1b"
 # The forceload returns before the chunk exists.
 SNAP_SETTLE=3
@@ -469,6 +507,23 @@ snap_volume() {
 	fi
 	"$CONTAINER" volume create "$1" >/dev/null
 	"$CONTAINER" run --rm "${mounts[@]}" --entrypoint /bin/bash "$IMAGE" -c "$script"
+}
+
+# snap_region <events file> - the overworld's region directory: 26.3 keeps it
+# under dimensions/, 1.21.11 in world/region.
+snap_region() {
+	local mc
+	mc="$(jq -rs '[.[] | select(.kind == "hello")] | first | .serverVersion // ""' <"$1" |
+		sed -n 's/.*(MC: \([^)]*\)).*/\1/p')"
+	case "$mc" in
+	'')
+		echo "the server's Hello named no '(MC: <version>)', so the phase cannot tell where its regions live" >&2
+		jq -c 'select(.kind == "hello")' <"$1" >&2
+		exit 1
+		;;
+	1.*) echo /data/world/region ;;
+	*) echo /data/world/dimensions/minecraft/overworld/region ;;
+	esac
 }
 
 # snap_request <container> - the sequence the agent asks for, empty before the first.
@@ -576,6 +631,9 @@ snapshot_phase() {
 	snap_volume "${SNAP_VOLUMES[0]}"
 	start_agent "$empty" "${SNAP_VOLUMES[0]}" "$WORK/agent-snapshot" "$WORK/config" "stubop:19451" "$IMAGE" \
 		"${sync_env[@]}"
+	await_event hello "$events" "$empty"
+	SNAP_REGION="$(snap_region "$events")"
+	echo "regions live in $SNAP_REGION"
 	first="$(snap_await_request "$empty" "")"
 	snap_check_deadline "$empty" "$first"
 	snap_answer "$empty" "$first"
@@ -650,12 +708,13 @@ snapshot_phase() {
 		snap_warnings "$copy" >&2
 		exit 1
 	fi
-	if ! snap_chunk_on_disk "$WORK/snapshot/world/dimensions/minecraft/overworld/region"; then
+	if ! snap_chunk_on_disk "$WORK/snapshot${SNAP_REGION#/data}"; then
 		echo "snapshot $copied lacks chunk $SNAP_CHUNK_X $SNAP_CHUNK_Z, absent from disk before it: the copy was taken before its region saved" >&2
-		ls -la "$WORK/snapshot/world/dimensions/minecraft/overworld/region" >&2 || true
+		ls -la "$WORK/snapshot${SNAP_REGION#/data}" >&2 || true
 		exit 1
 	fi
 	echo "chunk $SNAP_CHUNK_X $SNAP_CHUNK_Z was not on disk $((SECONDS - checked))s before snapshot $copied, and the copy holds it"
+	require_every_feature "$copy"
 
 	# No shutdown save: only what the snapshot holds can reach the next server.
 	"$CONTAINER" kill "$copy" >/dev/null
@@ -800,6 +859,7 @@ echo "waiting up to ${DEADLINE}s for the agent to greet..."
 await_event hello
 require_api_installed "$NAME"
 echo "the agent connected"
+require_server_version "$EVENTS" server
 require_luckperms_survived "$NAME"
 
 require_cloud_list "$NAME"
@@ -885,12 +945,16 @@ if [ "$first_slots" != "100" ]; then
 fi
 echo "the first player count already carries the enforced maximum"
 
+# Paper's one-minute average runs above 20 while the server catches up on
+# ticks it fell behind on; 25 still refuses a value in the wrong unit.
+TPS_CEILING=25
+
 # tick_violations <events file> <after seq> - every player count after that
 # seq whose sample is missing or outside Paper's range, one per line.
 tick_violations() {
-	jq -rs --argjson after "$2" '
+	jq -rs --argjson after "$2" --argjson ceiling "$TPS_CEILING" '
 		.[] | select(.kind == "player_count" and .seq > $after)
-		| select(.tps <= 0 or .tps > 20 or .mspt < 0)
+		| select(.tps <= 0 or .tps > $ceiling or .mspt < 0)
 		| "seq \(.seq): tps \(.tps), mspt \(.mspt)"
 	' <"$1"
 }
@@ -908,8 +972,8 @@ until first_sample="$(jq -cs '[.[] | select(.kind == "player_count" and .tps > 0
 	fi
 	sleep 1
 done
-if ! jq -e '.tps <= 20 and .mspt >= 0' <<<"$first_sample" >/dev/null; then
-	echo "the first tick sample is out of range: $first_sample; TPS is at most 20 and MSPT never negative" >&2
+if ! jq -e --argjson ceiling "$TPS_CEILING" '.tps <= $ceiling and .mspt >= 0' <<<"$first_sample" >/dev/null; then
+	echo "the first tick sample is out of range: $first_sample; TPS is at most $TPS_CEILING and MSPT never negative" >&2
 	exit 1
 fi
 echo "the first tick sample is in range: $first_sample"
@@ -955,7 +1019,7 @@ if [ -n "$CANVAS_BUILD" ]; then
 		sleep 1
 	done
 	if [ -n "$bad" ]; then
-		echo "with a region alive, tick samples left the range TPS in (0, 20] and MSPT >= 0:" >&2
+		echo "with a region alive, tick samples left the range TPS in (0, $TPS_CEILING] and MSPT >= 0:" >&2
 		printf '%s\n' "$bad" >&2
 		exit 1
 	fi
@@ -1042,6 +1106,7 @@ if [ "$peak" -lt 2 ]; then
 	exit 1
 fi
 echo "the connection peak was $peak, within the $CONNECTION_PEAK_BOUND per peer the operator admits"
+require_every_feature "$NAME"
 
 # ---------------------------------------------------------------------------
 # Phase two: the operator's own retirement order.
@@ -1270,6 +1335,7 @@ echo "waiting up to ${DEADLINE}s for the proxy agent to greet..."
 await_event hello "$EVENTS4" "$NAME4"
 require_api_installed "$NAME4"
 echo "the proxy agent connected"
+require_server_version "$EVENTS4" proxy
 
 # --require-token proves some token arrived; this proves it was the mounted
 # one. Dropping ProxyRole.open()'s credentials passes every JUnit test.

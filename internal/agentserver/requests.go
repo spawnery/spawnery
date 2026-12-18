@@ -795,6 +795,9 @@ func (s *Server) answerStartServer(
 	case errors.As(err, &notAccepted) && notAccepted.NetworkUnusable():
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			err.Error()+"; the same request works once the network is usable")
+	case errors.As(err, &notAccepted) && notAccepted.SoftwarePending():
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			err.Error()+"; the same request works once the build is in the depot")
 	case errors.As(err, &notAccepted):
 		return refuse(reqID, agentpb.RequestError_REFUSED,
 			err.Error()+"; nothing starts in it until an admin fixes that")

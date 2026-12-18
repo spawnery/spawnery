@@ -75,6 +75,12 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "prepareEgressExtra": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
         }
       }
     },
@@ -166,6 +172,47 @@
         }
       }
     },
+    "depot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "image": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "repository": { "type": "string", "minLength": 1 },
+            "tag": { "type": "string", "description": "Empty means the chart's appVersion." },
+            "digest": { "type": "string", "pattern": "^$|^[a-z0-9]+:[a-f0-9]{32,}$" }
+          }
+        },
+        "storage": { "type": "string", "minLength": 1, "description": "The size of the claim holding the builds." },
+        "storageClassName": { "type": "string", "description": "Empty means the cluster's default class." },
+        "resources": { "type": "object" }
+      }
+    },
+    "images": {
+      "type": "object",
+      "description": "What a group with spec.software and no spec.image runs; server also runs every preparation Job. Both are part of the pod, so a release that moves them rolls every such group. hack/image-tag-pins-agree.sh holds the tags to flake.nix's imageVersion.",
+      "additionalProperties": false,
+      "required": ["server", "proxy"],
+      "properties": {
+        "server": { "type": "string", "minLength": 1, "description": "The operator refuses to start without it." },
+        "proxy": { "type": "string", "minLength": 1, "description": "The operator refuses to start without it." }
+      }
+    },
+    "software": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "refresh": {
+          "type": "string",
+          "description": "A Go duration, for the reason operator.startupDeadline is one.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+        }
+      }
+    },
+    "httpsProxy": { "type": "string", "description": "HTTPS_PROXY on the operator and every preparation Job, which reach upstream. Empty sets nothing." },
+    "noProxy": { "type": "string", "description": "NO_PROXY beside httpsProxy. It has to cover the cluster's own addresses (the API server, .svc), or those calls go through the proxy too. Empty sets nothing." },
     "worldSync": {
       "type": "object",
       "additionalProperties": false,
@@ -201,6 +248,7 @@
           "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+$"
         },
         "maxFiles": { "type": "integer", "minimum": 1, "description": "The most files a world's kept paths may hold; a snapshot of more fails and the world keeps its last uploaded generation. Raise resources.limits.memory with it." },
+        "minFree": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1, "description": "The fraction of the hostPath's filesystem that cached worlds leave free; idle ones are evicted, oldest first, until it is." },
         "nodeSelector": { "type": "object" },
         "tolerations": { "type": "array", "description": "Every taint by default: a game pod scheduled onto a tainted node needs the driver there, or its world volume never mounts." },
         "priorityClassName": { "type": "string", "description": "Keeps the node agent from being evicted ahead of the game pods whose worlds it holds. Empty means none." },

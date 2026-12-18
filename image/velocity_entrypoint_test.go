@@ -122,6 +122,44 @@ func TestVelocityEntrypointCopiesTheAgentPluginIntoAWritablePluginsDirectory(t *
 	}
 }
 
+func TestVelocityTheAgentJarComesFromSpawneryAgentJar(t *testing.T) {
+	dir := t.TempDir()
+
+	velocityHome := filepath.Join(dir, "opt", "velocity")
+	if err := os.MkdirAll(filepath.Join(velocityHome, "agent"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(velocityHome, "agent", "spawnery-agent.jar"), []byte("old path"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(dir, "agent-elsewhere.jar")
+	if err := os.WriteFile(elsewhere, []byte("named by the variable"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name, want string
+		env        []string
+	}{
+		{"without the variable the old path still wins", "old path", nil},
+		{"with the variable that file wins", "named by the variable", []string{"SPAWNERY_AGENT_JAR=" + elsewhere}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := t.TempDir()
+			if _, err := runVelocityEntrypoint(t, work, 0, append([]string{"SPAWNERY_VELOCITY_HOME=" + velocityHome}, tc.env...)...); err != nil {
+				t.Fatalf("velocity entrypoint: %v", err)
+			}
+			got, err := os.ReadFile(filepath.Join(work, "plugins", "spawnery-agent.jar"))
+			if err != nil {
+				t.Fatalf("the agent jar is not in the plugins directory: %v", err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("plugins/spawnery-agent.jar = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestTheVelocityJVMDoesNotPreTouchWithoutAMemoryLimit(t *testing.T) {
 	out, err := runVelocityEntrypoint(t, t.TempDir(), 0, cgroupRoot(t, "max", false))
 	if err != nil {

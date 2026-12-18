@@ -29,6 +29,7 @@ tree() {
 		mkdir -p "$tmp/tree/$(dirname "$rel")"
 		sed -E -e "s#((purpur|canvas|velocity):[^[:space:]]*-)[0-9]+\.[0-9]+\.[0-9]+#\1$1#g" \
 			-e "s#(cloud\.spawnery:spawnery-api:)[0-9]+\.[0-9]+\.[0-9]+#\1$1#g" \
+			-e "s#(ghcr\.io/spawnery/(server|proxy):)[0-9]+\.[0-9]+\.[0-9]+#\1$1#g" \
 			"$manifest" >"$tmp/tree/$rel"
 	done < <("$here/hack/image-tag-pins-agree.sh" --list
 		printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml" \
@@ -62,7 +63,9 @@ if grep -rqE 'purpur:26\.3-0\.26\.2' "$tmp/tree/docs/tutorial/network.yaml" &&
 	grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/matches-luckperms.yaml" &&
 	grep -qF 'canvas:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/matches-canvas.yaml" &&
 	grep -qF 'canvas:26.3-0.26.2' "$tmp/tree/docs/tutorial/network.yaml" &&
-	! grep -rqE '(purpur|canvas|velocity):[^[:space:]]*-0\.26\.1|spawnery-api:0\.26\.1' "$tmp/tree/docs" "$tmp/tree/config" "$tmp/tree/agent" "$tmp/tree/test"; then
+	grep -qF 'server: ghcr.io/spawnery/server:0.26.2' "$tmp/tree/charts/spawnery/values.yaml" &&
+	grep -qF 'proxy: ghcr.io/spawnery/proxy:0.26.2' "$tmp/tree/charts/spawnery/values.yaml" &&
+	! grep -rqE '(purpur|canvas|velocity):[^[:space:]]*-0\.26\.1|spawnery-api:0\.26\.1|(server|proxy):0\.26\.1' "$tmp/tree/docs" "$tmp/tree/config" "$tmp/tree/agent" "$tmp/tree/test" "$tmp/tree/charts"; then
 	ok "the image tags and the api coordinate move with it"
 else
 	bad "the image tags and the api coordinate move with it" "$(grep -rnE '0\.26\.[12]' "$tmp/tree/docs" "$tmp/tree/config" "$tmp/tree/agent" | head)"

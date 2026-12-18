@@ -91,18 +91,23 @@ authenticates its players.
 ## Proxy egress, written per group since 0.2.33
 
 Each `ProxyGroup` owns an egress-only policy (`<group>-proxies`) admitting
-cluster DNS, the operator's agent port and the backends of its own network on
-25565. A proxy with `onlineMode: true` also has to reach Mojang's session
-servers, whose addresses are neither stable nor discoverable and which a
-`NetworkPolicy` cannot name by DNS, so it is admitted the internet on 443
-through an `ipBlock` over `0.0.0.0/0` that leaves out the private ranges and
-link-local, where a cloud's metadata endpoint hands out node credentials. A
-proxy with `onlineMode: false` authenticates nobody and gets nothing beyond the
-three. Egress only, for the same reason the backend policy never selected
-proxies.
+cluster DNS, the operator's agent port, the backends of its own network on
+25565 and the depot on 8080. A proxy with `onlineMode: true` also has to reach
+Mojang's session servers, whose addresses are neither stable nor discoverable
+and which a `NetworkPolicy` cannot name by DNS, so it is admitted the internet
+on 443 through an `ipBlock` over `0.0.0.0/0` that leaves out the private
+ranges and link-local, where a cloud's metadata endpoint hands out node
+credentials. A proxy with `onlineMode: false` authenticates nobody and gets
+nothing beyond the four. Egress only, for the same reason the backend policy
+never selected proxies.
 
 Backend egress is *written* against by the per-`Network` policy, whose egress
-half **admits** cluster DNS and the operator's agent port and nothing else.
+half **admits** cluster DNS, the operator's agent port and the depot, and
+nothing else. Both policies name the depot the way they name the operator:
+one peer that selects the operator's namespace and the depot's pod labels
+together. They admit it whether or not a group sets `software`, because only
+a pod's `fetch-software` init container dials it and a pod without one never
+does.
 "Admits" is the honest verb, since whether anything is thereby restricted is
 the CNI's business. That narrowness is safe because a backend needs Mojang for
 nothing: `online-mode=false` by construction, so the Yggdrasil key fetch is
@@ -110,6 +115,17 @@ already gone. Paper's own update check to `fill.papermc.io` is the one outbound
 call left, and `internal/render/paper.go` turns it off by default for that
 reason; turned back on it fails harmlessly anyway, measured with no network
 reachable: the server still reaches `Done` and answers a ping.
+
+## Preparation egress, written by the chart
+
+The preparation Jobs run a downloaded jar outside any game pod: the bundler
+patches Mojang's server inside them. The chart's `spawnery-prepare` policy,
+rendered with `networkPolicy.enabled`, admits them cluster DNS, the depot on
+8080, and 443 and 80 through the same kind of `ipBlock` as the proxies' Mojang
+rule, over `0.0.0.0/0` and `::/0` without the private, carrier-grade NAT and
+link-local ranges. Upstream is public, so that costs nothing but a proxy
+inside those ranges or on another port (3128 and 8080 are usual), which
+`networkPolicy.prepareEgressExtra` admits.
 
 ## Whether a pod-selector egress rule survives Service DNAT
 

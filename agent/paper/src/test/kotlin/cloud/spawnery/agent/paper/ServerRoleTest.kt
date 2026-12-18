@@ -52,6 +52,17 @@ class ServerRoleTest {
     }
 
     @Test
+    fun `hello carries the server's own version`() {
+        val version = "1.21.11-2568-ver/1.21.11@a1b2c3d (MC: 1.21.11)"
+        val role = ServerRole(
+            ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents(),
+            serverVersion = version,
+        )
+
+        assertEquals(version, role.hello("0.2.0").hello.serverVersion)
+    }
+
+    @Test
     fun `the report carries the sampled players and slots`() {
         val state = ServerState()
         val role = ServerRole(state, NetworkMirror(), dormantConnector(), aFeed(), CloudEvents())

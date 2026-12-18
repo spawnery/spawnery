@@ -3,7 +3,7 @@
 # tags and spawnery-api coordinates in the files hack/image-tag-pins-agree.sh
 # checks along with it, plus the e2e manifests that hack/e2e-{ondemand,worldsync,matches}.sh
 # check themselves (the lint cannot: they pin a Velocity tag that must not
-# exist). pin-bump.yml runs it after a Paper, Purpur or Canvas pin moved.
+# exist). Run it by hand after a Paper, Purpur or Canvas pin moved.
 #
 # An imageVersion no v* tag names yet already belongs to the coming release
 # and stays. Otherwise it joins a release another bump has already numbered
@@ -72,6 +72,7 @@ while IFS= read -r manifest; do
 	sed -i -E \
 		-e "s#((purpur|canvas|velocity):[^[:space:]]*-)$old([^0-9.]|\$)#\1$next\3#g" \
 		-e "s#(cloud\.spawnery:spawnery-api:)$old([^0-9.]|\$)#\1$next\2#g" \
+		-e "s#(ghcr\.io/spawnery/(server|proxy):)$old([^0-9.]|\$)#\1$next\3#g" \
 		"$file"
 done < <("$here/hack/image-tag-pins-agree.sh" --list
 	printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml" \

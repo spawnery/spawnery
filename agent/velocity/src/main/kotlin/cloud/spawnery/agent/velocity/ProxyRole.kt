@@ -61,6 +61,7 @@ class ProxyRole(
     private val events: CloudEvents,
     private val voicePluginLoaded: Boolean = false,
     private val voice: VoiceControl? = null,
+    private val serverVersion: String = "",
 ) : AgentRole<ProxyMessage, OperatorToProxy> {
     /**
      * Whether a `FullSync` has ever been applied, paired with the last
@@ -101,7 +102,8 @@ class ProxyRole(
                     // Only the proxy knows its effective read timeout.
                     .setReadTimeoutMillis(readTimeoutMillis)
                     .setVoicePluginLoaded(voicePluginLoaded)
-                    .setConfirmsMoves(true),
+                    .setConfirmsMoves(true)
+                    .setServerVersion(serverVersion),
             )
             .build()
 

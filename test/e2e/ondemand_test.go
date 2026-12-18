@@ -302,7 +302,7 @@ func podTrouble(t *testing.T, namespace, name string) string {
 		return "pod: " + err.Error()
 	}
 	var states []string
-	for _, c := range pod.Status.ContainerStatuses {
+	for _, c := range append(pod.Status.InitContainerStatuses, pod.Status.ContainerStatuses...) {
 		switch {
 		case c.State.Waiting != nil:
 			states = append(states, fmt.Sprintf("%s waiting: %s %s", c.Name, c.State.Waiting.Reason, c.State.Waiting.Message))
