@@ -67,7 +67,7 @@ fun <S> cloudCommand(
     clock: () -> Long = ::monotonicMillis,
     /** [CloudConnector.join]; the default never hands the line to a proxy. */
     join: (UUID, Target) -> CompletionStage<Joined> = { player, to ->
-        api.connect(player, to).thenApply { Joined(it, confirming = false) }
+        api.connect(player, to).toCompletableFuture().mapped { Joined(it, confirming = false) }
     },
 ): LiteralArgumentBuilder<S> {
     val root = LiteralArgumentBuilder.literal<S>("cloud")

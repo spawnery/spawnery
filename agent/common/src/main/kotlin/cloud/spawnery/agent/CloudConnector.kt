@@ -430,7 +430,7 @@ class CloudConnector(
 data class Joined(val result: ConnectResult, val confirming: Boolean)
 
 /** Not thenApply, which would wrap a failure in a CompletionException the caller has never seen before. */
-private fun <A, B> CompletableFuture<A>.mapped(transform: (A) -> B): CompletableFuture<B> {
+internal fun <A, B> CompletableFuture<A>.mapped(transform: (A) -> B): CompletableFuture<B> {
     val out = CompletableFuture<B>()
     whenComplete { value, failure ->
         if (failure != null) {
