@@ -172,7 +172,7 @@ class Visibility(private val viewers: Viewers, private val sameWorld: Boolean = 
         synchronized(lock) {
             if (viewer !in places || queues[viewer]?.any { it.target == target } == true) return
             hidden += viewer to target
-            apart += viewer to target
+            if (target in places) apart += viewer to target
         }
     }
 

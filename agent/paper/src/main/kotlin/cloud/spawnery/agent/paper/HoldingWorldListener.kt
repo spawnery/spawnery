@@ -39,6 +39,8 @@ class HoldingWorldListener(
     private val log: (String) -> Unit,
     private val eachSecond: (Player) -> Unit,
 ) : Listener {
+    private val failures = WarnOnce(plugin.logger)
+
     private fun holds(world: World) = holding.protects(world.name)
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -120,9 +122,17 @@ class HoldingWorldListener(
     fun everySecond() {
         for (player in plugin.server.onlinePlayers) {
             player.scheduler.run(plugin, { _ ->
-                eachSecond(player)
+                check(player)
                 sendOn(player)
             }, null)
+        }
+    }
+
+    private fun check(player: Player) {
+        try {
+            eachSecond(player)
+        } catch (e: Exception) {
+            failures.warn(player.uniqueId.toString(), "spawnery: the check of ${player.name} each second failed; this is logged once per player", e)
         }
     }
 

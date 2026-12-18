@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.paper
 
+import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -28,6 +29,9 @@ class VisibilityTest {
     // The next show of each of these pairs finds the two apart, wherever they stand.
     private val apartOnce = mutableSetOf<Pair<UUID, UUID>>()
 
+    // What another thread does while the show of a pair runs.
+    private val duringShow = mutableMapOf<Pair<UUID, UUID>, () -> Unit>()
+
     private val viewers = object : Viewers {
         override fun owns(viewer: UUID) = viewer !in notOwned
 
@@ -36,6 +40,7 @@ class VisibilityTest {
         }
 
         override fun call(viewer: UUID, target: UUID, visible: Boolean): () -> Shown = call@{
+            if (visible) duringShow.remove(viewer to target)?.invoke()
             if (visible && target in gone) return@call Shown.TARGET_GONE
             if (visible && (apartOnce.remove(viewer to target) || worldOnServer[viewer] != worldOnServer[target])) {
                 return@call Shown.APART
@@ -383,6 +388,23 @@ class VisibilityTest {
         canvas.goTo(BOB, "arena_nether")
         runScheduled()
         assertTrue(seesNeither(ALICE, BOB), "the record knew Alice saw Bob, so parting them hides him")
+    }
+
+    @Test
+    fun `a show found apart while its target leaves is not asked again, and the target's return decides afresh`() {
+        canvas.placeIn(ALICE, "m1", "arena")
+        canvas.placeIn(BOB, "m1", HOLDING)
+        apartOnce += ALICE to BOB
+        duringShow[ALICE to BOB] = {
+            canvas.left(BOB)
+            hiddenOnServer.removeIf { it.first == BOB }
+        }
+
+        canvas.goTo(BOB, "arena")
+        assertDoesNotThrow { canvas.moved(ALICE) { it } }
+
+        canvas.placeIn(BOB, "m1", "arena")
+        assertTrue(seesEachOther(ALICE, BOB))
     }
 
     private companion object {
