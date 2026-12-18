@@ -946,7 +946,7 @@ func TestANamedServerWithAClosedDoorStillResolves(t *testing.T) {
 	}
 }
 
-func TestAConnectToAGroupWhoseEveryDoorIsClosedIsNotFound(t *testing.T) {
+func TestAConnectToAGroupWhoseEveryDoorIsClosedIsUnavailable(t *testing.T) {
 	for _, strategy := range []spawneryv1alpha1.RoutingStrategy{
 		spawneryv1alpha1.RoutingSpread, spawneryv1alpha1.RoutingFill,
 	} {
@@ -967,8 +967,39 @@ func TestAConnectToAGroupWhoseEveryDoorIsClosedIsNotFound(t *testing.T) {
 					Target:     &agentpb.ConnectRequest_Group{Group: "lobby"},
 				}},
 			})
-		if got.GetError().GetReason() != agentpb.RequestError_NOT_FOUND {
-			t.Errorf("%s: response = %+v, want NOT_FOUND as for a group with no registered server", strategy, got)
+		if got.GetError().GetReason() != agentpb.RequestError_UNAVAILABLE {
+			t.Errorf("%s: response = %+v, want UNAVAILABLE: the group is there, its doors are shut", strategy, got)
+		}
+		for _, want := range []string{"lobby", "closed its door"} {
+			if !strings.Contains(got.GetError().GetMessage(), want) {
+				t.Errorf("%s: message = %q, want it to mention %q", strategy, got.GetError().GetMessage(), want)
+			}
+		}
+	}
+}
+
+func TestOnlyAGroupWithEveryRegisteredDoorClosedReadsAsClosed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		servers []*agentpb.ServerState
+		want    bool
+	}{
+		"every registered member closed": {[]*agentpb.ServerState{
+			{Name: "lobby-a", Group: "lobby", Registered: true, JoinsClosed: true},
+			{Name: "lobby-b", Group: "lobby", Registered: false},
+		}, true},
+		"one member open": {[]*agentpb.ServerState{
+			{Name: "lobby-a", Group: "lobby", Registered: true, JoinsClosed: true},
+			{Name: "lobby-b", Group: "lobby", Registered: true},
+		}, false},
+		"no registered member": {[]*agentpb.ServerState{
+			{Name: "lobby-a", Group: "lobby", Registered: false, JoinsClosed: true},
+		}, false},
+		"only another group's members": {[]*agentpb.ServerState{
+			{Name: "arena-a", Group: "arena", Registered: true, JoinsClosed: true},
+		}, false},
+	} {
+		if got := everyDoorClosed(networkWith(nil, tc.servers), "lobby"); got != tc.want {
+			t.Errorf("%s: everyDoorClosed = %v, want %v", name, got, tc.want)
 		}
 	}
 }

@@ -433,6 +433,11 @@ func (s *Server) answerConnect(
 		choose(noTally)
 	}
 	if !ok {
+		if req.GetGroup() != "" && everyDoorClosed(state, req.GetGroup()) {
+			return refuse(reqID, agentpb.RequestError_UNAVAILABLE, fmt.Sprintf(
+				"every server of the group %s has closed its door to new players; "+
+					"the same request works once one opens it again", req.GetGroup()))
+		}
 		if id.Role != agent.RoleProxy && s.namesAPrivateServer(ctx, id.Namespace, req) {
 			return refuse(reqID, agentpb.RequestError_REFUSED,
 				"a private server is addressed through a proxy, not from a backend, and only once it is running")
@@ -502,6 +507,22 @@ func resolveTarget(
 
 func pickableIn(srv *agentpb.ServerState, group string) bool {
 	return srv.GetGroup() == group && srv.GetRegistered() && !srv.GetJoinsClosed()
+}
+
+// everyDoorClosed reports whether a group has registered members and every one
+// of them has closed its door.
+func everyDoorClosed(state *agentpb.NetworkState, group string) bool {
+	registered := false
+	for _, srv := range state.GetServers() {
+		if srv.GetGroup() != group || !srv.GetRegistered() {
+			continue
+		}
+		if !srv.GetJoinsClosed() {
+			return false
+		}
+		registered = true
+	}
+	return registered
 }
 
 func noTally(string) int32 { return 0 }
