@@ -427,3 +427,8 @@ lists what has never run anywhere.
 
 The metrics are not in the runs; they have unit tests and have not yet run on
 a cluster.
+
+Every run used Minecraft 26.3. A match group on 1.21 has never run. Every
+Paper API member the agent's own classes reference exists in Paper 1.21.11
+(checked on 2026-12-18 against `paper-api` 1.21.11-R0.1-SNAPSHOT of
+2026-12-12); Adventure was not checked.
