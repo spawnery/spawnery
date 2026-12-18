@@ -226,7 +226,9 @@ class AgentPlugin @Inject constructor(
         // under no plugin.
         val proxyCommands = ProxyCommands<CommandSource>(connector) { source -> (source as? Player)?.username ?: "console" }
         val command = BrigadierCommand(
-            cloudCommand(api, VelocitySource, feedLevels, mirror::feedFormat, proxyCommands, mirror::games).build(),
+            cloudCommand(
+                api, VelocitySource, feedLevels, mirror::feedFormat, proxyCommands, mirror::games, join = connector::join,
+            ).build(),
         )
         proxy.commandManager.register(
             proxy.commandManager.metaBuilder(command).plugin(this).build(),

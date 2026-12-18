@@ -17,6 +17,8 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder
 import com.mojang.brigadier.suggestion.SuggestionProvider
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.UUID
+import java.util.concurrent.CompletionStage
 
 const val PERMISSION_READ: String = "spawnery.cloud.read"
 
@@ -63,6 +65,10 @@ fun <S> cloudCommand(
     proxy: ProxyCommands<S>? = null,
     games: () -> List<String> = { emptyList() },
     clock: () -> Long = ::monotonicMillis,
+    /** [CloudConnector.join]; the default never hands the line to a proxy. */
+    join: (UUID, Target) -> CompletionStage<Joined> = { player, to ->
+        api.connect(player, to).thenApply { Joined(it, confirming = false) }
+    },
 ): LiteralArgumentBuilder<S> {
     val root = LiteralArgumentBuilder.literal<S>("cloud")
         // Any branch's permission opens the root; the branches gate themselves.
@@ -234,7 +240,7 @@ fun <S> cloudCommand(
                 ),
         )
 
-        .then(matchBranch(api, adapter, format, games, JoinLimiter(clock)))
+        .then(matchBranch(api, adapter, format, games, JoinLimiter(clock), join))
         .then(eventsBranch(adapter, format, levels))
 
     if (proxy != null) {
@@ -258,6 +264,7 @@ private fun <S> matchBranch(
     format: () -> String,
     games: () -> List<String>,
     joins: JoinLimiter,
+    join: (UUID, Target) -> CompletionStage<Joined>,
 ): LiteralArgumentBuilder<S> {
     val matchNames = suggesting<S> { api.matches().map(MatchInfo::name) }
     return LiteralArgumentBuilder.literal<S>("match")
@@ -303,7 +310,7 @@ private fun <S> matchBranch(
                     RequiredArgumentBuilder.argument<S, String>("target", StringArgumentType.word())
                         .suggests(suggesting { api.matches().map(MatchInfo::name) + games() })
                         .executes { ctx ->
-                            joinMatch(api, adapter, format, ctx.source, games, joins, StringArgumentType.getString(ctx, "target"))
+                            joinMatch(api, adapter, format, ctx.source, games, joins, join, StringArgumentType.getString(ctx, "target"))
                         },
                 ),
         )
@@ -380,6 +387,7 @@ private fun <S> joinMatch(
     source: S,
     games: () -> List<String>,
     joins: JoinLimiter,
+    join: (UUID, Target) -> CompletionStage<Joined>,
     word: String,
 ): Int {
     val player = adapter.playerId(source)
@@ -402,7 +410,7 @@ private fun <S> joinMatch(
         return 0
     }
     val target = if (match != null) Target.match(match.id()) else Target.game(word)
-    api.connect(player, target).whenComplete { result, failure ->
+    join(player, target).whenComplete { joined, failure ->
         joins.answered(player)
         if (failure != null) {
             val what = if (match != null) Style.name(match.name()) else Style.quiet("a match of ") + Style.name(word)
@@ -410,12 +418,29 @@ private fun <S> joinMatch(
                 Style.bad("could not join") + " " + what + Style.quiet(": ") + Style.bad(reason(failure)))
             return@whenComplete
         }
+        // Sent from here, the line would race the move and could be lost with the old connection.
+        if (joined.confirming) return@whenComplete
+        val result = joined.result
         val seat = match?.name() ?: api.match(result.match()).map(MatchInfo::name).orElse(result.match())
-        replyOk(adapter, format, source,
-            Style.good("you are seated in ") + Style.name(seat) + whereabouts(result))
+        replyOk(adapter, format, source, seatedIn(seat) + whereabouts(result))
     }
     return 1
 }
+
+private fun seatedIn(match: String): String = Style.good("you are seated in ") + Style.name(match)
+
+/** What a proxy tells a player once the move of a typed `/cloud match join` has landed. */
+fun joinArrivedLine(format: String, match: String): String = formatted(format, Layout.ok(seatedIn(match)))
+
+/** What a proxy tells a player whose typed `/cloud match join` it could not move. */
+fun joinFailedLine(format: String, match: String, server: String): String =
+    formatted(
+        format,
+        Layout.fail(
+            Style.bad("could not join") + " " + Style.name(match) + Style.quiet(": ") +
+                Style.bad("the move to ") + Style.name(server) + Style.bad(" did not happen"),
+        ),
+    )
 
 private fun <S> sendToMatch(
     api: SpawneryApi,
@@ -558,10 +583,13 @@ private fun <S> consoleHasNoLevel(adapter: SourceAdapter<S>, format: () -> Strin
     return 0
 }
 
-/** A blank format is what an operator older than the field sends. */
 private fun <S> reply(adapter: SourceAdapter<S>, format: () -> String, source: S, message: String) {
-    adapter.send(source, format().ifBlank { Feed.DEFAULT_FORMAT }.replace(Feed.MESSAGE_TOKEN, message))
+    adapter.send(source, formatted(format(), message))
 }
+
+/** A blank format is what an operator older than the field sends. */
+private fun formatted(format: String, message: String): String =
+    format.ifBlank { Feed.DEFAULT_FORMAT }.replace(Feed.MESSAGE_TOKEN, message)
 
 private fun <S> replyOk(adapter: SourceAdapter<S>, format: () -> String, source: S, message: String) =
     reply(adapter, format, source, Layout.ok(message))

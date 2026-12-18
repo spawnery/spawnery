@@ -443,7 +443,9 @@ it. `connect` with `Target.match(id)` or `Target.game(name)` first asks the
 match's server for a seat, and orders the move only after the server has
 granted it, so nobody reaches the server ahead of their seat.
 `ConnectResult.match()` says which match. As with every `connect`, `ordered`
-does not mean the player has arrived.
+does not mean the player has arrived. `connect` tells the player nothing, so
+your plugin writes its own messages; the line a player reads after typing
+`/cloud match join` is sent by the proxy, for that command only.
 
 `Target.match(id)` joins that match while it is `OPEN` or `RUNNING`, which is
 how a spectator or a returning player gets in. Asked again for a player who

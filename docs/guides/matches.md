@@ -213,10 +213,13 @@ a game. `join` starts no match: with no open match that has room, the answer
 says so. It works for players only; from the console it answers that only a
 player can join and points to `send`. Its completion offers match and game
 names to a sender who holds only the `join` node. The answer `you are seated
-in skyduel-3` is sent by the server the player typed on once the operator
-answers, and the proxy moves the player in the same moment, so the line can
-be lost with the old connection: seen once in an e2e run on 2026-12-17, where
-the move itself went through.
+in skyduel-3` comes from the proxy once the player is on the match's server,
+and a move that fails is answered `could not join skyduel-3: the move to
+arena-x7k2 did not happen`. A player already on that server is answered by
+the server, `… already on arena-x7k2`. While any proxy of the network runs
+an agent that cannot send the line, the server the player typed on sends it
+when the operator answers, and the line is lost when the move takes the
+player away first.
 
 **`send <match> <players…>`** seats each named player in the match and moves
 them, at most eight names per command. A name typed twice counts once, a

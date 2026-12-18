@@ -9,11 +9,12 @@ import java.util.concurrent.CompletableFuture
  * can change mid-test. [moves] records every [PlayerRef.moveTo] as (username,
  * target server name), in order; [refused] the ones made while the player's
  * connection was in flight, which Velocity answers with CONNECTION_IN_PROGRESS
- * and drops.
+ * and drops; [told] every [PlayerRef.tell] as (username, line).
  */
 class FakePlayers(private val roster: List<FakePlayer>) : Players {
     val moves = mutableListOf<Pair<String, String>>()
     val refused = mutableListOf<Pair<String, String>>()
+    val told = mutableListOf<Pair<String, String>>()
 
     override fun all(): List<PlayerRef> = roster.map(::ref)
 
@@ -40,6 +41,10 @@ class FakePlayers(private val roster: List<FakePlayer>) : Players {
             }
             moves += fake.username to target.serverInfo.name
             return CompletableFuture.completedFuture(!fake.turnedAway)
+        }
+
+        override fun tell(message: String) {
+            told += fake.username to message
         }
     }
 
