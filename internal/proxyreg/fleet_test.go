@@ -1072,6 +1072,19 @@ func TestAMoveGoesWithoutItsConfirmationWhenOneProxyCannotConfirm(t *testing.T) 
 	}
 }
 
+func TestAMoveThatCutsASessionPromisesNoConfirmation(t *testing.T) {
+	f := newFleetWithOutboxSize(t, 1, proxyGroup("lobby"))
+	full := joinProxy(t, f, ns, "uid-full")
+	f.SetConfirmsMoves("uid-full", true)
+	for len(full) < cap(full) {
+		f.Move(ns, "player-0", "lobby-a", nil)
+	}
+
+	if f.Move(ns, "player-1", "duels-a", &agentpb.MoveConfirmation{MatchName: "skyduel-1"}) {
+		t.Error("Move reported a confirmation the session it cut will never send")
+	}
+}
+
 func TestAMoveWithoutAConfirmationReportsNone(t *testing.T) {
 	f := newFleet(t, proxyGroup("lobby"))
 	a := joinProxy(t, f, ns, "uid-a")

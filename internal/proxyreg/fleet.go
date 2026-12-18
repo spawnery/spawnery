@@ -387,7 +387,8 @@ func (f *Fleet) SetConfirmsMoves(podUID string, confirms bool) {
 // The confirmation goes along only when every open session of the namespace
 // has said it confirms moves, since the one holding the player cannot be told
 // apart; otherwise the move goes without it. Move reports which it did, so the
-// asker sends its own line exactly when no proxy will.
+// asker sends its own line exactly when no proxy will. A session the send cuts
+// may have held the player, so a cut reports false: a second line beats none.
 func (f *Fleet) Move(namespace, playerUUID, targetServer string, confirmation *agentpb.MoveConfirmation) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -407,10 +408,12 @@ func (f *Fleet) Move(namespace, playerUUID, targetServer string, confirmation *a
 	if confirm {
 		move.Confirmation = confirmation
 	}
+	cut := false
 	for _, s := range sessions {
 		f.send(s, &agentpb.OperatorToProxy{Message: &agentpb.OperatorToProxy_MovePlayer{MovePlayer: move}})
+		cut = cut || s.closed
 	}
-	return confirm
+	return confirm && !cut
 }
 
 // SendState sends every session in a namespace a fresh NetworkState now
