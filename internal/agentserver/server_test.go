@@ -88,7 +88,9 @@ func (stubFleet) Join(context.Context, string, string, string) (<-chan *agentpb.
 	return nil, func() {}, nil
 }
 
-func (stubFleet) Move(string, string, string) {}
+func (stubFleet) Move(string, string, string, *agentpb.MoveConfirmation) bool { return false }
+
+func (stubFleet) SetConfirmsMoves(string, bool) {}
 
 func (stubFleet) SetInterest(string, bool) {}
 

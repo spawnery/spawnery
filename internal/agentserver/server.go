@@ -91,7 +91,9 @@ const (
 // cannot start writing into the fan-out the controllers own.
 type ProxyFleet interface {
 	Join(ctx context.Context, namespace, group, podUID string) (<-chan *agentpb.OperatorToProxy, func(), error)
-	Move(namespace, playerUUID, targetServer string)
+	// Move reports whether the move went out with its confirmation.
+	Move(namespace, playerUUID, targetServer string, confirmation *agentpb.MoveConfirmation) bool
+	SetConfirmsMoves(podUID string, confirms bool)
 	// SetInterest reports nothing: an agent speaking for a session that no
 	// longer exists is ordinary, not an error.
 	SetInterest(podUID string, wanted bool)
@@ -574,6 +576,7 @@ func (s *Server) handleProxy(
 		s.opts.Agents.ReportReadTimeout(id.PodUID, id.Namespace,
 			time.Duration(m.Hello.GetReadTimeoutMillis())*time.Millisecond)
 		s.opts.Agents.ReportVoicePlugin(id.PodUID, m.Hello.GetVoicePluginLoaded())
+		s.opts.Proxies.SetConfirmsMoves(id.PodUID, m.Hello.GetConfirmsMoves())
 	case *agentpb.ProxyMessage_PlayerCount:
 		if err := s.opts.Agents.ReportPlayers(id.PodUID,
 			m.PlayerCount.GetPlayers(), m.PlayerCount.GetSlots()); err != nil {

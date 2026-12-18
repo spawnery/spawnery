@@ -56,6 +56,7 @@ private static final long serialVersionUID = 0L;
             cloud.spawnery.agent.pb.MovePlayer.class, cloud.spawnery.agent.pb.MovePlayer.Builder.class);
   }
 
+  private int bitField0_;
   public static final int PLAYER_UUID_FIELD_NUMBER = 1;
   @SuppressWarnings("serial")
   private volatile java.lang.Object playerUuid_ = "";
@@ -134,6 +135,53 @@ private static final long serialVersionUID = 0L;
     }
   }
 
+  public static final int CONFIRMATION_FIELD_NUMBER = 3;
+  private cloud.spawnery.agent.pb.MoveConfirmation confirmation_;
+  /**
+   * <pre>
+   * Present when the request that ordered the move asked for it
+   * (ConnectRequest.confirm). The proxy holding the player tells them once
+   * they are on target_server, or that the move failed. Sent only when every
+   * proxy session of the namespace has said it confirms moves.
+   * </pre>
+   *
+   * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+   * @return Whether the confirmation field is set.
+   */
+  @java.lang.Override
+  public boolean hasConfirmation() {
+    return ((bitField0_ & 0x00000001) != 0);
+  }
+  /**
+   * <pre>
+   * Present when the request that ordered the move asked for it
+   * (ConnectRequest.confirm). The proxy holding the player tells them once
+   * they are on target_server, or that the move failed. Sent only when every
+   * proxy session of the namespace has said it confirms moves.
+   * </pre>
+   *
+   * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+   * @return The confirmation.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.MoveConfirmation getConfirmation() {
+    return confirmation_ == null ? cloud.spawnery.agent.pb.MoveConfirmation.getDefaultInstance() : confirmation_;
+  }
+  /**
+   * <pre>
+   * Present when the request that ordered the move asked for it
+   * (ConnectRequest.confirm). The proxy holding the player tells them once
+   * they are on target_server, or that the move failed. Sent only when every
+   * proxy session of the namespace has said it confirms moves.
+   * </pre>
+   *
+   * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.MoveConfirmationOrBuilder getConfirmationOrBuilder() {
+    return confirmation_ == null ? cloud.spawnery.agent.pb.MoveConfirmation.getDefaultInstance() : confirmation_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -154,6 +202,9 @@ private static final long serialVersionUID = 0L;
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(targetServer_)) {
       com.google.protobuf.GeneratedMessage.writeString(output, 2, targetServer_);
     }
+    if (((bitField0_ & 0x00000001) != 0)) {
+      output.writeMessage(3, getConfirmation());
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -163,6 +214,10 @@ private static final long serialVersionUID = 0L;
     }
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(targetServer_)) {
       size += com.google.protobuf.GeneratedMessage.computeStringSize(2, targetServer_);
+    }
+    if (((bitField0_ & 0x00000001) != 0)) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(3, getConfirmation());
     }
     return size;
   }
@@ -192,6 +247,11 @@ private static final long serialVersionUID = 0L;
         .equals(other.getPlayerUuid())) return false;
     if (!getTargetServer()
         .equals(other.getTargetServer())) return false;
+    if (hasConfirmation() != other.hasConfirmation()) return false;
+    if (hasConfirmation()) {
+      if (!getConfirmation()
+          .equals(other.getConfirmation())) return false;
+    }
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -207,6 +267,10 @@ private static final long serialVersionUID = 0L;
     hash = (53 * hash) + getPlayerUuid().hashCode();
     hash = (37 * hash) + TARGET_SERVER_FIELD_NUMBER;
     hash = (53 * hash) + getTargetServer().hashCode();
+    if (hasConfirmation()) {
+      hash = (37 * hash) + CONFIRMATION_FIELD_NUMBER;
+      hash = (53 * hash) + getConfirmation().hashCode();
+    }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -332,13 +396,19 @@ private static final long serialVersionUID = 0L;
 
     // Construct using cloud.spawnery.agent.pb.MovePlayer.newBuilder()
     private Builder() {
-
+      maybeForceBuilderInitialization();
     }
 
     private Builder(
         com.google.protobuf.GeneratedMessage.BuilderParent parent) {
       super(parent);
-
+      maybeForceBuilderInitialization();
+    }
+    private void maybeForceBuilderInitialization() {
+      if (com.google.protobuf.GeneratedMessage
+              .alwaysUseFieldBuilders) {
+        internalGetConfirmationFieldBuilder();
+      }
     }
     @java.lang.Override
     public Builder clear() {
@@ -346,6 +416,11 @@ private static final long serialVersionUID = 0L;
       bitField0_ = 0;
       playerUuid_ = "";
       targetServer_ = "";
+      confirmation_ = null;
+      if (confirmationBuilder_ != null) {
+        confirmationBuilder_.dispose();
+        confirmationBuilder_ = null;
+      }
       return this;
     }
 
@@ -385,6 +460,14 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000002) != 0)) {
         result.targetServer_ = targetServer_;
       }
+      int to_bitField0_ = 0;
+      if (((from_bitField0_ & 0x00000004) != 0)) {
+        result.confirmation_ = confirmationBuilder_ == null
+            ? confirmation_
+            : confirmationBuilder_.build();
+        to_bitField0_ |= 0x00000001;
+      }
+      result.bitField0_ |= to_bitField0_;
     }
 
     @java.lang.Override
@@ -408,6 +491,9 @@ private static final long serialVersionUID = 0L;
         targetServer_ = other.targetServer_;
         bitField0_ |= 0x00000002;
         onChanged();
+      }
+      if (other.hasConfirmation()) {
+        mergeConfirmation(other.getConfirmation());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -445,6 +531,13 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000002;
               break;
             } // case 18
+            case 26: {
+              input.readMessage(
+                  internalGetConfirmationFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              bitField0_ |= 0x00000004;
+              break;
+            } // case 26
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -604,6 +697,190 @@ private static final long serialVersionUID = 0L;
       bitField0_ |= 0x00000002;
       onChanged();
       return this;
+    }
+
+    private cloud.spawnery.agent.pb.MoveConfirmation confirmation_;
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.MoveConfirmation, cloud.spawnery.agent.pb.MoveConfirmation.Builder, cloud.spawnery.agent.pb.MoveConfirmationOrBuilder> confirmationBuilder_;
+    /**
+     * <pre>
+     * Present when the request that ordered the move asked for it
+     * (ConnectRequest.confirm). The proxy holding the player tells them once
+     * they are on target_server, or that the move failed. Sent only when every
+     * proxy session of the namespace has said it confirms moves.
+     * </pre>
+     *
+     * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+     * @return Whether the confirmation field is set.
+     */
+    public boolean hasConfirmation() {
+      return ((bitField0_ & 0x00000004) != 0);
+    }
+    /**
+     * <pre>
+     * Present when the request that ordered the move asked for it
+     * (ConnectRequest.confirm). The proxy holding the player tells them once
+     * they are on target_server, or that the move failed. Sent only when every
+     * proxy session of the namespace has said it confirms moves.
+     * </pre>
+     *
+     * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+     * @return The confirmation.
+     */
+    public cloud.spawnery.agent.pb.MoveConfirmation getConfirmation() {
+      if (confirmationBuilder_ == null) {
+        return confirmation_ == null ? cloud.spawnery.agent.pb.MoveConfirmation.getDefaultInstance() : confirmation_;
+      } else {
+        return confirmationBuilder_.getMessage();
+      }
+    }
+    /**
+     * <pre>
+     * Present when the request that ordered the move asked for it
+     * (ConnectRequest.confirm). The proxy holding the player tells them once
+     * they are on target_server, or that the move failed. Sent only when every
+     * proxy session of the namespace has said it confirms moves.
+     * </pre>
+     *
+     * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+     */
+    public Builder setConfirmation(cloud.spawnery.agent.pb.MoveConfirmation value) {
+      if (confirmationBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        confirmation_ = value;
+      } else {
+        confirmationBuilder_.setMessage(value);
+      }
+      bitField0_ |= 0x00000004;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Present when the request that ordered the move asked for it
+     * (ConnectRequest.confirm). The proxy holding the player tells them once
+     * they are on target_server, or that the move failed. Sent only when every
+     * proxy session of the namespace has said it confirms moves.
+     * </pre>
+     *
+     * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+     */
+    public Builder setConfirmation(
+        cloud.spawnery.agent.pb.MoveConfirmation.Builder builderForValue) {
+      if (confirmationBuilder_ == null) {
+        confirmation_ = builderForValue.build();
+      } else {
+        confirmationBuilder_.setMessage(builderForValue.build());
+      }
+      bitField0_ |= 0x00000004;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Present when the request that ordered the move asked for it
+     * (ConnectRequest.confirm). The proxy holding the player tells them once
+     * they are on target_server, or that the move failed. Sent only when every
+     * proxy session of the namespace has said it confirms moves.
+     * </pre>
+     *
+     * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+     */
+    public Builder mergeConfirmation(cloud.spawnery.agent.pb.MoveConfirmation value) {
+      if (confirmationBuilder_ == null) {
+        if (((bitField0_ & 0x00000004) != 0) &&
+          confirmation_ != null &&
+          confirmation_ != cloud.spawnery.agent.pb.MoveConfirmation.getDefaultInstance()) {
+          getConfirmationBuilder().mergeFrom(value);
+        } else {
+          confirmation_ = value;
+        }
+      } else {
+        confirmationBuilder_.mergeFrom(value);
+      }
+      if (confirmation_ != null) {
+        bitField0_ |= 0x00000004;
+        onChanged();
+      }
+      return this;
+    }
+    /**
+     * <pre>
+     * Present when the request that ordered the move asked for it
+     * (ConnectRequest.confirm). The proxy holding the player tells them once
+     * they are on target_server, or that the move failed. Sent only when every
+     * proxy session of the namespace has said it confirms moves.
+     * </pre>
+     *
+     * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+     */
+    public Builder clearConfirmation() {
+      bitField0_ = (bitField0_ & ~0x00000004);
+      confirmation_ = null;
+      if (confirmationBuilder_ != null) {
+        confirmationBuilder_.dispose();
+        confirmationBuilder_ = null;
+      }
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Present when the request that ordered the move asked for it
+     * (ConnectRequest.confirm). The proxy holding the player tells them once
+     * they are on target_server, or that the move failed. Sent only when every
+     * proxy session of the namespace has said it confirms moves.
+     * </pre>
+     *
+     * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+     */
+    public cloud.spawnery.agent.pb.MoveConfirmation.Builder getConfirmationBuilder() {
+      bitField0_ |= 0x00000004;
+      onChanged();
+      return internalGetConfirmationFieldBuilder().getBuilder();
+    }
+    /**
+     * <pre>
+     * Present when the request that ordered the move asked for it
+     * (ConnectRequest.confirm). The proxy holding the player tells them once
+     * they are on target_server, or that the move failed. Sent only when every
+     * proxy session of the namespace has said it confirms moves.
+     * </pre>
+     *
+     * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+     */
+    public cloud.spawnery.agent.pb.MoveConfirmationOrBuilder getConfirmationOrBuilder() {
+      if (confirmationBuilder_ != null) {
+        return confirmationBuilder_.getMessageOrBuilder();
+      } else {
+        return confirmation_ == null ?
+            cloud.spawnery.agent.pb.MoveConfirmation.getDefaultInstance() : confirmation_;
+      }
+    }
+    /**
+     * <pre>
+     * Present when the request that ordered the move asked for it
+     * (ConnectRequest.confirm). The proxy holding the player tells them once
+     * they are on target_server, or that the move failed. Sent only when every
+     * proxy session of the namespace has said it confirms moves.
+     * </pre>
+     *
+     * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.MoveConfirmation, cloud.spawnery.agent.pb.MoveConfirmation.Builder, cloud.spawnery.agent.pb.MoveConfirmationOrBuilder> 
+        internalGetConfirmationFieldBuilder() {
+      if (confirmationBuilder_ == null) {
+        confirmationBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.MoveConfirmation, cloud.spawnery.agent.pb.MoveConfirmation.Builder, cloud.spawnery.agent.pb.MoveConfirmationOrBuilder>(
+                getConfirmation(),
+                getParentForChildren(),
+                isClean());
+        confirmation_ = null;
+      }
+      return confirmationBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.MovePlayer)

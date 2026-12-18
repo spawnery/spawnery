@@ -59,10 +59,12 @@ message spawnery.agent.v1alpha1.ConnectRequest 2 server string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 3 group string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 4 match string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 5 game string oneof target
+message spawnery.agent.v1alpha1.ConnectRequest 6 confirm bool
 message spawnery.agent.v1alpha1.ConnectResult 1 ordered bool
 message spawnery.agent.v1alpha1.ConnectResult 2 already_there bool
 message spawnery.agent.v1alpha1.ConnectResult 3 target string
 message spawnery.agent.v1alpha1.ConnectResult 4 match string
+message spawnery.agent.v1alpha1.ConnectResult 5 confirming bool
 message spawnery.agent.v1alpha1.DeleteServerRequest 1 group string
 message spawnery.agent.v1alpha1.DeleteServerRequest 2 key string
 message spawnery.agent.v1alpha1.DeleteServerResult 1 server string
@@ -121,6 +123,7 @@ message spawnery.agent.v1alpha1.Hello 1 version string
 message spawnery.agent.v1alpha1.Hello 2 ready bool
 message spawnery.agent.v1alpha1.Hello 3 read_timeout_millis int32
 message spawnery.agent.v1alpha1.Hello 4 voice_plugin_loaded bool
+message spawnery.agent.v1alpha1.Hello 5 confirms_moves bool
 message spawnery.agent.v1alpha1.InstanceStatus 1 name string
 message spawnery.agent.v1alpha1.InstanceStatus 2 group string
 message spawnery.agent.v1alpha1.InstanceStatus 3 proxy bool
@@ -158,8 +161,10 @@ message spawnery.agent.v1alpha1.MatchState 6 state spawnery.agent.v1alpha1.Match
 message spawnery.agent.v1alpha1.MatchState 7 players repeated string
 message spawnery.agent.v1alpha1.MatchState 8 max_players int32
 message spawnery.agent.v1alpha1.MatchState 9 attributes map<string,string>
+message spawnery.agent.v1alpha1.MoveConfirmation 1 match_name string
 message spawnery.agent.v1alpha1.MovePlayer 1 player_uuid string
 message spawnery.agent.v1alpha1.MovePlayer 2 target_server string
+message spawnery.agent.v1alpha1.MovePlayer 3 confirmation spawnery.agent.v1alpha1.MoveConfirmation
 message spawnery.agent.v1alpha1.NetworkState 1 groups repeated spawnery.agent.v1alpha1.GroupState
 message spawnery.agent.v1alpha1.NetworkState 2 servers repeated spawnery.agent.v1alpha1.ServerState
 message spawnery.agent.v1alpha1.NetworkState 3 players repeated spawnery.agent.v1alpha1.RosterEntry

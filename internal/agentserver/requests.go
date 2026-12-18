@@ -450,7 +450,7 @@ func (s *Server) answerConnect(
 		return connected(reqID, &agentpb.ConnectResult{AlreadyThere: true, Target: target})
 	}
 
-	s.opts.Proxies.Move(id.Namespace, req.GetPlayerUuid(), target)
+	s.opts.Proxies.Move(id.Namespace, req.GetPlayerUuid(), target, nil)
 	return connected(reqID, &agentpb.ConnectResult{Ordered: true, Target: target})
 }
 

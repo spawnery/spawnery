@@ -142,6 +142,23 @@ private static final long serialVersionUID = 0L;
     return voicePluginLoaded_;
   }
 
+  public static final int CONFIRMS_MOVES_FIELD_NUMBER = 5;
+  private boolean confirmsMoves_ = false;
+  /**
+   * <pre>
+   * Proxy agents only: the agent tells a player about a MovePlayer that
+   * carries a confirmation. False from an older agent; the operator then puts
+   * no confirmation on a move.
+   * </pre>
+   *
+   * <code>bool confirms_moves = 5;</code>
+   * @return The confirmsMoves.
+   */
+  @java.lang.Override
+  public boolean getConfirmsMoves() {
+    return confirmsMoves_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -168,6 +185,9 @@ private static final long serialVersionUID = 0L;
     if (voicePluginLoaded_ != false) {
       output.writeBool(4, voicePluginLoaded_);
     }
+    if (confirmsMoves_ != false) {
+      output.writeBool(5, confirmsMoves_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -186,6 +206,10 @@ private static final long serialVersionUID = 0L;
     if (voicePluginLoaded_ != false) {
       size += com.google.protobuf.CodedOutputStream
         .computeBoolSize(4, voicePluginLoaded_);
+    }
+    if (confirmsMoves_ != false) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeBoolSize(5, confirmsMoves_);
     }
     return size;
   }
@@ -219,6 +243,8 @@ private static final long serialVersionUID = 0L;
         != other.getReadTimeoutMillis()) return false;
     if (getVoicePluginLoaded()
         != other.getVoicePluginLoaded()) return false;
+    if (getConfirmsMoves()
+        != other.getConfirmsMoves()) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -240,6 +266,9 @@ private static final long serialVersionUID = 0L;
     hash = (37 * hash) + VOICE_PLUGIN_LOADED_FIELD_NUMBER;
     hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
         getVoicePluginLoaded());
+    hash = (37 * hash) + CONFIRMS_MOVES_FIELD_NUMBER;
+    hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
+        getConfirmsMoves());
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -380,6 +409,7 @@ private static final long serialVersionUID = 0L;
       ready_ = false;
       readTimeoutMillis_ = 0;
       voicePluginLoaded_ = false;
+      confirmsMoves_ = false;
       return this;
     }
 
@@ -425,6 +455,9 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000008) != 0)) {
         result.voicePluginLoaded_ = voicePluginLoaded_;
       }
+      if (((from_bitField0_ & 0x00000010) != 0)) {
+        result.confirmsMoves_ = confirmsMoves_;
+      }
     }
 
     @java.lang.Override
@@ -452,6 +485,9 @@ private static final long serialVersionUID = 0L;
       }
       if (other.getVoicePluginLoaded() != false) {
         setVoicePluginLoaded(other.getVoicePluginLoaded());
+      }
+      if (other.getConfirmsMoves() != false) {
+        setConfirmsMoves(other.getConfirmsMoves());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -499,6 +535,11 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000008;
               break;
             } // case 32
+            case 40: {
+              confirmsMoves_ = input.readBool();
+              bitField0_ |= 0x00000010;
+              break;
+            } // case 40
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -728,6 +769,56 @@ private static final long serialVersionUID = 0L;
     public Builder clearVoicePluginLoaded() {
       bitField0_ = (bitField0_ & ~0x00000008);
       voicePluginLoaded_ = false;
+      onChanged();
+      return this;
+    }
+
+    private boolean confirmsMoves_ ;
+    /**
+     * <pre>
+     * Proxy agents only: the agent tells a player about a MovePlayer that
+     * carries a confirmation. False from an older agent; the operator then puts
+     * no confirmation on a move.
+     * </pre>
+     *
+     * <code>bool confirms_moves = 5;</code>
+     * @return The confirmsMoves.
+     */
+    @java.lang.Override
+    public boolean getConfirmsMoves() {
+      return confirmsMoves_;
+    }
+    /**
+     * <pre>
+     * Proxy agents only: the agent tells a player about a MovePlayer that
+     * carries a confirmation. False from an older agent; the operator then puts
+     * no confirmation on a move.
+     * </pre>
+     *
+     * <code>bool confirms_moves = 5;</code>
+     * @param value The confirmsMoves to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConfirmsMoves(boolean value) {
+
+      confirmsMoves_ = value;
+      bitField0_ |= 0x00000010;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Proxy agents only: the agent tells a player about a MovePlayer that
+     * carries a confirmation. False from an older agent; the operator then puts
+     * no confirmation on a move.
+     * </pre>
+     *
+     * <code>bool confirms_moves = 5;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearConfirmsMoves() {
+      bitField0_ = (bitField0_ & ~0x00000010);
+      confirmsMoves_ = false;
       onChanged();
       return this;
     }

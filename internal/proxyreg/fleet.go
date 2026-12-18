@@ -78,6 +78,8 @@ type session struct {
 	// wantsEvents is whether this agent last reported anybody reading cloud
 	// events.
 	wantsEvents bool
+	// confirmsMoves is Hello.confirms_moves.
+	confirmsMoves bool
 	// pushed is the NetworkState SendState queued that the stream has not
 	// reported Delivered yet, and stale says the state changed again since.
 	// One per session at most, so a burst of door flips cannot fill the
@@ -366,21 +368,49 @@ func (f *Fleet) Publish(namespace string, ev *agentpb.CloudEvent) {
 	})
 }
 
+// SetConfirmsMoves records what this session's agent said on its Hello. Like
+// SetInterest it ignores an unknown pod, and a renewed stream starts without it
+// until its own Hello.
+func (f *Fleet) SetConfirmsMoves(podUID string, confirms bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if s, ok := f.sessions[podUID]; ok {
+		s.confirmsMoves = confirms
+	}
+}
+
 // Move asks the proxies of a namespace to move one player to one server.
 // Broadcast, because nothing here knows which proxy has the player; a proxy
 // without that player ignores it. No outcome is reported; see
 // agentpb.ConnectResult.
-func (f *Fleet) Move(namespace, playerUUID, targetServer string) {
-	f.broadcast(namespace, func(*session) *agentpb.OperatorToProxy {
-		return &agentpb.OperatorToProxy{
-			Message: &agentpb.OperatorToProxy_MovePlayer{
-				MovePlayer: &agentpb.MovePlayer{
-					PlayerUuid:   playerUUID,
-					TargetServer: targetServer,
-				},
-			},
+//
+// The confirmation goes along only when every open session of the namespace
+// has said it confirms moves, since the one holding the player cannot be told
+// apart; otherwise the move goes without it. Move reports which it did, so the
+// asker sends its own line exactly when no proxy will.
+func (f *Fleet) Move(namespace, playerUUID, targetServer string, confirmation *agentpb.MoveConfirmation) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var sessions []*session
+	confirm := confirmation != nil
+	for _, s := range f.sessions {
+		if s.namespace != namespace {
+			continue
 		}
-	})
+		sessions = append(sessions, s)
+		confirm = confirm && s.confirmsMoves && !s.closed
+	}
+	if len(sessions) == 0 {
+		return false
+	}
+	move := &agentpb.MovePlayer{PlayerUuid: playerUUID, TargetServer: targetServer}
+	if confirm {
+		move.Confirmation = confirmation
+	}
+	for _, s := range sessions {
+		f.send(s, &agentpb.OperatorToProxy{Message: &agentpb.OperatorToProxy_MovePlayer{MovePlayer: move}})
+	}
+	return confirm
 }
 
 // SendState sends every session in a namespace a fresh NetworkState now
