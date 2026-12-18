@@ -237,7 +237,8 @@ second. A player typing `join` once a second would keep a lobby's queue
 plugin from starting and filling matches, so the agent lets each player have
 one `join` on its way at a time and none within 2 seconds of the last one
 that went out. One typed sooner is answered `wait a moment before joining
-again` and sends nothing. A `send` with eight names spends all 8 of a
+again` and sends nothing; the answer is lost when the other join's move
+closes the player's connection to the server first. A `send` with eight names spends all 8 of a
 server's at once, so seating many players is better done from a proxy.
 
 `/cloud status` shows a match host's matches against its places:
