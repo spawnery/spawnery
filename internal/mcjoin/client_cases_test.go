@@ -19,7 +19,9 @@ package mcjoin
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -461,6 +463,167 @@ func TestClientDropsHeldConfirmsWhenASwitchBegins(t *testing.T) {
 				"confirm there makes a proxy drop the player", seen)
 		}
 	case <-time.After(5 * time.Second):
+		t.Fatal("the script never finished; see the server errors")
+	}
+}
+
+// floatingLimit is the 80 ticks after which the server kicks a player whose
+// last move left them floating.
+const floatingLimit = 80 * 50 * time.Millisecond
+
+func positionPacket(id int32) []byte {
+	b := mcproto.AppendVarInt(nil, id)
+	for range 6 {
+		b = appendF64(b, 0)
+	}
+	b = appendF32(b, 0)
+	b = appendF32(b, 0)
+	return binary.BigEndian.AppendUint32(b, 0)
+}
+
+// quiet returns the ids of the packets the client sends within d.
+func (p *playConn) quiet(d time.Duration) ([]int32, error) {
+	if err := p.conn.SetReadDeadline(time.Now().Add(d)); err != nil {
+		return nil, err
+	}
+	defer func() { _ = p.conn.SetReadDeadline(time.Now().Add(20 * time.Second)) }()
+	var ids []int32
+	for {
+		id, _, err := readFrame(p.conn, p.threshold)
+		var timeout net.Error
+		if errors.As(err, &timeout) && timeout.Timeout() {
+			return ids, nil
+		}
+		if err != nil {
+			return ids, err
+		}
+		ids = append(ids, id)
+	}
+}
+
+func TestClientTellsTheServerItStandsOnTheGround(t *testing.T) {
+	type stand struct {
+		flags  []byte
+		after  time.Duration
+		loaded bool
+	}
+	got := make(chan []stand, 1)
+	s := &playServer{threshold: -1, script: func(p *playConn) error {
+		if err := p.send(idPlayLogin, loginPacket(7, "minecraft:overworld")); err != nil {
+			return err
+		}
+		if err := p.send(idPlayPlayerPosition, positionPacket(3)); err != nil {
+			return err
+		}
+		if _, err := p.expect(idPlayAcceptTeleport); err != nil {
+			return err
+		}
+		if slices.Contains(p.seen, idPlayMoveStatusOnly) {
+			return errors.New("the client sent move player status only before the teleport confirm of its login")
+		}
+		var stands []stand
+		since := time.Now()
+		for range 2 {
+			flags, err := p.expect(idPlayMoveStatusOnly)
+			if err != nil {
+				return err
+			}
+			stands = append(stands, stand{flags, time.Since(since), slices.Contains(p.seen, idPlayPlayerLoaded)})
+			since = time.Now()
+		}
+		got <- stands
+		return nil
+	}}
+	connectTo(t, s, "stander")
+
+	var stands []stand
+	select {
+	case stands = <-got:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the script never finished; see the server errors")
+	}
+	for i, s := range stands {
+		// Bit 0 is on ground, bit 1 horizontal collision.
+		if !bytes.Equal(s.flags, []byte{0x01}) {
+			t.Errorf("move player status only %d carries flags %x, want 01: on the ground, no collision", i, s.flags)
+		}
+		if s.after >= floatingLimit/2 {
+			t.Errorf("move player status only %d came %s after the one before it, want within half the server's "+
+				"floating limit of %s", i, s.after, floatingLimit)
+		}
+		if !s.loaded {
+			t.Errorf("move player status only %d came before Player Loaded; the server ignores moves until then", i)
+		}
+	}
+}
+
+func TestClientSaysWhereItStandsOnlyAfterTheConfirmOfItsLogin(t *testing.T) {
+	type window struct {
+		name string
+		ids  []int32
+	}
+	got := make(chan []window, 1)
+	s := &playServer{threshold: -1, script: func(p *playConn) error {
+		if err := p.send(idPlayLogin, loginPacket(7, "minecraft:overworld")); err != nil {
+			return err
+		}
+		if err := p.send(idPlayPlayerPosition, positionPacket(3)); err != nil {
+			return err
+		}
+		if _, err := p.expect(idPlayAcceptTeleport); err != nil {
+			return err
+		}
+		if _, err := p.expect(idPlayMoveStatusOnly); err != nil {
+			return err
+		}
+		if err := p.send(idPlayStartConfiguration, nil); err != nil {
+			return err
+		}
+		if _, err := p.expect(idPlayAcknowledgeConfig); err != nil {
+			return err
+		}
+		var windows []window
+		ids, err := p.quiet(standInterval + 250*time.Millisecond)
+		if err != nil {
+			return err
+		}
+		windows = append(windows, window{"in the configuration state", ids})
+		p.seen = nil
+		if err := configure(p); err != nil {
+			return err
+		}
+		windows = append(windows, window{"while the configuration ended", p.seen})
+		if err := p.send(idPlayLogin, loginPacket(8, "minecraft:overworld")); err != nil {
+			return err
+		}
+		ids, err = p.quiet(standInterval + 250*time.Millisecond)
+		if err != nil {
+			return err
+		}
+		windows = append(windows, window{"after the next Login, before its teleport", ids})
+		if err := p.send(idPlayPlayerPosition, positionPacket(4)); err != nil {
+			return err
+		}
+		if _, err := p.expect(idPlayAcceptTeleport); err != nil {
+			return err
+		}
+		if _, err := p.expect(idPlayMoveStatusOnly); err != nil {
+			return fmt.Errorf("after the confirm of the next login: %w", err)
+		}
+		got <- windows
+		return nil
+	}}
+	connectTo(t, s, "switcher")
+
+	select {
+	case windows := <-got:
+		for _, w := range windows {
+			if len(w.ids) > 0 {
+				t.Errorf("%s the client sent packets %x unasked; move player status only is %x",
+					w.name, w.ids, idPlayMoveStatusOnly)
+			}
+		}
+	case <-time.After(15 * time.Second):
 		t.Fatal("the script never finished; see the server errors")
 	}
 }

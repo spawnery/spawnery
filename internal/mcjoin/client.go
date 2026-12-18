@@ -47,6 +47,10 @@ const maxChatLength = 256
 // "moved too quickly".
 const confirmHold = 100 * time.Millisecond
 
+// standInterval is a quarter of the 80 ticks the server lets a player it
+// judges floating stay up before it kicks them.
+const standInterval = time.Second
+
 var errClosed = errors.New("the client was closed")
 
 type LineKind string
@@ -108,6 +112,9 @@ type Client struct {
 	position    [3]float64
 	rotation    [2]float32
 	loadPending bool
+	// standing is set once the teleport confirm and Player Loaded after the
+	// last Login or Respawn are written.
+	standing bool
 	// held collects the confirms written before confirmsAt, in order.
 	confirmsAt time.Time
 	held       []func() error
@@ -149,6 +156,7 @@ func Connect(ctx context.Context, host string, port int, username string) (*Clie
 	s := newSession(playProtocol, username, Options{FollowTransfers: true})
 	s.client = c
 	go c.run(ctx, s, host, port)
+	go c.stand()
 
 	select {
 	case <-c.joined:
@@ -445,9 +453,32 @@ func (c *Client) send(id int32, payload []byte) error {
 	return c.conn.writePacket(id, payload)
 }
 
+// stand tells the server every standInterval that the player stands on the
+// ground: the server judges floating on each move, a teleport confirm
+// included, and only the next move revises that.
+func (c *Client) stand() {
+	tick := time.NewTicker(standInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-tick.C:
+		}
+		c.mu.Lock()
+		if c.conn != nil && c.play && c.standing {
+			// On ground, no horizontal collision. A failed write shows up as
+			// the reader's next error.
+			_ = c.conn.writePacket(idPlayMoveStatusOnly, []byte{0x01})
+		}
+		c.mu.Unlock()
+	}
+}
+
 // resetWorld forgets what belonged to the server just left. Must hold mu.
 func (c *Client) resetWorld() {
 	c.play = false
+	c.standing = false
 	c.tab = map[string]*tabEntry{}
 	c.entities = map[int32]string{}
 	c.healthKnown = false
@@ -534,6 +565,7 @@ func (c *Client) playPacket(conn *framedConn, id int32, payload []byte) error {
 		c.entities = map[int32]string{}
 		c.healthKnown = false
 		c.loadPending = true
+		c.standing = false
 		c.confirmsAt = time.Now().Add(confirmHold)
 		c.held = nil
 		c.mu.Unlock()
@@ -553,6 +585,7 @@ func (c *Client) playPacket(conn *framedConn, id int32, payload []byte) error {
 		c.dimension = dimension
 		c.healthKnown = false
 		c.loadPending = true
+		c.standing = false
 		c.mu.Unlock()
 
 	case idPlayPlayerPosition:
@@ -593,17 +626,26 @@ func (c *Client) playPacket(conn *framedConn, id int32, payload []byte) error {
 		for _, v := range rot {
 			confirm = binary.BigEndian.AppendUint32(confirm, math.Float32bits(v))
 		}
+		// send runs with mu held.
 		send := func() error {
 			if err := conn.writePacket(idPlayAcceptTeleport, confirm); err != nil {
 				return err
 			}
-			if loaded {
-				return conn.writePacket(idPlayPlayerLoaded, nil)
+			if !loaded {
+				return nil
 			}
+			if err := conn.writePacket(idPlayPlayerLoaded, nil); err != nil {
+				return err
+			}
+			c.standing = true
 			return nil
 		}
 		if !c.holdConfirm(send) {
-			answer = append(answer, send)
+			answer = append(answer, func() error {
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				return send()
+			})
 		}
 
 	case idPlayPing:

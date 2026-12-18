@@ -71,6 +71,7 @@ const (
 	idPlayAcknowledgeConfig  = 0x10
 	idPlayCookieResponse     = 0x15
 	idPlayKeepAliveAnswer    = 0x1c
+	idPlayMoveStatusOnly     = 0x21
 	idPlayPlayerLoaded       = 0x2c
 	idPlayPong               = 0x2d
 
