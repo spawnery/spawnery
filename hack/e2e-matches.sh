@@ -37,8 +37,14 @@
 # plugin API's events name each match and why it ended; a match ends by its game's maxSeconds and by the game plugin, and maxMatches
 # refuses a second start. A proxy group added for one test, whose pod never
 # starts and whose list names only the match group, holds the way out to
-# its 30-second bound. Last, the lobby group runs two servers for the
-# operator's group connect past closed doors. The
+# its 30-second bound. The lobby group then runs two servers for the
+# operator's group connect past closed doors. A send naming more than eight
+# players sends eight and says so, a join typed into the proxy's console is
+# refused, and the lobby completes match and game names. A group added for
+# one test, whose join permission turns a login away, and the drain of its
+# retired server both pass over the emptier lobby server with a closed door.
+# Last, a typed join beside a proxy session that does not confirm moves is
+# answered by the lobby. The
 # stand-in also runs on the lobby, where it hosts no game. Not part of
 # `make e2e`, whose images never resolve. hack/e2e-matches-canvas.sh runs
 # this script with the match group on Canvas, hack/e2e-matches-luckperms.sh
@@ -59,7 +65,7 @@ RUNTIME="${KIND_EXPERIMENTAL_PROVIDER:-docker}"
 # manifest that names its image, and the tests that run on it.
 MATCHES_SERVER="${MATCHES_SERVER:-purpur}"
 MATCHES_MANIFEST="${MATCHES_MANIFEST:-test/e2e/manifests/matches.yaml}"
-MATCHES_TESTS="${MATCHES_TESTS:-TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch|TestMatchesCloudMatchTypedByPlayers|TestMatchesTypedJoinWhoseMoveFails|TestMatchesSwitchTakenBackWhileDead|TestMatchesPluginEventsNameEachMatch|TestMatchesEndsByTheGameAndTheClock|TestMatchesWayOutWaitsForEveryProxyGroup|TestMatchesConnectToAGroupPassesClosedDoors}"
+MATCHES_TESTS="${MATCHES_TESTS:-TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch|TestMatchesCloudMatchTypedByPlayers|TestMatchesTypedJoinWhoseMoveFails|TestMatchesSwitchTakenBackWhileDead|TestMatchesPluginEventsNameEachMatch|TestMatchesEndsByTheGameAndTheClock|TestMatchesWayOutWaitsForEveryProxyGroup|TestMatchesConnectToAGroupPassesClosedDoors|TestMatchesSendTakesEightNamesAtATime|TestMatchesJoinTypedIntoTheProxyConsole|TestMatchesTabCompletesMatchAndGameNames|TestMatchesProxyPassesClosedDoorsAtARuleAndADrain|TestMatchesTypedJoinBesideAProxyThatDoesNotConfirm}"
 # hack/e2e-matches-luckperms.sh sets this: a directory on this host whose
 # content goes, with the stand-in, into EXTRA_PLUGIN_DIR on the node.
 MATCHES_EXTRA_PLUGINS="${MATCHES_EXTRA_PLUGINS:-}"

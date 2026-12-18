@@ -381,6 +381,13 @@ type proxySession struct {
 
 func openProxySession(t *testing.T, pod *corev1.Pod) *proxySession {
 	t.Helper()
+	return openProxySessionConfirming(t, pod, true)
+}
+
+// openProxySessionConfirming says confirmsMoves on its Hello; false is what an
+// agent older than the field sends.
+func openProxySessionConfirming(t *testing.T, pod *corev1.Pod, confirmsMoves bool) *proxySession {
+	t.Helper()
 
 	addr, stopForward := forwardAgentPort(t)
 	ca, serverName := operatorServingIdentity(t)
@@ -424,7 +431,7 @@ func openProxySession(t *testing.T, pod *corev1.Pod) *proxySession {
 	}
 	// A proxy holding no players, as the agent would say; one that does not confirm moves takes every confirmation away.
 	if err := s.stream.Send(&agentpb.ProxyMessage{
-		Message: &agentpb.ProxyMessage_Hello{Hello: &agentpb.Hello{Version: "e2e", ConfirmsMoves: true}},
+		Message: &agentpb.ProxyMessage_Hello{Hello: &agentpb.Hello{Version: "e2e", ConfirmsMoves: confirmsMoves}},
 	}); err != nil {
 		s.close()
 		t.Fatalf("send the Hello of %s: %v", pod.Name, err)

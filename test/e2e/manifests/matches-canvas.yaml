@@ -84,6 +84,7 @@ spec:
   routing:
     fallbackGroups:
       - duels
+      - annex
       - lobby
   config:
     onlineMode: false

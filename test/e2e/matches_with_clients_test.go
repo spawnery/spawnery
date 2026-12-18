@@ -1932,8 +1932,8 @@ func fallbacksOf(picture *agentpb.NetworkState, proxyGroup string) []string {
 // door closed, one from a match arena is refused UNAVAILABLE and stays, and
 // one on a lobby server is answered alreadyThere and stays; with one door
 // open, the player from the arena is moved there, past the emptier server
-// whose door is closed, and a new login lands there too. It runs last: the
-// lobby group goes back to one server when it ends.
+// whose door is closed, and a new login lands there too. The lobby group goes
+// back to one server when it ends.
 func TestMatchesConnectToAGroupPassesClosedDoors(t *testing.T) {
 	caller, gateway := matchesWithClients(t)
 	x, y := twoLobbies(t, caller)

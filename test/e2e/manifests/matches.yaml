@@ -72,6 +72,8 @@ data:
 # The proxy a client logs in through, on the NodePort that
 # docs/tutorial/kind-config.yaml maps to the host. duels comes first in its
 # fallback list on purpose: a proxy passes over a group that hosts matches.
+# annex exists only while TestMatchesProxyPassesClosedDoorsAtARuleAndADrain
+# runs; until then the proxy passes over a group without servers.
 apiVersion: spawnery.cloud/v1alpha1
 kind: ProxyGroup
 metadata:
@@ -95,6 +97,7 @@ spec:
   routing:
     fallbackGroups:
       - duels
+      - annex
       - lobby
   config:
     onlineMode: false

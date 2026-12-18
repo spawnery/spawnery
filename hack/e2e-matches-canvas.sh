@@ -12,9 +12,11 @@
 # the match's nether, which Canvas ticks on two regions, kept hidden from each
 # other while they stand in different worlds and shown once they share one.
 # Left out: the group's sizing and retirement, the commands typed in the
-# lobby, the plugin API's match events, the ends by clock and by the game, and the group
-# connect past closed doors, which exercise the operator, the lobby and the
-# proxy and not the match server; matches-canvas.yaml lists no sprint game.
+# lobby and their completion, the console's join, the plugin API's match
+# events, the ends by clock and by the game, the group connect, the proxy's
+# routing and drain past closed doors, and a proxy that does not confirm
+# moves, which exercise the operator, the lobby and the proxy and not the
+# match server; matches-canvas.yaml lists no sprint game.
 #
 # It binds the same host port as the Purpur run, so the two run one after
 # the other. Under rootless podman:
