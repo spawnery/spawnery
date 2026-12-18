@@ -28,11 +28,18 @@ class HoldingWorld(val name: String, private val spawn: () -> Location) {
         else -> Damage.ALLOWED
     }
 
-    /** [stays] is read on [player]'s region; true leaves them where they are. */
+    /**
+     * On the global region. [stays] is read on [player]'s region; true leaves them where they are. A
+     * player the server has out of the world is sent a second later, until they have quit.
+     */
     fun send(plugin: Plugin, player: Player, stays: () -> Boolean = { false }) {
         player.scheduler.run(plugin, { _ ->
             if (!stays() && !protects(player.world.name)) toSpawn(player)
-        }, null)
+        }) {
+            plugin.server.globalRegionScheduler.runDelayed(plugin, { _ ->
+                if (plugin.server.getPlayer(player.uniqueId) === player) send(plugin, player, stays)
+            }, 20L)
+        }
     }
 
     /** On [player]'s region. */
