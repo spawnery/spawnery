@@ -7,6 +7,7 @@ import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.entity.Player
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.plugin.Plugin
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -48,7 +49,12 @@ class VisibilityListenerTest {
         }
     }
 
-    private fun player(name: String, world: World, show: () -> Unit = {}) = proxy<Player> { method, _ ->
+    private fun player(
+        name: String,
+        world: World,
+        scheduler: EntityScheduler = this.scheduler,
+        show: () -> Unit = {},
+    ) = proxy<Player> { method, _ ->
         when (method) {
             "getUniqueId" -> UUID.nameUUIDFromBytes(name.toByteArray())
             "getName" -> name
@@ -72,7 +78,7 @@ class VisibilityListenerTest {
     private fun showThatThrows(sameWorld: Boolean): Shown {
         val arena = world("arena")
         val alice = player("alice", arena)
-        val bob = player("bob", arena) { error("World mismatch") }
+        val bob = player("bob", arena, show = { error("World mismatch") })
         val listener = listener(sameWorld)
         listener.onJoin(PlayerJoinEvent(alice, Component.empty()))
         listener.onJoin(PlayerJoinEvent(bob, Component.empty()))
@@ -87,5 +93,33 @@ class VisibilityListenerTest {
     @Test
     fun `on Paper a show that throws is done, as before`() {
         assertEquals(Shown.DONE, showThatThrows(sameWorld = false))
+    }
+
+    @Test
+    fun `a task the server retires after the viewer quit is not run in their next session`() {
+        val retired = mutableListOf<Runnable>()
+        val keeping = proxy<EntityScheduler> { name, args ->
+            when (name) {
+                "run" -> {
+                    retired += args!![2] as Runnable
+                    null
+                }
+                else -> error("called EntityScheduler.$name")
+            }
+        }
+        val arena = world("arena")
+        val alice = player("alice", arena, keeping)
+        val listener = listener(sameWorld = false)
+        listener.onJoin(PlayerJoinEvent(alice, Component.empty()))
+        var ran = 0
+        listener.later(alice.uniqueId) { ran++ }
+
+        listener.onQuit(PlayerQuitEvent(alice, null as Component?, PlayerQuitEvent.QuitReason.DISCONNECTED))
+        retired.single().run()
+        val again = player("alice", arena)
+        listener.onJoin(PlayerJoinEvent(again, Component.empty()))
+        listener.check(again)
+
+        assertEquals(0, ran)
     }
 }

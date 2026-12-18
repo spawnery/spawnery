@@ -85,9 +85,11 @@ class VisibilityListener(
     override fun owns(viewer: UUID): Boolean = online[viewer]?.let(plugin.server::isOwnedByCurrentRegion) == true
 
     override fun later(viewer: UUID, task: Runnable) {
-        // The server drops a task that comes due while its player is dead and not yet respawned; [check] runs it then.
-        online[viewer]?.scheduler?.run(plugin, { task.run() }) {
-            missed.computeIfAbsent(viewer) { ConcurrentLinkedQueue() }.add(task)
+        val player = online[viewer] ?: return
+        // The server retires a task that comes due while its player is dead and not yet respawned, and [check] runs it
+        // then; it also retires every task of a player after their quit.
+        player.scheduler.run(plugin, { task.run() }) {
+            if (online[viewer] === player) missed.computeIfAbsent(viewer) { ConcurrentLinkedQueue() }.add(task)
         }
     }
 
