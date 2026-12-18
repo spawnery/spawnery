@@ -57,7 +57,14 @@ const (
 	portalWithin = 45 * time.Second
 	// WayOut.WAIT_MILLIS in agent/paper.
 	wayOutBound = 30 * time.Second
-	deadFor     = 10 * time.Second
+	// sprint's maxSeconds in test/e2e/manifests/matches.yaml; it allows one live match.
+	sprintGame    = "sprint"
+	sprintSeconds = 30 * time.Second
+	// MatchSeats.UNSEEN_MILLIS in agent/paper.
+	firstSeatBound = 30 * time.Second
+	// The host reports its seats when they change; this covers that report and the picture's push.
+	seatReportWithin = 20 * time.Second
+	deadFor          = 10 * time.Second
 	// Three of the agent's visibility checks: HoldingWorldListener.everySecond
 	// hands each player to VisibilityListener.check every 20 ticks.
 	apartFor = 3 * time.Second
@@ -127,6 +134,10 @@ func TestMatchesKeepPlayersApart(t *testing.T) {
 	marks := markAll(all)
 	command(t, a1, "me "+emote)
 	wantHeard(t, "a1's /me", containing(emote), marks, []*mcjoin.Client{a1, a2}, []*mcjoin.Client{b1})
+
+	marks = markAll(all)
+	command(t, a1, "standin advance")
+	wantHeard(t, "a1's advancement", advancementOf(a1), marks, []*mcjoin.Client{a1, a2}, []*mcjoin.Client{b1})
 
 	from = serverLogLen(t, host)
 	for _, c := range all {
@@ -1121,6 +1132,12 @@ func deathOf(c *mcjoin.Client) linePredicate {
 	}}
 }
 
+func advancementOf(c *mcjoin.Client) linePredicate {
+	return linePredicate{"an advancement message naming " + c.Username(), func(l mcjoin.Line) bool {
+		return strings.Contains(l.Text, "chat.type.advancement") && strings.Contains(l.Text, c.Username())
+	}}
+}
+
 func countLines(lines []mcjoin.Line, text string) int {
 	n := 0
 	for _, l := range lines {
@@ -1404,10 +1421,10 @@ func TestMatchesCloudMatchTypedByPlayers(t *testing.T) {
 			return strings.Contains(l.Text, m.GetName()) && strings.Contains(l.Text, m.GetServer()) &&
 				strings.Contains(l.Text, "players")
 		})
-	answeredLocally(t, admin, "cloud match list tower2", "no game named tower2")
-	answeredLocally(t, admin, "cloud match end "+matchesGame+"-99", "no match named "+matchesGame+"-99")
-	answeredLocally(t, joiner, "cloud match join tower2", "no match or game named tower2")
-	answeredLocally(t, admin, "cloud match send "+m.GetName()+" typed_nobody", "typed_nobody is not online")
+	answeredInPlace(t, admin, "cloud match list tower2", "no game named tower2")
+	answeredInPlace(t, admin, "cloud match end "+matchesGame+"-99", "no match named "+matchesGame+"-99")
+	answeredInPlace(t, joiner, "cloud match join tower2", "no match or game named tower2")
+	answeredInPlace(t, admin, "cloud match send "+m.GetName()+" typed_nobody", "typed_nobody is not online")
 
 	logins := joiner.Logins()
 	seated := "you are seated in " + m.GetName()
@@ -1436,6 +1453,21 @@ func TestMatchesCloudMatchTypedByPlayers(t *testing.T) {
 		t.Fatalf("a join of the match the joiner is in was answered with %d seated line(s) and %d new login(s), "+
 			"want one line from %s and no move: %s", n, joiner.Logins()-logins-1, m.GetServer(),
 			linesText(joiner.LinesSince(mark)))
+	}
+
+	var g spawneryv1alpha1.ServerGroup
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesGroup}, &g); err != nil {
+		t.Fatalf("get ServerGroup %s: %v", matchesGroup, err)
+	}
+	places := fmt.Sprint(g.Spec.Matches.PerServer)
+	for _, srv := range readyServersOf(t, matchesGroup) {
+		want := "matches 0/" + places
+		if srv == m.GetServer() {
+			want = "matches 1/" + places
+		}
+		typedUntil(t, admin, "cloud status "+matchesGroup, srv+"'s line with "+want, func(l mcjoin.Line) bool {
+			return strings.Contains(l.Text, srv) && strings.Contains(l.Text, want)
+		})
 	}
 
 	mark = admin.Mark()
@@ -1476,9 +1508,29 @@ func typedUntilKnown(t *testing.T, c *mcjoin.Client, line, what string, want fun
 	return mark
 }
 
-// answeredLocally types line as c, wants the answer to hold text, and wants
+// typedUntil types line as c every three seconds until c hears a line that
+// is want: the operator's counts follow each server's report.
+func typedUntil(t *testing.T, c *mcjoin.Client, line, what string, want func(mcjoin.Line) bool) {
+	t.Helper()
+	var mark int
+	var typed time.Time
+	eventually(t, 30*time.Second, c.Username()+"'s /"+line+": "+what, func() (bool, string) {
+		connected(t, c)
+		if !typed.IsZero() && slices.ContainsFunc(c.LinesSince(mark), want) {
+			return true, ""
+		}
+		if time.Since(typed) > 3*time.Second {
+			mark = c.Mark()
+			command(t, c, line)
+			typed = time.Now()
+		}
+		return false, "lines since the last /" + line + ": " + linesText(c.LinesSince(mark))
+	})
+}
+
+// answeredInPlace types line as c, wants the answer to hold text, and wants
 // c still where it was.
-func answeredLocally(t *testing.T, c *mcjoin.Client, line, text string) {
+func answeredInPlace(t *testing.T, c *mcjoin.Client, line, text string) {
 	t.Helper()
 	mark := c.Mark()
 	logins := c.Logins()
@@ -1515,6 +1567,7 @@ func TestMatchesTypedJoinWhoseMoveFails(t *testing.T) {
 
 	mark := j.Mark()
 	logins := j.Logins()
+	typed := time.Now()
 	command(t, j, "cloud match join "+matchesGame)
 	waitLogInOrder(t, host, from, seatedWithin, j.Username()+"'s login turned away by the stand-in", []*regexp.Regexp{
 		literal("refused login player=" + j.Username()),
@@ -1536,6 +1589,273 @@ func TestMatchesTypedJoinWhoseMoveFails(t *testing.T) {
 		t.Fatalf("after the failed move %s has %d new login(s) and the roster lists it as %v, want it still on %s",
 			j.Username(), j.Logins()-logins, p, lobby)
 	}
+
+	if listed := matchByID(networkPicture(t, caller), m.GetId()); listed == nil ||
+		!slices.Contains(listed.GetPlayers(), j.UUID()) {
+		t.Fatalf("right after the failed move %s lists %v, want %s's seat, which nobody has logged in for yet",
+			m.GetName(), listed, j.Username())
+	}
+	eventually(t, firstSeatBound+seatReportWithin, "the seat nobody logged in for to lapse", func() (bool, string) {
+		listed := matchByID(networkPicture(t, caller), m.GetId())
+		if listed == nil {
+			t.Fatalf("%s left the picture", m.GetName())
+		}
+		if !slices.Contains(listed.GetPlayers(), j.UUID()) {
+			if gone := time.Since(typed); gone < firstSeatBound {
+				t.Fatalf("%s's seat lapsed %s after the join, before the %s a first seat waits for its login",
+					j.Username(), gone.Round(100*time.Millisecond), firstSeatBound)
+			}
+			return true, ""
+		}
+		return false, fmt.Sprintf("%s still seated %s after the join", j.Username(), time.Since(typed).Round(time.Second))
+	})
+	t.Logf("%s's seat left the picture %s after the join", j.Username(), time.Since(typed).Round(100*time.Millisecond))
+}
+
+// TestMatchesSwitchTakenBackWhileDead seats a dead player of one match in
+// another match of the same server, which waits for the respawn, and then
+// back in the match it is still in: the move is taken back, so the respawn
+// is followed by no replayed quit or join, no onLeave and no onJoin.
+func TestMatchesSwitchTakenBackWhileDead(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	a, b := twoMatchesOnOneServer(t, caller)
+	host := a.GetServer()
+	p := joinClient(t, "takeback")
+	inTheLobby(t, caller, p)
+	seatFromTheLobby(t, caller, gateway, p, a)
+
+	command(t, p, "standin die")
+	eventually(t, heardWithin, "takeback dead", func() (bool, string) {
+		connected(t, p)
+		return p.Dead(), sightOf(p)
+	})
+	from := serverLogLen(t, host)
+	switchTo(t, caller, p, b)
+	waitSeated(t, caller, b, p.UUID(), "the picture to seat the dead player in "+b.GetName())
+	switchTo(t, caller, p, a)
+	eventually(t, seatedWithin, "the picture to seat takeback in "+a.GetName()+" again and not in "+b.GetName(),
+		func() (bool, string) {
+			picture := networkPicture(t, caller)
+			inA := slices.Contains(matchByID(picture, a.GetId()).GetPlayers(), p.UUID())
+			inB := slices.Contains(matchByID(picture, b.GetId()).GetPlayers(), p.UUID())
+			return inA && !inB, fmt.Sprintf("seated in %s: %t, in %s: %t", a.GetName(), inA, b.GetName(), inB)
+		})
+	if !p.Dead() {
+		t.Fatalf("takeback left the death screen without asking: %s", sightOf(p))
+	}
+
+	if err := p.Respawn(); err != nil {
+		t.Fatalf("takeback asks to respawn: %v", err)
+	}
+	waitLogInOrder(t, host, from, seatedWithin, "takeback's respawn", []*regexp.Regexp{
+		regexp.MustCompile(`respawn player=` + regexp.QuoteMeta(p.UUID()) + ` reason=DEATH world=\S+`),
+	})
+	waitDimension(t, p, arenaDimension(a), "takeback in "+a.GetName()+"'s arena after the respawn")
+	// The agent retries a waiting switch once a second.
+	for until := time.Now().Add(apartFor); time.Now().Before(until); time.Sleep(500 * time.Millisecond) {
+		connected(t, p)
+	}
+	caughtUp(t, p)
+	since := serverLogSince(t, host, from)
+	for _, line := range []string{
+		"heard quit player=" + p.UUID(),
+		"heard join player=" + p.UUID(),
+		fmt.Sprintf("onLeave match=%s player=%s", a.GetId(), p.UUID()),
+		fmt.Sprintf("onJoin match=%s player=%s", b.GetId(), p.UUID()),
+		fmt.Sprintf("onJoin match=%s player=%s", a.GetId(), p.UUID()),
+	} {
+		if strings.Contains(since, line) {
+			t.Fatalf("%s logged %q after the seat back in %s, which came before the switch began and takes "+
+				"the move back without a trace; its lines naming takeback:\n%s", host, line, a.GetName(),
+				linesNaming(since, p))
+		}
+	}
+	if p.Dimension() != arenaDimension(a) {
+		t.Fatalf("after its respawn takeback is shown %s, want %s's arena: %s", p.Dimension(), a.GetName(), sightOf(p))
+	}
+}
+
+// TestMatchesFeedNamesEachMatch has the manager set its event feed to
+// verbose and reads the lines of two matches of one server, which start one
+// after the other and end by one request each, sent together: each start and
+// each end has a line of its own naming its match, and the end its reason.
+// The stand-in on the host hears the same ends through the plugin API's
+// events, with the match and the reason as fields.
+func TestMatchesFeedNamesEachMatch(t *testing.T) {
+	caller, _ := matchesWithClients(t)
+	admin := joinClient(t, matchesManager)
+	inTheLobby(t, caller, admin)
+	t.Cleanup(func() {
+		if admin.InPlay() {
+			_ = admin.Command("cloud events inherit")
+		}
+	})
+	answeredInPlace(t, admin, "cloud events verbose", "Feed level: verbose")
+
+	mark := admin.Mark()
+	a, b := twoMatchesOnOneServer(t, caller)
+	host := a.GetServer()
+	for _, m := range []*agentpb.MatchState{a, b} {
+		started := fmt.Sprintf("match %s of %s started", m.GetName(), matchesGame)
+		eventually(t, heardWithin, "the feed's line for the start of "+m.GetName(), func() (bool, string) {
+			connected(t, admin)
+			return admin.HeardSince(mark, started), "lines since the starts: " + linesText(admin.LinesSince(mark))
+		})
+	}
+
+	mark = admin.Mark()
+	from := serverLogLen(t, host)
+	endTogether(t, caller, a.GetId(), b.GetId())
+	for _, m := range []*agentpb.MatchState{a, b} {
+		ended := fmt.Sprintf("match %s of %s ended: ended by request", m.GetName(), matchesGame)
+		eventually(t, heardWithin, "the feed's line for the end of "+m.GetName(), func() (bool, string) {
+			connected(t, admin)
+			return admin.HeardSince(mark, ended), "lines since the ends: " + linesText(admin.LinesSince(mark))
+		})
+		waitLogInOrder(t, host, from, heardWithin, "the stand-in's event for the end of "+m.GetName(),
+			[]*regexp.Regexp{matchEnded(m.GetId(), "ended by request")})
+	}
+	if n := countLines(admin.LinesSince(mark), "MatchEnded"); n != 0 {
+		t.Fatalf("the feed merged match ends into %d line(s) naming the kind: %s", n, linesText(admin.LinesSince(mark)))
+	}
+}
+
+// endTogether sends one end request per match on one session before it reads
+// any answer.
+func endTogether(t *testing.T, caller *corev1.Pod, ids ...string) {
+	t.Helper()
+	s := openProxySession(t, caller)
+	defer s.close()
+	want := map[uint64]string{}
+	for _, id := range ids {
+		s.nextID++
+		want[s.nextID] = id
+		if err := s.stream.Send(&agentpb.ProxyMessage{Message: &agentpb.ProxyMessage_CloudRequest{
+			CloudRequest: &agentpb.CloudRequest{Id: s.nextID, Request: &agentpb.CloudRequest_EndMatch{
+				EndMatch: &agentpb.EndMatchRequest{MatchId: id}}},
+		}}); err != nil {
+			t.Fatalf("send the end of %s: %v", id, err)
+		}
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for len(want) > 0 {
+		msg, err := s.recv(t, time.Until(deadline))
+		if err != nil {
+			t.Fatalf("waiting for the answers to the ends of %v: %v", want, err)
+		}
+		resp := msg.GetCloudResponse()
+		if resp == nil {
+			continue
+		}
+		id, ok := want[resp.GetId()]
+		if !ok {
+			t.Fatalf("the operator answered id %d, which was not asked", resp.GetId())
+		}
+		if resp.GetEndMatch() == nil {
+			t.Fatalf("ending match %s was answered %v, not with an end", id, resp.GetError())
+		}
+		delete(want, resp.GetId())
+	}
+}
+
+// TestMatchesEndsByTheGameAndTheClock has the manager start a sprint, whose
+// game allows one live match and 30 seconds, and a second start refused;
+// a player seated in it is sent on to the lobby when its server ends it at
+// that bound and not before. A player of a skyduel match then asks the
+// stand-in to end the match it is in. The stand-in on the host hears both
+// ends through the plugin API's events with the reason finished.
+func TestMatchesEndsByTheGameAndTheClock(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	t.Cleanup(func() { endEveryMatch(t, caller) })
+	admin := joinClient(t, matchesManager)
+	p := joinClient(t, "ended_by_game")
+	for _, c := range []*mcjoin.Client{admin, p} {
+		inTheLobby(t, caller, c)
+	}
+
+	mark := admin.Mark()
+	command(t, admin, "cloud match start "+sprintGame)
+	starting := regexp.MustCompile(`(` + sprintGame + `-\d+) is starting on (\S+?)\.`)
+	var found []string
+	eventually(t, 2*time.Minute, "the answer to cloud match start "+sprintGame, func() (bool, string) {
+		connected(t, admin)
+		for _, l := range admin.LinesSince(mark) {
+			if found = starting.FindStringSubmatch(l.Text); found != nil {
+				return true, ""
+			}
+			if strings.Contains(l.Text, "could not start a match of") {
+				if strings.Contains(l.Text, "maxMatches") {
+					t.Fatalf("the first start of %s was refused for maxMatches: %s", sprintGame, l.Text)
+				}
+				mark = admin.Mark()
+				command(t, admin, "cloud match start "+sprintGame)
+				return false, "refused: " + l.Text
+			}
+		}
+		return false, "lines since the start: " + linesText(admin.LinesSince(mark))
+	})
+	started := time.Now()
+	var sprint *agentpb.MatchState
+	for _, listed := range networkPicture(t, caller).GetMatches() {
+		if listed.GetName() == found[1] {
+			sprint = listed
+		}
+	}
+	if sprint == nil || sprint.GetServer() != found[2] {
+		t.Fatalf("%s was told %q, and the picture lists %v for that name", matchesManager, found[0], sprint)
+	}
+	answeredInPlace(t, admin, "cloud match start "+sprintGame, "maxMatches of 1")
+	host := sprint.GetServer()
+	from := serverLogLen(t, host)
+	waitOpen(t, caller, sprint)
+	logins := p.Logins()
+	seatFromTheLobby(t, caller, gateway, p, sprint)
+
+	waitLogInOrder(t, host, from, sprintSeconds+seatedWithin, sprint.GetName()+"'s end by its clock", []*regexp.Regexp{
+		literal("onEnd match=" + sprint.GetId()),
+		matchEnded(sprint.GetId(), "finished"),
+	})
+	// started is when the answer was read, after the order that maxSeconds counts from.
+	if lived := time.Since(started); lived < sprintSeconds-5*time.Second {
+		t.Fatalf("%s ended %s after its start answer, before its maxSeconds of %s", sprint.GetName(),
+			lived.Round(100*time.Millisecond), sprintSeconds)
+	}
+	sentOn(t, caller, p, logins+1)
+
+	m := startMatch(t, caller)
+	waitOpen(t, caller, m)
+	host = m.GetServer()
+	seatFromTheLobby(t, caller, gateway, p, m)
+	logins = p.Logins()
+	from = serverLogLen(t, host)
+	command(t, p, "standin end")
+	waitLogInOrder(t, host, from, seatedWithin, "the stand-in's end of "+m.GetName(), []*regexp.Regexp{
+		literal(fmt.Sprintf("end asked match=%s player=%s", m.GetId(), p.UUID())),
+		literal("onEnd match=" + m.GetId()),
+		matchEnded(m.GetId(), "finished"),
+	})
+	sentOn(t, caller, p, logins)
+}
+
+// matchEnded is the stand-in's line for a MatchEnded event of the plugin API.
+func matchEnded(id, reason string) *regexp.Regexp {
+	return regexp.MustCompile(`cloud event kind=MatchEnded subject=\S+ match=` + regexp.QuoteMeta(id) +
+		` reason=` + regexp.QuoteMeta(reason))
+}
+
+// sentOn waits for c, whose match has ended, on a lobby server after a login
+// past logins.
+func sentOn(t *testing.T, caller *corev1.Pod, c *mcjoin.Client, logins int) {
+	t.Helper()
+	eventually(t, wayOutBound+seatedWithin, c.Username()+" sent on to a "+matchesLobbyGroup+" server",
+		func() (bool, string) {
+			connected(t, c)
+			p := rosterEntry(networkPicture(t, caller), c.Username())
+			if p == nil || p.GetServer() == "" || c.Logins() <= logins {
+				return false, sightOf(c)
+			}
+			return groupOfServer(t, p.GetServer()) == matchesLobbyGroup, "on " + p.GetServer()
+		})
 }
 
 // TestMatchesConnectToAGroupPassesClosedDoors runs the lobby group with two

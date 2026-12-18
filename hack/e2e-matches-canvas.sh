@@ -6,12 +6,15 @@
 # its creation to its deleted folder, the switch between two matches of one
 # server, the proxy's console commands with the group's status and events,
 # and from the test clients who sees and hears whom, the switch as they see
-# it, the way out with nowhere to go, the teleport guard and portals. Then a
+# it, a dead player's switch taken back before the respawn, the way out with
+# nowhere to go, the teleport guard and portals. Then a
 # test that runs on Canvas only: two players of one match in the arena and in
 # the match's nether, which Canvas ticks on two regions, kept hidden from each
 # other while they stand in different worlds and shown once they share one.
-# Left out: the group's sizing and retirement and the commands typed in the
-# lobby, which exercise the operator and the lobby and not the match server.
+# Left out: the group's sizing and retirement, the commands typed in the
+# lobby, the event feed, the ends by clock and by the game, and the group
+# connect past closed doors, which exercise the operator, the lobby and the
+# proxy and not the match server; matches-canvas.yaml lists no sprint game.
 #
 # It binds the same host port as the Purpur run, so the two run one after
 # the other. Under rootless podman:
@@ -23,6 +26,6 @@ set -euo pipefail
 export CLUSTER="${CLUSTER:-spawnery-e2e-matches-canvas}"
 export MATCHES_SERVER=canvas
 export MATCHES_MANIFEST=test/e2e/manifests/matches-canvas.yaml
-export MATCHES_TESTS='TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch|TestMatchesHideAcrossRegionsOnCanvas'
+export MATCHES_TESTS='TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesSwitchTakenBackWhileDead|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch|TestMatchesHideAcrossRegionsOnCanvas'
 
 exec "$(dirname "${BASH_SOURCE[0]}")/e2e-matches.sh"

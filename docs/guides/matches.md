@@ -407,14 +407,17 @@ and hears whom across two matches, chat, `/me` and a team message included,
 a switch as both players see it, a dead player's switch and a rejoin,
 `/cloud match join` and `send` typed by players, the way out with the lobby's
 door closed, the teleport guard, and portals into a match's nether and end.
-Three tests added on 2026-12-18 have not run yet: `/cloud match` start,
-list, end and join by name typed by players, a typed join whose move the
-match host turns away, and a connect to a group whose doors are closed.
+Tests and steps added on 2026-12-18 have not run yet: `/cloud match` start,
+list, end and join by name and `/cloud status` typed by players, a typed
+join whose move the match host turns away and the lapse of its seat, a
+connect to a group whose doors are closed, an advancement message, a dead
+player's switch taken back, the feed's and the plugin API's match events,
+and ends by `maxSeconds` and by the game with `maxMatches`.
 `make e2e-matches-canvas` runs ten of them, and one of its own, with the
 match group on Canvas, and all eleven passed on 2026-12-17. `make e2e-matches-luckperms` runs the switch with
 LuckPerms, above. [Part of the match
 isolation](../reference/known-issues.md#part-of-the-match-isolation-has-not-run)
 lists what has never run anywhere.
 
-The match counts of `/cloud status` and the metrics are not in the runs; they
-have unit tests and have not yet run on a cluster.
+The metrics are not in the runs; they have unit tests and have not yet run on
+a cluster.
