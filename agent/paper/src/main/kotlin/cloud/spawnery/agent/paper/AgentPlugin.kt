@@ -111,7 +111,7 @@ class AgentPlugin : JavaPlugin(), Listener {
             val holding = holding ?: return
             for (id in players) {
                 val player = server.getPlayer(id) ?: continue
-                holding.send(this@AgentPlugin, player) { matchHosts.seatOf(id) != null }
+                holding.send(this@AgentPlugin, player) { matchHosts.seatedHere(id) }
             }
             worldKeeper.retire(match)
         }
@@ -122,7 +122,7 @@ class AgentPlugin : JavaPlugin(), Listener {
             ops = BukkitWorldOps(server, platform),
             isLive = { matchHosts.isLive(it) },
             held = { matchHosts.holds(it) },
-            seatOf = { matchHosts.seatOf(it) },
+            seatOf = matchHosts::heldSeatOf,
             toHolding = { id ->
                 val holding = holding
                 val player = server.getPlayer(id)

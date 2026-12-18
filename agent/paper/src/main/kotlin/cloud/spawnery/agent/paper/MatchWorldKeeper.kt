@@ -35,8 +35,9 @@ interface WorldOps {
  *
  * [isLive] decides teleports and who may stay; [held] (live, or ended and not
  * yet torn down) decides what the sweep leaves to [retire]. A player whose
- * present seat ([seatOf]) is in another live match stays in a closing world,
- * since that match's host is placing them, and the unload waits.
+ * seat ([seatOf]: a present one, or the match a moving one goes to) is in
+ * another live match stays in a closing world, since that match's host or
+ * the switch into it is placing them, and the unload waits.
  */
 class MatchWorldKeeper(
     private val ops: WorldOps,

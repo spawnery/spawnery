@@ -1780,6 +1780,21 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a seat moving out of a match torn down before the switch begins still holds the player here`() {
+        val skyduel = openMatch()
+        openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1)
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+
+        skyduel.end()
+        runGlobal()
+        assertTrue("gone $SKYDUEL_1 [alice]" in told, "told: $told")
+
+        assertEquals(TOWER_1, hosts.heldSeatOf(ALICE), "the switch into tower-1 is what places her")
+        assertTrue(hosts.seatedHere(ALICE))
+    }
+
+    @Test
     fun `a switch task that finds the seat already moved sends nobody to the holding world`() {
         val host = RecordingHost()
         openMatch(host)

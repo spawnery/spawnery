@@ -90,6 +90,9 @@ class MatchHosts(
      */
     fun seatOf(player: UUID): String? = synchronized(lock) { seats.presentIn(player) }
 
+    /** The match of a present seat, or the one a moving seat goes to; in a match live or not. */
+    fun heldSeatOf(player: UUID): String? = synchronized(lock) { seats.heldHere(player) }
+
     /** A present or a moving seat, in a match live or not. */
     fun seatedHere(player: UUID): Boolean = synchronized(lock) { seats.heldHere(player) != null }
 
