@@ -12,7 +12,8 @@ package cloud.spawnery.agent.pb;
  * Closing is not retiring: the server is not going away, and it can open
  * again. The phase stays Ready and the server stays registered; what changes
  * is whether it counts as capacity and whether the proxies pick it when they
- * choose a server themselves. ServerState.joins_closed shows the result. With
+ * choose a server themselves, or the operator for a ConnectRequest naming its
+ * group. ServerState.joins_closed shows the result. With
  * round_ended the server also leaves the proxies' routing tables, which
  * ServerState.registered shows. Nobody already on the server is moved.
  *
@@ -275,7 +276,8 @@ private static final long serialVersionUID = 0L;
    * Closing is not retiring: the server is not going away, and it can open
    * again. The phase stays Ready and the server stays registered; what changes
    * is whether it counts as capacity and whether the proxies pick it when they
-   * choose a server themselves. ServerState.joins_closed shows the result. With
+   * choose a server themselves, or the operator for a ConnectRequest naming its
+   * group. ServerState.joins_closed shows the result. With
    * round_ended the server also leaves the proxies' routing tables, which
    * ServerState.registered shows. Nobody already on the server is moved.
    *

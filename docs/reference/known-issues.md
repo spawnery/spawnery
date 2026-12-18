@@ -133,18 +133,6 @@ counter counts it under that reason. A retirement after that does not replace
 the mark, since the reason marked first wins. Read from the code and not seen
 happen.
 
-## The operator's own pick for a group passes a closed door
-
-A connect to `Target.group` is resolved by the operator, which picks the
-registered server of the group with the most
-free playable slots, or under `Fill` the one its fill rule picks
-(`resolveTarget` in `internal/agentserver/requests.go`). It does not read the
-door, so it can send a player to a server that called `acceptJoins(false)`.
-The proxies' own picks pass over such a server, as [Closing this server to new
-players](../plugin-api/what-a-plugin-can-do.md#closing-this-server-to-new-players)
-says; a send that names the server lands there on purpose. Read from the code
-and not seen happen.
-
 ## Some seats outlive a connect because the operator cannot give them back
 
 The operator waits 2.5 seconds for a server to grant a seat and gives back one

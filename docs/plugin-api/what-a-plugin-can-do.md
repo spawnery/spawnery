@@ -15,9 +15,10 @@ api.connect(player.getUniqueId(), Target.group("lobby"))
 `Target.server(...)` says exactly where. `Target.group(...)` says "wherever
 that group has room", and the group's `spec.routing.strategy` decides which
 server: Spread picks the one with the most free playable seats, Fill the
-fullest server below its playable slots. The operator makes the pick, which it
-can do better than you can: it compares every backend's occupancy without
-racing the mirror. `Target.match(...)` and `Target.game(...)` send a player
+fullest server below its playable slots. A server that has
+[closed its door](#closing-this-server-to-new-players) is not picked. The
+operator makes the pick, which it can do better than you can: it compares
+every backend's occupancy without racing the mirror. `Target.match(...)` and `Target.game(...)` send a player
 into a match, see [Sending a player into a match](#sending-a-player-into-a-match).
 They are the only way onto a server whose group hosts matches: a
 `Target.server` naming such a server, or a `Target.group` naming its group, is
@@ -189,9 +190,11 @@ permission turned the player away from the server they were headed for. A
 dropped player is disconnected. A drained player stays on the draining server
 until a target opens, which the proxy checks again at every resync (every 30
 seconds), or until `spec.drain.timeoutSeconds` passes and the server stops with
-them on it. A send that names this server, such as
-`Target.server`, a player's `/server`, or the operator's own move, still
-lands here, which is how a spectator gets into a running round.
+them on it. The operator passes over it too when it picks a server of a group
+for a plugin's `connect` to `Target.group`; with every member closed, that
+connect fails with `NOT_FOUND`, as for a group with no registered server. A
+send that names this server, such as `Target.server` or a player's `/server`,
+still lands here, which is how a spectator gets into a running round.
 
 **It is not `retire`.** Retiring says the server is finished: it stops taking
 joins, empties out, and is taken down once it is empty. This says only the
