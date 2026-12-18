@@ -73,7 +73,7 @@ func placementOrder(cands []placeCandidate) []placeCandidate {
 			cmp.Compare(a.Name, b.Name),
 		)
 	})
-	return sorted[:min(len(sorted), placeMaxTries)]
+	return sorted
 }
 
 func trueLast(b bool) int {
@@ -212,10 +212,17 @@ func (s *Server) answerStartMatch(
 	if q := group.Spec.Matches.MinFreeHeap; q != nil {
 		order.minFreeHeap = q.Value()
 	}
+	tries := 0
 	for _, c := range placementOrder(cands) {
-		m, taken, err := s.orderMatch(ctx, logger, order, c)
+		if tries == placeMaxTries {
+			break
+		}
+		m, sent, taken, err := s.orderMatch(ctx, logger, order, c)
 		if errors.Is(err, match.ErrGameFull) {
 			return gameFull()
+		}
+		if sent {
+			tries++
 		}
 		if taken {
 			return &agentpb.CloudResponse{
@@ -239,29 +246,29 @@ type matchOrder struct {
 	limits      match.Limits
 }
 
-// orderMatch reserves a match on one server and orders it there. taken means
-// the server took it; the only error is match.ErrGameFull, which ends the
-// request. The candidate list is seconds old by the second try, so the limits
-// are checked again by Reserve.
+// orderMatch reserves a match on one server and orders it there. sent means the
+// order went out, taken that the server took it; the only error is
+// match.ErrGameFull, which ends the request. The candidate list is seconds old
+// by the second try, so the limits are checked again by Reserve.
 func (s *Server) orderMatch(
 	ctx context.Context,
 	logger logr.Logger,
 	o matchOrder,
 	c placeCandidate,
-) (m match.Match, taken bool, err error) {
+) (m match.Match, sent, taken bool, err error) {
 	namespace, game := o.namespace, o.game
 	m, err = s.opts.Matches.Reserve(namespace, c.PodUID, c.Name, o.group, game.Name, o.attributes, game.MaxPlayers,
 		o.limits)
 	switch {
 	case errors.Is(err, match.ErrServerFull):
-		return match.Match{}, false, nil
+		return match.Match{}, false, false, nil
 	case err != nil:
-		return match.Match{}, false, err
+		return match.Match{}, false, false, err
 	}
 	s.matchesChanged(namespace)
 
 	orderID, answer, forget := s.matchOrders.open(c.PodUID)
-	sent := s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
+	sent = s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
 		Message: &agentpb.OperatorToServer_StartMatch{StartMatch: &agentpb.StartMatch{
 			Id: orderID,
 			Match: &agentpb.ReportedMatch{
@@ -282,7 +289,7 @@ func (s *Server) orderMatch(
 		s.opts.Matches.Release(m.ID)
 		s.matchesChanged(namespace)
 		MatchOrdersRefused.WithLabelValues(orderRefusedNotSent).Inc()
-		return match.Match{}, false, nil
+		return match.Match{}, false, false, nil
 	}
 
 	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
@@ -297,11 +304,11 @@ func (s *Server) orderMatch(
 			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: m.ID}},
 		})
 		logger.Info("a server did not answer a match order in time", "server", c.Name, "match", m.Name())
-		return match.Match{}, false, nil
+		return match.Match{}, true, false, nil
 	case outcome.GetOk():
 		s.opts.Matches.Confirm(m.ID)
 		logger.V(1).Info("started a match", "server", c.Name, "match", m.Name())
-		return m, true, nil
+		return m, true, true, nil
 	default:
 		s.opts.Matches.Release(m.ID)
 		if outcome.GetRefusal() == agentpb.MatchOutcome_LOW_HEAP {
@@ -311,7 +318,7 @@ func (s *Server) orderMatch(
 		MatchOrdersRefused.WithLabelValues(orderRefusal(outcome.GetRefusal())).Inc()
 		logger.V(1).Info("a server refused a match", "server", c.Name, "refusal", outcome.GetRefusal().String(),
 			"message", clip(outcome.GetMessage(), matchOutcomeMaxMessage))
-		return match.Match{}, false, nil
+		return match.Match{}, true, false, nil
 	}
 }
 

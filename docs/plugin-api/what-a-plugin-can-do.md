@@ -391,7 +391,8 @@ group lists, with `REFUSED` at the game's `maxMatches`, past the bounds
 in all, and with `UNAVAILABLE` when no server can take a match now.
 `endMatch(id)` ends a match wherever it runs; it takes the id, not the name.
 
-The operator asks up to three servers of the group. Servers on the group's
+The operator sends the order to up to three servers of the group, passing over
+one that filled up or lost its connection before its turn. Servers on the group's
 current spec come before outdated ones, and within each the fullest comes
 first, ties to the lowest server number, with a server that refused three
 start orders in a row for heap last. A retiring server or one being deleted

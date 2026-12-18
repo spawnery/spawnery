@@ -83,14 +83,17 @@ func TestPlacementBreaksTiesByNumberThenName(t *testing.T) {
 	}
 }
 
-func TestPlacementOffersAtMostThree(t *testing.T) {
+// The tries are counted where the orders go out: a server that fills up or
+// loses its stream before its turn costs none.
+func TestPlacementOrdersEveryCandidate(t *testing.T) {
 	var cands []placeCandidate
 	for i := range 5 {
 		cands = append(cands, placeCandidate{Name: fmt.Sprintf("duels-%d", i), Number: int32(i + 1)})
 	}
 
-	if got := names(placementOrder(cands)); !reflect.DeepEqual(got, []string{"duels-0", "duels-1", "duels-2"}) {
-		t.Errorf("order = %v, want the first three", got)
+	want := []string{"duels-0", "duels-1", "duels-2", "duels-3", "duels-4"}
+	if got := names(placementOrder(cands)); !reflect.DeepEqual(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
 	}
 }
 
@@ -109,7 +112,7 @@ func TestAnExhaustedServerIsAskedLast(t *testing.T) {
 		{Name: "duels-c", Number: 3, Matches: 2, HeapExhausted: true},
 		{Name: "duels-d", Number: 4, Matches: 2},
 	})
-	if want := []string{"duels-d", "duels-b", "duels-a"}; !reflect.DeepEqual(names(got), want) {
+	if want := []string{"duels-d", "duels-b", "duels-a", "duels-c"}; !reflect.DeepEqual(names(got), want) {
 		t.Errorf("order = %v, want %v: fullest first within the fresh and within the exhausted", names(got), want)
 	}
 }
@@ -652,8 +655,8 @@ func TestAnOutdatedServerIsAskedAfterEveryCurrentOne(t *testing.T) {
 		{Name: "duels-d", Number: 4, Matches: 2, Outdated: true, HeapExhausted: true},
 		{Name: "duels-e", Number: 5, Matches: 0, Outdated: true},
 	})
-	if want := []string{"duels-c", "duels-b", "duels-a"}; !reflect.DeepEqual(names(got), want) {
-		t.Errorf("order = %v, want %v: current fresh, current exhausted, then the fullest outdated", names(got), want)
+	if want := []string{"duels-c", "duels-b", "duels-a", "duels-e", "duels-d"}; !reflect.DeepEqual(names(got), want) {
+		t.Errorf("order = %v, want %v: current fresh, current exhausted, then the outdated the same way", names(got), want)
 	}
 
 	got = placementOrder([]placeCandidate{
@@ -754,6 +757,59 @@ func TestAnUnansweredOrderIsNotCounted(t *testing.T) {
 	}
 	if rig.matches.HeapExhausted("pod-a") {
 		t.Errorf("duels-a is exhausted after %d unanswered orders, want only heap refusals counted", match.HeapRefusalLimit)
+	}
+}
+
+func fourDuelServers(t *testing.T) *startRig {
+	t.Helper()
+	rig := newStartRig(t, skyduelGroup(2),
+		matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2),
+		matchServer("duels-c", "pod-c", 3), matchServer("duels-d", "pod-d", 4))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.host("pod-b", "duels-b", runningMatch(matchTwo, 2))
+	rig.host("pod-c", "duels-c", runningMatch(matchThree, 3))
+	rig.host("pod-d", "duels-d")
+	return rig
+}
+
+// Only an order that went out costs a wait, so only such an order uses a try.
+func TestThreeUnreachableServersDoNotHideAFourth(t *testing.T) {
+	rig := fourDuelServers(t)
+	for _, pod := range []string{"pod-a", "pod-b", "pod-c"} {
+		rig.fan.live[pod] = false
+	}
+	rig.answer(acceptStarts)
+
+	if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-d" {
+		t.Errorf("match = %v, want it on duels-d, the one server with a session", got)
+	}
+}
+
+func TestAStartSendsAtMostThreeOrders(t *testing.T) {
+	rig := fourDuelServers(t)
+	rig.answer(refuseStarts(agentpb.MatchOutcome_SHUTTING_DOWN))
+
+	refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", nil), agentpb.RequestError_UNAVAILABLE, "could take a match now")
+	if n := rig.ordersSent(); n != placeMaxTries {
+		t.Errorf("%d orders went out, want %d", n, placeMaxTries)
+	}
+}
+
+func TestServersFilledWhileAStartWaitsDoNotHideAFourth(t *testing.T) {
+	rig := fourDuelServers(t)
+	rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if podUID != "pod-a" {
+			return acceptStarts(podUID, msg)
+		}
+		if msg.GetStartMatch() != nil {
+			rig.host("pod-b", "duels-b", runningMatch(matchTwo, 2), runningMatch("44444444-4444-4444-8444-444444444444", 4))
+			rig.host("pod-c", "duels-c", runningMatch(matchThree, 3), runningMatch("55555555-5555-4555-8555-555555555555", 5))
+		}
+		return nil
+	})
+
+	if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-d" {
+		t.Errorf("match = %v, want it on duels-d: duels-b and duels-c filled up while duels-a was asked", got)
 	}
 }
 

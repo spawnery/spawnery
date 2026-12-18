@@ -357,7 +357,9 @@ A start is refused for one of seven reasons:
 | `all_refused` | every server asked refused the order, did not answer in time or could not be reached |
 | `unavailable` | the operator could not read the network, or runs without matches |
 
-The operator asks up to three servers for one start. The request counts once
+The operator sends one start to up to three servers; a server that filled up
+or could not be reached before its turn is passed over and not counted
+among the three. The request counts once
 in `spawnery_match_starts_refused_total`, and only when it is refused. Each
 server that did not take its order counts once in
 `spawnery_match_orders_refused_total`, by one of six reasons:
