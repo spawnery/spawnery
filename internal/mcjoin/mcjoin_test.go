@@ -54,6 +54,9 @@ var configurationDisconnectNBT = []byte{
 
 type fake struct {
 	protocol int
+	// alsoSpeaks, when set, is reported to a status request announcing it, as
+	// Velocity does; protocol is then the proxy's newest.
+	alsoSpeaks int
 	// compressAt is the Set Compression threshold to send during login, or
 	// negative for none.
 	compressAt int
@@ -352,7 +355,14 @@ func (f *fake) serveStatus(conn net.Conn) error {
 	if id != 0x00 {
 		return errors.New("expected a status request")
 	}
-	doc := `{"version":{"protocol":` + strconv.Itoa(f.protocol) + `,"name":"fake"},"players":{"online":0,"max":1}}`
+	reported := f.protocol
+	f.mu.Lock()
+	announced := int(f.statusHandshake.protocol)
+	f.mu.Unlock()
+	if f.alsoSpeaks != 0 && announced == f.alsoSpeaks {
+		reported = announced
+	}
+	doc := `{"version":{"protocol":` + strconv.Itoa(reported) + `,"name":"fake"},"players":{"online":0,"max":1}}`
 	return writeFrame(conn, -1, 0x00, mcproto.AppendString(nil, doc))
 }
 
@@ -1032,6 +1042,20 @@ func TestJoinAndHoldFollowsATransferWithItsCookies(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestJoinWithFollowsTransfersThroughAProxyWhoseNewestVersionIsLater(t *testing.T) {
+	f := &fake{protocol: 778, alsoSpeaks: 777, play: true, keepAlives: 1}
+	host, port := start(t, f)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if _, err := JoinWith(ctx, host, port, "spawnery_probe", Options{Hold: time.Second, FollowTransfers: true}); err != nil {
+		t.Fatalf("JoinWith through a proxy speaking 777 and 778: %v", err)
+	}
+	if got := f.sawStatusHandshake().protocol; got != 777 {
+		t.Errorf("the status handshake announced protocol %d, want 777", got)
 	}
 }
 
