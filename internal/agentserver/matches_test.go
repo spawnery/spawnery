@@ -928,6 +928,32 @@ func TestEndingAMatchReachesItsServer(t *testing.T) {
 	}
 }
 
+// The server may yet take the match: its StartMatch can be on a stream the
+// EndMatch overtook.
+func TestAMatchItsServerDidNotKnowIsNotBroughtBackByAReport(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.agents.Connect("pod-a", agent.RoleServer)
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.answer(func(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if end := msg.GetEndMatch(); end != nil && end.GetId() != 0 {
+			return &agentpb.MatchOutcome{Id: end.GetId(), Refusal: agentpb.MatchOutcome_UNKNOWN_MATCH}
+		}
+		return nil
+	})
+	if resp := askEndMatch(rig.s, serverCaller, matchOne); resp.GetEndMatch() == nil {
+		t.Fatalf("answer = %v, want the match ended", resp.GetResult())
+	}
+
+	sendReport(rig.s, matchCaller, reportedMatch(matchOne, "skyduel"))
+
+	if _, held := rig.matches.Find("ns", matchOne); held {
+		t.Error("the match is held again after a report carried it")
+	}
+	if got := endOrders(rig.sentTo("pod-a")); !slices.Equal(got, []string{matchOne, matchOne}) {
+		t.Errorf("ends ordered = %v, want the request's and one more for the report", got)
+	}
+}
+
 func TestTheMarkOfAnEndOrderStandsOnlyWhileTheServerMayAct(t *testing.T) {
 	for name, c := range map[string]struct {
 		live     bool

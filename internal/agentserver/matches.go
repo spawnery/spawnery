@@ -418,7 +418,13 @@ func (s *Server) answerEndMatch(
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			fmt.Sprintf("that match's server did not answer within %s", wait))
 	case outcome.GetOk(), outcome.GetRefusal() == agentpb.MatchOutcome_UNKNOWN_MATCH:
-		s.opts.Matches.Release(m.ID)
+		if outcome.GetOk() {
+			s.opts.Matches.Release(m.ID)
+		} else {
+			// Its StartMatch may still reach the server on a stream the EndMatch
+			// overtook.
+			s.opts.Matches.Revoke(m.ID)
+		}
 		s.matchesChanged(id.Namespace)
 		logger.V(1).Info("ended a match", "server", m.Server, "match", m.Name())
 		return &agentpb.CloudResponse{
