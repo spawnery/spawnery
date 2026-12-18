@@ -215,11 +215,14 @@ player can join and points to `send`. Its completion offers match and game
 names to a sender who holds only the `join` node. The answer `you are seated
 in skyduel-3` comes from the proxy once the player is on the match's server,
 and a move that fails is answered `could not join skyduel-3: the move to
-arena-x7k2 did not happen`. A player already on that server is answered by
-the server, `… already on arena-x7k2`. While any proxy of the network runs
-an agent that cannot send the line, the server the player typed on sends it
-when the operator answers, and the line is lost when the move takes the
-player away first.
+arena-x7k2 did not happen`, often after Velocity's own line about the failed
+connect. A player already on that server is answered by the server:
+`… already on arena-x7k2`. While any proxy of the network runs an agent
+that cannot send the line, the server the player typed on sends it when the
+operator answers, and the line is lost when the move takes the player away
+first. The player hears nothing when the proxy holding them is between two
+streams to the operator as the move is ordered, or when its stream is
+renewed with the move still queued: the move is lost with it.
 
 **`send <match> <players…>`** seats each named player in the match and moves
 them, at most eight names per command. A name typed twice counts once, a
