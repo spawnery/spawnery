@@ -164,7 +164,7 @@ func Connect(ctx context.Context, host string, port int, username string) (*Clie
 	if !validUsername.MatchString(username) {
 		return nil, fmt.Errorf("%q is not a valid Minecraft username: 1 to 16 characters of A-Z, a-z, 0-9 or _", username)
 	}
-	status, err := slp.PingVersion(ctx, host, port, announceUnsupported)
+	status, err := slp.PingVersion(ctx, host, port, playProtocol)
 	if err != nil {
 		return nil, fmt.Errorf("ask for the protocol version: %w", err)
 	}

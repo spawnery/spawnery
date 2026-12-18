@@ -43,9 +43,13 @@ import (
 type playServer struct {
 	threshold int
 	script    func(p *playConn) error
+	// newest, when set, stands in for a proxy that also speaks a later
+	// version: it is reported to a status request announcing anything but 777.
+	newest int32
 
-	mu   sync.Mutex
-	errs []error
+	mu       sync.Mutex
+	errs     []error
+	announce int32
 }
 
 // playConn is the server's side of one play-state connection.
@@ -131,7 +135,14 @@ func (s *playServer) serve(conn net.Conn) error {
 		if _, _, err := readPlainPacket(conn); err != nil {
 			return err
 		}
-		doc := `{"version":{"protocol":777,"name":"fake"},"players":{"online":0,"max":4}}`
+		reported := int32(777)
+		if s.newest != 0 && fields.protocol != 777 {
+			reported = s.newest
+		}
+		s.mu.Lock()
+		s.announce = fields.protocol
+		s.mu.Unlock()
+		doc := fmt.Sprintf(`{"version":{"protocol":%d,"name":"fake"},"players":{"online":0,"max":4}}`, reported)
 		return writeFrame(conn, -1, 0x00, mcproto.AppendString(nil, doc))
 	}
 
@@ -927,6 +938,18 @@ func TestSuggestRefusesATextTheServerWouldSkip(t *testing.T) {
 		!strings.Contains(err.Error(), "at most 256") {
 		t.Errorf("Suggest with %d characters and the slash returned %v, want a refusal naming the limit",
 			maxSuggestLength, err)
+	}
+}
+
+func TestConnectJoinsAProxyWhoseNewestVersionIsLater(t *testing.T) {
+	s := &playServer{threshold: -1, newest: 778, script: func(p *playConn) error {
+		return p.send(idPlayLogin, loginPacket(7, "minecraft:overworld"))
+	}}
+	connectTo(t, s, "later")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.announce != 777 {
+		t.Errorf("the status handshake announced protocol %d, want 777", s.announce)
 	}
 }
 
