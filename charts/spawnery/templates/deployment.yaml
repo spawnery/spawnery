@@ -50,6 +50,9 @@ spec:
             - --world-sync-snapshot-interval={{ .Values.worldSync.snapshotInterval }}
             {{- end }}
             - --startup-deadline={{ .Values.operator.startupDeadline }}
+            - --server-image={{ .Values.images.server }}
+            - --proxy-image={{ .Values.images.proxy }}
+            - --software-refresh={{ .Values.software.refresh }}
             - --metrics-bind-address=:8080
             - --health-probe-bind-address=:8081
           env:
@@ -75,6 +78,14 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            {{- with .Values.httpsProxy }}
+            - name: HTTPS_PROXY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.noProxy }}
+            - name: NO_PROXY
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.worldSync.enabled }}
             {{- include "spawnery.worldSyncEnv" . | nindent 12 }}
             {{- end }}
@@ -105,6 +116,19 @@ spec:
             capabilities:
               drop:
                 - ALL
+          volumeMounts:
+            - name: depot-token
+              mountPath: /var/run/spawnery/depot
+              readOnly: true
+      volumes:
+        # The depot accepts this audience only, and only from spawnery-operator.
+        - name: depot-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: spawnery-depot
+                  expirationSeconds: 600
+                  path: token
       topologySpreadConstraints:
         {{- if .Values.operator.topologySpreadConstraints }}
         {{- toYaml .Values.operator.topologySpreadConstraints | nindent 8 }}

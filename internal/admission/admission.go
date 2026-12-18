@@ -29,6 +29,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/software"
 )
 
 // ErrNotJudged is a group whose current generation the ServerGroup controller
@@ -40,9 +41,14 @@ var ErrNotJudged = errors.New("the operator has not judged that group's current 
 type Refusal struct {
 	Reason  string
 	Message string
+	// Software is a refusal on SoftwareReady rather than Accepted.
+	Software bool
 }
 
 func (r *Refusal) Error() string {
+	if r.Software {
+		return fmt.Sprintf("that group's software is not ready (%s): %s", r.Reason, r.Message)
+	}
 	return fmt.Sprintf("that group is not accepted (%s): %s", r.Reason, r.Message)
 }
 
@@ -50,8 +56,18 @@ func (r *Refusal) Error() string {
 // it clears when the Network appears or is accepted, with no edit to the
 // group.
 func (r *Refusal) NetworkUnusable() bool {
-	return r.Reason == spawneryv1alpha1.ReasonNetworkNotFound ||
-		r.Reason == spawneryv1alpha1.ReasonNetworkNotAccepted
+	return !r.Software && (r.Reason == spawneryv1alpha1.ReasonNetworkNotFound ||
+		r.Reason == spawneryv1alpha1.ReasonNetworkNotAccepted)
+}
+
+// SoftwarePending is a refusal that clears once the build is in the depot,
+// with no edit to the group.
+func (r *Refusal) SoftwarePending() bool {
+	return r.Software && (r.Reason == spawneryv1alpha1.ReasonSoftwarePreparing ||
+		r.Reason == spawneryv1alpha1.ReasonUpstreamUnreachable ||
+		r.Reason == spawneryv1alpha1.ReasonDepotUnreachable ||
+		r.Reason == spawneryv1alpha1.ReasonPreparationRefused ||
+		r.Reason == spawneryv1alpha1.ReasonPreparationFailed)
 }
 
 // Check returns nil when servers may be created for g, ErrNotJudged, or a
@@ -74,5 +90,31 @@ func Check(g *spawneryv1alpha1.ServerGroup) error {
 		degraded.Status == metav1.ConditionTrue && degraded.Reason == spawneryv1alpha1.ReasonConfigMapNotOurs {
 		return &Refusal{Reason: degraded.Reason, Message: degraded.Message}
 	}
+	if g.Spec.Software == nil {
+		return nil
+	}
+	ready := meta.FindStatusCondition(g.Status.Conditions, spawneryv1alpha1.ConditionSoftwareReady)
+	switch {
+	case ready == nil:
+		return &Refusal{Software: true, Reason: spawneryv1alpha1.ReasonSoftwarePreparing,
+			Message: "the operator has not resolved spec.software yet"}
+	case ready.Status != metav1.ConditionTrue:
+		return &Refusal{Software: true, Reason: ready.Reason, Message: ready.Message}
+	case !SoftwareServes(g.Spec.Software, g.Status.Software):
+		return &Refusal{Software: true, Reason: spawneryv1alpha1.ReasonSoftwarePreparing,
+			Message: "status.software does not run what spec.software names yet"}
+	}
 	return nil
+}
+
+// SoftwareServes is whether pods built from status run what spec asks for.
+func SoftwareServes(spec *spawneryv1alpha1.SoftwareSpec, status *spawneryv1alpha1.SoftwareStatus) bool {
+	if status == nil || status.TreeDigest == "" || status.Image == "" ||
+		status.Type != spec.Type || status.Version != spec.Version {
+		return false
+	}
+	if spec.Build != "" && spec.Build != software.Latest && status.Build != spec.Build {
+		return false
+	}
+	return spec.SHA256 == "" || status.SHA256 == spec.SHA256
 }

@@ -495,7 +495,9 @@ func TestAProxysVoiceCountersAndPluginFlagReachTheOperator(t *testing.T) {
 	bogusBefore := testutil.CollectAndCount(agentserver.VoicePackets)
 
 	for _, msg := range []*agentpb.ProxyMessage{
-		{Message: &agentpb.ProxyMessage_Hello{Hello: &agentpb.Hello{Version: "test", VoicePluginLoaded: true}}},
+		{Message: &agentpb.ProxyMessage_Hello{Hello: &agentpb.Hello{
+			Version: "test", VoicePluginLoaded: true, ServerVersion: "3.5.0-SNAPSHOT (git-abc-b600)",
+		}}},
 		// What the proxy relayed before this operator started: a baseline, not
 		// an increment.
 		{Message: &agentpb.ProxyMessage_VoiceCounters{VoiceCounters: &agentpb.VoiceCounters{
@@ -523,6 +525,9 @@ func TestAProxysVoiceCountersAndPluginFlagReachTheOperator(t *testing.T) {
 	}
 	if !f.agents.Lookup(string(pod.UID)).VoicePluginLoaded {
 		t.Error("the Hello's voice plugin flag is not in the registry")
+	}
+	if got := f.agents.Lookup(string(pod.UID)).ServerVersion; got != "3.5.0-SNAPSHOT (git-abc-b600)" {
+		t.Errorf("the registry holds proxy version %q, want the Hello's", got)
 	}
 	if n := testutil.CollectAndCount(agentserver.VoicePackets); n != bogusBefore {
 		t.Errorf("VoicePackets has %d series after the report, want %d: a reported reason minted a label", n, bogusBefore)

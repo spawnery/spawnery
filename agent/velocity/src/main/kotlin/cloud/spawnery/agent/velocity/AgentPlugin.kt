@@ -262,6 +262,7 @@ class AgentPlugin @Inject constructor(
             events = events,
             voicePluginLoaded = voicePlugin,
             voice = voice,
+            serverVersion = proxy.version.version,
         )
         this.role = role
 

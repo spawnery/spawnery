@@ -1,0 +1,15 @@
+{
+  "id": 132,
+  "time": "2026-05-11T11:43:09Z",
+  "channel": "STABLE",
+  "downloads": {
+    "server:default": {
+      "name": "paper-1.21.11-132.jar",
+      "checksums": {
+        "sha256": "5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba"
+      },
+      "size": 54846016,
+      "url": "https://fill-data.papermc.io/v1/objects/5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba/paper-1.21.11-132.jar"
+    }
+  }
+}

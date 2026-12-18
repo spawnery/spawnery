@@ -118,17 +118,18 @@
           # The agent and game-image version: it reaches paper-plugin.yml (reported
           # to the operator as Hello.version), the game image tags and
           # cloud.spawnery:spawnery-api. It moves, taking the release's number,
-          # whenever anything under agent/, image/, internal/render or the JRE
+          # whenever anything under agent/, image/, internal/render,
+          # cmd/spawnery-software, internal/software, internal/depot or the JRE
           # derivations changes; a Paper or Purpur bump without it would collide
           # with a published tag. Gaps are releases that built no game image.
-          imageVersion = "0.38.0";
+          imageVersion = "0.39.0";
 
           # The operator's version, separate from imageVersion so a reconciler fix
           # does not claim a new agent and an agent release does not rename an
           # unchanged operator image. It moves, taking the release's number, when
           # the operator binary changes (a comment does not). Gaps are releases
           # that built no operator; hack/publish.sh refuses an existing tag.
-          operatorVersion = "0.38.0";
+          operatorVersion = "0.40.0";
 
           spawnery-slp = pkgs.buildGoModule {
             pname = "spawnery-slp";
@@ -181,6 +182,16 @@
             ldflags = [ "-s" "-w" ];
           };
 
+          spawnery-software = pkgs.buildGoModule {
+            pname = "spawnery-software";
+            version = "0.1.0";
+            src = ./.;
+            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            subPackages = [ "cmd/spawnery-software" ];
+            env.CGO_ENABLED = 0;
+            ldflags = [ "-s" "-w" ];
+          };
+
           agents = pkgs.callPackage ./nix/agents.nix {
             inherit paper velocity canvas imageVersion;
           };
@@ -209,6 +220,17 @@
             ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
           };
 
+          spawnery-depot = pkgs.buildGoModule {
+            pname = "spawnery-depot";
+            # Ships with the operator: the two agree on the retain call.
+            version = operatorVersion;
+            src = ./.;
+            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            subPackages = [ "cmd/spawnery-depot" ];
+            env.CGO_ENABLED = 0;
+            ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
+          };
+
           mermaid-js = pkgs.callPackage ./nix/mermaid.nix { };
 
           docs-fonts = pkgs.callPackage ./nix/fonts.nix { };
@@ -226,10 +248,11 @@
           purpur-repo = purpur.repo;
           canvas-repo = canvas.repo;
           paper-jar = paper.paperJar;
+          purpur-jar = purpur.purpurJar;
           canvas-jar = canvas.canvasJar;
           velocity-jar = velocity.jar;
 
-          inherit spawnery-slp spawnery-stubop spawnery-join luckperms-standin match-standin spawnery-config agents spawnery-operator spawnery-worldsync mermaid-js docs-fonts agent-api-javadoc docs-site;
+          inherit spawnery-slp spawnery-stubop spawnery-join luckperms-standin match-standin spawnery-config spawnery-software agents spawnery-operator spawnery-worldsync spawnery-depot mermaid-js docs-fonts agent-api-javadoc docs-site;
         } // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
           # buildLayeredImage does not cross-compile but labels its output amd64,
           # so the images exist only where that label is true.
@@ -246,8 +269,21 @@
             inherit velocity spawnery-config agents imageVersion oci-common velocity-jre;
           };
 
+          # No software in either: pods fetch the build from the depot.
+          server-image = pkgs.callPackage ./nix/server-image.nix {
+            inherit spawnery-slp spawnery-config spawnery-software agents imageVersion oci-common;
+          };
+
+          proxy-image = pkgs.callPackage ./nix/proxy-image.nix {
+            inherit spawnery-config spawnery-software agents imageVersion oci-common;
+          };
+
           worldsync-image = pkgs.callPackage ./nix/worldsync-image.nix {
             inherit spawnery-worldsync operatorVersion oci-common;
+          };
+
+          depot-image = pkgs.callPackage ./nix/depot-image.nix {
+            inherit spawnery-depot operatorVersion oci-common;
           };
 
           operator-image = pkgs.callPackage ./nix/operator-image.nix {

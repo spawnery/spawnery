@@ -89,3 +89,26 @@ sweeps a different place than the nodes write to.
 {{ $i.repository }}:{{ $i.tag | default .Chart.AppVersion }}
 {{- end -}}
 {{- end }}
+
+{{/*
+The depot's selector pair. Like the world sync labels, it leaves out the
+operator's pair, so nothing that selects the operator matches the depot.
+*/}}
+{{- define "spawnery.depotSelectorLabels" -}}
+app.kubernetes.io/name: spawnery
+app.kubernetes.io/component: depot
+{{- end }}
+
+{{- define "spawnery.depotLabels" -}}
+{{ include "spawnery.depotSelectorLabels" . }}
+{{ include "spawnery.commonLabels" . }}
+{{- end }}
+
+{{- define "spawnery.depotImage" -}}
+{{- $i := .Values.depot.image -}}
+{{- if $i.digest -}}
+{{ $i.repository }}@{{ $i.digest }}
+{{- else -}}
+{{ $i.repository }}:{{ $i.tag | default .Chart.AppVersion }}
+{{- end -}}
+{{- end }}

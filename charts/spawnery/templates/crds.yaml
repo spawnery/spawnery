@@ -1841,9 +1841,10 @@ spec:
                 - message: 'extraPlugins: pullPolicy applies to an image source only'
                   rule: '!has(self.pullPolicy) || has(self.image)'
               image:
-                description: Image is the Velocity base image. A digest reference
-                  is recommended.
-                minLength: 1
+                description: |-
+                  Image is the single-build Velocity image when software is unset, and a
+                  digest reference is recommended. With software set it names the runtime
+                  image to use instead of the operator's default.
                 type: string
               mounts:
                 description: Mounts are extra ConfigMap, Secret and PersistentVolumeClaim
@@ -3099,6 +3100,50 @@ spec:
                       type: object
                     type: array
                 type: object
+              software:
+                description: |-
+                  Software names the Velocity build to run, fetched and prepared by the
+                  operator. Unset, the image carries the proxy and decides what runs.
+                  Editing it rolls the group.
+                properties:
+                  build:
+                    default: latest
+                    description: |-
+                      Build is an upstream build number, or latest. With latest the operator
+                      follows upstream and rolls the group when a newer build is in the depot;
+                      the build it settled on is status.software.build. Name a number to stay put.
+                    pattern: ^(latest|[0-9]+)$
+                    type: string
+                  sha256:
+                    description: |-
+                      SHA256 is the digest of the upstream jar this group accepts. A build
+                      whose digest differs is not started.
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                  type:
+                    description: Type is the software to run.
+                    enum:
+                    - paper
+                    - purpur
+                    - folia
+                    - canvas
+                    - velocity
+                    type: string
+                  version:
+                    description: Version is the Minecraft version; for velocity, the
+                      Velocity version.
+                    maxLength: 64
+                    minLength: 1
+                    pattern: ^[0-9A-Za-z][0-9A-Za-z._-]*$
+                    type: string
+                required:
+                - type
+                - version
+                type: object
+                x-kubernetes-validations:
+                - message: spec.software.version names a Minecraft or Velocity version;
+                    latest belongs in build
+                  rule: self.version != 'latest'
               substitution:
                 description: |-
                   Substitution fills placeholders in the files the entrypoint copies from
@@ -3259,7 +3304,6 @@ spec:
                 type: object
             required:
             - expose
-            - image
             - networkRef
             - replicas
             - routing
@@ -3267,6 +3311,10 @@ spec:
             x-kubernetes-validations:
             - message: spec.networkRef is immutable
               rule: self.networkRef == oldSelf.networkRef
+            - message: one of spec.software and spec.image must be set
+              rule: has(self.software) || (has(self.image) && size(self.image) > 0)
+            - message: spec.software.type must be velocity for a ProxyGroup
+              rule: '!has(self.software) || self.software.type == ''velocity'''
           status:
             description: ProxyGroupStatus is the observed state of a ProxyGroup.
             properties:
@@ -3361,6 +3409,50 @@ spec:
                   ready gate.
                 format: int32
                 type: integer
+              software:
+                description: |-
+                  Software is the build the pods are made from, with latest resolved.
+                  Absent without spec.software.
+                properties:
+                  build:
+                    description: Build is the resolved build number, never latest.
+                    type: string
+                  image:
+                    description: Image is the runtime image the pods run.
+                    type: string
+                  resolvedAt:
+                    description: ResolvedAt is when Build was last resolved.
+                    format: date-time
+                    type: string
+                  sha256:
+                    description: SHA256 is the digest of the upstream jar as fetched.
+                    type: string
+                  tested:
+                    description: Tested is whether Version is one the operator's release
+                      was tested against.
+                    type: boolean
+                  treeDigest:
+                    description: TreeDigest identifies the prepared tree in the depot.
+                    type: string
+                  type:
+                    description: SoftwareType names a server software the operator
+                      can fetch and prepare.
+                    enum:
+                    - paper
+                    - purpur
+                    - folia
+                    - canvas
+                    - velocity
+                    type: string
+                  version:
+                    type: string
+                required:
+                - build
+                - image
+                - tested
+                - type
+                - version
+                type: object
               voiceAddress:
                 description: |-
                   VoiceAddress is where voice chat reaches this group, empty while voice
@@ -3899,9 +3991,10 @@ spec:
                 minimum: 0
                 type: integer
               image:
-                description: Image is the Paper base image. A digest reference is
-                  recommended.
-                minLength: 1
+                description: |-
+                  Image is the single-build Paper image when software is unset, and a
+                  digest reference is recommended. With software set it names the runtime
+                  image to use instead of the operator's default.
                 type: string
               joinPermission:
                 description: |-
@@ -5405,6 +5498,50 @@ spec:
                       type: object
                     type: array
                 type: object
+              software:
+                description: |-
+                  Software names the server software to run, fetched and prepared by the
+                  operator. Unset, the image carries the server and decides what runs.
+                  Editing it rolls the group.
+                properties:
+                  build:
+                    default: latest
+                    description: |-
+                      Build is an upstream build number, or latest. With latest the operator
+                      follows upstream and rolls the group when a newer build is in the depot;
+                      the build it settled on is status.software.build. Name a number to stay put.
+                    pattern: ^(latest|[0-9]+)$
+                    type: string
+                  sha256:
+                    description: |-
+                      SHA256 is the digest of the upstream jar this group accepts. A build
+                      whose digest differs is not started.
+                    pattern: ^[0-9a-f]{64}$
+                    type: string
+                  type:
+                    description: Type is the software to run.
+                    enum:
+                    - paper
+                    - purpur
+                    - folia
+                    - canvas
+                    - velocity
+                    type: string
+                  version:
+                    description: Version is the Minecraft version; for velocity, the
+                      Velocity version.
+                    maxLength: 64
+                    minLength: 1
+                    pattern: ^[0-9A-Za-z][0-9A-Za-z._-]*$
+                    type: string
+                required:
+                - type
+                - version
+                type: object
+                x-kubernetes-validations:
+                - message: spec.software.version names a Minecraft or Velocity version;
+                    latest belongs in build
+                  rule: self.version != 'latest'
               storage:
                 description: |-
                   Storage configures where members' worlds live: a claim per member, or
@@ -5660,7 +5797,6 @@ spec:
                   rule: '!has(self.strategy) || self.strategy != ''WhenEmpty'' ||
                     !has(self.maxStaleSeconds) || self.maxStaleSeconds == 0'
             required:
-            - image
             - maxPlayers
             - networkRef
             - type
@@ -5747,6 +5883,10 @@ spec:
             - message: a game's maxPlayers must not exceed spec.maxPlayers
               rule: '!has(self.matches) || self.matches.games.all(g, g.maxPlayers
                 <= self.maxPlayers)'
+            - message: one of spec.software and spec.image must be set
+              rule: has(self.software) || (has(self.image) && size(self.image) > 0)
+            - message: spec.software.type velocity is for a ProxyGroup
+              rule: '!has(self.software) || self.software.type != ''velocity'''
           status:
             description: ServerGroupStatus is the observed state of a ServerGroup.
             properties:
@@ -5895,6 +6035,50 @@ spec:
                   group.
                 format: int32
                 type: integer
+              software:
+                description: |-
+                  Software is the build the pods are made from, with latest resolved.
+                  Absent without spec.software.
+                properties:
+                  build:
+                    description: Build is the resolved build number, never latest.
+                    type: string
+                  image:
+                    description: Image is the runtime image the pods run.
+                    type: string
+                  resolvedAt:
+                    description: ResolvedAt is when Build was last resolved.
+                    format: date-time
+                    type: string
+                  sha256:
+                    description: SHA256 is the digest of the upstream jar as fetched.
+                    type: string
+                  tested:
+                    description: Tested is whether Version is one the operator's release
+                      was tested against.
+                    type: boolean
+                  treeDigest:
+                    description: TreeDigest identifies the prepared tree in the depot.
+                    type: string
+                  type:
+                    description: SoftwareType names a server software the operator
+                      can fetch and prepare.
+                    enum:
+                    - paper
+                    - purpur
+                    - folia
+                    - canvas
+                    - velocity
+                    type: string
+                  version:
+                    type: string
+                required:
+                - build
+                - image
+                - tested
+                - type
+                - version
+                type: object
             type: object
         type: object
     served: true
@@ -6272,6 +6456,14 @@ spec:
                   that never did. Stamped while the server still runs, so it survives an
                   operator restart.
                 format: date-time
+                type: string
+              serverVersion:
+                description: |-
+                  ServerVersion is the version string the server's agent reported, as the
+                  server software itself prints it, cut to 256 bytes. Kept when the
+                  operator restarts; cleared when the server gets a new pod, until that
+                  pod's agent reports.
+                maxLength: 256
                 type: string
               slots:
                 description: Slots is the player capacity reported by the agent.

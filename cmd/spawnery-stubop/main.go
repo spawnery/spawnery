@@ -1007,8 +1007,9 @@ func (s *stub) observeProxy(of func(map[string]any) map[string]any, message *age
 // ones hack/agent-test.sh's jq reads.
 func (s *stub) hello(of func(map[string]any) map[string]any, hello *agentpb.Hello) {
 	s.events.record("hello", of(map[string]any{
-		"version": hello.GetVersion(),
-		"ready":   hello.GetReady(),
+		"version":       hello.GetVersion(),
+		"ready":         hello.GetReady(),
+		"serverVersion": hello.GetServerVersion(),
 		// Only a real Velocity with a real velocity.toml can show this.
 		"readTimeoutMillis": hello.GetReadTimeoutMillis(),
 	}))

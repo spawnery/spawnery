@@ -44,7 +44,10 @@ all_images=(
 	"purpur-image:result-purpur"
 	"canvas-image:result-canvas"
 	"velocity-image:result-velocity"
+	"server-image:result-server"
+	"proxy-image:result-proxy"
 	"worldsync-image:result-worldsync"
+	"depot-image:result-depot"
 	"operator-image:result-operator"
 )
 
