@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Axis;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -31,6 +32,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -49,6 +51,7 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     private static final String MANAGER = "matchadmin";
     private static final String JOIN_NODE = "spawnery.cloud.match.join";
     private static final String MANAGE_NODE = "spawnery.cloud.match.manage";
+    private static final String READ_NODE = "spawnery.cloud.read";
     // The match attribute that asks for siblings: "nether", "end" or both, comma-separated.
     private static final String WORLDS = "worlds";
     // Longer than a player's portal cooldown, which a player standing in a portal keeps renewing.
@@ -66,6 +69,7 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     // Players whose next onJoin leaves them where they stand.
     private final Set<UUID> lingering = ConcurrentHashMap.newKeySet();
     private final Map<UUID, String> worldOf = new ConcurrentHashMap<>();
+    private final Set<String> refused = ConcurrentHashMap.newKeySet();
 
     @Override
     public void onEnable() {
@@ -163,6 +167,17 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
         }, 1);
     }
 
+    // After the agent's seat check, which lets a seated player in at HIGH.
+    @SuppressWarnings("deprecation")
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onLogin(PlayerLoginEvent event) {
+        String name = event.getPlayer().getName();
+        if (event.getResult() == PlayerLoginEvent.Result.ALLOWED && refused.contains(name)) {
+            event.disallow(PlayerLoginEvent.Result.KICK_OTHER, Component.text("refused by the stand-in"));
+            getLogger().info("refused login player=" + name);
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent event) {
         Player p = event.getPlayer();
@@ -172,6 +187,7 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
         boolean manage = p.getName().equals(MANAGER);
         if (manage) {
             attachment.setPermission(MANAGE_NODE, true);
+            attachment.setPermission(READ_NODE, true);
         }
         PermissionAttachment earlier = attachments.put(p.getUniqueId(), attachment);
         if (earlier != null) {
@@ -331,7 +347,8 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
         StandInCommand() {
             super("standin");
             setDescription("ping <token> | die | to <world|holding> | linger | portal nether|end | team [name]"
-                    + " | door open|close | hold <match> | release <match> | has <node>");
+                    + " | door open|close | hold <match> | release <match> | refuse <name> | admit <name>"
+                    + " | has <node>");
         }
 
         @Override
@@ -366,6 +383,14 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
                 case "release" -> {
                     heldUnloads.remove(arg);
                     getLogger().info("released unloads match=" + arg);
+                }
+                case "refuse" -> {
+                    refused.add(arg);
+                    getLogger().info("refusing logins player=" + arg);
+                }
+                case "admit" -> {
+                    refused.remove(arg);
+                    getLogger().info("admitting logins player=" + arg);
                 }
                 case "has" -> asPlayer(sender, p -> {
                     boolean value = p.hasPermission(arg);
