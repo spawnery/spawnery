@@ -54,7 +54,7 @@ func TestATargetThisNetworkDoesNotHaveIsNotFound(t *testing.T) {
 
 	if _, ok := resolveTarget(state, &agentpb.ConnectRequest{
 		Target: &agentpb.ConnectRequest_Server{Server: "somebody-elses-server"},
-	}, noPending); ok {
+	}, "", noPending); ok {
 		t.Error("a server this network does not have resolved anyway")
 	}
 }
@@ -385,7 +385,7 @@ func TestAnUnregisteredTargetIsRefusedEvenThoughItExists(t *testing.T) {
 
 	if _, ok := resolveTarget(state, &agentpb.ConnectRequest{
 		Target: &agentpb.ConnectRequest_Server{Server: "lobby-a"},
-	}, noPending); ok {
+	}, "", noPending); ok {
 		t.Error("an unregistered server was accepted as a move target")
 	}
 }
@@ -400,7 +400,7 @@ func TestAGroupTargetPicksTheServerWithTheMostRoom(t *testing.T) {
 
 	got, ok := resolveTarget(state, &agentpb.ConnectRequest{
 		Target: &agentpb.ConnectRequest_Group{Group: "lobby"},
-	}, noPending)
+	}, "", noPending)
 
 	if !ok || got != "lobby-b" {
 		t.Errorf("target = %q ok=%v, want lobby-b: a group means wherever that group has room", got, ok)
@@ -414,7 +414,7 @@ func TestAGroupWithNoRegisteredServerResolvesToNothing(t *testing.T) {
 
 	if _, ok := resolveTarget(state, &agentpb.ConnectRequest{
 		Target: &agentpb.ConnectRequest_Group{Group: "lobby"},
-	}, noPending); ok {
+	}, "", noPending); ok {
 		t.Error("a group whose every server is unroutable resolved to one anyway")
 	}
 }
@@ -864,7 +864,7 @@ func TestAGroupTargetPicksByPlayableSeats(t *testing.T) {
 	})
 	got, ok := resolveTarget(state, &agentpb.ConnectRequest{
 		Target: &agentpb.ConnectRequest_Group{Group: "duels"},
-	}, noPending)
+	}, "", noPending)
 	if !ok || got != "duels-b" {
 		t.Errorf("target = %q ok=%v, want duels-b: duels-a is full at its playable seats", got, ok)
 	}
@@ -877,7 +877,7 @@ func TestAPlayableFigureOfZeroReadsAsEverySeat(t *testing.T) {
 	})
 	got, ok := resolveTarget(state, &agentpb.ConnectRequest{
 		Target: &agentpb.ConnectRequest_Group{Group: "lobby"},
-	}, noPending)
+	}, "", noPending)
 	if !ok || got != "lobby-b" {
 		t.Errorf("target = %q ok=%v, want lobby-b: an older status's 0 is all 100 seats", got, ok)
 	}
@@ -889,7 +889,7 @@ func TestAGroupWhoseServersAreAllFullStillResolves(t *testing.T) {
 	})
 	if got, ok := resolveTarget(state, &agentpb.ConnectRequest{
 		Target: &agentpb.ConnectRequest_Group{Group: "duels"},
-	}, noPending); !ok || got != "duels-a" {
+	}, "", noPending); !ok || got != "duels-a" {
 		t.Errorf("target = %q ok=%v, want duels-a: full is not unroutable", got, ok)
 	}
 }
@@ -908,7 +908,7 @@ func TestAGroupTargetPassesOverAClosedDoor(t *testing.T) {
 		}
 		got, ok := resolveTarget(state, &agentpb.ConnectRequest{
 			Target: &agentpb.ConnectRequest_Group{Group: "lobby"},
-		}, noPending)
+		}, "", noPending)
 		if !ok || got != "lobby-c" {
 			t.Errorf("%v: target = %q ok=%v, want lobby-c, the only member whose door is open", strategy, got, ok)
 		}
@@ -928,7 +928,7 @@ func TestAGroupWhoseEveryDoorIsClosedResolvesToNothing(t *testing.T) {
 		}
 		if got, ok := resolveTarget(state, &agentpb.ConnectRequest{
 			Target: &agentpb.ConnectRequest_Group{Group: "lobby"},
-		}, noPending); ok {
+		}, "", noPending); ok {
 			t.Errorf("%v: target = %q, want nothing: every member has closed its door", strategy, got)
 		}
 	}
@@ -940,7 +940,7 @@ func TestANamedServerWithAClosedDoorStillResolves(t *testing.T) {
 	})
 	got, ok := resolveTarget(state, &agentpb.ConnectRequest{
 		Target: &agentpb.ConnectRequest_Server{Server: "lobby-a"},
-	}, noPending)
+	}, "", noPending)
 	if !ok || got != "lobby-a" {
 		t.Errorf("target = %q ok=%v, want lobby-a: a send by name lands behind a closed door", got, ok)
 	}
@@ -978,27 +978,86 @@ func TestAConnectToAGroupWhoseEveryDoorIsClosedIsUnavailable(t *testing.T) {
 	}
 }
 
+func TestAPlayerOnAClosedMemberStaysPickableForThemAlone(t *testing.T) {
+	for _, strategy := range []agentpb.GroupState_RoutingStrategy{
+		agentpb.GroupState_ROUTING_SPREAD, agentpb.GroupState_ROUTING_FILL,
+	} {
+		state := &agentpb.NetworkState{
+			Groups: []*agentpb.GroupState{{Name: "lobby", RoutingStrategy: strategy}},
+			Servers: []*agentpb.ServerState{
+				{Name: "lobby-a", Group: "lobby", Players: 5, Slots: 10, Number: 1, Registered: true, JoinsClosed: true},
+				{Name: "lobby-b", Group: "lobby", Players: 5, Slots: 10, Number: 2, Registered: true},
+			},
+		}
+		group := &agentpb.ConnectRequest{Target: &agentpb.ConnectRequest_Group{Group: "lobby"}}
+
+		if got, ok := resolveTarget(state, group, "lobby-a", noPending); !ok || got != "lobby-a" {
+			t.Errorf("%v, player on lobby-a: target = %q ok=%v, want lobby-a, where they already are", strategy, got, ok)
+		}
+		if got, ok := resolveTarget(state, group, "hub-a", noPending); !ok || got != "lobby-b" {
+			t.Errorf("%v, player elsewhere: target = %q ok=%v, want lobby-b, past lobby-a's closed door", strategy, got, ok)
+		}
+	}
+}
+
+func TestAPlayerInAGroupWhoseEveryDoorIsClosedIsAlreadyThere(t *testing.T) {
+	for _, strategy := range []spawneryv1alpha1.RoutingStrategy{
+		spawneryv1alpha1.RoutingSpread, spawneryv1alpha1.RoutingFill,
+	} {
+		_, players, s := routedGroupFixture(t, strategy, 3, 0)
+		if err := s.opts.Agents.ReportRoster("proxy-a", "ns", []agent.RosterEntry{
+			{UUID: players[0], Name: "p0", Server: "lobby-a"},
+		}); err != nil {
+			t.Fatalf("ReportRoster: %v", err)
+		}
+		for _, pod := range []string{"pod-lobby-a", "pod-lobby-b"} {
+			s.opts.Agents.Connect(pod, agent.RoleServer)
+			if _, err := s.opts.Agents.ReportAcceptJoins(pod, "ns", false, false); err != nil {
+				t.Fatalf("ReportAcceptJoins %s: %v", pod, err)
+			}
+		}
+
+		got := s.answerCloudRequest(context.Background(), logr.Discard(),
+			grpcauth.Identity{Namespace: "ns", PodName: "gateway-0", PodUID: "proxy-a", Role: agent.RoleProxy},
+			&agentpb.CloudRequest{
+				Id: 1,
+				Request: &agentpb.CloudRequest_Connect{Connect: &agentpb.ConnectRequest{
+					PlayerUuid: players[0],
+					Target:     &agentpb.ConnectRequest_Group{Group: "lobby"},
+				}},
+			})
+		if !got.GetConnect().GetAlreadyThere() || got.GetConnect().GetTarget() != "lobby-a" {
+			t.Errorf("%s: response = %+v, want already there on lobby-a", strategy, got)
+		}
+	}
+}
+
 func TestOnlyAGroupWithEveryRegisteredDoorClosedReadsAsClosed(t *testing.T) {
 	for name, tc := range map[string]struct {
 		servers []*agentpb.ServerState
+		current string
 		want    bool
 	}{
 		"every registered member closed": {[]*agentpb.ServerState{
 			{Name: "lobby-a", Group: "lobby", Registered: true, JoinsClosed: true},
 			{Name: "lobby-b", Group: "lobby", Registered: false},
-		}, true},
+		}, "hub-a", true},
 		"one member open": {[]*agentpb.ServerState{
 			{Name: "lobby-a", Group: "lobby", Registered: true, JoinsClosed: true},
 			{Name: "lobby-b", Group: "lobby", Registered: true},
-		}, false},
+		}, "", false},
 		"no registered member": {[]*agentpb.ServerState{
 			{Name: "lobby-a", Group: "lobby", Registered: false, JoinsClosed: true},
-		}, false},
+		}, "", false},
 		"only another group's members": {[]*agentpb.ServerState{
 			{Name: "arena-a", Group: "arena", Registered: true, JoinsClosed: true},
-		}, false},
+		}, "", false},
+		"every member closed, the player on one of them": {[]*agentpb.ServerState{
+			{Name: "lobby-a", Group: "lobby", Registered: true, JoinsClosed: true},
+			{Name: "lobby-b", Group: "lobby", Registered: true, JoinsClosed: true},
+		}, "lobby-b", false},
 	} {
-		if got := everyDoorClosed(networkWith(nil, tc.servers), "lobby"); got != tc.want {
+		if got := everyDoorClosed(networkWith(nil, tc.servers), "lobby", tc.current); got != tc.want {
 			t.Errorf("%s: everyDoorClosed = %v, want %v", name, got, tc.want)
 		}
 	}
@@ -1011,7 +1070,7 @@ func TestAmongFullRoundsAGroupTargetPicksOneWithRoomLeft(t *testing.T) {
 	})
 	got, ok := resolveTarget(state, &agentpb.ConnectRequest{
 		Target: &agentpb.ConnectRequest_Group{Group: "duels"},
-	}, noPending)
+	}, "", noPending)
 	if !ok || got != "duels-b" {
 		t.Errorf("target = %q ok=%v, want duels-b: duels-a is at its hard limit", got, ok)
 	}

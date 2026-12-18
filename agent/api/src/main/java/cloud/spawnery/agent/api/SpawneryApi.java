@@ -131,9 +131,10 @@ public interface SpawneryApi {
      * decides which server: {@code Spread} (the default) takes the one with the
      * most free playable seats, {@code Fill} the fullest one still below its
      * playable slots. A server that has closed its door with
-     * {@link #acceptJoins} is not picked; when every registered member has,
-     * the stage fails with {@code UNAVAILABLE}, and the same request works
-     * once one of them opens it again.
+     * {@link #acceptJoins} is not picked unless the player is on it; when
+     * every registered member has and the player is on none of them, the
+     * stage fails with {@code UNAVAILABLE}, and the same request works once
+     * one of them opens it again.
      *
      * <p><b>A {@link Target.Match} or a {@link Target.Game} seats the player
      * before it moves them.</b> The match's server grants the seat, then the

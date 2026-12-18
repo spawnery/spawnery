@@ -38,8 +38,8 @@ public sealed interface Target {
 
     /**
      * A server of that group, chosen by the operator by the group's routing
-     * strategy among the members whose door is open, see
-     * {@link SpawneryApi#acceptJoins}.
+     * strategy among the members whose door is open and the one the player
+     * is on, see {@link SpawneryApi#acceptJoins}.
      */
     static Target group(String name) {
         return new Group(Objects.requireNonNull(name, "name"));

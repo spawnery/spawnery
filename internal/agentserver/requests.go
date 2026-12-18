@@ -423,7 +423,7 @@ func (s *Server) answerConnect(
 		ok, already bool
 	)
 	choose := func(pending func(server string) int32) (string, bool) {
-		target, ok = resolveTarget(state, req, pending)
+		target, ok = resolveTarget(state, req, player.GetServer(), pending)
 		already = ok && player.GetServer() == target
 		return target, ok && !already
 	}
@@ -433,7 +433,7 @@ func (s *Server) answerConnect(
 		choose(noTally)
 	}
 	if !ok {
-		if req.GetGroup() != "" && everyDoorClosed(state, req.GetGroup()) {
+		if req.GetGroup() != "" && everyDoorClosed(state, req.GetGroup(), player.GetServer()) {
 			return refuse(reqID, agentpb.RequestError_UNAVAILABLE, fmt.Sprintf(
 				"every server of the group %s has closed its door to new players; "+
 					"the same request works once one opens it again", req.GetGroup()))
@@ -456,12 +456,14 @@ func (s *Server) answerConnect(
 
 // resolveTarget turns a request's target into one registered server name; for
 // a group, the registered member with an open door and the most free playable
-// slots, or under Fill the one chooseFill picks among those. A named server is
+// slots, or under Fill the one chooseFill picks among those; current, the
+// server the player is on, competes whatever its door says. A named server is
 // taken whatever its door says. pending is the operator's own tally of players
 // sent to a server and not yet in its count; only Fill reads it.
 func resolveTarget(
 	state *agentpb.NetworkState,
 	req *agentpb.ConnectRequest,
+	current string,
 	pending func(server string) int32,
 ) (string, bool) {
 	switch {
@@ -474,7 +476,7 @@ func resolveTarget(
 	case fillsGroup(state, req.GetGroup()):
 		var cands []fillCandidate
 		for _, srv := range state.GetServers() {
-			if !pickableIn(srv, req.GetGroup()) {
+			if !pickableIn(srv, req.GetGroup(), current) {
 				continue
 			}
 			cands = append(cands, fillCandidate{
@@ -490,7 +492,7 @@ func resolveTarget(
 	case req.GetGroup() != "":
 		best, bestFree, bestRoom := "", -1, -1
 		for _, srv := range state.GetServers() {
-			if !pickableIn(srv, req.GetGroup()) {
+			if !pickableIn(srv, req.GetGroup(), current) {
 				continue
 			}
 			free, room := playableFree(srv), int(srv.GetSlots()-srv.GetPlayers())
@@ -505,19 +507,22 @@ func resolveTarget(
 	return "", false
 }
 
-func pickableIn(srv *agentpb.ServerState, group string) bool {
-	return srv.GetGroup() == group && srv.GetRegistered() && !srv.GetJoinsClosed()
+// pickableIn reports whether a group pick may land on srv. A closed door
+// keeps new players out, not the player already on the server.
+func pickableIn(srv *agentpb.ServerState, group, current string) bool {
+	return srv.GetGroup() == group && srv.GetRegistered() &&
+		(!srv.GetJoinsClosed() || srv.GetName() == current)
 }
 
-// everyDoorClosed reports whether a group has registered members and every one
-// of them has closed its door.
-func everyDoorClosed(state *agentpb.NetworkState, group string) bool {
+// everyDoorClosed reports whether a group has registered members and none of
+// them is pickable for a player on current.
+func everyDoorClosed(state *agentpb.NetworkState, group, current string) bool {
 	registered := false
 	for _, srv := range state.GetServers() {
 		if srv.GetGroup() != group || !srv.GetRegistered() {
 			continue
 		}
-		if !srv.GetJoinsClosed() {
+		if pickableIn(srv, group, current) {
 			return false
 		}
 		registered = true
