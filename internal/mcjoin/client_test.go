@@ -841,6 +841,95 @@ func TestReadNBTDecodesModifiedUTF8(t *testing.T) {
 	}
 }
 
+// suggestionsPacket is Command Suggestions as its stream codec writes it:
+// id, start and length as VarInts, then each entry's text and optional
+// tooltip, here a plain string component.
+func suggestionsPacket(id int32, start, length int, entries ...Suggestion) []byte {
+	b := mcproto.AppendVarInt(nil, id)
+	b = mcproto.AppendVarInt(b, int32(start))
+	b = mcproto.AppendVarInt(b, int32(length))
+	b = mcproto.AppendVarInt(b, int32(len(entries)))
+	for _, e := range entries {
+		b = mcproto.AppendString(b, e.Text)
+		if e.Tooltip == "" {
+			b = append(b, 0)
+			continue
+		}
+		b = append(b, 1)
+		b = append(b, nbtString(e.Tooltip)...)
+	}
+	return b
+}
+
+func TestClientAsksForSuggestionsAndReadsTheAnswer(t *testing.T) {
+	ready := make(step)
+	asked := make(chan string, 1)
+	s := &playServer{threshold: 0, script: func(p *playConn) error {
+		if err := p.send(idPlayLogin, loginPacket(7, "minecraft:overworld")); err != nil {
+			return err
+		}
+		close(ready)
+		payload, err := p.expect(idPlayCommandSuggestion)
+		if err != nil {
+			return err
+		}
+		r := bytes.NewReader(payload)
+		id, err := mcproto.ReadVarInt(r)
+		if err != nil {
+			return fmt.Errorf("read the request's id: %w", err)
+		}
+		text, err := readStringFrom(r)
+		if err != nil {
+			return fmt.Errorf("read the request's text: %w", err)
+		}
+		if r.Len() != 0 {
+			return fmt.Errorf("the request carries %d bytes after its text", r.Len())
+		}
+		asked <- text
+		if err := p.send(idPlayCommandSuggestions, suggestionsPacket(id+7, 0, 0, Suggestion{Text: "decoy"})); err != nil {
+			return err
+		}
+		return p.send(idPlayCommandSuggestions, suggestionsPacket(id, len(text), 0,
+			Suggestion{Text: "skyduel-3"}, Suggestion{Text: "skyduel", Tooltip: "a game"}))
+	}}
+	c := connectTo(t, s, "completer")
+	if err := ready.wait(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got, err := c.Suggest(ctx, "cloud match join ")
+	if err != nil {
+		t.Fatalf("Suggest: %v", err)
+	}
+	if text := <-asked; text != "/cloud match join " {
+		t.Errorf("the request carries %q, want the command with its slash, as the chat box sends it", text)
+	}
+	want := Suggestions{Start: len("/cloud match join "), Entries: []Suggestion{
+		{Text: "skyduel-3"}, {Text: "skyduel", Tooltip: "a game"},
+	}}
+	if got.Start != want.Start || got.Length != want.Length || !slices.Equal(got.Entries, want.Entries) {
+		t.Errorf("Suggest = %+v, want %+v: the answer that carries the request's id, not the one before it", got, want)
+	}
+	if texts := got.Texts(); !slices.Equal(texts, []string{"skyduel-3", "skyduel"}) {
+		t.Errorf("Texts = %v", texts)
+	}
+}
+
+func TestSuggestRefusesATextTheServerWouldSkip(t *testing.T) {
+	s := &playServer{threshold: -1, script: func(p *playConn) error {
+		return p.send(idPlayLogin, loginPacket(7, "minecraft:overworld"))
+	}}
+	c := connectTo(t, s, "completer")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := c.Suggest(ctx, strings.Repeat("a", maxSuggestLength)); err == nil ||
+		!strings.Contains(err.Error(), "at most 256") {
+		t.Errorf("Suggest with %d characters and the slash returned %v, want a refusal naming the limit",
+			maxSuggestLength, err)
+	}
+}
+
 func TestConnectRefusesAnotherProtocol(t *testing.T) {
 	f := &fake{protocol: 776}
 	host, port := start(t, f)

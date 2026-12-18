@@ -41,6 +41,10 @@ const joinTimeout = 30 * time.Second
 // maxChatLength is the server's limit on a chat message, in characters.
 const maxChatLength = 256
 
+// maxSuggestLength is the server's limit on the text of a suggestion request
+// from a player who may not use command blocks; it skips a longer one unanswered.
+const maxSuggestLength = 256
+
 // confirmHold is two ticks: no teleport confirm leaves earlier after a Login.
 // The server measures a confirm as a move from the player's position at the
 // connection's last tick, the origin before its first, so an earlier confirm
@@ -119,6 +123,31 @@ type Client struct {
 	confirmsAt time.Time
 	held       []func() error
 	lastChat   int64
+	// asked holds, per request id, where Suggest waits for the answer.
+	asked     map[int32]chan Suggestions
+	lastAsked int32
+}
+
+// Suggestions is a server's answer to a suggestion request: Entries replace
+// the Length characters of the asked text from Start, which counts the slash.
+type Suggestions struct {
+	Start, Length int
+	Entries       []Suggestion
+}
+
+type Suggestion struct {
+	Text string
+	// Tooltip is the text of the entry's tooltip, empty without one.
+	Tooltip string
+}
+
+// Texts lists the entries' texts in the server's order.
+func (s Suggestions) Texts() []string {
+	out := make([]string, 0, len(s.Entries))
+	for _, e := range s.Entries {
+		out = append(out, e.Text)
+	}
+	return out
 }
 
 type tabEntry struct {
@@ -151,6 +180,7 @@ func Connect(ctx context.Context, host string, port int, username string) (*Clie
 		joined:   make(chan struct{}),
 		tab:      map[string]*tabEntry{},
 		entities: map[int32]string{},
+		asked:    map[int32]chan Suggestions{},
 	}
 	c.life, c.cancelLife = context.WithCancel(context.Background())
 	s := newSession(playProtocol, username, Options{FollowTransfers: true})
@@ -440,6 +470,40 @@ func (c *Client) Respawn() error {
 	return c.send(idPlayClientCommand, mcproto.AppendVarInt(nil, 0))
 }
 
+// Suggest asks for the completions of a partly typed command, with or without
+// its leading slash, as the chat box does while a player types one, and waits
+// for the answer or for ctx. The text is sent with the slash.
+func (c *Client) Suggest(ctx context.Context, command string) (Suggestions, error) {
+	text := "/" + strings.TrimPrefix(command, "/")
+	if n := utf8.RuneCountInString(text); n > maxSuggestLength {
+		return Suggestions{}, fmt.Errorf("a suggestion request has at most %d characters, this one %d",
+			maxSuggestLength, n)
+	}
+	answer := make(chan Suggestions, 1)
+	c.mu.Lock()
+	c.lastAsked++
+	id := c.lastAsked
+	c.asked[id] = answer
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.asked, id)
+		c.mu.Unlock()
+	}()
+
+	if err := c.send(idPlayCommandSuggestion, mcproto.AppendString(mcproto.AppendVarInt(nil, id), text)); err != nil {
+		return Suggestions{}, err
+	}
+	select {
+	case s := <-answer:
+		return s, nil
+	case <-c.done:
+		return Suggestions{}, fmt.Errorf("the connection ended before the suggestions for %q: %v", text, c.Err())
+	case <-ctx.Done():
+		return Suggestions{}, fmt.Errorf("the suggestions for %q: %w", text, ctx.Err())
+	}
+}
+
 // send writes a play packet from outside the reader. It holds mu through the
 // write: leavePlay takes mu before the reader acknowledges a configuration,
 // and a play packet after that acknowledgement makes the proxy drop the
@@ -717,6 +781,26 @@ func (c *Client) playPacket(conn *framedConn, id int32, payload []byte) error {
 			return err
 		}
 		c.addLine(Line{Kind: ActionBarLine, Text: text})
+
+	case idPlayCommandSuggestions:
+		id := p.varint()
+		s := Suggestions{Start: int(p.varint()), Length: int(p.varint())}
+		for range p.count() {
+			e := Suggestion{Text: p.str()}
+			if p.bool() {
+				e.Tooltip = componentText(p.nbt())
+			}
+			s.Entries = append(s.Entries, e)
+		}
+		if err := p.done("command suggestions"); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		if answer, ok := c.asked[id]; ok {
+			answer <- s
+			delete(c.asked, id)
+		}
+		c.mu.Unlock()
 
 	case idPlayPlayerChat:
 		p.varint() // global index

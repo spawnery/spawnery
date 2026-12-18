@@ -43,6 +43,7 @@ const (
 	// Play state, clientbound.
 	idPlayAddEntity          = 0x01
 	idPlayChunkBatchFinished = 0x0b
+	idPlayCommandSuggestions = 0x0f
 	idPlayCookieRequest      = 0x15
 	idPlayDisconnect         = 0x20
 	idPlayDisguisedChat      = 0x21
@@ -68,6 +69,7 @@ const (
 	idPlayChat               = 0x09
 	idPlayChunkBatchReceived = 0x0b
 	idPlayClientCommand      = 0x0c
+	idPlayCommandSuggestion  = 0x0f
 	idPlayAcknowledgeConfig  = 0x10
 	idPlayCookieResponse     = 0x15
 	idPlayKeepAliveAnswer    = 0x1c
