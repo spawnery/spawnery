@@ -27,7 +27,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
@@ -220,6 +219,7 @@ func suggestedOnceKnown(t *testing.T, c *mcjoin.Client, command, name string) mc
 // again past the emptier closed one.
 func TestMatchesProxyPassesClosedDoorsAtARuleAndADrain(t *testing.T) {
 	caller, _ := matchesWithClients(t)
+	oneMatchHost(t, caller)
 	x, y := twoLobbies(t, caller)
 	annexWith(t, spawneryv1alpha1.JoinPermissionRequired)
 	annex := annexReady(t, caller, false)
@@ -279,6 +279,38 @@ func TestMatchesProxyPassesClosedDoorsAtARuleAndADrain(t *testing.T) {
 	})
 }
 
+// oneMatchHost holds the match group at one server until the test ends, then
+// waits for both again. Two lobby servers and annex beside two match hosts do
+// not fit on a 12 GB kind node.
+func oneMatchHost(t *testing.T, caller *corev1.Pod) {
+	t.Helper()
+	stabilization := scaleGroup(t, matchesGroup, 1, 1)
+	t.Cleanup(func() {
+		scaleGroup(t, matchesGroup, 2, stabilization)
+		eventually(t, serverReplacedWithin, "the "+matchesGroup+" group back to two Ready, registered servers",
+			func() (bool, string) {
+				hosts := readyServersOf(t, matchesGroup)
+				if len(hosts) != 2 {
+					return false, fmt.Sprintf("Ready: %v", hosts)
+				}
+				picture := networkPicture(t, caller)
+				for _, name := range hosts {
+					if listed := serverState(picture, name); listed == nil || !listed.GetRegistered() {
+						return false, fmt.Sprintf("%s listed as %v", name, listed)
+					}
+				}
+				return true, ""
+			})
+	})
+	eventually(t, serverReplacedWithin, "the "+matchesGroup+" group down to one server", func() (bool, string) {
+		var seen []string
+		for _, srv := range nonFailedServersInGroup(t, matchesGroup) {
+			seen = append(seen, srv.Name+" "+srv.Status.Phase)
+		}
+		return len(seen) == 1, strings.Join(seen, " | ")
+	})
+}
+
 // annexWith creates the group annex, one server like the lobby's without the
 // stand-in, whose join permission is spawnery.join.annex in mode, and deletes
 // it when the test ends.
@@ -294,12 +326,6 @@ func annexWith(t *testing.T, mode spawneryv1alpha1.JoinPermissionMode) {
 	g.Spec.ExtraPlugins = nil
 	g.Spec.Scaling = &spawneryv1alpha1.ScalingSpec{MinReplicas: 1, MaxReplicas: 1}
 	g.Spec.JoinPermission = &spawneryv1alpha1.JoinPermission{Mode: mode}
-	// The fifth Purpur server of this test; at the Network's 2Gi it does not fit on a 12 GB kind node.
-	annexMemory := resource.MustParse("1Gi")
-	g.Spec.Resources = &corev1.ResourceRequirements{
-		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m"), corev1.ResourceMemory: annexMemory},
-		Limits:   corev1.ResourceList{corev1.ResourceMemory: annexMemory},
-	}
 	if err := k8s.Create(ctx, g); err != nil {
 		t.Fatalf("create ServerGroup %s: %v", annexGroup, err)
 	}

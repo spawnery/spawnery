@@ -2014,8 +2014,8 @@ func twoLobbies(t *testing.T, caller *corev1.Pod) (string, string) {
 	t.Helper()
 	t.Cleanup(func() {
 		// 0 would be omitted from the patch and defaulted back to 300.
-		stabilization := scaleLobby(t, 1, 1)
-		defer scaleLobby(t, 1, stabilization)
+		stabilization := scaleGroup(t, matchesLobbyGroup, 1, 1)
+		defer scaleGroup(t, matchesLobbyGroup, 1, stabilization)
 		eventually(t, serverReplacedWithin, "the "+matchesLobbyGroup+" group back to one Ready server",
 			func() (bool, string) {
 				var seen []string
@@ -2025,7 +2025,7 @@ func twoLobbies(t *testing.T, caller *corev1.Pod) (string, string) {
 				return len(seen) == 1 && len(readyServersOf(t, matchesLobbyGroup)) == 1, strings.Join(seen, " | ")
 			})
 	})
-	scaleLobby(t, 2, -1)
+	scaleGroup(t, matchesLobbyGroup, 2, -1)
 	var lobbies []string
 	eventually(t, serverReplacedWithin, "two Ready, registered and open servers in "+matchesLobbyGroup,
 		func() (bool, string) {
@@ -2046,14 +2046,14 @@ func twoLobbies(t *testing.T, caller *corev1.Pod) (string, string) {
 	return lobbies[0], lobbies[1]
 }
 
-// scaleLobby sets the lobby group's floor and ceiling to replicas and, unless
+// scaleGroup sets the group's floor and ceiling to replicas and, unless
 // stabilization is negative, its scaleDownStabilizationSeconds, and returns
 // the seconds it had before.
-func scaleLobby(t *testing.T, replicas, stabilization int32) int32 {
+func scaleGroup(t *testing.T, group string, replicas, stabilization int32) int32 {
 	t.Helper()
 	var g spawneryv1alpha1.ServerGroup
-	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesLobbyGroup}, &g); err != nil {
-		t.Fatalf("get ServerGroup %s: %v", matchesLobbyGroup, err)
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: group}, &g); err != nil {
+		t.Fatalf("get ServerGroup %s: %v", group, err)
 	}
 	before := g.Spec.Scaling.ScaleDownStabilizationSeconds
 	patch := client.MergeFrom(g.DeepCopy())
@@ -2062,7 +2062,7 @@ func scaleLobby(t *testing.T, replicas, stabilization int32) int32 {
 		g.Spec.Scaling.ScaleDownStabilizationSeconds = stabilization
 	}
 	if err := k8s.Patch(ctx, &g, patch); err != nil {
-		t.Fatalf("scale ServerGroup %s to %d: %v", matchesLobbyGroup, replicas, err)
+		t.Fatalf("scale ServerGroup %s to %d: %v", group, replicas, err)
 	}
 	return before
 }
