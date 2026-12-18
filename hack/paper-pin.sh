@@ -23,7 +23,7 @@ API="https://fill.papermc.io/v3/projects/paper"
 fail() { echo "paper-pin: $*" >&2; exit 1; }
 
 # What the API and the jar say ends up in sed replacements, the nix file and
-# pin-bump.yml's commit messages, so nothing is used before it has its shape.
+# commit messages, so nothing is used before it has its shape.
 want() { [[ "$2" =~ $3 ]] || fail "refusing $1 ${2@Q}: it does not match $3"; }
 build_re='^[0-9]+$'
 version_re='^[0-9]+(\.[0-9]+)+(-[a-z0-9]+)*$'

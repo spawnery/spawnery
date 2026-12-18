@@ -94,6 +94,7 @@ type ProxyGroupReconciler struct {
 	Bootstrap *Bootstrapper
 	// AgentEndpoint is the address the in-game agent dials.
 	AgentEndpoint string
+	DepotEndpoint string
 	// OperatorNamespace is where the operator runs; the group's egress
 	// policy names it so a proxy may dial the agent port.
 	OperatorNamespace string
@@ -126,6 +127,8 @@ type ProxyGroupReconciler struct {
 	// Lease holds back deleting a draining proxy past its deadline until it is
 	// fresh; nil counts as fresh.
 	Lease Freshness
+
+	Software *SoftwareResolver
 }
 
 // +kubebuilder:rbac:groups=spawnery.cloud,resources=proxygroups,verbs=get;list;watch
@@ -150,6 +153,13 @@ func (r *ProxyGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		r.Expectations.forget(group.Namespace + "/" + group.Name)
 		r.Divergence.forget(group.Namespace + "/" + group.Name)
 		return ctrl.Result{}, nil
+	}
+
+	// Before the refusals, so every status write below carries it.
+	softwareReady, softwareRequeue, err := r.Software.Reconcile(ctx, group,
+		group.Spec.Software, group.Spec.Image, &group.Status.Software, &group.Status.Conditions)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 
 	network := &spawneryv1alpha1.Network{}
@@ -222,7 +232,10 @@ func (r *ProxyGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		return ctrl.Result{}, err
 	}
 
-	obs, res, err := r.reconcileObserved(ctx, network, group)
+	obs, res, err := r.reconcileObserved(ctx, network, group, softwareReady)
+	if softwareRequeue > 0 && (res.RequeueAfter == 0 || softwareRequeue < res.RequeueAfter) {
+		res.RequeueAfter = softwareRequeue
+	}
 
 	// A foreign ConfigMap at the rendered name stops the pass before any pod is
 	// read, for good; without this it would requeue in silence. The pods and the
@@ -272,6 +285,7 @@ func (r *ProxyGroupReconciler) reconcileObserved(
 	ctx context.Context,
 	network *spawneryv1alpha1.Network,
 	group *spawneryv1alpha1.ProxyGroup,
+	softwareReady bool,
 ) (proxyObservation, ctrl.Result, error) {
 	var obs proxyObservation
 
@@ -306,7 +320,7 @@ func (r *ProxyGroupReconciler) reconcileObserved(
 	}
 	obs = proxyObservation{observed: true, pods: pods, svc: svc, voiceSvc: voiceSvc, voiceErr: voiceErr}
 
-	if err := r.reconcileReplicas(ctx, network, group, pods); err != nil {
+	if err := r.reconcileReplicas(ctx, network, group, pods, softwareReady); err != nil {
 		// A refused create belongs on the group: Pod Security (every HostPort
 		// group in a baseline or restricted namespace), RBAC, quota, a webhook.
 		if apierrors.IsForbidden(err) || apierrors.IsInvalid(err) {
@@ -550,20 +564,30 @@ func (r *ProxyGroupReconciler) reconcileProxyPDB(
 // reconcileReplicas creates or removes pods until the count matches the spec,
 // and replaces pods that are stale: whose rendered shape no longer matches the
 // group, that were asked to retire, or that sit on a departing node. Which pods
-// go is DecideRollout's answer.
+// go is DecideRollout's answer. Until the group's software is ready nothing is
+// created, so a changed hash waits; surplus, a departing node and a retire
+// request do not.
 func (r *ProxyGroupReconciler) reconcileReplicas(
 	ctx context.Context,
 	network *spawneryv1alpha1.Network,
 	group *spawneryv1alpha1.ProxyGroup,
 	pods []corev1.Pod,
+	softwareReady bool,
 ) error {
 	configValues, err := yaml.Marshal(proxyConfigValues(network, group))
 	if err != nil {
 		return err
 	}
 	wantHash, err := podspec.DesiredProxyHash(network, group, r.AgentEndpoint, configValues)
-	if err != nil {
+	switch {
+	case errors.Is(err, podspec.ErrSoftwareUnresolved):
+		softwareReady = false
+	case err != nil:
 		return err
+	}
+	if !softwareReady {
+		log.FromContext(ctx).Info("no proxy pods are created: the group's software is not ready", "group", group.Name)
+		wantHash = ""
 	}
 
 	// Asked once per pod and reused, since two asks can disagree.
@@ -576,7 +600,7 @@ func (r *ProxyGroupReconciler) reconcileReplicas(
 		requested := pods[i].Annotations[podspec.AnnotationRetireRequested] != ""
 		views = append(views, ProxyView{
 			Name:            pods[i].Name,
-			Stale:           pods[i].Labels[podspec.LabelPodHash] != wantHash || nodeGoing[i] || requested,
+			Stale:           (softwareReady && pods[i].Labels[podspec.LabelPodHash] != wantHash) || nodeGoing[i] || requested,
 			RetireRequested: requested,
 			Ready:           isPodReady(&pods[i]),
 			Draining:        dated,
@@ -586,16 +610,27 @@ func (r *ProxyGroupReconciler) reconcileReplicas(
 		})
 	}
 	// Reports where pods are, not what was decided; the per-proxy event fires
-	// when one is marked. Nothing blocks replacement once we get this far.
-	r.reportNodeDraining(group, pods, nodeGoing, blockedReplacement{})
+	// when one is marked.
+	blocked := blockedReplacement{}
+	if !softwareReady {
+		blocked.Reason = "its software is not ready; see its SoftwareReady condition"
+	}
+	r.reportNodeDraining(group, pods, nodeGoing, blocked)
 	key := group.Namespace + "/" + group.Name
 	pendingCreates, _, _ := r.Expectations.pending(key)
-	own, surgeAllowed, wait, err := proxyChangeover(ctx, r, network, group, wantHash, int32(len(pendingCreates)))
-	if err != nil {
-		return err
+	own, surgeAllowed := group.Status.Changeover, false
+	if softwareReady {
+		var wait ChangeoverWait
+		own, surgeAllowed, wait, err = proxyChangeover(ctx, r, network, group, wantHash, int32(len(pendingCreates)))
+		if err != nil {
+			return err
+		}
+		reportChangingOver(group, pods, wantHash, wait)
+	} else if own == spawneryv1alpha1.ChangeoverWaiting {
+		// As in refuse: a Waiting group gives its place back, a Begun one keeps it.
+		own = spawneryv1alpha1.ChangeoverNone
 	}
 	group.Status.Changeover = own
-	reportChangingOver(group, pods, wantHash, wait)
 
 	decision := DecideRollout(views, group.Spec.Replicas, surgeAllowed)
 
@@ -603,7 +638,7 @@ func (r *ProxyGroupReconciler) reconcileReplicas(
 	// creates yet; subtracting exactly the reserved creates keeps a legitimate
 	// further create possible.
 	create := decision.Create - int32(len(pendingCreates))
-	if create < 0 {
+	if create < 0 || !softwareReady {
 		create = 0
 	}
 	// Reservations made before a failure in this loop stand on purpose: those
@@ -613,6 +648,7 @@ func (r *ProxyGroupReconciler) reconcileReplicas(
 		if err != nil {
 			return err
 		}
+		podspec.WithDepot(pod, r.DepotEndpoint)
 		if err := r.Create(ctx, pod); err != nil && !apierrors.IsAlreadyExists(err) {
 			return err
 		}
@@ -663,6 +699,14 @@ func (r *ProxyGroupReconciler) reconcileReplicas(
 	if want := int32(len(views)) - staleMarks - group.Spec.Replicas; want > 0 {
 		for _, name := range pick(surplusMarks, want) {
 			leaving[name] = true
+		}
+	}
+	// No replacement is coming to wait for; as in protectPlayersOnly.
+	if !softwareReady {
+		for i := range pods {
+			if nodeGoing[i] {
+				leaving[pods[i].Name] = true
+			}
 		}
 	}
 
@@ -718,7 +762,7 @@ func (r *ProxyGroupReconciler) drainDeparting(
 			switch {
 			case pods[i].Annotations[podspec.AnnotationRetireRequested] != "":
 				why = "retire requested"
-			case pods[i].Labels[podspec.LabelPodHash] != wantHash:
+			case wantHash != "" && pods[i].Labels[podspec.LabelPodHash] != wantHash:
 				why = "rolling update"
 			}
 			r.Recorder.Eventf(&pods[i], nil, corev1.EventTypeNormal, "ProxyRetiring", actionDrainProxy,

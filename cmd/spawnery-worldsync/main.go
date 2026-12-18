@@ -108,6 +108,7 @@ func runNode(args []string, getenv func(string) string, stderr io.Writer) int {
 	root := fs.String("root", "/var/lib/spawnery/worldsync", "the node directory for worlds")
 	metrics := fs.String("metrics-bind-address", ":8090", "metrics endpoint")
 	maxFiles := fs.Int("max-files", worldsync.DefaultMaxFiles, "the most files a world's kept paths may hold; a snapshot of more fails")
+	minFree := fs.Float64("min-free", 0.15, "the fraction of the node directory's filesystem cached worlds leave free; idle ones are evicted, oldest first, until it is")
 	opts := zap.Options{}
 	opts.BindFlags(fs)
 	if err := fs.Parse(args); err != nil {
@@ -115,6 +116,10 @@ func runNode(args []string, getenv func(string) string, stderr io.Writer) int {
 	}
 	if *maxFiles <= 0 {
 		_, _ = fmt.Fprintln(stderr, "spawnery-worldsync node: --max-files must be positive")
+		return 2
+	}
+	if *minFree <= 0 || *minFree >= 1 {
+		_, _ = fmt.Fprintln(stderr, "spawnery-worldsync node: --min-free must be above 0 and below 1")
 		return 2
 	}
 	log := zap.New(zap.UseFlagOptions(&opts))
@@ -126,7 +131,7 @@ func runNode(args []string, getenv func(string) string, stderr io.Writer) int {
 	node, err := worldsync.NewNode(worldsync.Config{
 		Root: *root, NodeID: *nodeID, Base: base, Store: st, Mounter: worldsync.BindMounter{},
 		StaleAfter: worldsync.StaleAfter, RenewEvery: 30 * time.Second, PollEvery: 500 * time.Millisecond,
-		EvictAfter: 24 * time.Hour, Parallel: 32, MinFree: 0.15, MaxFiles: *maxFiles, Clock: time.Now, Log: log,
+		EvictAfter: 24 * time.Hour, Parallel: 32, MinFree: *minFree, MaxFiles: *maxFiles, Clock: time.Now, Log: log,
 	})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "spawnery-worldsync: %v\n", err)

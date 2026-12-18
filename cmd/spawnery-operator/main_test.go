@@ -19,16 +19,23 @@ package main
 import (
 	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/spawnery/spawnery/internal/agentendpoint"
 	"github.com/spawnery/spawnery/internal/controller"
+	"github.com/spawnery/spawnery/internal/depot"
 	"github.com/spawnery/spawnery/internal/phase"
+	"github.com/spawnery/spawnery/internal/podspec"
+	"github.com/spawnery/spawnery/internal/testenv"
 )
 
 // certs.ServingDNSNames issues exactly this name among its four.
@@ -61,6 +68,76 @@ func TestValidateAgentFlags(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSoftwareFlags(t *testing.T) {
+	const img, proxy = "ghcr.io/spawnery/server:0.38.1", "ghcr.io/spawnery/proxy:0.38.1"
+	tests := []struct {
+		name     string
+		endpoint string
+		set      bool
+		server   string
+		proxy    string
+		refresh  time.Duration
+		want     string
+	}{
+		{"unset derives from the namespace", "", false, img, proxy, time.Hour, "http://spawnery-depot.spawnery-system.svc:8080"},
+		{"set wins", "http://depot.example:8080", true, img, proxy, time.Hour, "http://depot.example:8080"},
+		{"set to empty", "", true, img, proxy, time.Hour, ""},
+		{"no server image", "", false, "", proxy, time.Hour, ""},
+		{"no proxy image", "", false, img, "", time.Hour, ""},
+		{"no refresh interval", "", false, img, proxy, 0, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := softwareFlags(tc.endpoint, tc.set, "spawnery-system", tc.server, tc.proxy, tc.refresh)
+			if tc.want == "" {
+				if err == nil {
+					t.Fatalf("softwareFlags = %q, want a refusal", got)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("softwareFlags = %q, %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestTheChartProjectsTheDepotTokenWhereTheOperatorReadsIt(t *testing.T) {
+	raw, err := os.ReadFile(testenv.RepoPath(t, "charts/spawnery/templates/deployment.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"mountPath: " + filepath.Dir(operatorDepotToken),
+		"path: " + filepath.Base(operatorDepotToken),
+		"audience: " + depot.TokenAudience,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("charts/spawnery/templates/deployment.yaml lacks %q; the operator reads its depot token at %s",
+				want, operatorDepotToken)
+		}
+	}
+}
+
+// The Role grants Jobs in the operator's namespace only, so an informer
+// anywhere else would retry forbidden lists forever.
+func TestThePrepareJobCacheStaysInTheOperatorNamespace(t *testing.T) {
+	opts := managerOptions(managerFlags{operatorNamespace: "spawnery-system", watchNamespace: "minecraft"})
+	for obj, by := range opts.Cache.ByObject {
+		if _, ok := obj.(*batchv1.Job); !ok {
+			continue
+		}
+		if !reflect.DeepEqual(slices.Collect(maps.Keys(by.Namespaces)), []string{"spawnery-system"}) {
+			t.Errorf("the Job cache covers %v, want only spawnery-system", slices.Collect(maps.Keys(by.Namespaces)))
+		}
+		if by.Label == nil || !by.Label.Matches(labels.Set(podspec.PrepareJobLabels())) {
+			t.Errorf("the Job cache selects %v, want the prepare Jobs", by.Label)
+		}
+		return
+	}
+	t.Fatal("the manager's cache has no entry for Jobs; it would watch them cluster-wide")
 }
 
 func TestTheManagerReleasesTheLeaseWithinTheGracePeriod(t *testing.T) {
