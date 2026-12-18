@@ -286,13 +286,16 @@ type Limits struct {
 var (
 	ErrGameFull   = errors.New("the game has as many live matches as it may")
 	ErrServerFull = errors.New("the server carries as many matches as it may")
+	ErrServerGone = errors.New("the server's pod is gone")
 )
 
 // Reserve creates a match to be ordered from a server, with a new id and the
 // lowest number no match of that game in the namespace holds. It is Starting
 // and survives reports that lack it until Confirm; call Release or Revoke if
 // the server does not take it. Limits are checked under the same lock, so two
-// reservations cannot both take the last place; ErrGameFull is checked first.
+// reservations cannot both take the last place; ErrGameFull is checked first. A
+// forgotten pod takes none (ErrServerGone): Forget would not come again to
+// remove it.
 func (r *Registry) Reserve(
 	namespace, podUID, server, group, game string,
 	attributes map[string]string,
@@ -304,6 +307,9 @@ func (r *Registry) Reserve(
 
 	if limits.MaxMatches > 0 && r.live(namespace, game) >= limits.MaxMatches {
 		return Match{}, ErrGameFull
+	}
+	if r.isForgotten(podUID) {
+		return Match{}, ErrServerGone
 	}
 	if limits.PerServer > 0 && r.onPod(podUID) >= limits.PerServer {
 		return Match{}, ErrServerFull
@@ -452,7 +458,7 @@ func (r *Registry) Report(
 	defer r.unlock()
 
 	r.expireRevoked()
-	if at, ok := r.forgotten[podUID]; ok && r.now().Sub(at) < forgottenFor {
+	if r.isForgotten(podUID) {
 		for _, m := range rep.Matches {
 			toEnd = append(toEnd, m.ID)
 		}
@@ -497,6 +503,11 @@ func (r *Registry) Report(
 	changed = !maps.EqualFunc(matchesBefore, r.podMatches(podUID), Match.equals) ||
 		!slices.Equal(sortedSet(gamesBefore), sortedSet(rep.Games))
 	return toEnd, heldElsewhere, changed
+}
+
+func (r *Registry) isForgotten(podUID string) bool {
+	at, ok := r.forgotten[podUID]
+	return ok && r.now().Sub(at) < forgottenFor
 }
 
 func (r *Registry) podMatches(podUID string) map[string]Match {

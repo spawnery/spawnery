@@ -260,7 +260,7 @@ func (s *Server) orderMatch(
 	m, err = s.opts.Matches.Reserve(namespace, c.PodUID, c.Name, o.group, game.Name, o.attributes, game.MaxPlayers,
 		o.limits)
 	switch {
-	case errors.Is(err, match.ErrServerFull):
+	case errors.Is(err, match.ErrServerFull), errors.Is(err, match.ErrServerGone):
 		return match.Match{}, false, false, nil
 	case err != nil:
 		return match.Match{}, false, false, err

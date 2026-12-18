@@ -835,6 +835,20 @@ func TestMarkedRetiredGoneWithTheReport(t *testing.T) {
 	expectEvents(t, o, "the report without it", "ended skyduel-1: retired")
 }
 
+// A start that listed the pod before the orphan sweep forgot it would leave a
+// match nobody reports and nothing removes.
+func TestAForgottenPodTakesNoReservation(t *testing.T) {
+	r, _ := newTestRegistry()
+	r.Forget("uid-a")
+
+	if _, err := r.Reserve(ns, "uid-a", "arena-a", "arena", "skyduel", nil, 8, Limits{}); !errors.Is(err, ErrServerGone) {
+		t.Errorf("Reserve = %v, want ErrServerGone", err)
+	}
+	if n := r.Live(ns, "skyduel"); n != 0 {
+		t.Errorf("Live = %d, want nothing held for a forgotten pod", n)
+	}
+}
+
 func TestMarkedNamesThePodsMatchesWithThatReasonStanding(t *testing.T) {
 	r, _ := newTestRegistry()
 	first := confirmed(t, r, "uid-a", "arena-a", "skyduel")
