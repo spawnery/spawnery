@@ -939,16 +939,16 @@ func seatFromTheLobby(t *testing.T, caller *corev1.Pod, gateway string, c *mcjoi
 	})
 }
 
-// switchTo connects c, already on m's server, to m: the answer is alreadyThere.
+// switchTo connects c, already on m's server, to m: the move it orders there is
+// one the proxy leaves undone.
 func switchTo(t *testing.T, caller *corev1.Pod, c *mcjoin.Client, m *agentpb.MatchState) {
 	t.Helper()
 	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
 		PlayerUuid: c.UUID(),
 		Target:     &agentpb.ConnectRequest_Match{Match: m.GetId()},
 	})
-	if got := resp.GetConnect(); !got.GetAlreadyThere() || got.GetOrdered() || got.GetMatch() != m.GetId() ||
-		got.GetTarget() != m.GetServer() {
-		t.Fatalf("connect(%s, match %s) was answered %v, want alreadyThere on %s and no move order",
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != m.GetId() || got.GetTarget() != m.GetServer() {
+		t.Fatalf("connect(%s, match %s) was answered %v, want a move to %s ordered",
 			c.Username(), m.GetName(), resp, m.GetServer())
 	}
 }

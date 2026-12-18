@@ -258,7 +258,10 @@ func TestAConnectToAMatchSeatsThenMoves(t *testing.T) {
 	}
 }
 
-func TestAPlayerAlreadyOnTheServerIsSeatedAndNotMoved(t *testing.T) {
+// The roster is up to a report interval old: a player it shows on the match's
+// server may have left it since. The proxy holding the player moves nobody who
+// is already on the target.
+func TestAPlayerTheRosterShowsOnTheServerIsSeatedAndMovedThere(t *testing.T) {
 	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", openMatch(matchOne, 1), openMatch(matchTwo, 2))
 	rig.online(t, "duels-a")
@@ -267,14 +270,14 @@ func TestAPlayerAlreadyOnTheServerIsSeatedAndNotMoved(t *testing.T) {
 	resp := askSeat(rig.s, matchCaller, byMatch(matchTwo))
 
 	got := resp.GetConnect()
-	if !got.GetAlreadyThere() || got.GetOrdered() || got.GetTarget() != "duels-a" || got.GetMatch() != matchTwo {
-		t.Fatalf("answer = %v, want already there on duels-a in match %s", resp.GetResult(), matchTwo)
+	if !got.GetOrdered() || got.GetAlreadyThere() || got.GetTarget() != "duels-a" || got.GetMatch() != matchTwo {
+		t.Fatalf("answer = %v, want a move to duels-a ordered for match %s", resp.GetResult(), matchTwo)
 	}
 	if len(rig.seatOrders()) != 1 {
-		t.Errorf("seat orders = %v, want the seat asked for all the same", rig.seatOrders())
+		t.Errorf("seat orders = %v, want the seat asked for", rig.seatOrders())
 	}
-	if moves := rig.fleet.ordered(); len(moves) != 0 {
-		t.Errorf("moves = %v, want none", moves)
+	if moves := rig.fleet.ordered(); !reflect.DeepEqual(moves, []string{"ns/" + seatedAlice + "->duels-a"}) {
+		t.Errorf("moves = %v, want alice to duels-a", moves)
 	}
 }
 
@@ -517,11 +520,11 @@ func TestAMatchOnAnUnregisteredServerSeatsOnlyThoseAlreadyThere(t *testing.T) {
 	rig.online(t, "duels-a")
 	resp := askSeat(rig.s, matchCaller, byMatch(matchOne))
 
-	if got := resp.GetConnect(); !got.GetAlreadyThere() || got.GetTarget() != "duels-a" || got.GetMatch() != matchOne {
-		t.Errorf("answer = %v, want already there on duels-a in match %s", resp.GetResult(), matchOne)
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetTarget() != "duels-a" || got.GetMatch() != matchOne {
+		t.Errorf("answer = %v, want a move to duels-a ordered for match %s", resp.GetResult(), matchOne)
 	}
-	if moves := rig.fleet.ordered(); len(moves) != 0 {
-		t.Errorf("moves = %v, want none", moves)
+	if moves := rig.fleet.ordered(); !reflect.DeepEqual(moves, []string{"ns/" + seatedAlice + "->duels-a"}) {
+		t.Errorf("moves = %v, want alice to duels-a, which her proxy leaves undone while she is there", moves)
 	}
 }
 
@@ -828,11 +831,8 @@ func TestAPlayerSeatedWhereTheyAreGivesBackTheirSeatsElsewhere(t *testing.T) {
 
 	resp := askSeat(rig.s, matchCaller, byMatch(matchTwo))
 
-	if got := resp.GetConnect(); !got.GetAlreadyThere() || got.GetTarget() != "duels-b" || got.GetMatch() != matchTwo {
-		t.Fatalf("answer = %v, want already there on duels-b in match %s", resp.GetResult(), matchTwo)
-	}
-	if moves := rig.fleet.ordered(); len(moves) != 0 {
-		t.Errorf("moves = %v, want none", moves)
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetTarget() != "duels-b" || got.GetMatch() != matchTwo {
+		t.Fatalf("answer = %v, want a move to duels-b ordered for match %s", resp.GetResult(), matchTwo)
 	}
 	if got := rig.releases("pod-a"); !reflect.DeepEqual(got, []string{matchOne + " " + seatedAlice}) {
 		t.Errorf("releases to duels-a = %v, want alice's seat in %s", got, matchOne)
@@ -897,7 +897,9 @@ func TestAConfirmationNoProxyCanSendIsNotPromised(t *testing.T) {
 	}
 }
 
-func TestAJoinWhereThePlayerAlreadyIsConfirmsNothing(t *testing.T) {
+// The proxy sends the confirmation without moving a player already on the
+// target, so the asking agent stays silent there too.
+func TestAJoinWhereThePlayerAlreadyIsIsConfirmedByTheProxy(t *testing.T) {
 	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", openMatch(matchOne, 1), openMatch(matchTwo, 2))
 	rig.online(t, "duels-a")
@@ -906,11 +908,11 @@ func TestAJoinWhereThePlayerAlreadyIsConfirmsNothing(t *testing.T) {
 
 	got := askSeat(rig.s, matchCaller, confirmed(byMatch(matchTwo))).GetConnect()
 
-	if !got.GetAlreadyThere() || got.GetConfirming() {
-		t.Errorf("answer = %v, want already there and not confirming", got)
+	if !got.GetOrdered() || !got.GetConfirming() {
+		t.Errorf("answer = %v, want ordered and confirming", got)
 	}
-	if moves := rig.fleet.ordered(); len(moves) != 0 {
-		t.Errorf("moves = %v, want none", moves)
+	if c := rig.fleet.sentConfirmations(); len(c) != 1 || c[0].GetMatchName() != "skyduel-2" {
+		t.Errorf("confirmations = %v, want skyduel-2 with the move", c)
 	}
 }
 

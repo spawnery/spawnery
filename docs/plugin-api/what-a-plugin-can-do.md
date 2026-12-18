@@ -463,8 +463,10 @@ match number, so rounds fill up one at a time. The operator starts no match for
 a connect: with no open match that has room, the answer is `UNAVAILABLE`, and
 starting one is your decision.
 
-A player already on the match's server is answered `alreadyThere` and keeps
-their connection. When they are seated in another match there or in none, the
+A player already on the match's server keeps their connection: the answer is
+`ordered` all the same, and the proxy leaves the move undone. The operator's
+picture of where a player is can be a few seconds old, so it never answers
+`alreadyThere` for a match. When they are seated in another match there or in none, the
 agent
 [switches them inside the server](#switching-between-two-matches-on-one-server);
 a seat in the match they already hold changes nothing.
@@ -549,8 +551,8 @@ hears `onLeave` and `onJoin` for a player who never left. Under
 
 A seat given to a player who is already on the server, in a match other than
 the one they are in, is a switch: the client keeps its connection and sees a
-teleport. A `connect` to such a match on the player's own server is one,
-answered `alreadyThere`, and so is a seat for a player whose last match has
+teleport. A `connect` to such a match on the player's own server is one (its
+move order the proxy leaves undone), and so is a seat for a player whose last match has
 ended and who waits in the holding world. A seat in the match the player
 already holds changes nothing.
 

@@ -271,9 +271,8 @@ func (s *Server) seated(
 ) *agentpb.CloudResponse {
 	logger.V(1).Info("seated a player", "server", c.Server, "match", c.ID)
 	defer s.releaseSeatsElsewhere(id.Namespace, player.GetUuid(), c)
-	if player.GetServer() == c.Server {
-		return connected(reqID, &agentpb.ConnectResult{AlreadyThere: true, Target: c.Server, Match: c.ID})
-	}
+	// Even when the roster shows the player there: it is a report interval old,
+	// and the proxy moves nobody already on the target.
 	var confirmation *agentpb.MoveConfirmation
 	if confirm {
 		confirmation = &agentpb.MoveConfirmation{MatchName: c.Name}

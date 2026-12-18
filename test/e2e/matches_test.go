@@ -1235,10 +1235,9 @@ func TestMatchesSwitchInProcess(t *testing.T) {
 		PlayerUuid: uuid,
 		Target:     &agentpb.ConnectRequest_Match{Match: b.GetId()},
 	})
-	if got := resp.GetConnect(); !got.GetAlreadyThere() || got.GetOrdered() || got.GetMatch() != b.GetId() ||
-		got.GetTarget() != host {
-		t.Fatalf("connect(%s, match %s), with %s on %s in %s, was answered %v, want alreadyThere for %s on %s "+
-			"and no move order", username, b.GetId(), username, host, a.GetName(), resp, b.GetName(), host)
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != b.GetId() || got.GetTarget() != host {
+		t.Fatalf("connect(%s, match %s), with %s on %s in %s, was answered %v, want a move to %s ordered for %s, "+
+			"which the proxy leaves undone", username, b.GetId(), username, host, a.GetName(), resp, host, b.GetName())
 	}
 
 	want := []string{

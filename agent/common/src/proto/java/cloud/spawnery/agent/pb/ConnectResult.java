@@ -14,13 +14,15 @@ package cloud.spawnery.agent.pb;
  * waits on the move, so whether the player arrived shows only in the next
  * NetworkState.
  *
- * `already_there`: nothing was ordered because the player was on the target.
- * For a match or a game that is the match's server, and the player has the
- * seat. Nothing is ordered, and the player keeps their connection: the server
- * switches them into the match, with a replayed quit and join for the
- * server's plugins, and the host of the match they leave hears onLeave and the
- * new match's host onJoin. For the match their seat is already in, nothing
- * happens.
+ * `already_there`: nothing was ordered because the player was on the target
+ * server or in the target group. Never set for a match or a game: the move is
+ * ordered even when the player seems to be on the match's server already,
+ * because the operator's picture of where they are is up to a report interval
+ * old. A proxy leaves a move to the server the player is on undone, and the
+ * player keeps their connection: the server switches them into the match,
+ * with a replayed quit and join for the server's plugins, and the host of the
+ * match they leave hears onLeave and the new match's host onJoin. For the
+ * match their seat is already in, nothing happens.
  * </pre>
  *
  * Protobuf type {@code spawnery.agent.v1alpha1.ConnectResult}
@@ -420,13 +422,15 @@ private static final long serialVersionUID = 0L;
    * waits on the move, so whether the player arrived shows only in the next
    * NetworkState.
    *
-   * `already_there`: nothing was ordered because the player was on the target.
-   * For a match or a game that is the match's server, and the player has the
-   * seat. Nothing is ordered, and the player keeps their connection: the server
-   * switches them into the match, with a replayed quit and join for the
-   * server's plugins, and the host of the match they leave hears onLeave and the
-   * new match's host onJoin. For the match their seat is already in, nothing
-   * happens.
+   * `already_there`: nothing was ordered because the player was on the target
+   * server or in the target group. Never set for a match or a game: the move is
+   * ordered even when the player seems to be on the match's server already,
+   * because the operator's picture of where they are is up to a report interval
+   * old. A proxy leaves a move to the server the player is on undone, and the
+   * player keeps their connection: the server switches them into the match,
+   * with a replayed quit and join for the server's plugins, and the host of the
+   * match they leave hears onLeave and the new match's host onJoin. For the
+   * match their seat is already in, nothing happens.
    * </pre>
    *
    * Protobuf type {@code spawnery.agent.v1alpha1.ConnectResult}
