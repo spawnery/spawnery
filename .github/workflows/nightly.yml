@@ -351,15 +351,15 @@ jobs:
 
           This job builds and loads the real Purpur and Velocity images, gives
           two servers the stand-in game plugin (\`hack/match-standin\`) from a
-          volume, and drives the eighteen tests that \`hack/e2e-matches.sh\`
-          names, six in \`test/e2e/matches_test.go\` and twelve in
+          volume, and drives the nineteen tests that \`hack/e2e-matches.sh\`
+          names, six in \`test/e2e/matches_test.go\` and thirteen in
           \`test/e2e/matches_with_clients_test.go\`. The first six start and
           end matches over a real proxy agent session, seat a client past the
           server's seat check, grow, shrink and retire the group, follow a
           match's world from its creation to its deleted folder, switch a
           client between two matches of one server, and drive \`/cloud
           match\` on the proxy's console with the group's status, conditions
-          and events. The other twelve log test clients in and read what they
+          and events. The other thirteen log test clients in and read what they
           are shown: who sees and hears whom across two matches, a switch, a
           dead player's switch and a rejoin, \`/cloud match join\` and
           \`send\` typed by players, the way out with the lobby closed, the
@@ -367,7 +367,8 @@ jobs:
           match\` and \`/cloud status\` typed by a player, a typed join whose
           move fails and its seat's lapse, a dead player's switch taken back,
           the event feed and plugin events of match ends, ends by maxSeconds
-          and by the game, and a group connect past closed doors. A
+          and by the game, the way out held by another proxy group's list,
+          and a group connect past closed doors. A
           failure names the test and what it saw instead. If
           \`Nightly: the matches path on Canvas failed\` is open as well, the
           cause is probably not Canvas.

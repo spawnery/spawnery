@@ -412,7 +412,8 @@ list, end and join by name and `/cloud status` typed by players, a typed
 join whose move the match host turns away and the lapse of its seat, a
 connect to a group whose doors are closed, an advancement message, a dead
 player's switch taken back, the feed's and the plugin API's match events,
-and ends by `maxSeconds` and by the game with `maxMatches`.
+ends by `maxSeconds` and by the game with `maxMatches`, and the way out
+held to its bound by another proxy group's fallback list.
 `make e2e-matches-canvas` runs ten of them, and one of its own, with the
 match group on Canvas, and all eleven passed on 2026-12-17. `make e2e-matches-luckperms` runs the switch with
 LuckPerms, above. [Part of the match

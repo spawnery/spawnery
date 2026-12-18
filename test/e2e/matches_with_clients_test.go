@@ -1858,6 +1858,85 @@ func sentOn(t *testing.T, caller *corev1.Pod, c *mcjoin.Client, logins int) {
 		})
 }
 
+// TestMatchesWayOutWaitsForEveryProxyGroup adds a proxy group whose one pod
+// never starts and whose only fallback group hosts matches, so its list has
+// no room while the gateway's lobby has. A player of an ended match is kicked
+// at the 30-second bound, not after the 5-second grace, and the gateway then
+// moves it to the lobby.
+func TestMatchesWayOutWaitsForEveryProxyGroup(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	standbyProxyGroup(t, caller, []string{matchesGroup})
+	m := startMatch(t, caller)
+	t.Cleanup(func() { endMatchIfLive(t, caller, m.GetId()) })
+	waitOpen(t, caller, m)
+	host := m.GetServer()
+
+	p := joinClient(t, "wayout_standby")
+	inTheLobby(t, caller, p)
+	seatFromTheLobby(t, caller, gateway, p, m)
+	logins := p.Logins()
+	from := serverLogLen(t, host)
+	ended := time.Now()
+	endMatch(t, caller, m.GetId())
+	waitLogInOrder(t, host, from, wayOutBound+seatedWithin, "the way out's kick of "+p.Username(), []*regexp.Regexp{
+		literal("kicked '" + p.Username() + "' for the proxy to move on"),
+	})
+	// The kick is read from the log after it happened, so this is at least the time it took.
+	if after := time.Since(ended); after < wayOutBound-5*time.Second {
+		t.Fatalf("%s was kicked %s after the end of %s, while the fallback list %v of proxy group %s has no "+
+			"room: the way out waits for room in every proxy group's list, up to %s", p.Username(),
+			after.Round(100*time.Millisecond), m.GetName(), []string{matchesGroup}, standbyGroup, wayOutBound)
+	}
+	sentOn(t, caller, p, logins)
+}
+
+const standbyGroup = "standby"
+
+// standbyProxyGroup creates a proxy group like caller's, whose pod never
+// starts, with fallbacks as its list, and waits for the picture to name the
+// list; it deletes the group when the test ends. A pod that has never
+// reported counts as able to hold players.
+func standbyProxyGroup(t *testing.T, caller *corev1.Pod, fallbacks []string) {
+	t.Helper()
+	var like spawneryv1alpha1.ProxyGroup
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesProxyGroup}, &like); err != nil {
+		t.Fatalf("get ProxyGroup %s: %v", matchesProxyGroup, err)
+	}
+	g := &spawneryv1alpha1.ProxyGroup{}
+	g.Namespace, g.Name = testNamespace, standbyGroup
+	g.Spec = *like.Spec.DeepCopy()
+	g.Spec.Routing.FallbackGroups = fallbacks
+	if g.Spec.Expose.ClusterIP != nil {
+		g.Spec.Expose.ClusterIP.Address = standbyGroup + ".e2e.test"
+	}
+	if err := k8s.Create(ctx, g); err != nil {
+		t.Fatalf("create ProxyGroup %s: %v", standbyGroup, err)
+	}
+	t.Cleanup(func() {
+		if err := k8s.Delete(ctx, g); err != nil {
+			t.Errorf("delete ProxyGroup %s: %v", standbyGroup, err)
+			return
+		}
+		eventually(t, seatedWithin, "the picture to drop "+standbyGroup+"'s fallback list", func() (bool, string) {
+			listed := fallbacksOf(networkPicture(t, caller), standbyGroup)
+			return listed == nil, fmt.Sprintf("listed: %v", listed)
+		})
+	})
+	eventually(t, 2*time.Minute, "the picture to name "+standbyGroup+"'s fallback list", func() (bool, string) {
+		listed := fallbacksOf(networkPicture(t, caller), standbyGroup)
+		return slices.Equal(listed, fallbacks), fmt.Sprintf("listed: %v", listed)
+	})
+}
+
+func fallbacksOf(picture *agentpb.NetworkState, proxyGroup string) []string {
+	for _, f := range picture.GetProxyFallbacks() {
+		if f.GetProxyGroup() == proxyGroup {
+			return f.GetGroups()
+		}
+	}
+	return nil
+}
+
 // TestMatchesConnectToAGroupPassesClosedDoors runs the lobby group with two
 // servers and asks the operator to connect players to the group: with every
 // door closed, one from a match arena is refused UNAVAILABLE and stays, and
