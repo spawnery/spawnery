@@ -229,10 +229,9 @@ seconds until they leave. Read from the code and not seen happen.
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
 stand-in game plugin and test clients that read the tab list, the player
 entities they are shown and chat, and that speak, die, respawn and walk
-through portals. Its twelve tests passed on 2026-12-17; [What has
-run](../guides/matches.md#what-has-run) lists what they cover. `make
-e2e-matches-canvas` runs ten of them, and one of its own, with the match
-group on Canvas; all eleven passed on 2026-12-17.
+through portals. [What has run](../guides/matches.md#what-has-run) lists
+what its tests cover and when they passed. `make e2e-matches-canvas` runs
+most of them, and one of its own, with the match group on Canvas.
 
 Never run anywhere: an unload refused because a player is still inside the
 world, two players of one match on different regions of one Canvas world,
