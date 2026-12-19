@@ -1202,6 +1202,42 @@ func TestAGameNameMustBeAShortDNSLabel(t *testing.T) {
 	}
 }
 
+func TestSwitchSkipPluginsAreValidated(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	sixtyFive := make([]string, 65)
+	for i := range sixtyFive {
+		sixtyFive[i] = fmt.Sprintf("Plugin%d", i)
+	}
+	for name, tc := range map[string]struct {
+		plugins []string
+		ok      bool
+	}{
+		"one":        {[]string{"LuckPerms"}, true},
+		"punctuated": {[]string{"Via-Version_2.0"}, true},
+		"space":      {[]string{"Luck Perms"}, false},
+		"comma":      {[]string{"LuckPerms,ViaVersion"}, false},
+		"empty-name": {[]string{""}, false},
+		"too-long":   {[]string{strings.Repeat("a", 65)}, false},
+		"duplicate":  {[]string{"LuckPerms", "LuckPerms"}, false},
+		"sixty-four": {sixtyFive[:64], true},
+		"sixty-five": {sixtyFive, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := matchesGroup(ns, "skip-"+name)
+			g.Spec.Matches.SwitchSkipPlugins = tc.plugins
+			err := c.Create(ctx, g)
+			if tc.ok && err != nil {
+				t.Fatalf("%q was refused: %v", tc.plugins, err)
+			}
+			if !tc.ok && (err == nil || !strings.Contains(err.Error(), "switchSkipPlugins")) {
+				t.Fatalf("%q: err = %v, want a refusal of spec.matches.switchSkipPlugins", tc.plugins, err)
+			}
+		})
+	}
+}
+
 func TestTwoGamesOfOneNameAreRefused(t *testing.T) {
 	c, ctx := testenv.Client(t)
 	ns := testenv.Namespace(t, ctx, c)

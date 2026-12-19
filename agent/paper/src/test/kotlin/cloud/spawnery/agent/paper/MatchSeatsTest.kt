@@ -13,7 +13,7 @@ class MatchSeatsTest {
 
     @Test
     fun `a pending seat counts and expires after 300 seconds`() {
-        seats.put(SKYDUEL_1, ALICE, present = false)
+        seats.put(SKYDUEL_1, ALICE)
         assertEquals(1, seats.total())
         assertEquals(listOf(ALICE), seats.seated(SKYDUEL_1))
         assertEquals(emptyList<UUID>(), seats.present(SKYDUEL_1))
@@ -33,7 +33,7 @@ class MatchSeatsTest {
 
     @Test
     fun `an away seat counts for its rejoin time and is gone after it`() {
-        seats.put(SKYDUEL_1, ALICE, present = true)
+        seated(SKYDUEL_1, ALICE)
         assertEquals(listOf(ALICE), seats.present(SKYDUEL_1))
 
         assertEquals(SKYDUEL_1, seats.left(ALICE, rejoinMillis = 60_000))
@@ -53,7 +53,7 @@ class MatchSeatsTest {
 
     @Test
     fun `a rejoin time of zero removes the seat at the quit`() {
-        seats.put(SKYDUEL_1, ALICE, present = true)
+        seated(SKYDUEL_1, ALICE)
 
         assertEquals(SKYDUEL_1, seats.left(ALICE, rejoinMillis = 0))
         assertEquals(0, seats.total())
@@ -63,9 +63,9 @@ class MatchSeatsTest {
 
     @Test
     fun `dropping a match drops its seats`() {
-        seats.put(SKYDUEL_1, ALICE, present = true)
-        seats.put(SKYDUEL_1, BOB, present = false)
-        seats.put(SKYDUEL_2, CAROL, present = false)
+        seated(SKYDUEL_1, ALICE)
+        seats.put(SKYDUEL_1, BOB)
+        seats.put(SKYDUEL_2, CAROL)
 
         seats.drop(SKYDUEL_1)
 
@@ -78,8 +78,8 @@ class MatchSeatsTest {
 
     @Test
     fun `a player holds one seat`() {
-        seats.put(SKYDUEL_1, ALICE, present = false)
-        seats.put(SKYDUEL_2, ALICE, present = true)
+        seats.put(SKYDUEL_1, ALICE)
+        seated(SKYDUEL_2, ALICE)
 
         assertEquals(1, seats.total())
         assertEquals(emptyList<UUID>(), seats.seated(SKYDUEL_1))
@@ -88,7 +88,7 @@ class MatchSeatsTest {
 
     @Test
     fun `an arrival turns a waiting seat present and only a waiting one`() {
-        seats.put(SKYDUEL_1, ALICE, present = false)
+        seats.put(SKYDUEL_1, ALICE)
         assertEquals(SKYDUEL_1, seats.arrived(ALICE))
         assertEquals(listOf(ALICE), seats.present(SKYDUEL_1))
         assertNull(seats.arrived(ALICE), "a present seat arrived again")
@@ -102,9 +102,134 @@ class MatchSeatsTest {
         assertNull(seats.arrived(ALICE), "a seat past its rejoin time was taken up")
     }
 
+    @Test
+    fun `a moving seat is listed under the new match and read as the old one`() {
+        seated(SKYDUEL_1, ALICE)
+
+        seats.move(SKYDUEL_2, ALICE)
+        seats.move(SKYDUEL_2, BOB)
+
+        assertEquals(2, seats.total())
+        assertEquals(listOf(ALICE, BOB), seats.seated(SKYDUEL_2))
+        assertEquals(emptyList<UUID>(), seats.seated(SKYDUEL_1))
+        assertEquals(SKYDUEL_2, seats.of(ALICE))
+        assertEquals(SKYDUEL_1, seats.presentIn(ALICE))
+        assertNull(seats.presentIn(BOB))
+        assertEquals(listOf(ALICE), seats.present(SKYDUEL_1))
+        assertEquals(emptyList<UUID>(), seats.present(SKYDUEL_2))
+        assertNull(seats.awaitedIn(ALICE))
+        assertNull(seats.arrived(ALICE), "a moving seat was taken up by an arrival")
+    }
+
+    @Test
+    fun `moved makes it present`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.move(SKYDUEL_2, ALICE)
+
+        assertEquals(SKYDUEL_2, seats.moved(ALICE))
+
+        assertEquals(SKYDUEL_2, seats.presentIn(ALICE))
+        assertEquals(listOf(ALICE), seats.present(SKYDUEL_2))
+        assertEquals(emptyList<UUID>(), seats.present(SKYDUEL_1))
+        assertNull(seats.moved(ALICE))
+    }
+
+    @Test
+    fun `the old match ending leaves the move standing`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.move(SKYDUEL_2, ALICE)
+
+        assertEquals(emptyList<UUID>(), seats.drop(SKYDUEL_1))
+
+        assertEquals(SKYDUEL_2, seats.of(ALICE))
+        assertNull(seats.presentIn(ALICE))
+        assertEquals(emptyList<UUID>(), seats.present(SKYDUEL_1))
+        assertEquals(listOf(ALICE), seats.seated(SKYDUEL_2))
+        assertEquals(SKYDUEL_2, seats.moved(ALICE))
+        assertEquals(listOf(ALICE), seats.present(SKYDUEL_2))
+    }
+
+    @Test
+    fun `the new match ending removes the seat`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.move(SKYDUEL_2, ALICE)
+        seats.move(SKYDUEL_2, BOB)
+
+        assertEquals(listOf(ALICE), seats.drop(SKYDUEL_2), "the players who lost a present seat with it")
+
+        assertEquals(0, seats.total())
+        assertNull(seats.of(ALICE))
+        assertNull(seats.presentIn(ALICE))
+        assertEquals(emptyList<UUID>(), seats.present(SKYDUEL_1))
+        assertNull(seats.moved(ALICE))
+    }
+
+    @Test
+    fun `a quit during the move leaves an away seat in the new match`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.move(SKYDUEL_2, ALICE)
+
+        assertEquals(SKYDUEL_2, seats.left(ALICE, rejoinMillis = 60_000))
+
+        assertNull(seats.presentIn(ALICE))
+        assertEquals(emptyList<UUID>(), seats.present(SKYDUEL_1))
+        assertEquals(SKYDUEL_2, seats.awaitedIn(ALICE))
+        assertNull(seats.moved(ALICE))
+        now += 60_000
+        assertTrue(seats.expire())
+        assertNull(seats.of(ALICE))
+    }
+
+    @Test
+    fun `a released moving seat ends at the quit`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.move(SKYDUEL_2, ALICE)
+
+        assertFalse(seats.release(SKYDUEL_2, ALICE))
+        assertEquals(SKYDUEL_2, seats.of(ALICE))
+
+        assertEquals(SKYDUEL_2, seats.left(ALICE, rejoinMillis = 60_000))
+        assertEquals(0, seats.total())
+    }
+
+    @Test
+    fun `a second move replaces the target and keeps the old match`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.move(SKYDUEL_2, ALICE)
+
+        seats.move(TOWER_1, ALICE)
+
+        assertEquals(1, seats.total())
+        assertEquals(emptyList<UUID>(), seats.seated(SKYDUEL_2))
+        assertEquals(listOf(ALICE), seats.seated(TOWER_1))
+        assertEquals(SKYDUEL_1, seats.presentIn(ALICE))
+        assertEquals(listOf(ALICE), seats.present(SKYDUEL_1))
+        assertEquals(TOWER_1, seats.moved(ALICE))
+        assertEquals(emptyList<UUID>(), seats.present(SKYDUEL_1))
+    }
+
+    @Test
+    fun `a moving seat does not expire`() {
+        seated(SKYDUEL_1, ALICE)
+        seats.move(SKYDUEL_2, ALICE)
+
+        seats.renew(ALICE)
+        now += 10 * MatchSeats.PENDING_MILLIS
+
+        assertFalse(seats.expire())
+        assertEquals(SKYDUEL_1, seats.presentIn(ALICE))
+        assertEquals(SKYDUEL_2, seats.moved(ALICE))
+    }
+
+    private fun seated(match: String, player: UUID) {
+        seats.put(match, player)
+        assertEquals(match, seats.arrived(player))
+    }
+
     private companion object {
         const val SKYDUEL_1 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e01"
         const val SKYDUEL_2 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e02"
+        const val TOWER_1 = "7a3b5d1e-9c2f-4e6a-8b10-2d4f6a8c0e01"
         val ALICE: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-00000000a11c")
         val BOB: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-000000000b0b")
         val CAROL: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-0000000ca201")

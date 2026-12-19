@@ -32,6 +32,8 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
 import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.server.ServerLoadEvent
 import org.bukkit.plugin.java.JavaPlugin
 import java.nio.file.Files
@@ -82,6 +84,21 @@ class AgentPlugin : JavaPlugin(), Listener {
 
     @Volatile
     private var sight: VisibilityListener? = null
+
+    private val switchSkip = SwitchReplay.skipFrom(System.getenv(SwitchReplay.ENV_SKIP))
+
+    @Volatile
+    private var bukkitSwitching: Switching? = null
+
+    private val switching = object : Switching {
+        private fun now() = bukkitSwitching ?: Switching.NONE
+
+        override fun replayQuit(player: UUID) = now().replayQuit(player)
+
+        override fun toHolding(player: UUID, then: Runnable) = now().toHolding(player, then)
+
+        override fun replayJoin(player: UUID) = now().replayJoin(player)
+    }
 
     private val seatChanges = object : SeatChanges {
         override fun seatsChanged(players: Collection<UUID>) {
@@ -135,6 +152,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         acceptsJoins = connector::acceptsJoins,
         worldsOf = { worldKeeper.namesOf(it) },
         seatChanges = seatChanges,
+        switching = switching,
     )
     private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
 
@@ -412,11 +430,21 @@ class AgentPlugin : JavaPlugin(), Listener {
         val sight = VisibilityListener(this, holding, matchHosts::seatOf, logger)
         this.sight = sight
         server.pluginManager.registerEvents(sight, this)
+        val replay = SwitchReplay(name, switchSkip) { message, error -> logger.log(Level.WARNING, message, error) }
+        bukkitSwitching = BukkitSwitching(this, holding, replay, sight, ::onRegionOf)
+        val missing = BukkitSwitching.missingEvents()
+        if (missing.isNotEmpty()) {
+            val events = if (missing.size == 1) "that event" else "these events"
+            logger.warning("spawnery: this server has no constructor ${missing.joinToString(" and ")}; a match switch will not replay $events")
+        }
+        if (switchSkip.isNotEmpty()) {
+            logger.info("spawnery: a match switch replays quit and join to every plugin but this agent and ${switchSkip.sorted().joinToString(", ")}")
+        }
         val rules = HoldingWorldListener(
             this,
             holding,
             wayOut,
-            seated = { matchHosts.seatOf(it) != null },
+            seated = matchHosts::seatedHere,
             somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror.closedDoors(), mirror::hostsMatches) },
             log = logger::info,
             eachSecond = sight::check,
@@ -484,6 +512,27 @@ class AgentPlugin : JavaPlugin(), Listener {
             logger.info("not ready yet, waiting for: ${waiting.joinToString(", ")}")
         }
         readiness.serverLoaded()
+        val loaded = server.pluginManager.plugins.mapTo(HashSet()) { it.name }
+        val unknown = switchSkip.filterNot(loaded::contains).sorted()
+        if (unknown.isNotEmpty()) {
+            logger.warning(
+                "spawnery: switchSkipPlugins names ${unknown.joinToString(", ")}, which no loaded plugin is called; " +
+                    "names are compared exactly, with a space in a plugin.yml name read as _",
+            )
+        }
+        if (matchHosts.listsGames) {
+            val listening = listOf(PlayerQuitEvent.getHandlerList(), PlayerJoinEvent.getHandlerList())
+                .flatMap { it.registeredListeners.asList() }
+                .filter { it.plugin.isEnabled }
+                .map { it.plugin.name }
+            val heard = SwitchReplay.heardBy(name, switchSkip, listening)
+            if (heard.isNotEmpty()) {
+                logger.info(
+                    "spawnery: ${heard.joinToString(", ")} listen to quits or joins and hear them replayed at a match switch; " +
+                        "spec.matches.switchSkipPlugins leaves a plugin out",
+                )
+            }
+        }
     }
 
     private companion object {

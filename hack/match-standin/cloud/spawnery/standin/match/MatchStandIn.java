@@ -17,6 +17,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
@@ -79,6 +81,16 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuit(PlayerQuitEvent event) {
+        getLogger().info("heard quit player=" + event.getPlayer().getUniqueId() + " match=" + matchOf(event.getPlayer()));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onJoin(PlayerJoinEvent event) {
+        getLogger().info("heard join player=" + event.getPlayer().getUniqueId() + " match=" + matchOf(event.getPlayer()));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onUnload(WorldUnloadEvent event) {
         String name = event.getWorld().getName();
         Match match = arenas.remove(name);
@@ -88,6 +100,10 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
         Bukkit.getGlobalRegionScheduler().run(this, task -> getLogger().info("unloaded world=" + name
                 + " loaded=" + (Bukkit.getWorld(NamespacedKey.minecraft(name)) != null)
                 + " owner=" + owner(name) + " worldNames=" + match.worldNames()));
+    }
+
+    private static String matchOf(Player player) {
+        return Spawnery.api().matchOf(player.getUniqueId()).map(m -> m.info().id()).orElse("none");
     }
 
     private static String owner(String world) {

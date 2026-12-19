@@ -106,6 +106,8 @@ const (
 	EnvHeap             = "SPAWNERY_HEAP"
 	EnvGames            = "SPAWNERY_GAMES"
 
+	EnvSwitchSkipPlugins = "SPAWNERY_SWITCH_SKIP_PLUGINS"
+
 	// TokenExpirationSeconds is short to keep the replay window small; the
 	// kubelet rotates the token well before it runs out.
 	TokenExpirationSeconds int64 = 600
@@ -179,7 +181,11 @@ func matchEnv(group *spawneryv1alpha1.ServerGroup) []corev1.EnvVar {
 	for _, game := range group.Spec.Matches.Games {
 		games = append(games, game.Name)
 	}
-	return []corev1.EnvVar{{Name: EnvGames, Value: strings.Join(games, ",")}}
+	env := []corev1.EnvVar{{Name: EnvGames, Value: strings.Join(games, ",")}}
+	if skip := group.Spec.Matches.SwitchSkipPlugins; len(skip) > 0 {
+		env = append(env, corev1.EnvVar{Name: EnvSwitchSkipPlugins, Value: strings.Join(skip, ",")})
+	}
+	return env
 }
 
 // BuildServerPod's pod is owned by the Server, so deleting the Server cascades.

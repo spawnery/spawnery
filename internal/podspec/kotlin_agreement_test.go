@@ -155,6 +155,30 @@ func TestTheGamesEnvNameAgreesWithThePaperAgent(t *testing.T) {
 	}
 }
 
+func TestTheSwitchSkipEnvNameAgreesWithThePaperAgent(t *testing.T) {
+	const dir = "agent/paper/src/main/kotlin/cloud/spawnery/agent/paper/"
+	read := func(name string) []byte {
+		t.Helper()
+		raw, err := os.ReadFile(testenv.RepoPath(t, dir+name))
+		if err != nil {
+			t.Fatalf("read the Paper agent's source: %v", err)
+		}
+		return raw
+	}
+
+	m := regexp.MustCompile(`(?m)^\s*const val ENV_SKIP\s*=\s*"([^"]*)"\s*$`).FindSubmatch(read("SwitchReplay.kt"))
+	if m == nil {
+		t.Fatalf("no `const val ENV_SKIP = \"...\"` in SwitchReplay.kt")
+	}
+	if got := string(m[1]); got != EnvSwitchSkipPlugins {
+		t.Errorf("SwitchReplay.kt declares ENV_SKIP = %q, podspec sets %q: the agent would replay "+
+			"a match switch to every plugin, those named in switchSkipPlugins too", got, EnvSwitchSkipPlugins)
+	}
+	if !regexp.MustCompile(regexp.QuoteMeta("System.getenv(SwitchReplay.ENV_SKIP)")).Match(read("AgentPlugin.kt")) {
+		t.Errorf("AgentPlugin.kt no longer reads System.getenv(SwitchReplay.ENV_SKIP), so the constant this test checks is unused")
+	}
+}
+
 const voiceKotlinDir = "agent/velocity/src/main/kotlin/cloud/spawnery/agent/velocity/"
 
 func readVoiceSource(t *testing.T, name string) string {

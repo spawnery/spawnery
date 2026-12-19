@@ -18,6 +18,7 @@ package podspec
 
 import (
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -179,6 +180,62 @@ func TestAMatchGroupTellsItsServersTheirGames(t *testing.T) {
 		if e.Name == "SPAWNERY_GAMES" && e.Value != "tower,skyduel" {
 			t.Errorf("SPAWNERY_GAMES = %q, want the games in spec order, %q", e.Value, "tower,skyduel")
 		}
+	}
+}
+
+func TestSwitchSkipPluginsReachTheServersInOrder(t *testing.T) {
+	pod := build(t, func(_ *spawneryv1alpha1.Network, g *spawneryv1alpha1.ServerGroup) {
+		g.Spec.Matches = matchesOf("tower")
+		g.Spec.Matches.SwitchSkipPlugins = []string{"LuckPerms", "ViaVersion"}
+	})
+
+	var got []corev1.EnvVar
+	for _, e := range pod.Spec.Containers[0].Env {
+		if e.Name == "SPAWNERY_GAMES" || e.Name == EnvSwitchSkipPlugins {
+			got = append(got, e)
+		}
+	}
+	want := []corev1.EnvVar{
+		{Name: "SPAWNERY_GAMES", Value: "tower"},
+		{Name: "SPAWNERY_SWITCH_SKIP_PLUGINS", Value: "LuckPerms,ViaVersion"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("env = %v, want %v", got, want)
+	}
+}
+
+func TestNoSwitchSkipPluginsMeansNoVariable(t *testing.T) {
+	for name, list := range map[string][]string{"nil": nil, "empty": {}} {
+		t.Run(name, func(t *testing.T) {
+			pod := build(t, func(_ *spawneryv1alpha1.Network, g *spawneryv1alpha1.ServerGroup) {
+				g.Spec.Matches = matchesOf("tower")
+				g.Spec.Matches.SwitchSkipPlugins = list
+			})
+			for _, n := range envNames(pod) {
+				if n == "SPAWNERY_SWITCH_SKIP_PLUGINS" {
+					t.Fatal("an empty list still sets SPAWNERY_SWITCH_SKIP_PLUGINS")
+				}
+			}
+		})
+	}
+}
+
+func TestTheSwitchSkipPluginsReachTheServerHash(t *testing.T) {
+	net, group := testNetwork(), testGroup()
+	hashOf := func(plugins ...string) string {
+		t.Helper()
+		group.Spec.Matches = matchesOf("skyduel")
+		group.Spec.Matches.SwitchSkipPlugins = plugins
+		hash, err := DesiredServerHash(net, group, nil)
+		if err != nil {
+			t.Fatalf("DesiredServerHash: %v", err)
+		}
+		return hash
+	}
+
+	none, one, two := hashOf(), hashOf("LuckPerms"), hashOf("LuckPerms", "ViaVersion")
+	if none == one || one == two {
+		t.Fatalf("the digest did not move with the list: %s, %s, %s", none, one, two)
 	}
 }
 

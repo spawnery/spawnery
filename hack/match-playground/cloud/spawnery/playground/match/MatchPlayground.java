@@ -21,10 +21,15 @@ import org.bukkit.WorldType;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
-public final class MatchPlayground extends JavaPlugin {
+public final class MatchPlayground extends JavaPlugin implements Listener {
     private static final String GAME_ENV = "PLAYGROUND_GAME";
     private static final String ARENA = "arena";
     private static final String NETHER = "arena_nether";
@@ -33,6 +38,7 @@ public final class MatchPlayground extends JavaPlugin {
     @Override
     public void onEnable() {
         getServer().getCommandMap().register("playground", new Mp());
+        getServer().getPluginManager().registerEvents(this, this);
         SpawneryApi api = Spawnery.api();
         String game = System.getenv(GAME_ENV);
         if (game == null) {
@@ -86,6 +92,20 @@ public final class MatchPlayground extends JavaPlugin {
                 getLogger().info("onLeave match=" + match.info().id() + " player=" + player);
             }
         });
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuit(PlayerQuitEvent event) {
+        getLogger().info("heard quit player=" + event.getPlayer().getUniqueId() + " match=" + matchOf(event.getPlayer()));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onJoin(PlayerJoinEvent event) {
+        getLogger().info("heard join player=" + event.getPlayer().getUniqueId() + " match=" + matchOf(event.getPlayer()));
+    }
+
+    private static String matchOf(Player player) {
+        return Spawnery.api().matchOf(player.getUniqueId()).map(m -> m.info().id()).orElse("none");
     }
 
     private final class Mp extends Command {
