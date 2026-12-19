@@ -3278,12 +3278,25 @@ type recordingMatchEnder struct {
 	ended     []string
 	// drainsBefore holds, for each call, how many drains the registrar had seen.
 	drainsBefore []int
+	// marks, when set, is marked as the agentserver's ender marks it once its
+	// orders went out; nil plays a server it could not reach.
+	marks *match.Registry
 }
 
 func (e *recordingMatchEnder) EndMatchesOn(namespace, podUID string) int {
 	e.ended = append(e.ended, namespace+"/"+podUID)
 	e.drainsBefore = append(e.drainsBefore, len(e.registrar.drained))
-	return 1
+	if e.marks == nil {
+		return 0
+	}
+	n := 0
+	for _, m := range e.marks.Matches(namespace) {
+		if m.PodUID == podUID {
+			e.marks.Ending(m.ID, match.EndRetired)
+			n++
+		}
+	}
+	return n
 }
 
 func newMatchHostFixture(t *testing.T, maxStaleSeconds int32) *fixture {
@@ -3413,6 +3426,41 @@ func TestMaxStaleRunsFromTheRetirementOfAMatchHost(t *testing.T) {
 	if !slices.Equal(ender.drainsBefore, []int{0}) || len(f.registrar.drained) != 1 {
 		t.Errorf("drains seen by the ender = %v, drained = %v; want the matches ended before the one drain",
 			ender.drainsBefore, f.registrar.drained)
+	}
+}
+
+func TestADrainingMatchHostOrdersTheEndOfMatchesItCouldNotReachBefore(t *testing.T) {
+	f := newMatchHostFixture(t, 60)
+	ender := &recordingMatchEnder{registrar: f.registrar}
+	f.reconc.MatchEnder = ender
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch", "m1")
+	f.retire("lobby-m4tch")
+	f.reconcile("lobby-m4tch")
+
+	f.reconcileAfter(60*time.Second, uid, "lobby-m4tch", 2)
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Draining) {
+		t.Fatalf("phase = %q 60 s into the retirement, want Draining", got)
+	}
+	if len(ender.ended) != 1 {
+		t.Fatalf("ended = %v at the deadline, want one call", ender.ended)
+	}
+
+	ender.marks = f.reconc.Matches
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 2)
+	if len(ender.ended) != 2 {
+		t.Fatalf("ended = %v once the server is reachable again, want a second call", ender.ended)
+	}
+
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 2)
+	if len(ender.ended) != 2 {
+		t.Errorf("ended = %v with every end ordered, want no third call", ender.ended)
+	}
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Draining) {
+		t.Errorf("phase = %q with players on, want Draining", got)
+	}
+	if len(f.registrar.drained) != 1 {
+		t.Errorf("drained = %v, want one drain", f.registrar.drained)
 	}
 }
 

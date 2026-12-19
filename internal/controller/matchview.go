@@ -33,7 +33,9 @@ import (
 )
 
 type matchFacts struct {
-	Live          int32
+	Live int32
+	// Unended counts the live matches without a retirement end standing.
+	Unended       int32
 	Unknown       bool
 	IdleFor       time.Duration
 	HeapExhausted bool
@@ -67,6 +69,7 @@ func readMatches(
 		Unknown:       wasRegistered && !matches.Reported(podUID) && (inGrace || newSession),
 		HeapExhausted: matches.HeapExhausted(podUID),
 	}
+	f.Unended = f.Live - int32(len(matches.Marked(podUID, match.EndRetired)))
 	if f.holds() {
 		return f
 	}
