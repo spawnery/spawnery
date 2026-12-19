@@ -251,7 +251,9 @@ func TestMatchesProxyPassesClosedDoorsAtARuleAndADrain(t *testing.T) {
 	relaxAnnex(t, caller)
 	var guest *mcjoin.Client
 	attempt := 0
-	eventually(t, 30*time.Second, "a login landing on "+annex+" once "+annexGroup+"'s permission is DenyOnly",
+	// A group's edit reaches the gateway and annex's server only with their
+	// next resync, each every 30 s on its own clock.
+	eventually(t, 75*time.Second, "a login landing on "+annex+" once "+annexGroup+"'s permission is DenyOnly",
 		func() (bool, string) {
 			attempt++
 			c := joinClient(t, fmt.Sprintf("rule_guest%d", attempt))
