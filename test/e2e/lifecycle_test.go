@@ -18,9 +18,10 @@ import (
 // theTestManifestIsAccepted applies the run's own manifest and waits for the
 // group to build what it asks for.
 //
-// It also dry-runs config/samples/network.yaml, which names real images that
-// would pull 724 MB. The sample goes first: its objects collide by name with
-// the run's own, and applyManifest tolerates AlreadyExists.
+// It also dry-runs config/samples/network.yaml, whose groups would have the
+// cluster download real server builds. The sample goes first: its objects
+// collide by name with the run's own, and applyManifest tolerates
+// AlreadyExists.
 func theTestManifestIsAccepted(t *testing.T) {
 	applyManifest(t, "config/samples/network.yaml", client.DryRunAll)
 	applyManifest(t, "test/e2e/manifests/e2e.yaml")

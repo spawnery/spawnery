@@ -383,6 +383,25 @@ func withGameImage(t *testing.T, rel string, manifest []byte) []byte {
 	return purpurImageLine.ReplaceAll(manifest, []byte("${1}"+image))
 }
 
+var (
+	purpurTypeLine     = regexp.MustCompile(`(?m)^[ \t]+type: purpur$`)
+	purpurSoftwareType = regexp.MustCompile(`(?m)^([ \t]+software:\n[ \t]+type: )purpur$`)
+)
+
+func withGameSoftware(t *testing.T, rel string, manifest []byte) []byte {
+	t.Helper()
+	game := os.Getenv("SPAWNERY_E2E_GAME_SOFTWARE")
+	if game == "" {
+		return manifest
+	}
+	named := len(purpurTypeLine.FindAll(manifest, -1))
+	if swapped := len(purpurSoftwareType.FindAll(manifest, -1)); swapped < named {
+		t.Fatalf("%s has %d type: purpur line(s), but only %d directly under software:; "+
+			"SPAWNERY_E2E_GAME_SOFTWARE=%s would leave the rest on Purpur", rel, named, swapped, game)
+	}
+	return purpurSoftwareType.ReplaceAll(manifest, []byte("${1}"+game))
+}
+
 // applyManifest creates every document of a multi-document manifest, tolerating
 // objects that are already there. Pass client.DryRunAll to check that a
 // manifest is *accepted* without creating anything.
@@ -393,7 +412,7 @@ func applyManifest(t *testing.T, rel string, opts ...client.CreateOption) {
 	if err != nil {
 		t.Fatalf("read %s: %v", rel, err)
 	}
-	applyDocuments(t, rel, withGameImage(t, rel, raw), opts...)
+	applyDocuments(t, rel, withGameSoftware(t, rel, withGameImage(t, rel, raw)), opts...)
 }
 
 func applyDocuments(t *testing.T, rel string, raw []byte, opts ...client.CreateOption) {

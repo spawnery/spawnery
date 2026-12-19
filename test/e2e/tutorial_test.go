@@ -830,6 +830,7 @@ func TestTutorialPersistentWhenEmpty(t *testing.T) {
 			NetworkRef: lobby.Spec.NetworkRef,
 			Type:       spawneryv1alpha1.ServerGroupPersistent,
 			Image:      lobby.Spec.Image,
+			Software:   lobby.Spec.Software.DeepCopy(),
 			MaxPlayers: 20,
 			Replicas:   ptr.To[int32](1),
 			Update:     &spawneryv1alpha1.UpdateSpec{Strategy: spawneryv1alpha1.UpdateWhenEmpty},
