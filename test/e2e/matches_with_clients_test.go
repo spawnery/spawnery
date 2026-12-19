@@ -1443,15 +1443,15 @@ func TestMatchesCloudMatchTypedByPlayers(t *testing.T) {
 
 	mark = joiner.Mark()
 	command(t, joiner, "cloud match join "+m.GetName())
-	already := seated + ", already on " + m.GetServer()
 	eventually(t, heardWithin, "the answer to a join of the match the joiner is in", func() (bool, string) {
 		connected(t, joiner)
-		return joiner.HeardSince(mark, already), "lines since the join: " + linesText(joiner.LinesSince(mark))
+		return joiner.HeardSince(mark, seated), "lines since the join: " + linesText(joiner.LinesSince(mark))
 	})
 	caughtUp(t, joiner)
-	if n := countLines(joiner.LinesSince(mark), seated); n != 1 || joiner.Logins() != logins+1 {
+	if n := countLines(joiner.LinesSince(mark), seated); n != 1 || joiner.Logins() != logins+1 ||
+		joiner.HeardSince(mark, ", on the way to ") {
 		t.Fatalf("a join of the match the joiner is in was answered with %d seated line(s) and %d new login(s), "+
-			"want one line from %s and no move: %s", n, joiner.Logins()-logins-1, m.GetServer(),
+			"want the proxy's line at once and no move: %s", n, joiner.Logins()-logins-1,
 			linesText(joiner.LinesSince(mark)))
 	}
 

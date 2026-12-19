@@ -1568,6 +1568,29 @@ class CloudCommandTest {
     }
 
     @Test
+    fun `match send says a player the picture shows on the match's server is already there, though the move was ordered`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-1 Steve", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        val line = plain(sent.single())
+        assertTrue(line.endsWith("Steve is seated in skyduel-1, already on duels-a"), line)
+    }
+
+    @Test
+    fun `match join says a player the picture shows on the match's server is already there, though the move was ordered`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        sourcePlayer = STEVE
+
+        run("cloud match join skyduel-1", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        val line = plain(sent.single())
+        assertTrue(line.endsWith("you are seated in skyduel-1, already on duels-a"), line)
+    }
+
+    @Test
     fun `match send says why the operator refused a player`() {
         permissions = setOf(PERMISSION_MATCH_MANAGE)
         run("cloud match send skyduel-1 Alex", matchApi())

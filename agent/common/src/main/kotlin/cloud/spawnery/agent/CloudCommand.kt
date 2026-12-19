@@ -410,6 +410,7 @@ private fun <S> joinMatch(
         return 0
     }
     val target = if (match != null) Target.match(match.id()) else Target.game(word)
+    val at = api.players().firstOrNull { it.id() == player }?.server()?.orElse(null)
     join(player, target).whenComplete { joined, failure ->
         joins.answered(player)
         if (failure != null) {
@@ -422,7 +423,7 @@ private fun <S> joinMatch(
         if (joined.confirming) return@whenComplete
         val result = joined.result
         val seat = match?.name() ?: api.match(result.match()).map(MatchInfo::name).orElse(result.match())
-        replyOk(adapter, format, source, seatedIn(seat) + whereabouts(result))
+        replyOk(adapter, format, source, seatedIn(seat) + whereabouts(result, at))
     }
     return 1
 }
@@ -471,7 +472,8 @@ private fun <S> sendToMatch(
                     Style.bad("could not send") + " " + Style.name(player.name()) + Style.quiet(": ") + Style.bad(reason(failure)))
             } else {
                 replyOk(adapter, format, source,
-                    Style.name(player.name()) + Style.good(" is seated in ") + Style.name(match.name()) + whereabouts(result))
+                    Style.name(player.name()) + Style.good(" is seated in ") + Style.name(match.name()) +
+                        whereabouts(result, player.server().orElse(null)))
             }
         }
     }
@@ -485,10 +487,17 @@ private fun <S> sendToMatch(
     return if (asked > 0) 1 else 0
 }
 
-/** Ordered is not arrived: the proxy does not wait for the connection to finish. */
-private fun whereabouts(result: ConnectResult): String =
+/**
+ * Ordered is not arrived: the proxy does not wait for the connection to finish.
+ * [at] is where the network picture showed the player when the command ran.
+ * The operator orders the move to a match's server even for a player on it,
+ * and the proxy leaves that move undone, so only the picture can tell them
+ * apart; it is up to a report interval old.
+ */
+private fun whereabouts(result: ConnectResult, at: String?): String =
     when {
-        result.alreadyThere() -> Style.quiet(", already on ") + Style.name(result.target())
+        result.alreadyThere() || result.ordered() && result.target().equals(at, ignoreCase = true) ->
+            Style.quiet(", already on ") + Style.name(result.target())
         result.ordered() -> Style.quiet(", on the way to ") + Style.name(result.target())
         else -> ""
     }
