@@ -28,6 +28,9 @@ import cloud.spawnery.agent.pb.UnregisterServer
 import cloud.spawnery.agent.pb.VoiceConfig
 import cloud.spawnery.agent.velocity.voice.VoiceControl
 import cloud.spawnery.agent.velocity.voice.VoiceCounters
+import com.velocitypowered.api.event.Continuation
+import com.velocitypowered.api.event.player.KickedFromServerEvent
+import net.kyori.adventure.text.Component
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -512,9 +515,76 @@ class ProxyRoleTest {
         role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
 
         roster[0].attachedServer = null
-        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        kick(roster[0], duringServerConnect = true)
 
         assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    private val notify = KickedFromServerEvent.Notify.create(Component.text("could not connect"))
+
+    /** Runs what [ProxyRole.kicked] hands Velocity; returns the moves made before it resumed the event. */
+    private fun kick(
+        fake: FakePlayer,
+        duringServerConnect: Boolean,
+        result: KickedFromServerEvent.ServerKickResult = notify,
+    ): List<Pair<String, String>>? {
+        val task = role.kicked(players.ref(fake), duringServerConnect, result) ?: return null
+        var atResume: List<Pair<String, String>>? = null
+        task.execute(
+            object : Continuation {
+                override fun resume() {
+                    atResume = players.moves.toList()
+                }
+
+                override fun resumeWithException(exception: Throwable) = throw exception
+            },
+        )
+        assertTrue(atResume != null, "the task never resumed the kick")
+        return atResume
+    }
+
+    @Test
+    fun `a held move after a failed connect starts only once the kick is resumed`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("hub-1", "10.0.0.2:25565", "hub"),
+                backend("skyduel-1", "10.0.0.3:25565", "skyduel"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = "hub-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        roster[0].attachedServer = null
+
+        val beforeResume = kick(roster[0], duringServerConnect = true)
+
+        assertEquals(emptyList<Pair<String, String>>(), beforeResume, "the move started before Velocity could handle the kick")
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves)
+    }
+
+    @Test
+    fun `a failed connect another plugin turned into a redirect or a disconnect starts no move`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("lobby-2", "10.0.0.2:25565", "lobby"),
+                backend("hub-1", "10.0.0.3:25565", "hub"),
+                backend("skyduel-1", "10.0.0.4:25565", "skyduel"),
+            ),
+        )
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = "hub-1"
+        role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
+        roster[0].attachedServer = null
+
+        kick(roster[0], duringServerConnect = true, KickedFromServerEvent.DisconnectPlayer.create(Component.text("bye")))
+        kick(roster[0], duringServerConnect = true, KickedFromServerEvent.RedirectPlayer.create(directory.server("lobby-2")!!))
+        assertEquals(emptyList<Pair<String, String>>(), players.moves)
+
+        roster[0].currentServer = "lobby-2"
+        role.landed(players.ref(roster[0]))
+        assertEquals(listOf("alice" to "skyduel-1"), players.moves, "the redirect's landing did not make the held move")
     }
 
     @Test
@@ -530,7 +600,7 @@ class ProxyRoleTest {
         role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
 
         roster[0].attachedServer = "lobby-2"
-        role.kicked(players.ref(roster[0]), duringServerConnect = false)
+        kick(roster[0], duringServerConnect = false)
         assertEquals(emptyList<Pair<String, String>>(), players.moves)
 
         roster[0].currentServer = "lobby-2"
@@ -547,7 +617,7 @@ class ProxyRoleTest {
         roster[0].turnedAway = true
         role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
 
-        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        kick(roster[0], duringServerConnect = true)
         role.landed(players.ref(roster[0]))
 
         assertEquals(listOf("alice" to "skyduel-1"), players.moves)
@@ -570,8 +640,8 @@ class ProxyRoleTest {
         role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
 
         roster[0].attachedServer = null
-        role.kicked(players.ref(roster[0]), duringServerConnect = true)
-        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        kick(roster[0], duringServerConnect = true)
+        kick(roster[0], duringServerConnect = true)
         role.landed(players.ref(roster[0]))
 
         assertEquals(listOf("alice" to "skyduel-1"), players.moves)
@@ -593,7 +663,7 @@ class ProxyRoleTest {
         val boom = IllegalStateException("boom")
         roster[0].readFailsWith = boom
 
-        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        kick(roster[0], duringServerConnect = true)
 
         assertEquals(listOf<Throwable?>(boom), logs.map { it.second })
         assertEquals(emptyList<Pair<String, String>>(), players.moves)
@@ -786,7 +856,7 @@ class ProxyRoleTest {
         roster[0].turnedAway = true
 
         role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
-        role.kicked(players.ref(roster[0]), duringServerConnect = true)
+        kick(roster[0], duringServerConnect = true)
         role.landed(players.ref(roster[0]))
 
         assertEquals(listOf("alice" to joinFailedLine(mirror.feedFormat(), "skyduel-1", "duels-a")), players.told)

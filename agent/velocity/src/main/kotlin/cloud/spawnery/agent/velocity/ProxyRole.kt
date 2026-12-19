@@ -21,6 +21,8 @@ import cloud.spawnery.agent.pb.ProxyMessage
 import cloud.spawnery.agent.velocity.voice.VoiceControl
 import io.grpc.CallCredentials
 import io.grpc.ManagedChannel
+import com.velocitypowered.api.event.EventTask
+import com.velocitypowered.api.event.player.KickedFromServerEvent
 import com.velocitypowered.api.proxy.server.RegisteredServer
 import io.grpc.stub.StreamObserver
 import java.util.UUID
@@ -396,18 +398,26 @@ class ProxyRole(
     }
 
     /**
-     * A kick during a connect leaves the player on their server, and Velocity
-     * clears the in-flight connection before it fires the kick, so a held move
-     * goes now. Any other kick ends in a redirect, which lands and makes it,
-     * or in a disconnect, which forgets it. Never throws: the kick handler
-     * calls it before the rescue that keeps the player connected.
+     * A kick during a connect that ends in [KickedFromServerEvent.Notify]
+     * leaves the player on their server, so a held move goes, from the task
+     * returned here. Any other result ends in a redirect, which lands and
+     * makes the move, or in a disconnect, which forgets it.
+     *
+     * The task resumes the event before it moves the player. Run by the
+     * event's last handler, that completes the event, which queues Velocity's
+     * own handling of the kick on the player's event loop; that handling
+     * clears the in-flight connection, and must not come after the one the
+     * move starts.
      */
-    fun kicked(player: PlayerRef, duringServerConnect: Boolean) {
-        if (!duringServerConnect) return
-        try {
-            makeHeld(player)
-        } catch (e: Exception) {
-            log("spawnery: failed to make the move held for '${player.username}' after a failed connect", e)
+    fun kicked(player: PlayerRef, duringServerConnect: Boolean, result: KickedFromServerEvent.ServerKickResult): EventTask? {
+        if (!duringServerConnect || result !is KickedFromServerEvent.Notify) return null
+        return EventTask.withContinuation { continuation ->
+            continuation.resume()
+            try {
+                makeHeld(player)
+            } catch (e: Exception) {
+                log("spawnery: failed to make the move held for '${player.username}' after a failed connect", e)
+            }
         }
     }
 

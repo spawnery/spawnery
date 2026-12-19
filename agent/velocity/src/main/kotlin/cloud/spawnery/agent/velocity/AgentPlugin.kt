@@ -453,7 +453,6 @@ class AgentPlugin @Inject constructor(
      */
     @Subscribe
     fun onKickedFromServer(event: KickedFromServerEvent) {
-        role?.kicked(VelocityPlayer(event.player), event.kickedDuringServerConnect())
         val target = rescue?.target(
             player = event.player.uniqueId,
             from = event.server.serverInfo.name,
@@ -462,6 +461,11 @@ class AgentPlugin @Inject constructor(
         ) ?: return
         event.result = KickedFromServerEvent.RedirectPlayer.create(target)
     }
+
+    /** Last, so it sees the result every other handler settled on; see [ProxyRole.kicked]. */
+    @Subscribe(priority = Short.MIN_VALUE)
+    fun onKickSettled(event: KickedFromServerEvent): EventTask? =
+        role?.kicked(VelocityPlayer(event.player), event.kickedDuringServerConnect(), event.result)
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
