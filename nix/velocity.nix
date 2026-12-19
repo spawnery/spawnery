@@ -1,16 +1,16 @@
 # The pinned Velocity artifact, a fat jar that needs no build-time patching.
-# The 4.x line because 3.x never learned Minecraft 26.3, and a 4.3.2 snapshot
-# because no release carries 26.4 yet (it arrived in build 54); its classes are
-# major 69, so the agents' tests need Java 25 (see nix/agents.nix).
+# The 4.x line because 3.x never learned Minecraft 26.3, and 4.4.1 because it
+# is the first release that accepts 26.4.1 clients; its classes are major 69,
+# so the agents' tests need Java 25 (see nix/agents.nix).
 { fetchurl }:
 
 rec {
-  velocityVersion = "4.3.2-SNAPSHOT";
-  velocityBuild = "59";
+  velocityVersion = "4.4.1";
+  velocityBuild = "1";
 
   jar = fetchurl {
-    url = "https://fill-data.papermc.io/v1/objects/6622980619aead6af068aa92cc4d0b2078c1e1e58720d17afde213149397c9df/velocity-${velocityVersion}-${velocityBuild}.jar";
-    hash = "sha256-ZiKYBhmurWrwaKqSzE0LIHjB4eWHINF6/eITFJOXyd8=";
+    url = "https://fill-data.papermc.io/v1/objects/b42e65870c967e066c4ec464fcebfa115658facb676e0cce6077116b094e0b78/velocity-${velocityVersion}-${velocityBuild}.jar";
+    hash = "sha256-tC5lhwyWfgZsTsRk/Ov6EVZY+stnbgzOYHcRawlOC3g=";
   };
 
   # On a version bump, refresh internal/render/defaults/velocity.default.toml

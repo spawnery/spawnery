@@ -22,9 +22,9 @@ spec:
   validations:
     - expression: >-
         !has(object.spec.software) ||
-        ['paper 26.3', 'paper 1.21.11', 'purpur 26.3', 'purpur 1.21.11', 'canvas 26.3', 'velocity 4.3.2-SNAPSHOT'].exists(p, p == object.spec.software.type + ' ' + object.spec.software.version)
+        ['paper 26.3', 'paper 1.21.11', 'purpur 26.3', 'purpur 1.21.11', 'canvas 26.3', 'velocity 4.4.1'].exists(p, p == object.spec.software.type + ' ' + object.spec.software.version)
       messageExpression: >-
-        {'paper': '26.3, 1.21.11', 'purpur': '26.3, 1.21.11', 'canvas': '26.3', 'velocity': '4.3.2-SNAPSHOT'}[?object.spec.software.type].optMap(s,
+        {'paper': '26.3, 1.21.11', 'purpur': '26.3, 1.21.11', 'canvas': '26.3', 'velocity': '4.4.1'}[?object.spec.software.type].optMap(s,
         'spawnery tests ' + object.spec.software.type + ' on ' + s).orValue(
         'spawnery tests no version of ' + object.spec.software.type) +
         '; this version is untested and nothing is guaranteed'

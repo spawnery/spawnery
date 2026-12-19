@@ -28,7 +28,7 @@ spec:
 ```
 
 A ProxyGroup takes the same block with `type: velocity` and the Velocity
-version, such as `4.3.2-SNAPSHOT`.
+version, such as `4.4.1`.
 
 ## The `software` block
 
@@ -79,7 +79,7 @@ Each release lists the versions its CI ran the agent on:
 | `paper` | 26.3, 1.21.11 |
 | `purpur` | 26.3, 1.21.11 |
 | `canvas` | 26.3 |
-| `velocity` | 4.3.2-SNAPSHOT |
+| `velocity` | 4.4.1 |
 
 Any build of a listed version counts as tested. `folia` is accepted but has no
 tested version.

@@ -27,7 +27,7 @@ func TestThePinsAreTheTestedList(t *testing.T) {
 		{Type: Paper, Version: "1.21.11", Build: "132"},
 		{Type: Purpur, Version: "1.21.11", Build: "2568"},
 		{Type: Canvas, Version: "26.3", Build: "991"},
-		{Type: Velocity, Version: "4.3.2-SNAPSHOT", Build: "59"},
+		{Type: Velocity, Version: "4.4.1", Build: "1"},
 	}
 	got := Pins()
 	if len(got) != len(want) {
