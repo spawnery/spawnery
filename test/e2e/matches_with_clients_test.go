@@ -1428,8 +1428,10 @@ func TestMatchesCloudMatchTypedByPlayers(t *testing.T) {
 
 	logins := joiner.Logins()
 	seated := "you are seated in " + m.GetName()
+	// The asking server's line goes on with where the player is.
+	fromTheProxy := func(l mcjoin.Line) bool { return strings.HasSuffix(strings.TrimSpace(l.Text), seated) }
 	mark = typedUntilKnown(t, joiner, "cloud match join "+m.GetName(), "the proxy's line once the joiner has arrived",
-		func(l mcjoin.Line) bool { return strings.Contains(l.Text, seated) })
+		fromTheProxy)
 	inTheArena(t, caller, m, gateway, joiner.Username(), joiner.UUID(), 1)
 	waitDimension(t, joiner, arenaDimension(m), "joiner in "+m.GetName()+"'s arena")
 	if joiner.Logins() != logins+1 {
@@ -1448,11 +1450,15 @@ func TestMatchesCloudMatchTypedByPlayers(t *testing.T) {
 		return joiner.HeardSince(mark, seated), "lines since the join: " + linesText(joiner.LinesSince(mark))
 	})
 	caughtUp(t, joiner)
-	if n := countLines(joiner.LinesSince(mark), seated); n != 1 || joiner.Logins() != logins+1 ||
+	alreadyOn := seated + ", already on " + m.GetServer()
+	answered := slices.ContainsFunc(joiner.LinesSince(mark), func(l mcjoin.Line) bool {
+		return fromTheProxy(l) || strings.HasSuffix(strings.TrimSpace(l.Text), alreadyOn)
+	})
+	if n := countLines(joiner.LinesSince(mark), seated); n != 1 || !answered || joiner.Logins() != logins+1 ||
 		joiner.HeardSince(mark, ", on the way to ") {
 		t.Fatalf("a join of the match the joiner is in was answered with %d seated line(s) and %d new login(s), "+
-			"want the proxy's line at once and no move: %s", n, joiner.Logins()-logins-1,
-			linesText(joiner.LinesSince(mark)))
+			"want the proxy's line or the asking server's %q, and no move: %s", n, joiner.Logins()-logins-1,
+			alreadyOn, linesText(joiner.LinesSince(mark)))
 	}
 
 	var g spawneryv1alpha1.ServerGroup

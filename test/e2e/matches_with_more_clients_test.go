@@ -426,13 +426,7 @@ func TestMatchesTypedJoinBesideAProxyThatDoesNotConfirm(t *testing.T) {
 	standbyProxyGroup(t, caller, []string{matchesLobbyGroup})
 	old := openProxySessionConfirming(t, aProxyPodOf(t, testNamespace, standbyGroup), false)
 	t.Cleanup(old.close)
-	go func() {
-		for {
-			if _, err := old.stream.Recv(); err != nil {
-				return
-			}
-		}
-	}()
+	old.discard()
 
 	m := startMatch(t, caller)
 	t.Cleanup(func() { endMatchIfLive(t, caller, m.GetId()) })
