@@ -139,6 +139,43 @@ spec:
     requests:
       storage: 1Mi
 ---
+# Copied into every duels server's working directory before the server
+# starts, the one way besides the image that a folder can be there at a match
+# host's start: a folder named like a match world, which the agent's startup
+# sweep must delete, beside one that is not, which it must leave.
+# hack/e2e-matches.sh writes both.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: e2e-match-files
+spec:
+  capacity:
+    storage: 1Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: minecraft
+    name: match-files
+  hostPath:
+    path: /var/lib/spawnery-e2e/match-files
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: match-files
+  namespace: minecraft
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: e2e-match-files
+  resources:
+    requests:
+      storage: 1Mi
+---
 apiVersion: spawnery.cloud/v1alpha1
 kind: ServerGroup
 metadata:
@@ -156,6 +193,8 @@ spec:
     spareSlots: 0
   extraPlugins:
     claimName: match-plugins
+  extraFiles:
+    claimName: match-files
   matches:
     perServer: 2
     games:

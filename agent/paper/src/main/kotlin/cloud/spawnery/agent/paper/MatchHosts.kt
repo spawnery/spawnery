@@ -45,10 +45,13 @@ class MatchHosts(
     private val changed: () -> Unit,
     private val warn: (String, Throwable) -> Unit,
     private val acceptsJoins: () -> Boolean = { true },
+    private val worldsOf: (matchId: String) -> List<String> = { emptyList() },
+    private val seatChanges: SeatChanges = SeatChanges.NONE,
 ) : MatchHosting {
     private val lock = Any()
     private val hosts = mutableMapOf<String, Registration>()
     private val live = linkedMapOf<String, Hosted>()
+    private val ending = HashSet<String>()
     private var shuttingDown = false
     private val seats = MatchSeats(clockMillis)
     private val here = HashSet<UUID>()
@@ -68,6 +71,19 @@ class MatchHosts(
     }
 
     override fun matchOf(player: UUID): Match? = synchronized(lock) { seats.presentIn(player)?.let(live::get) }
+
+    override fun matchOfWorld(worldName: String): Match? =
+        MatchWorlds.matchOf(worldName)?.let { id -> synchronized(lock) { live[id] } }
+
+    fun isLive(matchId: String): Boolean = synchronized(lock) { matchId in live }
+
+    /** Live, or ended and its teardown not begun; false before `matchGone` is told. */
+    fun holds(matchId: String): Boolean = synchronized(lock) { matchId in live || matchId in ending }
+
+    /** The match of a present seat; that of an ended match too, until its teardown after `onEnd`. */
+    fun seatOf(player: UUID): String? = synchronized(lock) { seats.presentIn(player) }
+
+    fun presentIn(match: String): List<UUID> = synchronized(lock) { seats.present(match) }
 
     /**
      * A player on the server is seated present at once and switched through
@@ -111,6 +127,7 @@ class MatchHosts(
         }
         if (expired || granted) changed()
         if (switch) {
+            tell { seatsChanged(listOf(player)) }
             try {
                 onPlayer(player) { settle(player) }
             } catch (e: Exception) {
@@ -123,42 +140,58 @@ class MatchHosts(
     /**
      * A seat waiting for its player, or away, ends now; its host heard
      * `onLeave` at the quit already, or never heard `onJoin`. A present one
-     * ends at the player's quit, without the rejoin time.
+     * ends at the player's quit, without the rejoin time. A seat in an ended
+     * match waits for the teardown.
      */
     fun release(order: ReleaseSeat) {
         val player = parsePlayer(order.playerUuid) ?: return
         val ended = synchronized(lock) {
             val expired = seats.expire()
-            seats.release(order.matchId, player) || expired
+            (order.matchId in live && seats.release(order.matchId, player)) || expired
         }
         if (ended) changed()
     }
 
-    fun admits(player: UUID): Boolean = synchronized(lock) { seats.awaitedIn(player) != null }
+    fun admits(player: UUID): Boolean = synchronized(lock) { seats.awaitedIn(player)?.let(live::containsKey) == true }
 
     /**
      * A waiting seat, or a present one: a client that reconnects before the
      * server has dropped its old session still holds the latter.
      */
     fun holdsSeat(player: UUID): Boolean =
-        synchronized(lock) { seats.awaitedIn(player) != null || seats.presentIn(player) != null }
+        synchronized(lock) { (seats.awaitedIn(player) ?: seats.presentIn(player))?.let(live::containsKey) == true }
 
     /** Null for a player who holds no seat waiting for them; they are noted as on the server all the same. */
-    fun arrived(player: UUID): Match? =
-        synchronized(lock) {
+    fun arrived(player: UUID): Match? {
+        val match = synchronized(lock) {
             here += player
-            seats.arrived(player)?.let(live::get)
+            seats.awaitedIn(player)?.takeIf(live::containsKey)?.let { seats.arrived(player) }?.let(live::get)
         }
+        if (match != null) tell { seatsChanged(listOf(player)) }
+        return match
+    }
 
     fun joined(player: UUID) = settle(player)
 
+    /** A present seat in an ended match goes at the quit, without the rejoin time and without `onLeave`. */
     fun leaving(player: UUID) {
+        var present = false
         val gone = synchronized(lock) {
             here -= player
-            val match = seats.presentIn(player)?.let(live::get)
-            match != null && seats.left(player, match.rejoinMillis) != null && seats.of(player) == null
+            val seat = seats.presentIn(player)
+            present = seat != null
+            val match = seat?.let(live::get)
+            when {
+                seat == null -> false
+                match == null -> {
+                    seats.left(player, 0L)
+                    false
+                }
+                else -> seats.left(player, match.rejoinMillis) != null && seats.of(player) == null
+            }
         }
         if (gone) changed()
+        if (present) tell { seatsChanged(listOf(player)) }
         settle(player)
     }
 
@@ -261,12 +294,18 @@ class MatchHosts(
     }
 
     private fun begin(match: Hosted) {
-        if (synchronized(lock) { match.state == MatchInfo.State.ENDED }) return
-        val failure = try {
-            match.host.onStart(match)
+        val skipped = synchronized(lock) {
+            (match.state == MatchInfo.State.ENDED).also { match.skipped = it }
+        }
+        val failure = if (skipped) {
             null
-        } catch (e: Throwable) {
-            e
+        } else {
+            try {
+                match.host.onStart(match)
+                null
+            } catch (e: Throwable) {
+                e
+            }
         }
         val endWaiting = synchronized(lock) {
             match.started = true
@@ -276,7 +315,7 @@ class MatchHosts(
             warn("the host of ${match.reported.game} failed to start match ${match.name}; it is ended", failure)
             finish(match)
         }
-        if (endWaiting) callOnEnd(match)
+        if (endWaiting) close(match)
     }
 
     private fun finish(match: Hosted) {
@@ -284,14 +323,18 @@ class MatchHosts(
             if (match.state == MatchInfo.State.ENDED) return
             match.state = MatchInfo.State.ENDED
             live.remove(match.reported.id)
-            seats.drop(match.reported.id)
+            ending += match.reported.id
             heardJoin.values.removeIf { it === match }
         }
         changed()
         try {
             onGlobal { afterEnd(match) }
         } catch (e: Exception) {
-            warn("match ${match.name} ended, but its host cannot be told now", e)
+            synchronized(lock) {
+                seats.drop(match.reported.id)
+                ending -= match.reported.id
+            }
+            warn("match ${match.name} ended, but its host cannot be told now; its seats are dropped", e)
         }
     }
 
@@ -302,14 +345,35 @@ class MatchHosts(
             if (!match.started) match.endWaiting = true
             match.started
         }
-        if (now) callOnEnd(match)
+        if (now) close(match)
     }
 
-    private fun callOnEnd(match: Hosted) {
+    private fun close(match: Hosted) {
+        if (!match.skipped) {
+            try {
+                match.host.onEnd(match)
+            } catch (e: Throwable) {
+                warn("the host of ${match.reported.game} failed while ending match ${match.name}", e)
+            }
+        }
+        tearDown(match)
+    }
+
+    private fun tearDown(match: Hosted) {
+        val id = match.reported.id
+        val present = synchronized(lock) {
+            ending -= id
+            seats.present(id).also { seats.drop(id) }
+        }
+        if (present.isNotEmpty()) tell { seatsChanged(present) }
+        tell { matchGone(id, present) }
+    }
+
+    private fun tell(call: SeatChanges.() -> Unit) {
         try {
-            match.host.onEnd(match)
+            seatChanges.call()
         } catch (e: Throwable) {
-            warn("the host of ${match.reported.game} failed while ending match ${match.name}", e)
+            warn("a rule that follows the seats failed", e)
         }
     }
 
@@ -339,6 +403,7 @@ class MatchHosts(
         var state = MatchInfo.State.STARTING
         var started = false
         var endWaiting = false
+        var skipped = false
 
         fun dueAt(now: Long): Boolean {
             val age = now - orderedAt
@@ -369,6 +434,10 @@ class MatchHosts(
 
         override fun players(): List<UUID> =
             Collections.unmodifiableList(synchronized(lock) { seats.present(reported.id) })
+
+        override fun worldName(name: String): String = MatchWorlds.name(reported.id, name)
+
+        override fun worldNames(): List<String> = Collections.unmodifiableList(worldsOf(reported.id).sorted())
     }
 
     companion object {

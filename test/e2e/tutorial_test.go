@@ -1627,16 +1627,26 @@ func whereIs(t *testing.T, j *heldJoin, pods func() ([]corev1.Pod, error)) (stri
 }
 
 func lastServerConnection(namespace, pod, username string) string {
+	servers := serverConnections(namespace, pod, username)
+	if len(servers) == 0 {
+		return ""
+	}
+	return servers[len(servers)-1]
+}
+
+// serverConnections lists, oldest first, every backend the proxy pod connected
+// username to.
+func serverConnections(namespace, pod, username string) []string {
 	log, err := readPodLog(namespace, pod, &corev1.PodLogOptions{Container: podspec.ProxyContainerName})
 	if err != nil {
-		return ""
+		return nil
 	}
 	connected := regexp.MustCompile(`\[server connection\] ` + regexp.QuoteMeta(username) + ` -> (\S+) has connected`)
-	matches := connected.FindAllStringSubmatch(log, -1)
-	if len(matches) == 0 {
-		return ""
+	var servers []string
+	for _, m := range connected.FindAllStringSubmatch(log, -1) {
+		servers = append(servers, m[1])
 	}
-	return matches[len(matches)-1][1]
+	return servers
 }
 
 // followTransferLines collects the agent's transfer lines for username from

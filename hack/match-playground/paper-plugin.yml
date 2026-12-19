@@ -1,0 +1,10 @@
+name: MatchPlayground
+version: '0.0.0-playground'
+main: cloud.spawnery.playground.match.MatchPlayground
+api-version: '26.3'
+folia-supported: true
+dependencies:
+  server:
+    SpawneryAgent:
+      load: BEFORE
+      required: true

@@ -1,0 +1,157 @@
+# The network of hack/matches-playground.sh: a lobby, a Purpur group hosting
+# skyduel and a Canvas group hosting tower, two matches to a server, and one
+# proxy in offline mode so several clients can log in under any name.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: velocity-forwarding-secret
+  namespace: minecraft
+stringData:
+  secret: playground-forwarding-secret
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: Network
+metadata:
+  name: production
+  namespace: minecraft
+spec:
+  forwardingSecretRef:
+    name: velocity-forwarding-secret
+  defaults:
+    minecraftVersion: "26.3"
+    resources:
+      requests:
+        cpu: 100m
+        memory: 2Gi
+      limits:
+        memory: 2Gi
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: gateway
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  replicas: 1
+  image: ghcr.io/spawnery/velocity:4.2.0-0.38.0
+  resources:
+    requests:
+      cpu: 100m
+      memory: 1Gi
+    limits:
+      memory: 1Gi
+  expose:
+    type: NodePort
+    nodePort:
+      port: 30001
+  routing:
+    fallbackGroups:
+      - lobby
+  config:
+    onlineMode: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: playground-plugins
+spec:
+  capacity:
+    storage: 1Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: minecraft
+    name: playground-plugins
+  hostPath:
+    path: /var/lib/spawnery-playground/plugins
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: playground-plugins
+  namespace: minecraft
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: playground-plugins
+  resources:
+    requests:
+      storage: 1Mi
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: lobby
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  type: Ephemeral
+  image: ghcr.io/spawnery/purpur:26.3-0.38.0
+  maxPlayers: 20
+  scaling:
+    minReplicas: 1
+    maxReplicas: 1
+    spareSlots: 0
+  extraPlugins:
+    claimName: playground-plugins
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: duels
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  type: Ephemeral
+  image: ghcr.io/spawnery/purpur:26.3-0.38.0
+  maxPlayers: 8
+  scaling:
+    minReplicas: 1
+    maxReplicas: 1
+    spareSlots: 0
+  extraPlugins:
+    claimName: playground-plugins
+  env:
+    - name: PLAYGROUND_GAME
+      value: skyduel
+  matches:
+    perServer: 2
+    games:
+      - name: skyduel
+        maxPlayers: 4
+        rejoinSeconds: 30
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: towers
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  type: Ephemeral
+  image: ghcr.io/spawnery/canvas:26.3-0.38.0
+  maxPlayers: 8
+  scaling:
+    minReplicas: 1
+    maxReplicas: 1
+    spareSlots: 0
+  extraPlugins:
+    claimName: playground-plugins
+  env:
+    - name: PLAYGROUND_GAME
+      value: tower
+  matches:
+    perServer: 2
+    games:
+      - name: tower
+        maxPlayers: 4
+        rejoinSeconds: 30

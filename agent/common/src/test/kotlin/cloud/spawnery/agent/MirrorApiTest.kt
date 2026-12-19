@@ -307,6 +307,8 @@ class MirrorApiTest {
             }
 
             override fun matchOf(player: UUID): Match? = null
+
+            override fun matchOfWorld(worldName: String): Match? = null
         }
         val api = MirrorApi(NetworkMirror(), serverSelf(), connector(), CloudEvents(), hosting = platform)
         val host = aHost()
@@ -332,15 +334,29 @@ class MirrorApiTest {
             override fun running() = Unit
             override fun end() = Unit
             override fun players(): List<UUID> = listOf(richPlayer)
+            override fun worldName(name: String): String = error("not read here")
+            override fun worldNames(): List<String> = error("not read here")
         }
         val platform = object : MatchHosting {
             override fun host(game: String, host: MatchHost) = GameHosting {}
             override fun matchOf(player: UUID): Match? = match.takeIf { player == richPlayer }
+            override fun matchOfWorld(worldName: String): Match? = match.takeIf { worldName == "arena" }
         }
         val api = MirrorApi(NetworkMirror(), serverSelf(), connector(), CloudEvents(), hosting = platform)
 
         assertSame(match, api.matchOf(richPlayer).orElseThrow())
         assertTrue(api.matchOf(UUID.randomUUID()).isEmpty)
+        assertSame(match, api.matchOfWorld("arena").orElseThrow())
+        assertTrue(api.matchOfWorld("world").isEmpty)
+    }
+
+    @Test
+    fun `matchOfWorld throws on a proxy`() {
+        val api = MirrorApi(NetworkMirror(), proxySelf(), connector(), CloudEvents())
+
+        val refused = assertFailsWith<UnsupportedOperationException> { api.matchOfWorld("arena") }
+
+        assertEquals("this is a proxy; a proxy hosts no match", refused.message)
     }
 
     @Test

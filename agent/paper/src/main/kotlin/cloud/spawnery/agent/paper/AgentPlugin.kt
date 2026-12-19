@@ -26,6 +26,8 @@ import cloud.spawnery.agent.pb.OperatorToServer
 import cloud.spawnery.agent.pb.ServerMessage
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
 import org.bukkit.Bukkit
+import org.bukkit.GameRules
+import org.bukkit.World
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.HandlerList
@@ -34,6 +36,7 @@ import org.bukkit.event.server.ServerLoadEvent
 import org.bukkit.plugin.java.JavaPlugin
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -73,7 +76,49 @@ class AgentPlugin : JavaPlugin(), Listener {
     private val feed = Feed(PaperAudience, feedLevels, format = mirror::feedFormat)
     private val events = CloudEvents()
 
-    private val matchHosts = MatchHosts(
+    private val wayOut = WayOut(::monotonicMillis)
+    @Volatile
+    private var holding: HoldingWorld? = null
+
+    @Volatile
+    private var sight: VisibilityListener? = null
+
+    private val seatChanges = object : SeatChanges {
+        override fun seatsChanged(players: Collection<UUID>) {
+            sight?.seatsChanged(players)
+        }
+
+        override fun matchGone(match: String, players: List<UUID>) {
+            val holding = holding ?: return
+            for (id in players) {
+                val player = server.getPlayer(id) ?: continue
+                holding.send(this@AgentPlugin, player) { matchHosts.seatOf(id) != null }
+            }
+            worldKeeper.retire(match)
+        }
+    }
+
+    private val worldKeeper: MatchWorldKeeper by lazy {
+        MatchWorldKeeper(
+            ops = BukkitWorldOps(server, platform),
+            isLive = { matchHosts.isLive(it) },
+            held = { matchHosts.holds(it) },
+            seatOf = { matchHosts.seatOf(it) },
+            toHolding = { id ->
+                val holding = holding
+                val player = server.getPlayer(id)
+                if (holding != null && player != null) {
+                    holding.send(this, player) { !worldKeeper.sendsOut(id, player.world.keyValue()) }
+                }
+            },
+            offTick = { task -> server.asyncScheduler.runNow(this) { task.run() } },
+            deleteTree = ::deleteTree,
+            clockMillis = ::monotonicMillis,
+            warn = { message, error -> logger.log(Level.WARNING, message, error) },
+        )
+    }
+
+    private val matchHosts: MatchHosts = MatchHosts(
         games = MatchHosts.gamesFrom(System.getenv(MatchHosts.ENV_GAMES)),
         server = System.getenv("SPAWNERY_SERVER") ?: "",
         clockMillis = ::monotonicMillis,
@@ -83,13 +128,13 @@ class AgentPlugin : JavaPlugin(), Listener {
         // the bytecode of Paper 26.3 build 271), so getPlayer is not safe off
         // the main thread, and this order arrives on a gRPC thread.
         onPlayer = { player, task ->
-            server.globalRegionScheduler.execute(this) {
-                server.getPlayer(player)?.scheduler?.run(this, { task.run() }, null)
-            }
+            server.globalRegionScheduler.execute(this) { onRegionOf(player, task) }
         },
         changed = { matchMessages.report() },
         warn = { message, error -> logger.log(Level.WARNING, message, error) },
         acceptsJoins = connector::acceptsJoins,
+        worldsOf = { worldKeeper.namesOf(it) },
+        seatChanges = seatChanges,
     )
     private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
 
@@ -263,6 +308,18 @@ class AgentPlugin : JavaPlugin(), Listener {
                 if (matchHosts.listsGames) {
                     server.pluginManager.registerEvents(SeatDoorListener(matchHosts, logger::info), this)
                     logger.info("spawnery: this server hosts matches; a login without a seat is refused")
+                    holdIn(server.worlds[0])
+                    keepMatchWorlds(server.worlds[0])
+                    server.pluginManager.registerEvents(MatchChatListener(this, matchHosts::seatOf, matchHosts::presentIn), this)
+                    logger.info("spawnery: chat, deaths and advancements reach the sender's match only; joins and quits are not announced")
+                    val portals = PortalListener(PortalRule(server.worlds[0].keyValue(), worldKeeper::refusesTeleportInto), server::getWorld)
+                    server.pluginManager.registerEvents(portals, this)
+                    platform.listenToPortals(this, portals)
+                    logger.info("spawnery: a portal in a match's worlds leads only within its set, and one in the holding world nowhere")
+                    val respawns = RespawnListener(RespawnRule(matchHosts::seatOf), portals)
+                    server.pluginManager.registerEvents(respawns, this)
+                    platform.listenToRespawns(this, respawns)
+                    logger.info("spawnery: a respawn that would leave the player's match lands at the spawn of the world they died in")
                 }
 
                 scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
@@ -315,7 +372,17 @@ class AgentPlugin : JavaPlugin(), Listener {
                     // leaves and permission changes separately.
                     reportInterest(tickChatFeed(features, feed, events.size()))
                     matchHosts.tick()
+                    if (matchHosts.listsGames) worldKeeper.tick()
                 }, 1L, SAMPLE_TICKS)
+
+                if (matchHosts.listsGames) {
+                    server.globalRegionScheduler.runAtFixedRate(
+                        this,
+                        { worldKeeper.sweep() },
+                        MatchWorldKeeper.SWEEP_TICKS,
+                        MatchWorldKeeper.SWEEP_TICKS,
+                    )
+                }
 
                 // The timer's first run comes after onEnable returns, and the
                 // operator asks for a report at once; unsampled, a fresh server
@@ -327,6 +394,44 @@ class AgentPlugin : JavaPlugin(), Listener {
                 features.guard(WORLD_SNAPSHOTS) { startSnapshots() }
             }
         }
+    }
+
+    // On the global region. The server drops a task that comes due while its player is dead and not yet
+    // respawned, so it is offered again each second until they respawn or leave.
+    private fun onRegionOf(player: UUID, task: Runnable) {
+        server.getPlayer(player)?.scheduler?.run(this, { task.run() }) {
+            server.globalRegionScheduler.runDelayed(this, { onRegionOf(player, task) }, 20L)
+        }
+    }
+
+    private fun holdIn(main: World) {
+        // The spawn is a block position; vanilla stands a player in the middle of it.
+        val holding = HoldingWorld(main.name, main.spawnLocation.add(0.5, 0.0, 0.5))
+        this.holding = holding
+        server.globalRegionScheduler.execute(this) { main.setGameRule(GameRules.RESPAWN_RADIUS, 0) }
+        val sight = VisibilityListener(this, holding, matchHosts::seatOf, logger)
+        this.sight = sight
+        server.pluginManager.registerEvents(sight, this)
+        val rules = HoldingWorldListener(
+            this,
+            holding,
+            wayOut,
+            seated = { matchHosts.seatOf(it) != null },
+            somewhereToGo = { WayOut.somewhereToGo(mirror.servers(), mirror.closedDoors(), mirror::hostsMatches) },
+            log = logger::info,
+            eachSecond = sight::check,
+        )
+        server.pluginManager.registerEvents(rules, this)
+        server.globalRegionScheduler.runAtFixedRate(this, { rules.everySecond() }, 20L, 20L)
+        logger.info("spawnery: ${main.name} is the holding world; a player without a seat is kicked for the proxy to move on")
+        logger.info("spawnery: players see only those seated in their own match")
+    }
+
+    // No match is live before the session starts, so every folder with a match prefix is a leftover.
+    private fun keepMatchWorlds(main: World) {
+        worldKeeper.sweepFoldersOf(main.worldFolder.toPath())
+        server.pluginManager.registerEvents(MatchWorldListener(worldKeeper), this)
+        logger.info("spawnery: a match's worlds are not saved, and are unloaded and deleted after the match")
     }
 
     /** Sent only when the answer changes: EventInterest is a state. */
@@ -345,6 +450,8 @@ class AgentPlugin : JavaPlugin(), Listener {
         // First: install refuses a second implementation, so a re-enable
         // would throw and take the agent down.
         Spawnery.uninstall()
+        wayOut.shutDown()
+        if (matchHosts.listsGames) worldKeeper.shutDown()
         matchHosts.shutDown()
         loop?.stop()
         if (::scheduler.isInitialized) {
