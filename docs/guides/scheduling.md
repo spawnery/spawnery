@@ -38,7 +38,7 @@ spec:
   networkRef:
     name: production
   type: Ephemeral
-  image: ghcr.io/spawnery/purpur:26.3-0.39.0
+  image: ghcr.io/spawnery/purpur:26.3-0.41.0
   maxPlayers: 50
   scaling:
     minReplicas: 1
