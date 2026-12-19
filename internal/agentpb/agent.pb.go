@@ -2169,6 +2169,10 @@ type InstanceStatus struct {
 	Usage         *ResourceUsage `protobuf:"bytes,14,opt,name=usage,proto3" json:"usage,omitempty"`
 	Node          string         `protobuf:"bytes,15,opt,name=node,proto3" json:"node,omitempty"`                                         // as ServerState.node
 	PlayableSlots int32          `protobuf:"varint,16,opt,name=playable_slots,json=playableSlots,proto3" json:"playable_slots,omitempty"` // as ServerState.playable_slots
+	// The server's live matches, ordered ones included.
+	Matches int32 `protobuf:"varint,17,opt,name=matches,proto3" json:"matches,omitempty"`
+	// The group's perServer; 0 on a server whose group hosts no matches.
+	MatchPlaces   int32 `protobuf:"varint,18,opt,name=match_places,json=matchPlaces,proto3" json:"match_places,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2311,6 +2315,20 @@ func (x *InstanceStatus) GetNode() string {
 func (x *InstanceStatus) GetPlayableSlots() int32 {
 	if x != nil {
 		return x.PlayableSlots
+	}
+	return 0
+}
+
+func (x *InstanceStatus) GetMatches() int32 {
+	if x != nil {
+		return x.Matches
+	}
+	return 0
+}
+
+func (x *InstanceStatus) GetMatchPlaces() int32 {
+	if x != nil {
+		return x.MatchPlaces
 	}
 	return 0
 }
@@ -7626,7 +7644,7 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\aplayers\x18\x06 \x01(\x05R\aplayers\x12\x1d\n" +
 	"\n" +
 	"lowest_tps\x18\a \x01(\x01R\tlowestTps\x12<\n" +
-	"\x05usage\x18\b \x01(\v2&.spawnery.agent.v1alpha1.ResourceUsageR\x05usage\"\xb8\x03\n" +
+	"\x05usage\x18\b \x01(\v2&.spawnery.agent.v1alpha1.ResourceUsageR\x05usage\"\xf5\x03\n" +
 	"\x0eInstanceStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05group\x18\x02 \x01(\tR\x05group\x12\x14\n" +
@@ -7645,7 +7663,9 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\bdraining\x18\r \x01(\bR\bdraining\x12<\n" +
 	"\x05usage\x18\x0e \x01(\v2&.spawnery.agent.v1alpha1.ResourceUsageR\x05usage\x12\x12\n" +
 	"\x04node\x18\x0f \x01(\tR\x04node\x12%\n" +
-	"\x0eplayable_slots\x18\x10 \x01(\x05R\rplayableSlots\"\x8a\x03\n" +
+	"\x0eplayable_slots\x18\x10 \x01(\x05R\rplayableSlots\x12\x18\n" +
+	"\amatches\x18\x11 \x01(\x05R\amatches\x12!\n" +
+	"\fmatch_places\x18\x12 \x01(\x05R\vmatchPlaces\"\x8a\x03\n" +
 	"\fStatusResult\x12<\n" +
 	"\x05total\x18\x01 \x01(\v2&.spawnery.agent.v1alpha1.ResourceUsageR\x05total\x12<\n" +
 	"\x06groups\x18\x02 \x03(\v2$.spawnery.agent.v1alpha1.GroupStatusR\x06groups\x12E\n" +

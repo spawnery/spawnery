@@ -30,6 +30,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/leaderonly"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/podspec"
 )
 
@@ -70,6 +71,8 @@ var (
 		"JVM heap in use on the proxy.", proxyLabels, nil)
 	descProxyHeapMax = prometheus.NewDesc("spawnery_proxy_heap_max_bytes",
 		"The proxy's JVM max heap.", proxyLabels, nil)
+	descMatches = prometheus.NewDesc("spawnery_matches",
+		"Live matches, by game and state.", []string{"namespace", "network", "group", "game", "state"}, nil)
 )
 
 // NetworkMetrics is registered at init so the metrics reference lists its
@@ -81,16 +84,18 @@ func init() { metrics.Registry.MustRegister(leaderonly.Wrap(NetworkMetrics)) }
 // NetworkCollector keeps nothing between scrapes, so a server that is gone
 // leaves no series behind.
 type NetworkCollector struct {
-	mu     sync.RWMutex
-	reader client.Reader
-	agents *agent.Registry
+	mu      sync.RWMutex
+	reader  client.Reader
+	agents  *agent.Registry
+	matches *match.Registry
 }
 
-// Bind: an unbound collector emits nothing.
-func (c *NetworkCollector) Bind(reader client.Reader, agents *agent.Registry) {
+// Bind: an unbound collector emits nothing, and one bound without matches no
+// match series.
+func (c *NetworkCollector) Bind(reader client.Reader, agents *agent.Registry, matches *match.Registry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.reader, c.agents = reader, agents
+	c.reader, c.agents, c.matches = reader, agents, matches
 }
 
 func (c *NetworkCollector) Describe(ch chan<- *prometheus.Desc) {
@@ -98,7 +103,7 @@ func (c *NetworkCollector) Describe(ch chan<- *prometheus.Desc) {
 		descNetworkPlayers, descGroupServers, descGroupServersReady, descGroupPlayers, descGroupFreeSlots,
 		descServerPlayers, descServerSlots, descServerPlayable, descServerTPS, descServerMSPT,
 		descServerHeapUsed, descServerHeapMax, descServerPhase,
-		descProxyPlayers, descProxyHeapUsed, descProxyHeapMax,
+		descProxyPlayers, descProxyHeapUsed, descProxyHeapMax, descMatches,
 	} {
 		ch <- d
 	}
@@ -106,7 +111,7 @@ func (c *NetworkCollector) Describe(ch chan<- *prometheus.Desc) {
 
 func (c *NetworkCollector) Collect(ch chan<- prometheus.Metric) {
 	c.mu.RLock()
-	reader, agents := c.reader, c.agents
+	reader, agents, matches := c.reader, c.agents, c.matches
 	c.mu.RUnlock()
 	if reader == nil || agents == nil {
 		return
@@ -132,6 +137,9 @@ func (c *NetworkCollector) Collect(ch chan<- prometheus.Metric) {
 		gauge(descGroupServersReady, float64(g.Status.ReadyReplicas), l...)
 		gauge(descGroupPlayers, float64(g.Status.OnlinePlayers), l...)
 		gauge(descGroupFreeSlots, float64(g.Status.FreeSlots), l...)
+	}
+	if matches != nil {
+		collectMatches(matches, byGroup, gauge)
 	}
 
 	var serverPods corev1.PodList
@@ -202,6 +210,31 @@ func (c *NetworkCollector) Collect(ch chan<- prometheus.Metric) {
 	}
 	for k, n := range networkPlayers {
 		gauge(descNetworkPlayers, float64(n), k[0], k[1])
+	}
+}
+
+func collectMatches(
+	matches *match.Registry,
+	byGroup map[[2]string]*spawneryv1alpha1.ServerGroup,
+	gauge func(d *prometheus.Desc, v float64, labels ...string),
+) {
+	namespaces := map[string]bool{}
+	for k := range byGroup {
+		namespaces[k[0]] = true
+	}
+	type key struct{ namespace, network, group, game, state string }
+	counts := map[key]int{}
+	for namespace := range namespaces {
+		for _, m := range matches.Matches(namespace) {
+			g := byGroup[[2]string{namespace, m.Group}]
+			if g == nil {
+				continue
+			}
+			counts[key{namespace, g.Spec.NetworkRef.Name, m.Group, m.Game, string(m.State)}]++
+		}
+	}
+	for k, n := range counts {
+		gauge(descMatches, float64(n), k.namespace, k.network, k.group, k.game, k.state)
 	}
 }
 

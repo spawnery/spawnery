@@ -4,6 +4,7 @@ import cloud.spawnery.agent.api.Group
 import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.ServerPhase
 import cloud.spawnery.agent.api.ServerResources
+import cloud.spawnery.agent.pb.GameState
 import cloud.spawnery.agent.pb.GroupState
 import cloud.spawnery.agent.pb.MatchState
 import cloud.spawnery.agent.pb.NetworkState
@@ -527,6 +528,31 @@ class NetworkMirrorTest {
         mirror.apply(NetworkState.getDefaultInstance())
 
         assertFalse(mirror.hostsMatches("duels"))
+    }
+
+    @Test
+    fun `the mirror names every game a group lists, sorted and once each`() {
+        val mirror = NetworkMirror()
+        mirror.apply(
+            NetworkState.newBuilder()
+                .addGroups(
+                    GroupState.newBuilder().setName("duels").setHostsMatches(true)
+                        .addGames(GameState.newBuilder().setName("tower").setMaxPlayers(8))
+                        .addGames(GameState.newBuilder().setName("skyduel").setMaxPlayers(2)),
+                )
+                .addGroups(
+                    GroupState.newBuilder().setName("arena").setHostsMatches(true)
+                        .addGames(GameState.newBuilder().setName("skyduel").setMaxPlayers(2)),
+                )
+                .addGroups(GroupState.newBuilder().setName("lobby"))
+                .build(),
+        )
+
+        assertEquals(listOf("skyduel", "tower"), mirror.games())
+
+        mirror.apply(NetworkState.getDefaultInstance())
+
+        assertEquals(emptyList(), mirror.games())
     }
 
     @Test

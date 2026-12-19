@@ -544,8 +544,9 @@ func TestAMatchReportIsStoredUnderTheCallersPod(t *testing.T) {
 	}
 
 	held := registry.Matches("ns")
-	if len(held) != 1 || held[0].ID != matchOne || held[0].PodUID != "pod-a" || held[0].Server != "duels-a" {
-		t.Errorf("matches = %+v, want %s on duels-a, pod-a", held, matchOne)
+	if len(held) != 1 || held[0].ID != matchOne || held[0].PodUID != "pod-a" || held[0].Server != "duels-a" ||
+		held[0].Group != "duels" {
+		t.Errorf("matches = %+v, want %s on duels-a, pod-a, of group duels", held, matchOne)
 	}
 	if !registry.Hosts("pod-a", "skyduel") {
 		t.Error("the pod does not host the game it listed")
@@ -593,7 +594,7 @@ func TestADiscardedMatchReportIsCountedAndChangesNothing(t *testing.T) {
 
 func TestAMatchCannotReportMoreSeatsThanItWasGiven(t *testing.T) {
 	s, registry, _ := matchFixture(t)
-	ordered, err := registry.Reserve("ns", "pod-a", "duels-a", "skyduel", nil, 4, match.Limits{})
+	ordered, err := registry.Reserve("ns", "pod-a", "duels-a", "duels", "skyduel", nil, 4, match.Limits{})
 	if err != nil {
 		t.Fatalf("Reserve: %v", err)
 	}

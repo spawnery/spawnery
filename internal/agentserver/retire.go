@@ -24,6 +24,7 @@ import (
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agentpb"
+	"github.com/spawnery/spawnery/internal/match"
 )
 
 // A deleted server stays Ready and registered in the network picture until its
@@ -42,9 +43,10 @@ func (s *Server) leavingServers(ctx context.Context, namespace string) (map[stri
 	return leaving, nil
 }
 
-// EndMatchesOn orders the end of every match the registry holds on the pod,
-// ordered ones included, and returns how many orders went out. It waits for no
-// answer and releases nothing: the pod's reports drop what it ended.
+// EndMatchesOn marks every match the registry holds on the pod as retired,
+// ordered ones included, orders its end, and returns how many orders went out.
+// It waits for no answer and releases nothing: the pod's reports drop what it
+// ended.
 func (s *Server) EndMatchesOn(namespace, podUID string) int {
 	if s.opts.Matches == nil {
 		return 0
@@ -55,6 +57,7 @@ func (s *Server) EndMatchesOn(namespace, podUID string) int {
 		if m.PodUID != podUID {
 			continue
 		}
+		s.opts.Matches.Ending(m.ID, match.EndRetired)
 		if !s.opts.Servers.Send(podUID, &agentpb.OperatorToServer{
 			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: m.ID}},
 		}) {

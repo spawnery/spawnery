@@ -23,17 +23,19 @@ and from then on they have:
 
 Everything else is a separate grant, deliberately.
 
-## The seven nodes
+## The nine nodes
 
 | Node | Opens |
 |---|---|
-| `spawnery.cloud.read` | `/cloud list`, `/cloud info <name>` |
+| `spawnery.cloud.read` | `/cloud list`, `/cloud info <name>`, `/cloud match list [game]` |
 | `spawnery.cloud.retire` | `/cloud retire <name>`, `/cloud unretire <name>` |
 | `spawnery.cloud.scale` | `/cloud scale <group> <count> [for <duration>]`, `/cloud scale <group> reset` |
 | `spawnery.cloud.events` | `/cloud events [minimal\|normal\|verbose\|off]` |
 | `spawnery.cloud.status` | `/cloud status [group\|server\|proxy]` |
 | `spawnery.cloud.forcestop` | `/cloud forcestop <server>` (proxy only) |
 | `spawnery.cloud.execute` | `/cloud execute <server\|group> <command>` (proxy only, and only with `spec.commands.execute`) |
+| `spawnery.cloud.match.join` | `/cloud match join <match\|game>` |
+| `spawnery.cloud.match.manage` | `/cloud match start <game>`, `/cloud match end <match>`, `/cloud match send <match> <players…>` |
 
 **None of them implies another.** Retiring is its own node rather than a level
 above reading, because the two are not the same kind of thing: reading is what
@@ -48,7 +50,12 @@ Pinning a group and resetting it share the `scale` node, for the same reason:
 whoever holds a group at a size must be able to let it go again, or a mistake
 would stay until somebody with more rights undid it.
 
-Any one of the seven makes the bare `/cloud` root visible. That is deliberate
+Joining a match is a node apart from managing them because it moves only the
+player who types it, which a lobby can give to everybody. Starting and ending
+matches and sending other players into one share `spawnery.cloud.match.manage`.
+Listing matches is reading and needs `spawnery.cloud.read`.
+
+Any one of the nine makes the bare `/cloud` root visible. That is deliberate
 too: a root demanding `spawnery.cloud.read` would hide the whole tree from
 somebody granted only `spawnery.cloud.retire`, and hide it in the worst
 possible way. The branches still gate themselves, so this widens what is
@@ -123,8 +130,10 @@ against what they requested, one line per group with the lowest TPS among its
 servers, and a line for the namespace's other pods. `/cloud status <group>`
 lists the group's servers or proxies with TPS, MSPT, usage and age;
 `/cloud status <server|proxy>` shows one of them against its requests and
-limits. It asks the operator, so it answers only while the agent is
-connected.
+limits. A server of a group that hosts matches also shows how many it runs
+against the group's `perServer`, ordered ones included: `matches 1/2` in the
+group's list, a bar and `1 / 2` on its own. It asks the operator, so it
+answers only while the agent is connected.
 
 Usage comes from the cluster's metrics API (metrics-server). Without one the
 answer still arrives, with `–` where usage would be. A pod started within the
@@ -172,6 +181,15 @@ persistent group restarts the same ordinal on its claim, and an on-demand
 member stays stopped with its world. `/cloud info` shows when the pod is gone.
 The server gets a `ForceStopped` event naming the issuer and the proxy.
 
+**`/cloud match`** lists, starts, ends and joins the matches of a group that
+hosts them, and sends players into one. A match is named by its name or its
+id, typed exactly. `list` reads the agent's picture of the network; `start`
+answers while the match is still starting; `join` works for a player only,
+moves nobody else and goes out one at a time and at most once every 2 seconds per player;
+`send` takes at most eight names per command and says how many it left out.
+[Matches](matches.md#the-cloud-match-commands) has what each
+one does.
+
 **`/cloud execute <server|group> <command>`** is off until the Network says so:
 
 ```yaml
@@ -207,6 +225,9 @@ level, so the one their LuckPerms groups set, or the default, counts again.
 | a server or proxy is gone | `[-] lobby-x7k2` | `[-] lobby-x7k2 stopped` | the operator's note |
 | a warning or a failure | `[!] lobby-x7k2 did not start in time` | the same | the operator's note |
 | anything else | | | the operator's note |
+
+`MatchStarted` and `MatchEnded`, a match's start and end, are among
+"anything else" and show at `verbose` only.
 
 Several lines of one kind in one group within a second become one
 (`[+] 5 lobby`). At `verbose` the merged line names the kind and lists up to six
@@ -247,7 +268,7 @@ command can do.
 
 ## Granting nothing is a choice, not an oversight
 
-A network where nobody holds any of the seven nodes has no in-game surface at
+A network where nobody holds any of the nine nodes has no in-game surface at
 all, and that is a perfectly reasonable place to stay: everything `/cloud`
 does is also a `kubectl` away. The point of the command is the case where it is
 not: somebody who should be able to see which servers exist, or add capacity

@@ -31,6 +31,9 @@ The `spawnery_worldsync_` metrics come from the world sync node agents on port 8
 <tr><td><code>spawnery_group_players</code></td><td>gauge</td><td><code>namespace</code>, <code>network</code>, <code>group</code>, <code>type</code></td><td>Players on the group&#39;s servers.</td></tr>
 <tr><td><code>spawnery_group_servers</code></td><td>gauge</td><td><code>namespace</code>, <code>network</code>, <code>group</code>, <code>type</code></td><td>Servers of the group.</td></tr>
 <tr><td><code>spawnery_group_servers_ready</code></td><td>gauge</td><td><code>namespace</code>, <code>network</code>, <code>group</code>, <code>type</code></td><td>Ready servers of the group.</td></tr>
+<tr><td><code>spawnery_match_starts_refused_total</code></td><td>counter</td><td><code>reason</code></td><td>Match starts the operator refused, by reason: unknown_game, bad_attributes, awaiting_reports, game_full, no_server, all_refused or unavailable.</td></tr>
+<tr><td><code>spawnery_matches</code></td><td>gauge</td><td><code>namespace</code>, <code>network</code>, <code>group</code>, <code>game</code>, <code>state</code></td><td>Live matches, by game and state.</td></tr>
+<tr><td><code>spawnery_matches_ended_total</code></td><td>counter</td><td><code>reason</code></td><td>Matches that ended, by reason: finished, ended by request, server lost or retired.</td></tr>
 <tr><td><code>spawnery_network_changeovers_in_flight</code></td><td>gauge</td><td><code>namespace</code>, <code>network</code></td><td>Groups of the network holding a changeover budget place.</td></tr>
 <tr><td><code>spawnery_network_changeovers_waiting</code></td><td>gauge</td><td><code>namespace</code>, <code>network</code></td><td>Groups of the network waiting for a changeover budget place or an earlier stage.</td></tr>
 <tr><td><code>spawnery_network_players</code></td><td>gauge</td><td><code>namespace</code>, <code>network</code></td><td>Players on the network&#39;s proxies.</td></tr>

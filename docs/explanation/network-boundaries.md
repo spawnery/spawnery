@@ -369,10 +369,11 @@ operator](../getting-started/index.md) tells an administrator to treat as one
 trust domain.
 
 The `/cloud` command is the different case and does gate. A command has a
-source, so a permission is expressible there. It carries seven,
-`spawnery.cloud.read`, `.retire`, `.scale`, `.status`, `.events` and, on a proxy,
-`.forcestop` and `.execute`, listed
-with what each costs in [The `/cloud` command](../guides/cloud-command.md).
+source, so a permission is expressible there. It carries nine,
+`spawnery.cloud.read`, `.retire`, `.scale`, `.status`, `.events`,
+`.match.join`, `.match.manage` and, on a proxy, `.forcestop` and `.execute`,
+listed with what each costs in [The `/cloud`
+command](../guides/cloud-command.md).
 The split matters: reading the network is what a moderator gets, adding
 servers spends money, and killing or commanding a server is a proxy's alone.
 

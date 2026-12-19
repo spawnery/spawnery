@@ -84,7 +84,7 @@ func (s *Server) recordMatchReport(
 		logger.V(1).Info("discarded a match report", "reason", err.Error())
 		return
 	}
-	toEnd, heldElsewhere, changed := s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, report)
+	toEnd, heldElsewhere, changed := s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, id.Group, report)
 	// The sweep forgets the agent before its matches, so a sweep that ran since
 	// admitMatchReport looked shows here.
 	if !s.opts.Agents.Lookup(id.PodUID).Known {

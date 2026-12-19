@@ -302,6 +302,10 @@ message InstanceStatus {
   ResourceUsage usage = 14;
   string node = 15; // as ServerState.node
   int32 playable_slots = 16; // as ServerState.playable_slots
+  // The server's live matches, ordered ones included.
+  int32 matches = 17;
+  // The group's perServer; 0 on a server whose group hosts no matches.
+  int32 match_places = 18;
 }
 
 message StatusResult {

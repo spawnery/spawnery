@@ -314,7 +314,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                     lifecycleManager.registerEventHandler(LifecycleEvents.COMMANDS) { event ->
                         features.guard(CLOUD_COMMAND) {
                             event.registrar().register(
-                                cloudCommand(api, PaperSource, feedLevels, mirror::feedFormat).build(),
+                                cloudCommand(api, PaperSource, feedLevels, mirror::feedFormat, games = mirror::games).build(),
                                 "Spawnery cloud commands",
                             )
                         }

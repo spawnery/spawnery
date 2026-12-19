@@ -1342,7 +1342,7 @@ func TestTheOccupiedLabelFollowsALiveMatch(t *testing.T) {
 	f.reconc.Matches = match.New(f.clock.Now)
 	uid := bringUpReady(t, f, "lobby-m4tch")
 
-	f.reconc.Matches.Report(f.ns, uid, "lobby-m4tch", match.Report{
+	f.reconc.Matches.Report(f.ns, uid, "lobby-m4tch", f.group.Name, match.Report{
 		Games:   []string{"skyduel"},
 		Matches: []match.Match{{ID: "m1", Game: "skyduel", Number: 1, State: match.Open}},
 	})
@@ -1353,7 +1353,7 @@ func TestTheOccupiedLabelFollowsALiveMatch(t *testing.T) {
 			pod.Labels[podspec.LabelOccupied])
 	}
 
-	f.reconc.Matches.Report(f.ns, uid, "lobby-m4tch", match.Report{Games: []string{"skyduel"}})
+	f.reconc.Matches.Report(f.ns, uid, "lobby-m4tch", f.group.Name, match.Report{Games: []string{"skyduel"}})
 	f.reconcile("lobby-m4tch")
 	pod, _ = f.pod("lobby-m4tch")
 	if _, ok := pod.Labels[podspec.LabelOccupied]; ok {
@@ -3309,7 +3309,7 @@ func (f *fixture) reportMatches(uid, server string, ids ...string) {
 	for i, id := range ids {
 		rep.Matches = append(rep.Matches, match.Match{ID: id, Game: "skyduel", Number: int32(i + 1), State: match.Open})
 	}
-	f.reconc.Matches.Report(f.ns, uid, server, rep)
+	f.reconc.Matches.Report(f.ns, uid, server, f.group.Name, rep)
 }
 
 func (f *fixture) retire(name string) {
@@ -3463,7 +3463,7 @@ func TestAMatchOrderedBeforeTheRetirementHoldsIt(t *testing.T) {
 	f := newMatchHostFixture(t, 0)
 	uid := bringUpReady(t, f, "lobby-m4tch")
 	f.reportMatches(uid, "lobby-m4tch")
-	if _, err := f.reconc.Matches.Reserve(f.ns, uid, "lobby-m4tch", "skyduel", nil, 8,
+	if _, err := f.reconc.Matches.Reserve(f.ns, uid, "lobby-m4tch", f.group.Name, "skyduel", nil, 8,
 		match.Limits{PerServer: 4}); err != nil {
 		t.Fatalf("Reserve: %v", err)
 	}

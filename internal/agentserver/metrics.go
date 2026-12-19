@@ -90,6 +90,31 @@ var WorldRestores = prometheus.NewCounterVec(
 	[]string{"result"},
 )
 
+// One per refused request, not per server that refused it.
+var MatchStartsRefused = prometheus.NewCounterVec(
+	prometheus.CounterOpts{
+		Name: "spawnery_match_starts_refused_total",
+		Help: "Match starts the operator refused, by reason: unknown_game, bad_attributes, awaiting_reports, " +
+			"game_full, no_server, all_refused or unavailable.",
+	},
+	[]string{"reason"},
+)
+
+const (
+	startRefusedUnknownGame     = "unknown_game"
+	startRefusedBadAttributes   = "bad_attributes"
+	startRefusedAwaitingReports = "awaiting_reports"
+	startRefusedGameFull        = "game_full"
+	startRefusedNoServer        = "no_server"
+	startRefusedAllRefused      = "all_refused"
+	startRefusedUnavailable     = "unavailable"
+)
+
+var matchStartRefusals = []string{
+	startRefusedUnknownGame, startRefusedBadAttributes, startRefusedAwaitingReports, startRefusedGameFull,
+	startRefusedNoServer, startRefusedAllRefused, startRefusedUnavailable,
+}
+
 // No pod or player label; reason is one of agent.VoiceReasons.
 var VoicePackets = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
@@ -108,7 +133,7 @@ func init() {
 	metrics.Registry.MustRegister(leaderonly.Wrap(
 		RequestsRefused,
 		OpenStreams, RejectedReports, OpenConnections, ExpectedAgents, ConnectionsRefused,
-		WorldRestores, VoicePackets, AnswersDropped,
+		WorldRestores, VoicePackets, AnswersDropped, MatchStartsRefused,
 	))
 	// A labelled counter does not exist until incremented, and increase() over
 	// a series born mid-window has nothing to subtract from.
@@ -116,5 +141,8 @@ func init() {
 	ConnectionsRefused.WithLabelValues(BoundFleet)
 	for _, r := range []string{"restored", "refused", "unavailable", "failed"} {
 		WorldRestores.WithLabelValues(r)
+	}
+	for _, r := range matchStartRefusals {
+		MatchStartsRefused.WithLabelValues(r)
 	}
 }

@@ -6000,6 +6000,22 @@ spec:
                   annotation. The streak is reset when any of them moves, and by nothing
                   else. Opaque; compare it, never parse it.
                 type: string
+              freeMatchPlaces:
+                description: |-
+                  FreeMatchPlaces is how many more matches the group's servers could
+                  start now, the figure a removal must leave at spec.matches.spareMatches.
+                  It counts no place on a server that is not Ready or not registered,
+                  whose pod is gone or whose agent has gone quiet, that is closed to
+                  joins, that refused its last three start orders for heap, or that has
+                  not reported its matches since the operator started; nor on one that
+                  is retiring, held or on a departing node, or whose removal or
+                  retirement the operator has already ordered. A server of an older spec
+                  counts only while the group's update waits for its turn in the
+                  network's changeover budget. While the operator cannot size the group,
+                  as when its Network is missing, specs are not compared and every
+                  server counts as current. Absent on a group without spec.matches.
+                format: int32
+                type: integer
               freeSlots:
                 description: |-
                   FreeSlots is the number of seats a proxy can send a player to right
@@ -6015,6 +6031,13 @@ spec:
                   backoff window runs from.
                 format: date-time
                 type: string
+              matches:
+                description: |-
+                  Matches is the number of live matches on this group's servers, those
+                  ordered and not yet reported included. Absent on a group without
+                  spec.matches.
+                format: int32
+                type: integer
               observedGeneration:
                 description: ObservedGeneration is the spec generation this status
                   was computed from.

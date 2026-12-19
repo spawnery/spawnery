@@ -274,7 +274,7 @@ func TestAConnectToAStartingMatchIsRefused(t *testing.T) {
 func TestAConnectToAnUnknownMatchIsNotFound(t *testing.T) {
 	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", openMatch(matchOne, 1))
-	rig.matches.Report("other", "pod-z", "duels-z", match.Report{
+	rig.matches.Report("other", "pod-z", "duels-z", "duels", match.Report{
 		Games: []string{"skyduel"}, Matches: []match.Match{openMatch(matchThree, 1)},
 	})
 	rig.online(t, "lobby-a")

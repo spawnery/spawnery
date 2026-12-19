@@ -419,7 +419,7 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			return ctrl.Result{}, err
 		}
 	}
-	decision, err := r.size(ctx, group, views, servers, backoff, mayResize, podHash, boosts, siblings, budget)
+	decision, sizing, err := r.size(ctx, group, views, servers, backoff, mayResize, podHash, boosts, siblings, budget)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -597,11 +597,16 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, err
 	}
 
-	totals := AggregateGroup(views, podHash)
+	totals := AggregateGroup(sizing)
 	group.Status.Replicas = totals.Replicas
 	group.Status.ReadyReplicas = totals.ReadyReplicas
 	group.Status.OnlinePlayers = totals.OnlinePlayers
 	group.Status.FreeSlots = totals.FreeSlots
+	group.Status.Matches, group.Status.FreeMatchPlaces = nil, nil
+	if group.HostsMatches() {
+		group.Status.Matches = ptr.To(totals.Matches)
+		group.Status.FreeMatchPlaces = ptr.To(totals.FreeMatchPlaces)
+	}
 	if boostsRead {
 		group.Status.BoostedReplicas = boosts.Add
 		group.Status.PinnedReplicas, group.Status.PinnedUntil = nil, nil
@@ -701,7 +706,8 @@ type groupBoosts struct {
 // size brings the group to the size its rule asks for (DecideSize for an
 // ephemeral group, DecidePersistentSize for a persistent one) and condemns the
 // servers on departing nodes, whether or not mayResize allows sizing. Without
-// a sizing decision the result carries only Condemn.
+// a sizing decision the result carries only Condemn. The inputs it returns are
+// the ones DecideSize read, or without a DecideSize pass those the status needs.
 func (r *ServerGroupReconciler) size(
 	ctx context.Context,
 	group *spawneryv1alpha1.ServerGroup,
@@ -713,7 +719,7 @@ func (r *ServerGroupReconciler) size(
 	boosts groupBoosts,
 	siblings []ChangeoverView,
 	budget int32,
-) (SizeDecision, error) {
+) (SizeDecision, ScalingInputs, error) {
 	logger := log.FromContext(ctx)
 	key := group.Namespace + "/" + group.Name
 
@@ -722,6 +728,10 @@ func (r *ServerGroupReconciler) size(
 	r.Expectations.observe(key, views)
 	pendingCreates, pendingDeletes, pendingRetires := r.Expectations.pending(key)
 
+	in := ScalingInputs{Views: views, PodHash: podHash, PendingDeletes: pendingDeletes, PendingRetires: pendingRetires}
+	if group.HostsMatches() {
+		in.PerServer = group.Spec.Matches.PerServer
+	}
 	var decision SizeDecision
 	was := group.Status.Changeover
 	group.Status.Changeover = spawneryv1alpha1.ChangeoverNone
@@ -735,11 +745,11 @@ func (r *ServerGroupReconciler) size(
 		if group.Spec.Scaling != nil {
 			own := ownServerChangeover(views, podHash, int32(len(pendingCreates)), group.UpdateWhenEmpty(), was)
 			self.State = own
-			var perServer, spareMatches int32
+			var spareMatches int32
 			if group.HostsMatches() {
-				perServer, spareMatches = group.Spec.Matches.PerServer, group.Spec.Matches.SpareMatchPlaces()
+				spareMatches = group.Spec.Matches.SpareMatchPlaces()
 			}
-			decision = DecideSize(ScalingInputs{
+			in = ScalingInputs{
 				Views:         views,
 				MinReplicas:   group.Spec.Scaling.MinReplicas,
 				Boost:         boosts.Add,
@@ -750,7 +760,7 @@ func (r *ServerGroupReconciler) size(
 				MaxPlayers:    group.Spec.MaxPlayers,
 				PlayableSlots: playableSpec(group),
 				Stabilization: time.Duration(group.Spec.Scaling.ScaleDownStabilizationSeconds) * time.Second,
-				PerServer:     perServer,
+				PerServer:     in.PerServer,
 				SpareMatches:  spareMatches,
 
 				PodHash:        podHash,
@@ -763,7 +773,8 @@ func (r *ServerGroupReconciler) size(
 				PendingRetires: pendingRetires,
 
 				ChangeoverRefused: changeoverRefused(siblings, budget, self),
-			})
+			}
+			decision = DecideSize(in)
 			switch {
 			// The ceiling, not the budget, holds this group; a place would
 			// only keep a sibling waiting.
@@ -817,14 +828,14 @@ func (r *ServerGroupReconciler) size(
 			taken[number] = true
 			name, err := r.createServer(ctx, group, podHash, number)
 			if err != nil {
-				return decision, err
+				return decision, in, err
 			}
 			r.Expectations.expectCreated(key, name, number)
 		}
 		for _, ordinal := range decision.CreateOrdinals {
 			name, err := r.createPersistentServer(ctx, group, ordinal, podHash)
 			if err != nil {
-				return decision, err
+				return decision, in, err
 			}
 			// Zero, not the ordinal: zero means "no number" in that set, and
 			// DecidePersistentSize reads ordinals off the views.
@@ -846,20 +857,20 @@ func (r *ServerGroupReconciler) size(
 	for _, name := range decision.Delete {
 		if err := r.deleteServer(ctx, group, servers, name,
 			deleteReason, "removing server %s"); err != nil {
-			return decision, err
+			return decision, in, err
 		}
 		r.Expectations.expectDeleted(key, name)
 	}
 	if err := r.condemn(ctx, group, servers, key, decision.Condemn); err != nil {
-		return decision, err
+		return decision, in, err
 	}
 	for _, name := range decision.Retire {
 		if err := r.retireServer(ctx, group, servers, name); err != nil {
-			return decision, err
+			return decision, in, err
 		}
 		r.Expectations.expectRetired(key, name)
 	}
-	return decision, nil
+	return decision, in, nil
 }
 
 // condemn removes the named servers, one delete per server on a node that is

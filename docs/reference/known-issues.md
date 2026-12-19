@@ -115,17 +115,82 @@ the source address, which is not measured here. What remains:
   own-node override) sends voice to the replica's own node and covers most
   of this.
 
-## A group shows nothing about its matches yet
+## A match group does not say which rule grew it, or that no plugin hosts its games
 
-`ServerGroupStatus` has no field for the group's matches or its free match
-places, and no condition says which rule grew a match group. A group that adds
+`status.matches` and `status.freeMatchPlaces` show a group's matches and free
+places, but no condition says which rule grew a match group. A group that adds
 a server while it has free slots to spare is keeping `spareMatches`.
 `ScalingLimited` names `spareSlots` and `spareMatches` together in the
 messages that report a shortfall, so it does not tell the two apart either. A
 server whose plugin never calls `hostGame` still counts its `perServer` places
-as free, so a group whose host plugin is missing or fails to load looks sized
-while every `startMatch` of its games answers `UNAVAILABLE`, and nothing on
-the group says so.
+as free, in the sizing and in `status.freeMatchPlaces`, so a group whose host
+plugin is missing or fails to load looks sized while every `startMatch` of its
+games answers `UNAVAILABLE`. Nothing on the group says so; the refusals show
+only in `spawnery_match_starts_refused_total{reason="no_server"}`.
+
+## A match's end reason is text at the end of a message
+
+`MatchEnded` carries why a match ended as the end of its message
+(`match skyduel-3 of skyduel ended: server lost`). The Kubernetes event also
+names it in its action (`EndMatchServerLost`), but `CloudEventInfo` has no
+field for it, so a plugin that acts on the reason parses the text after the
+last `: `.
+
+## Match events show in chat at `verbose` only
+
+The agents' feed levels do not know `MatchStarted` and `MatchEnded`, so
+`/cloud events` shows them only at `verbose`, together with every other note
+of the operator. At that level the feed merges the events of one kind and one
+group that arrive within a second: two matches that end on one server in the
+same second show as one line with the first one's note, and matches ending on
+several servers as a count and the server names, without the reasons. A plugin
+subscribed to `events()` gets each one.
+
+## `kubectl get events` does not list matches
+
+Kubernetes keeps one event series per key, and the key of a match event is
+the `Server` with its resourceVersion, the type, the reason and the action,
+one of `StartMatch`, `EndMatchFinished`, `EndMatchRequested`,
+`EndMatchServerLost` and `EndMatchRetired`; the message is not in it. That
+makes one series per server, kind and end reason while the `Server`'s
+resourceVersion holds, and it moves whenever the `Server`'s status is
+written. A further event with the same key joins the series when it comes
+within six minutes of the last one, or up to twelve minutes, depending on
+when the recorder sweeps its cache. The series shows the first match's
+message and a count that is written at 2, then every 30 minutes and when the
+series ends. So the events say whether a server starts and ends matches and
+why they end, and on a busy match host they name only the first match.
+Measured on 2026-12-13 against client-go's fake clientset: two events on one
+object gave one Event with `series.count` 2; the minute figures are read in
+client-go v0.36.0's `tools/events/event_broadcaster.go`. The cloud event feed
+gets one event per match, and `spawnery_matches_ended_total` counts each.
+[Events](../guides/matches.md#events) has the reasons.
+
+## A start one server refused is not counted when another takes it
+
+`spawnery_match_starts_refused_total` counts a start request once, and only
+when the whole request is refused. A server that refuses order after order,
+for heap or because it is shutting down, while another server takes each
+match, leaves no trace in the metrics. The operator logs each refusal at debug
+level (`--zap-log-level=debug`) as "a server refused a match".
+
+## An end that never reached the server can read `ended by request`
+
+The operator marks a match as ended by request before it sends the end order.
+When the order cannot be sent, the server does not answer in time, or it
+refuses, the mark stays, and when the match later ends by itself, its
+`MatchEnded` says `ended by request` and the counter counts it under that
+reason. A later retirement does not replace the mark either. Read from the
+code and not seen happen.
+
+## `server lost` can be recorded twice for one match
+
+The orphan sweep forgets a pod that is gone and ends its matches as
+`server lost`. A match report of that pod which the operator was still
+admitting when the sweep ran puts the matches back, and the operator, finding
+the agent forgotten, ends them again: a second `MatchEnded` with
+`server lost`, counted twice. The window is the time between reading a report
+and storing it. Read from the code and not seen happen.
 
 ## A match host can be judged on its player report before its match report
 
@@ -190,7 +255,11 @@ unloaded and deleted, the startup sweep, every login landing at the holding
 world's spawn, a player of an ended match reaching the lobby through the kick
 and the proxy's rescue,
 and a client switched between two matches of one server without a new login.
-All five of its tests passed on 2026-12-13.
+It also starts, lists and ends a match through `/cloud match` on the proxy's
+console, follows `status.matches` and `status.freeMatchPlaces`, and sees the
+`MatchStarted` and `MatchEnded` events for an end by request and for a lost
+server. All six of its tests passed on 2026-12-13. `join` and `send` are not
+in the run.
 
 The rest ran by hand on 2026-12-13 with two real clients, on the network
 `hack/matches-playground.sh` brings up: on Purpur, two matches on one server,

@@ -48,7 +48,7 @@ func newMatchViewFixture() *matchViewFixture {
 }
 
 func (f *matchViewFixture) reportMatch(podUID string) {
-	f.matches.Report("ns", podUID, "duels-a1", match.Report{
+	f.matches.Report("ns", podUID, "duels-a1", f.group.Name, match.Report{
 		Games:   []string{"skyduel"},
 		Matches: []match.Match{{ID: "m1", Game: "skyduel", Number: 1, State: match.Open}},
 	})
@@ -130,7 +130,7 @@ func TestReadMatchesCarriesTheRegistrysFacts(t *testing.T) {
 		t.Errorf("readMatches = %+v with one match on the pod, want Live 1 and no idle time", got)
 	}
 
-	f.matches.Report("ns", "pod-1", "duels-a1", match.Report{Games: []string{"skyduel"}})
+	f.matches.Report("ns", "pod-1", "duels-a1", f.group.Name, match.Report{Games: []string{"skyduel"}})
 	for range match.HeapRefusalLimit {
 		f.matches.RefusedForHeap("pod-1")
 	}

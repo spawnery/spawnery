@@ -1745,14 +1745,19 @@ func envValue(p *corev1.Pod, container, name string) string {
 	return ""
 }
 
-// velocityConsole types one line into a proxy's console: java is PID 1 and
+func velocityConsole(t *testing.T, pod, line string) {
+	t.Helper()
+	velocityConsoleIn(t, tutorialNamespace, pod, line)
+}
+
+// velocityConsoleIn types one line into a proxy's console: java is PID 1 and
 // the container keeps stdin open, so PID 1's stdin is where Velocity reads
 // typed commands. The console holds every permission.
-func velocityConsole(t *testing.T, pod, line string) {
+func velocityConsoleIn(t *testing.T, namespace, pod, line string) {
 	t.Helper()
 	execCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(execCtx, "kubectl", "-n", tutorialNamespace, "exec", pod, "-c", podspec.ProxyContainerName,
+	cmd := exec.CommandContext(execCtx, "kubectl", "-n", namespace, "exec", pod, "-c", podspec.ProxyContainerName,
 		"--", "bash", "-c", `printf '%s\n' "$1" > /proc/1/fd/0`, "console", line)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("type %q into %s's console: %v\n%s", line, pod, err, out)

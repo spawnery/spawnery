@@ -188,7 +188,7 @@ func TestAggregateGroup(t *testing.T) {
 		hashed(view("draining", phase.Draining, 5, 100, false, 7, 40), "current"),
 	}
 
-	got := AggregateGroup(views, "current")
+	got := AggregateGroup(ScalingInputs{Views: views, PodHash: "current"})
 
 	if got.Replicas != 5 {
 		t.Errorf("Replicas = %d, want 5", got.Replicas)
@@ -211,7 +211,7 @@ func TestAggregateIgnoresStaleCountsForFreeSlots(t *testing.T) {
 		hashed(view("fresh", phase.Ready, 0, 100, false, 7, 0), "current"),
 		hashed(view("stale", phase.Ready, 0, 100, true, 7, 10), "current"),
 	}
-	if got := AggregateGroup(views, "current").FreeSlots; got != 100 {
+	if got := AggregateGroup(ScalingInputs{Views: views, PodHash: "current"}).FreeSlots; got != 100 {
 		t.Errorf("FreeSlots = %d, want 100 — a server we cannot measure offers no free slots", got)
 	}
 }
@@ -521,7 +521,7 @@ func TestAggregateGroupCapacityEditKeepsFreeSlots(t *testing.T) {
 		{Name: "a", Phase: phase.Ready, Registered: true, PodHash: "same", Slots: 100, Players: 30},
 		{Name: "b", Phase: phase.Ready, Registered: true, PodHash: "same", Slots: 100, Players: 10},
 	}
-	if got := AggregateGroup(views, "same"); got.FreeSlots != 160 {
+	if got := AggregateGroup(ScalingInputs{Views: views, PodHash: "same"}); got.FreeSlots != 160 {
 		t.Fatalf("FreeSlots = %d, want 160", got.FreeSlots)
 	}
 }
@@ -533,7 +533,7 @@ func TestAggregateGroupExcludesStaleFreeSlots(t *testing.T) {
 		{Name: "old", Phase: phase.Ready, Registered: true, PodHash: "old", Slots: 100, Players: 0},
 		{Name: "new", Phase: phase.Ready, Registered: true, PodHash: "new", Slots: 100, Players: 40},
 	}
-	got := AggregateGroup(views, "new")
+	got := AggregateGroup(ScalingInputs{Views: views, PodHash: "new"})
 	if got.FreeSlots != 60 {
 		t.Fatalf("FreeSlots = %d, want 60 (only the current server counts)", got.FreeSlots)
 	}
@@ -550,7 +550,7 @@ func TestAClosedServersSeatsAreNotCapacity(t *testing.T) {
 		{Name: "waiting", Phase: phase.Ready, Registered: true, PodHash: "same", Slots: 100},
 	}
 
-	got := AggregateGroup(views, "same")
+	got := AggregateGroup(ScalingInputs{Views: views, PodHash: "same"})
 
 	if got.FreeSlots != 100 {
 		t.Errorf("FreeSlots = %d, want 100 — only the server anybody can be sent to", got.FreeSlots)
@@ -567,7 +567,7 @@ func TestAClosedDoorIsNotFreeCapacity(t *testing.T) {
 		{Name: "b", Phase: phase.Ready, Registered: true, Players: 0, Slots: 80},
 	}
 
-	if got, want := AggregateGroup(views, "").FreeSlots, int32(80); got != want {
+	if got, want := AggregateGroup(ScalingInputs{Views: views, PodHash: ""}).FreeSlots, int32(80); got != want {
 		t.Errorf("FreeSlots = %d, want %d — the playing server's seats were counted", got, want)
 	}
 }
@@ -616,7 +616,7 @@ func TestAggregateGroupCountsPlayableSeats(t *testing.T) {
 		{Name: "a", Phase: phase.Ready, Registered: true, Slots: 100, Playable: 12, Players: 9},
 		{Name: "b", Phase: phase.Ready, Registered: true, Slots: 100, Playable: 12, Players: 14},
 	}
-	got := AggregateGroup(views, "")
+	got := AggregateGroup(ScalingInputs{Views: views, PodHash: ""})
 	if got.FreeSlots != 3 {
 		t.Errorf("FreeSlots = %d, want 3 playable seats", got.FreeSlots)
 	}
@@ -628,6 +628,73 @@ func TestAggregateGroupCountsPlayableSeats(t *testing.T) {
 func matchHost(v ServerView) ServerView {
 	v.MatchHost = true
 	return v
+}
+
+func TestAggregateGroupCountsMatchesAndFreePlaces(t *testing.T) {
+	host := func(edit func(*ServerView)) ServerView {
+		v := matchHost(hashed(view("host", phase.Ready, 3, 16, false, 1, 0), "current"))
+		v.Matches = 1
+		if edit != nil {
+			edit(&v)
+		}
+		return v
+	}
+	for _, tc := range []struct {
+		name            string
+		view            ServerView
+		pendingRetire   bool
+		refused         bool
+		matches, places int32
+	}{
+		{name: "a ready host with one of two places used", view: host(nil), matches: 1, places: 1},
+		{name: "a full host", view: host(func(v *ServerView) { v.Matches = 2 }), matches: 2, places: 0},
+		{name: "a retiring host", view: host(func(v *ServerView) { v.Retire = true }), matches: 1, places: 0},
+		{name: "a host whose retirement is reserved", view: host(nil), pendingRetire: true, matches: 1, places: 0},
+		{name: "a held host", view: host(func(v *ServerView) { v.Hold = true }), matches: 1, places: 0},
+		{name: "a condemned host", view: host(func(v *ServerView) { v.Condemned = true }), matches: 1, places: 0},
+		{name: "an outdated host", view: host(func(v *ServerView) { v.PodHash = "old" }), matches: 1, places: 0},
+		{
+			name:    "an outdated host while the changeover waits for its turn",
+			view:    host(func(v *ServerView) { v.PodHash = "old" }),
+			refused: true, matches: 1, places: 1,
+		},
+		{name: "a heap-exhausted host", view: host(func(v *ServerView) { v.HeapExhausted = true }), matches: 1, places: 0},
+		{
+			name:    "a host whose matches are unknown",
+			view:    host(func(v *ServerView) { v.Matches, v.MatchesUnknown = 0, true }),
+			matches: 0, places: 0,
+		},
+		{name: "a starting host", view: host(func(v *ServerView) { v.Phase = phase.Starting }), matches: 1, places: 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := ScalingInputs{
+				Views:             []ServerView{tc.view},
+				PodHash:           "current",
+				PerServer:         2,
+				SpareMatches:      1,
+				ChangeoverRefused: tc.refused,
+			}
+			if tc.pendingRetire {
+				in.PendingRetires = map[string]bool{tc.view.Name: true}
+			}
+			got := AggregateGroup(in)
+			if got.Matches != tc.matches || got.FreeMatchPlaces != tc.places {
+				t.Errorf("Matches, FreeMatchPlaces = %d, %d; want %d, %d", got.Matches, got.FreeMatchPlaces,
+					tc.matches, tc.places)
+			}
+		})
+	}
+
+	views := []ServerView{
+		host(func(v *ServerView) { v.Name, v.Matches = "a", 0 }),
+		host(func(v *ServerView) { v.Name = "b" }),
+		host(func(v *ServerView) { v.Name, v.PodHash = "c", "old" }),
+	}
+	got := AggregateGroup(ScalingInputs{Views: views, PodHash: "current", PerServer: 2})
+	if got.Matches != 2 || got.FreeMatchPlaces != 3 {
+		t.Errorf("Matches, FreeMatchPlaces = %d, %d; want 2 on every host and 3 places on the current ones",
+			got.Matches, got.FreeMatchPlaces)
+	}
 }
 
 func TestAServerWithAMatchIsNeverNominatedForDeletion(t *testing.T) {

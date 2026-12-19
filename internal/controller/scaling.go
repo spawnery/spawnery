@@ -240,6 +240,24 @@ func placesWanted(in ScalingInputs, withOutdated bool) int32 {
 	return (in.SpareMatches - places + in.PerServer - 1) / in.PerServer
 }
 
+// countsPlaces is placesWanted's switch for arrived places: a waiting group
+// stands on its outdated hosts' places, and once it may change over they are
+// no longer the group's.
+func (in ScalingInputs) countsPlaces(v ServerView) bool {
+	return in.PerServer > 0 && (in.ChangeoverRefused || !staleSpec(v, in.PodHash))
+}
+
+// readyMatchPlaces is the arrived servers' free match places, which the demand rule and status.freeMatchPlaces read.
+func readyMatchPlaces(in ScalingInputs) int32 {
+	var places int32
+	for _, v := range deletable(in) {
+		if in.countsPlaces(v) {
+			places += readyPlaces(v, in.PerServer)
+		}
+	}
+	return places
+}
+
 // readyPlaces is readyContribution for match places.
 func readyPlaces(v ServerView, perServer int32) int32 {
 	if v.Phase != phase.Ready || v.Stale || !v.Registered || v.JoinsClosed || v.HeapExhausted || v.MatchesUnknown ||
@@ -625,17 +643,7 @@ func decideSize(in ScalingInputs) SizeDecision {
 	if in.PendingCreates == 0 && alive > in.floor() {
 		pool := deletable(in)
 		free := readyFree(pool)
-		// The same switch as placesWanted's: a waiting group stands on its outdated
-		// hosts' places, and once it may change over they are no longer the group's.
-		placesCount := func(v ServerView) bool {
-			return in.PerServer > 0 && (in.ChangeoverRefused || !staleSpec(v, in.PodHash))
-		}
-		var places int32
-		for _, v := range pool {
-			if placesCount(v) {
-				places += readyPlaces(v, in.PerServer)
-			}
-		}
+		places := readyMatchPlaces(in)
 		// During a changeover only stale servers are demand candidates; otherwise,
 		// while maxUnavailable is spent, the demand rule would delete the cold
 		// start's own replacement (youngest first) and coldStart would rebuild it.
@@ -671,7 +679,7 @@ func decideSize(in ScalingInputs) SizeDecision {
 				if v.holdsMatches() || (v.MatchHost && v.WasRegistered && v.MatchlessFor < in.Stabilization) {
 					continue
 				}
-				if placesCount(v) && places-readyPlaces(v, in.PerServer) < in.SpareMatches {
+				if in.countsPlaces(v) && places-readyPlaces(v, in.PerServer) < in.SpareMatches {
 					continue
 				}
 				// Each candidate on its own, so an infeasible head of the list does

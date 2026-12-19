@@ -136,6 +136,8 @@ message spawnery.agent.v1alpha1.InstanceStatus 13 draining bool
 message spawnery.agent.v1alpha1.InstanceStatus 14 usage spawnery.agent.v1alpha1.ResourceUsage
 message spawnery.agent.v1alpha1.InstanceStatus 15 node string
 message spawnery.agent.v1alpha1.InstanceStatus 16 playable_slots int32
+message spawnery.agent.v1alpha1.InstanceStatus 17 matches int32
+message spawnery.agent.v1alpha1.InstanceStatus 18 match_places int32
 message spawnery.agent.v1alpha1.ListRestorePointsRequest 1 group string
 message spawnery.agent.v1alpha1.ListRestorePointsRequest 2 key string
 message spawnery.agent.v1alpha1.ListRestorePointsResult 1 points repeated spawnery.agent.v1alpha1.RestorePoint
