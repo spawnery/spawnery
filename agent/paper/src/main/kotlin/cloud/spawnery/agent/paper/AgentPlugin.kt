@@ -18,6 +18,7 @@ import cloud.spawnery.agent.LuckPermsFeedLevels
 import cloud.spawnery.agent.OperatorChannel
 import cloud.spawnery.agent.SessionLoop
 import cloud.spawnery.agent.TokenSource
+import cloud.spawnery.agent.heapNow
 import cloud.spawnery.agent.pb.CloudRequest
 import cloud.spawnery.agent.pb.EventInterest
 import cloud.spawnery.agent.pb.ExecuteCommand
@@ -71,7 +72,24 @@ class AgentPlugin : JavaPlugin(), Listener {
     private val feedLevels = FeedLevels(LuckPermsFeedLevels.storeIfPresent())
     private val feed = Feed(PaperAudience, feedLevels, format = mirror::feedFormat)
     private val events = CloudEvents()
-    private val role = ServerRole(state, mirror, connector, feed, events, Bukkit.getVersion(), ::execute)
+
+    private val matchHosts = MatchHosts(
+        games = MatchHosts.gamesFrom(System.getenv(MatchHosts.ENV_GAMES)),
+        server = System.getenv("SPAWNERY_SERVER") ?: "",
+        clockMillis = ::monotonicMillis,
+        freeHeapBytes = { heapNow().let { (used, max) -> max - used } },
+        onGlobal = { server.globalRegionScheduler.execute(this, it) },
+        changed = { matchMessages.report() },
+        warn = { message, error -> logger.log(Level.WARNING, message, error) },
+    )
+    private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
+
+    private val role = ServerRole(
+        state, mirror, connector, feed, events, Bukkit.getVersion(), ::execute,
+        startMatch = matchMessages::start,
+        endMatch = matchMessages::end,
+        reportMatches = matchMessages::report,
+    )
 
     // Not around the session loop, readiness or the player count: without
     // them the operator never sees this server, so they fail the enable.
@@ -207,7 +225,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                     override fun network(): String = System.getenv("SPAWNERY_NETWORK") ?: ""
                     override fun slots(): Int = state.slots
                 }
-                val api = MirrorApi(mirror, self, connector, events, readiness, state::setPlayable)
+                val api = MirrorApi(mirror, self, connector, events, readiness, state::setPlayable, hosting = matchHosts)
                 features.guard("the plugin API") {
                     Spawnery.install(api)
                     // The only outward sign that the install ran; it leaves no
@@ -259,6 +277,8 @@ class AgentPlugin : JavaPlugin(), Listener {
                     onStreamChanged = {
                         connector.onStreamChanged()
                         lastInterest = null
+                        // Even when empty: the operator waits on a server it has not heard a report from.
+                        matchMessages.report()
                     },
                     expireRequests = connector::expire,
                 )
@@ -279,6 +299,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                     // Recomputed every tick rather than subscribing to joins,
                     // leaves and permission changes separately.
                     reportInterest(tickChatFeed(features, feed, events.size()))
+                    matchHosts.tick()
                 }, 1L, SAMPLE_TICKS)
 
                 // The timer's first run comes after onEnable returns, and the
@@ -309,6 +330,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         // First: install refuses a second implementation, so a re-enable
         // would throw and take the agent down.
         Spawnery.uninstall()
+        matchHosts.shutDown()
         loop?.stop()
         if (::scheduler.isInitialized) {
             scheduler.shutdownNow()

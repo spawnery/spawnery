@@ -100,5 +100,35 @@ public interface OperatorToServerOrBuilder extends
    */
   cloud.spawnery.agent.pb.ExecuteCommandOrBuilder getExecuteCommandOrBuilder();
 
+  /**
+   * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+   * @return Whether the startMatch field is set.
+   */
+  boolean hasStartMatch();
+  /**
+   * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+   * @return The startMatch.
+   */
+  cloud.spawnery.agent.pb.StartMatch getStartMatch();
+  /**
+   * <code>.spawnery.agent.v1alpha1.StartMatch start_match = 7;</code>
+   */
+  cloud.spawnery.agent.pb.StartMatchOrBuilder getStartMatchOrBuilder();
+
+  /**
+   * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+   * @return Whether the endMatch field is set.
+   */
+  boolean hasEndMatch();
+  /**
+   * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+   * @return The endMatch.
+   */
+  cloud.spawnery.agent.pb.EndMatch getEndMatch();
+  /**
+   * <code>.spawnery.agent.v1alpha1.EndMatch end_match = 8;</code>
+   */
+  cloud.spawnery.agent.pb.EndMatchOrBuilder getEndMatchOrBuilder();
+
   cloud.spawnery.agent.pb.OperatorToServer.MessageCase getMessageCase();
 }

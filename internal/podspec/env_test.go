@@ -153,6 +153,61 @@ func TestEnvReachesTheServerHash(t *testing.T) {
 	}
 }
 
+func matchesOf(games ...string) *spawneryv1alpha1.MatchesSpec {
+	out := &spawneryv1alpha1.MatchesSpec{PerServer: 4}
+	for _, name := range games {
+		out.Games = append(out.Games, spawneryv1alpha1.GameSpec{Name: name, MaxPlayers: 8})
+	}
+	return out
+}
+
+func TestAMatchGroupTellsItsServersTheirGames(t *testing.T) {
+	pod := build(t, func(_ *spawneryv1alpha1.Network, g *spawneryv1alpha1.ServerGroup) {
+		g.Spec.Matches = matchesOf("tower", "skyduel")
+		g.Spec.Env = []corev1.EnvVar{{Name: "GAME_MODE", Value: "solo"}}
+	})
+
+	got := envNames(pod)
+	want := []string{
+		"SPAWNERY_NETWORK", "SPAWNERY_GROUP", "SPAWNERY_SERVER", EnvOperatorEndpoint,
+		"SPAWNERY_GAMES", "GAME_MODE",
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("env = %v, want %v", got, want)
+	}
+	for _, e := range pod.Spec.Containers[0].Env {
+		if e.Name == "SPAWNERY_GAMES" && e.Value != "tower,skyduel" {
+			t.Errorf("SPAWNERY_GAMES = %q, want the games in spec order, %q", e.Value, "tower,skyduel")
+		}
+	}
+}
+
+func TestAGroupWithoutMatchesCarriesNoGamesVariable(t *testing.T) {
+	for _, name := range envNames(build(t, nil)) {
+		if name == "SPAWNERY_GAMES" {
+			t.Fatal("a group without spec.matches carries SPAWNERY_GAMES")
+		}
+	}
+}
+
+func TestTheGamesReachTheServerHash(t *testing.T) {
+	net, group := testNetwork(), testGroup()
+	hashOf := func(games ...string) string {
+		t.Helper()
+		group.Spec.Matches = matchesOf(games...)
+		hash, err := DesiredServerHash(net, group, nil)
+		if err != nil {
+			t.Fatalf("DesiredServerHash: %v", err)
+		}
+		return hash
+	}
+
+	one, two := hashOf("skyduel"), hashOf("skyduel", "tower")
+	if one == two {
+		t.Fatalf("the digest did not move when a game was added (%s): no server would learn of it", one)
+	}
+}
+
 func TestEnvReachesTheProxyHash(t *testing.T) {
 	net, group := testNetwork(), testProxyGroup()
 	before, err := DesiredProxyHash(net, group, testEndpoint, nil)

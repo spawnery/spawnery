@@ -29,6 +29,7 @@ import (
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/podspec"
 )
 
@@ -41,6 +42,8 @@ type OrphanReconciler struct {
 	client.Client
 
 	Agents *agent.Registry
+	// Matches may be nil.
+	Matches *match.Registry
 	// Zero means DefaultOrphanInterval.
 	Interval time.Duration
 	Clock    func() time.Time
@@ -132,6 +135,9 @@ func (r *OrphanReconciler) Sweep(ctx context.Context) error {
 	for _, key := range r.Agents.Keys() {
 		if !liveUIDs[key] {
 			r.Agents.Forget(key)
+			if r.Matches != nil {
+				r.Matches.Forget(key)
+			}
 		}
 	}
 

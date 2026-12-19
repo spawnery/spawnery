@@ -44,6 +44,23 @@ class FakeApi implements SpawneryApi {
     @Override public Optional<ProxyInfo> proxy(String name) { return Optional.empty(); }
     @Override public List<CloudPlayer> players() { return List.of(); }
     @Override public Optional<CloudPlayer> player(UUID id) { return Optional.empty(); }
+    @Override public List<MatchInfo> matches() { return List.of(); }
+    @Override public Optional<MatchInfo> match(String id) { return Optional.empty(); }
+
+    @Override
+    public CompletionStage<MatchInfo> startMatch(String game, Map<String, String> attributes) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("fake"));
+    }
+
+    @Override
+    public CompletionStage<Void> endMatch(String id) {
+        return CompletableFuture.failedFuture(new UnsupportedOperationException("fake"));
+    }
+
+    @Override
+    public AutoCloseable hostGame(String game, MatchHost host) {
+        return () -> { };
+    }
     @Override public boolean arrivedByTransfer(UUID player) { return false; }
     @Override public boolean leavingByTransfer(UUID player) { return false; }
 

@@ -1,0 +1,133 @@
+# The manifest of the matches run. The duels group names the real Purpur image,
+# because a match is only placed on a server whose agent reports a plugin
+# hosting its game; hack/e2e-matches.sh builds that image, loads it into the
+# node and checks that this file names what it loaded.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minecraft
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: velocity-forwarding-secret
+  namespace: minecraft
+stringData:
+  secret: e2e-forwarding-secret
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: Network
+metadata:
+  name: production
+  namespace: minecraft
+spec:
+  forwardingSecretRef:
+    name: velocity-forwarding-secret
+  defaults:
+    minecraftVersion: "26.3"
+    # test/e2e/manifests/ondemand.yaml says why a memory limit is needed here
+    # and why the CPU request is this small.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 2Gi
+      limits:
+        memory: 2Gi
+---
+# Only its pod is needed: the test authenticates as it, which grpcauth allows
+# for a pod whose container never started (see ondemand.yaml).
+apiVersion: spawnery.cloud/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: gateway
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  replicas: 1
+  image: ghcr.io/spawnery/velocity:e2e-no-such-tag
+  expose:
+    type: ClusterIP
+    clusterIP:
+      address: mc.e2e.test
+  routing:
+    fallbackGroups:
+      - lobby
+---
+# Named by the proxy's fallback list and nothing else, and kept at zero
+# servers: its image does not resolve.
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: lobby
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  type: Ephemeral
+  image: ghcr.io/spawnery/paper:e2e-no-such-tag
+  maxPlayers: 20
+  scaling:
+    minReplicas: 0
+    maxReplicas: 1
+    spareSlots: 0
+---
+# The operator refuses an extraPlugins claim that is not ReadWriteMany. A
+# hostPath volume declares any access mode, and on the run's single node every
+# pod can in fact mount it, whatever kind's default class supports.
+# hack/e2e-matches.sh puts the stand-in plugin's jar into this directory on
+# the node before the test applies this file.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: e2e-match-plugins
+spec:
+  capacity:
+    storage: 1Mi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef:
+    namespace: minecraft
+    name: match-plugins
+  hostPath:
+    path: /var/lib/spawnery-e2e/match-plugins
+    type: Directory
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: match-plugins
+  namespace: minecraft
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: e2e-match-plugins
+  resources:
+    requests:
+      storage: 1Mi
+---
+apiVersion: spawnery.cloud/v1alpha1
+kind: ServerGroup
+metadata:
+  name: duels
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  type: Ephemeral
+  image: ghcr.io/spawnery/purpur:26.3-0.38.0
+  maxPlayers: 8
+  scaling:
+    minReplicas: 2
+    maxReplicas: 2
+    spareSlots: 0
+  extraPlugins:
+    claimName: match-plugins
+  matches:
+    perServer: 2
+    games:
+      - name: skyduel
+        maxPlayers: 4

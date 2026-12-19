@@ -114,3 +114,49 @@ the source address, which is not measured here. What remains:
   preference. A voice announcement of the pod's own node (HostPort or an
   own-node override) sends voice to the replica's own node and covers most
   of this.
+
+## A match host is sized, retired and rolled by its players alone
+
+A group with `spec.matches` is sized by free slots like any other `Ephemeral`
+group, and the operator counts a server's players, not its matches. A server
+running matches with nobody on it is empty to the operator. A scale-down, a
+lowered `maxReplicas` or a pin below the current size can remove it, and its
+matches end with its pod. A rolling update retires the old servers with nobody
+on them first, `WhenEmpty` retires only those, and a retired server with nobody
+on it is deleted at once. A retired server with players leaves the proxies'
+table, so a match there that still needs players gets none, and the server goes
+when the last player has left or `maxStaleSeconds` has moved them off.
+
+`minReplicas` equal to `maxReplicas` keeps the scaler from removing a server,
+unless a pin (`/cloud scale`) holds the group lower. A higher `minReplicas`
+alone does not: it sets how many servers stay, not which ones. With the two
+equal, a change that rolls the group also waits, because there is no room for
+the first new server. Once there is one, after `maxReplicas` was raised or an
+old server stopped, the other old servers are retired as above. A rollout
+strands nothing if no match runs or starts until it is done. A change that
+takes a game from the group (removing it or `spec.matches`, or an older group
+listing it) does not wait for the rollout: each server ends that game's
+matches at its next report, players or not.
+
+## Nothing sends a player into a match, and nothing keeps others out of one
+
+The operator places matches but seats nobody: there is no `connect` to a match
+or to a game, and `MatchState.players` is always empty. A plugin that starts a
+match has to send its players to the match's server itself, with
+`connect(player, Target.server(match.server()))`.
+
+There is no admission per match either. Any player the group admits can reach a
+match host by its name, through `/server`, or as a fallback when a `ProxyGroup` lists its group,
+and the agent does not tell them from a match's players. `spec.joinPermission`
+admits or refuses a player for the whole group, never for one match.
+`acceptJoins(false)` does not stop a player who is sent to the server by name,
+and it takes the server out of match placement. The host plugin decides who may
+stay, and a match group does not belong in `fallbackGroups`.
+
+## Matches on one server share its worlds, chat and players
+
+The Paper agent keeps nothing apart between the matches of one server. They
+load into the same worlds unless the host plugin makes its own, every player
+sees every other one, and chat, death, advancement, join and quit messages
+reach the whole server. The host plugin has to separate them, or the group
+sets `perServer: 1`.

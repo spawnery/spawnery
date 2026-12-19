@@ -32,12 +32,15 @@ import (
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/cloudevent"
 	"github.com/spawnery/spawnery/internal/depot"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/software"
 )
 
 // Options are the knobs the operator binary passes to the controllers.
 type Options struct {
 	Agents *agent.Registry
+	// Matches is forgotten with Agents when a pod is gone; may be nil.
+	Matches *match.Registry
 	// Events receives a copy of each recorded event; nil means no feed.
 	Events cloudevent.Sink
 	// AllowPluginVolumes lets a group name a spec.extraPlugins claim. An
@@ -135,6 +138,7 @@ func SetupAll(mgr ctrl.Manager, opts Options) error {
 	if err := mgr.Add(&OrphanReconciler{
 		Client:   mgr.GetClient(),
 		Agents:   opts.Agents,
+		Matches:  opts.Matches,
 		Interval: opts.OrphanInterval,
 		Clock:    opts.Clock,
 	}); err != nil {

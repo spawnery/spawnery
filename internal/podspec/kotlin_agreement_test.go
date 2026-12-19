@@ -131,6 +131,30 @@ func TestTheWorldSyncNamesAgreeWithThePaperAgent(t *testing.T) {
 	}
 }
 
+func TestTheGamesEnvNameAgreesWithThePaperAgent(t *testing.T) {
+	const dir = "agent/paper/src/main/kotlin/cloud/spawnery/agent/paper/"
+	read := func(name string) []byte {
+		t.Helper()
+		raw, err := os.ReadFile(testenv.RepoPath(t, dir+name))
+		if err != nil {
+			t.Fatalf("read the Paper agent's source: %v", err)
+		}
+		return raw
+	}
+
+	m := regexp.MustCompile(`(?m)^\s*const val ENV_GAMES\s*=\s*"([^"]*)"\s*$`).FindSubmatch(read("MatchHosts.kt"))
+	if m == nil {
+		t.Fatalf("no `const val ENV_GAMES = \"...\"` in MatchHosts.kt")
+	}
+	if got := string(m[1]); got != EnvGames {
+		t.Errorf("MatchHosts.kt declares ENV_GAMES = %q, podspec sets %q: the agent would host "+
+			"no game and refuse every match", got, EnvGames)
+	}
+	if !regexp.MustCompile(regexp.QuoteMeta("System.getenv(MatchHosts.ENV_GAMES)")).Match(read("AgentPlugin.kt")) {
+		t.Errorf("AgentPlugin.kt no longer reads System.getenv(MatchHosts.ENV_GAMES), so the constant this test checks is unused")
+	}
+}
+
 const voiceKotlinDir = "agent/velocity/src/main/kotlin/cloud/spawnery/agent/velocity/"
 
 func readVoiceSource(t *testing.T, name string) string {

@@ -1,11 +1,14 @@
 package cloud.spawnery.agent
 
+import cloud.spawnery.agent.api.Match
+import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.ProxySelf
 import cloud.spawnery.agent.api.Target
 import cloud.spawnery.agent.api.Self
 import cloud.spawnery.agent.api.ServerSelf
 import cloud.spawnery.agent.pb.CloudRequest
 import cloud.spawnery.agent.pb.GroupState
+import cloud.spawnery.agent.pb.MatchState
 import cloud.spawnery.agent.pb.NetworkState
 import cloud.spawnery.agent.pb.ProxyState
 import cloud.spawnery.agent.pb.RosterEntry
@@ -51,6 +54,11 @@ private fun proxySelf(): ProxySelf = object : ProxySelf {
     override fun name(): String = "gateway-0"
     override fun group(): String = "gateway"
     override fun network(): String = "production"
+}
+
+private fun aHost(): MatchHost = object : MatchHost {
+    override fun onStart(match: Match) = Unit
+    override fun onEnd(match: Match) = Unit
 }
 
 class MirrorApiTest {
@@ -275,6 +283,54 @@ class MirrorApiTest {
         assertEquals(listOf("lobby"), api.groups().map { it.name() })
         assertEquals(listOf("gateway-a"), api.proxies().map { it.name() })
         assertEquals(listOf("alice"), api.players().map { it.name() })
+    }
+
+    @Test
+    fun `hostGame throws on a proxy`() {
+        val api = MirrorApi(NetworkMirror(), proxySelf(), connector(), CloudEvents())
+
+        val refused = assertFailsWith<UnsupportedOperationException> { api.hostGame("skyduel", aHost()) }
+
+        assertEquals("this is a proxy; a proxy hosts no match", refused.message)
+    }
+
+    @Test
+    fun `hostGame hands the game and its host to the platform`() {
+        val hosted = mutableListOf<Pair<String, MatchHost>>()
+        val handle = AutoCloseable {}
+        val api = MirrorApi(
+            NetworkMirror(), serverSelf(), connector(), CloudEvents(),
+            hosting = { game, host ->
+                hosted += game to host
+                handle
+            },
+        )
+        val host = aHost()
+
+        assertSame(handle, api.hostGame("skyduel", host))
+        assertEquals(listOf("skyduel" to host), hosted)
+    }
+
+    @Test
+    fun `both sides read and order matches alike`() {
+        val mirror = NetworkMirror().also {
+            it.apply(NetworkState.newBuilder().addMatches(MatchState.newBuilder().setId("id-1")).build())
+        }
+        for (self in listOf(serverSelf(), proxySelf())) {
+            val api = MirrorApi(mirror, self, connector(), CloudEvents())
+            assertEquals(listOf("id-1"), api.matches().map { it.id() })
+            assertEquals("id-1", api.match("id-1").orElseThrow().id())
+            assertTrue(api.match("id-2").isEmpty)
+            api.startMatch("skyduel", null)
+            api.endMatch("id-1")
+        }
+
+        assertEquals(4, requested.size)
+        assertEquals("skyduel", requested[0].startMatch.game)
+        assertTrue(requested[0].startMatch.attributesMap.isEmpty())
+        assertEquals("id-1", requested[1].endMatch.matchId)
+        assertEquals(requested[0].startMatch, requested[2].startMatch)
+        assertEquals(requested[1].endMatch, requested[3].endMatch)
     }
 
     @Test

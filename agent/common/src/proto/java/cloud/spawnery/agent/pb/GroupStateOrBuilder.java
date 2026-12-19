@@ -233,4 +233,58 @@ java.lang.String defaultValue);
    * @return The routingStrategy.
    */
   cloud.spawnery.agent.pb.GroupState.RoutingStrategy getRoutingStrategy();
+
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  java.util.List<cloud.spawnery.agent.pb.GameState> 
+      getGamesList();
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  cloud.spawnery.agent.pb.GameState getGames(int index);
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  int getGamesCount();
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  java.util.List<? extends cloud.spawnery.agent.pb.GameStateOrBuilder> 
+      getGamesOrBuilderList();
+  /**
+   * <pre>
+   * The games of spec.matches that are this group's to host, in spec order.
+   * Empty for a group that hosts no matches, and from an operator older than
+   * this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.GameState games = 17;</code>
+   */
+  cloud.spawnery.agent.pb.GameStateOrBuilder getGamesOrBuilder(
+      int index);
 }

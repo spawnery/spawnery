@@ -47,45 +47,46 @@ const (
 
 var errNoTarget = errors.New("no server or group by that name")
 
-type executionKey struct {
+type orderKey struct {
 	pod string
 	id  uint64
 }
 
-// executions pairs an outcome with the command it answers. The pod UID is
-// part of the key, so a server can only answer for itself.
-type executions struct {
+// orders pairs an answer with the order it answers. The pod UID is part of the
+// key, so a server can only answer for itself.
+type orders[T interface{ GetId() uint64 }] struct {
 	mu      sync.Mutex
 	next    uint64
-	waiting map[executionKey]chan *agentpb.ExecuteOutcome
+	waiting map[orderKey]chan T
 }
 
-func (e *executions) open(pod string) (uint64, <-chan *agentpb.ExecuteOutcome, func()) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.waiting == nil {
-		e.waiting = map[executionKey]chan *agentpb.ExecuteOutcome{}
+// open never hands out id 0, which an order nobody waits on carries.
+func (o *orders[T]) open(pod string) (uint64, <-chan T, func()) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.waiting == nil {
+		o.waiting = map[orderKey]chan T{}
 	}
-	e.next++
-	key := executionKey{pod: pod, id: e.next}
-	answer := make(chan *agentpb.ExecuteOutcome, 1)
-	e.waiting[key] = answer
+	o.next++
+	key := orderKey{pod: pod, id: o.next}
+	answer := make(chan T, 1)
+	o.waiting[key] = answer
 	return key.id, answer, func() {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		delete(e.waiting, key)
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		delete(o.waiting, key)
 	}
 }
 
-// deliver drops an outcome nobody waits for: a late one, or one for another
-// pod's command.
-func (e *executions) deliver(pod string, outcome *agentpb.ExecuteOutcome) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	key := executionKey{pod: pod, id: outcome.GetId()}
-	if answer, ok := e.waiting[key]; ok {
-		delete(e.waiting, key)
-		answer <- outcome
+// deliver drops an answer nobody waits for: a late one, or one for another
+// pod's order.
+func (o *orders[T]) deliver(pod string, got T) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	key := orderKey{pod: pod, id: got.GetId()}
+	if answer, ok := o.waiting[key]; ok {
+		delete(o.waiting, key)
+		answer <- got
 	}
 }
 

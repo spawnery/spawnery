@@ -21,6 +21,9 @@ interface AgentRole<Req, Resp> {
     /** Sent after [playerCount] on the same tick, on the reporting timer, so it must not block. */
     fun extraReports(): List<Req> = emptyList()
 
+    /** Runs on the reporting timer after [extraReports], for a report the role sends itself; it must not block. */
+    fun afterReport() {}
+
     /** Returns what the loop itself must act on; [Directive.None] also for a message this agent does not recognise. */
     fun onMessage(message: Resp): Directive
 }

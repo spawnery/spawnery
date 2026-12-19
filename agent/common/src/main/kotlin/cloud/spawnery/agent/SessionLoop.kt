@@ -676,6 +676,12 @@ class SessionLoop<Req, Resp>(
                         for (extra in role.extraReports()) {
                             send(session, extra)
                         }
+                        // An exception escaping here would cancel the timer for good.
+                        try {
+                            role.afterReport()
+                        } catch (e: Exception) {
+                            log("the role's own report failed", e)
+                        }
                     },
                     0,
                     seconds.toLong(),

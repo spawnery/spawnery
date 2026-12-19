@@ -100,5 +100,35 @@ public interface ServerMessageOrBuilder extends
    */
   cloud.spawnery.agent.pb.ExecuteOutcomeOrBuilder getExecuteOutcomeOrBuilder();
 
+  /**
+   * <code>.spawnery.agent.v1alpha1.MatchReport match_report = 7;</code>
+   * @return Whether the matchReport field is set.
+   */
+  boolean hasMatchReport();
+  /**
+   * <code>.spawnery.agent.v1alpha1.MatchReport match_report = 7;</code>
+   * @return The matchReport.
+   */
+  cloud.spawnery.agent.pb.MatchReport getMatchReport();
+  /**
+   * <code>.spawnery.agent.v1alpha1.MatchReport match_report = 7;</code>
+   */
+  cloud.spawnery.agent.pb.MatchReportOrBuilder getMatchReportOrBuilder();
+
+  /**
+   * <code>.spawnery.agent.v1alpha1.MatchOutcome match_outcome = 8;</code>
+   * @return Whether the matchOutcome field is set.
+   */
+  boolean hasMatchOutcome();
+  /**
+   * <code>.spawnery.agent.v1alpha1.MatchOutcome match_outcome = 8;</code>
+   * @return The matchOutcome.
+   */
+  cloud.spawnery.agent.pb.MatchOutcome getMatchOutcome();
+  /**
+   * <code>.spawnery.agent.v1alpha1.MatchOutcome match_outcome = 8;</code>
+   */
+  cloud.spawnery.agent.pb.MatchOutcomeOrBuilder getMatchOutcomeOrBuilder();
+
   cloud.spawnery.agent.pb.ServerMessage.MessageCase getMessageCase();
 }

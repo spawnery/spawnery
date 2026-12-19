@@ -1,0 +1,362 @@
+/*
+Copyright paul_wtf.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package agentserver
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"time"
+
+	"github.com/go-logr/logr"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/agentpb"
+	"github.com/spawnery/spawnery/internal/grpcauth"
+	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/netstate"
+	"github.com/spawnery/spawnery/internal/phase"
+)
+
+const (
+	// MatchOrderWait is how long a start waits on one server. Times
+	// placeMaxTries it stays inside ExecuteWait, and so inside the ten seconds
+	// an agent waits for any answer.
+	MatchOrderWait = 2500 * time.Millisecond
+
+	placeMaxTries = 3
+
+	matchOutcomeMaxMessage = 256
+)
+
+type placeCandidate struct {
+	Name, PodUID string
+	Number       int32
+	Matches      int
+}
+
+// placementOrder fills the fullest server first, so the emptier ones can drain
+// and go when the scaler wants them to.
+func placementOrder(cands []placeCandidate) []placeCandidate {
+	sorted := slices.Clone(cands)
+	slices.SortFunc(sorted, func(a, b placeCandidate) int {
+		return cmp.Or(
+			cmp.Compare(b.Matches, a.Matches),
+			cmp.Compare(numberedFirst(a.Number), numberedFirst(b.Number)),
+			cmp.Compare(a.Name, b.Name),
+		)
+	})
+	return sorted[:min(len(sorted), placeMaxTries)]
+}
+
+// numberedFirst sorts 0, an unnumbered server, after every numbered one.
+func numberedFirst(n int32) int64 {
+	if n == 0 {
+		return math.MaxInt64
+	}
+	return int64(n)
+}
+
+func (s *Server) matchOrderWait() time.Duration {
+	if s.opts.MatchOrderWait > 0 {
+		return s.opts.MatchOrderWait
+	}
+	return MatchOrderWait
+}
+
+func (s *Server) matchesChanged(namespace string) {
+	if s.opts.MatchesChanged != nil {
+		s.opts.MatchesChanged(namespace)
+	}
+}
+
+func await[T any](ctx context.Context, wait time.Duration, answer <-chan T, forget func()) (T, bool) {
+	deadline, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	select {
+	case got := <-answer:
+		return got, true
+	case <-deadline.Done():
+		forget()
+		// select picks at random between ready cases, and an answer that came
+		// in before the deadline must not be reported as missing.
+		select {
+		case got := <-answer:
+			return got, true
+		default:
+			var none T
+			return none, false
+		}
+	}
+}
+
+// answerStartMatch places a new match of a game on a server of the group that
+// owns the game, resolved under id.Namespace. Any agent may ask, a server for a
+// match on itself included, which is why it is answered off the session loop.
+func (s *Server) answerStartMatch(
+	ctx context.Context,
+	logger logr.Logger,
+	id grpcauth.Identity,
+	reqID uint64,
+	req *agentpb.StartMatchRequest,
+) *agentpb.CloudResponse {
+	if s.opts.Matches == nil {
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "this operator does not run matches")
+	}
+	var groups spawneryv1alpha1.ServerGroupList
+	if err := s.opts.State.Reader.List(ctx, &groups, client.InNamespace(id.Namespace)); err != nil {
+		logger.V(1).Info("could not list server groups for a match start", "reason", err.Error())
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
+	}
+	group, game := gameOwner(groups.Items, req.GetGame())
+	if game == nil {
+		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no group of this network hosts a game by that name")
+	}
+	if message, ok := matchAttributesRefusal(req.GetAttributes()); !ok {
+		return refuse(reqID, agentpb.RequestError_REFUSED, message)
+	}
+
+	state, err := s.opts.State.Build(ctx, id.Namespace, netstate.ForProxies)
+	if err != nil {
+		logger.V(1).Info("could not read the network for a match start", "reason", err.Error())
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
+	}
+	var servers spawneryv1alpha1.ServerList
+	if err := s.opts.State.Reader.List(ctx, &servers, client.InNamespace(id.Namespace)); err != nil {
+		logger.V(1).Info("could not list servers for a match start", "reason", err.Error())
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "the operator could not read this network just now")
+	}
+	retiring := make(map[string]bool)
+	for i := range servers.Items {
+		if servers.Items[i].Spec.Retire {
+			retiring[servers.Items[i].Name] = true
+		}
+	}
+
+	var members []*agentpb.ServerState
+	for _, srv := range state.GetServers() {
+		if srv.GetGroup() == group.Name && srv.GetPhase() == string(phase.Ready) && srv.GetIncarnation() != "" {
+			members = append(members, srv)
+		}
+	}
+	// Until every server has reported, OnPod and Live count too few, and a
+	// start could overfill a server or pass maxMatches.
+	if s.opts.Agents.ServingFor() < phase.ReconnectGrace {
+		for _, srv := range members {
+			if !s.opts.Matches.Reported(srv.GetIncarnation()) {
+				return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+					"the operator came up moments ago and not every server of that game's group "+
+						"has told it its matches yet; the same request works shortly")
+			}
+		}
+	}
+	limits := match.Limits{
+		PerServer:  int(group.Spec.Matches.PerServer),
+		MaxMatches: int(ptr.Deref(game.MaxMatches, 0)),
+	}
+	gameFull := func() *agentpb.CloudResponse {
+		return refuse(reqID, agentpb.RequestError_REFUSED,
+			fmt.Sprintf("that game has its maxMatches of %d live matches; one has to end first", limits.MaxMatches))
+	}
+	if limits.MaxMatches > 0 && s.opts.Matches.Live(id.Namespace, game.Name) >= limits.MaxMatches {
+		return gameFull()
+	}
+
+	var cands []placeCandidate
+	for _, srv := range members {
+		pod := srv.GetIncarnation()
+		if !srv.GetRegistered() || srv.GetStale() || srv.GetJoinsClosed() || retiring[srv.GetName()] ||
+			!s.opts.Matches.Hosts(pod, game.Name) {
+			continue
+		}
+		if n := s.opts.Matches.OnPod(pod); n < limits.PerServer {
+			cands = append(cands, placeCandidate{Name: srv.GetName(), PodUID: pod, Number: srv.GetNumber(), Matches: n})
+		}
+	}
+	if len(cands) == 0 {
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			"no server of that game's group is ready and hosting it with room for another match; "+
+				"the same request works once one is")
+	}
+
+	order := matchOrder{namespace: id.Namespace, game: game, attributes: req.GetAttributes(), limits: limits}
+	if q := group.Spec.Matches.MinFreeHeap; q != nil {
+		order.minFreeHeap = q.Value()
+	}
+	for _, c := range placementOrder(cands) {
+		m, taken, err := s.orderMatch(ctx, logger, order, c)
+		if errors.Is(err, match.ErrGameFull) {
+			return gameFull()
+		}
+		if taken {
+			return &agentpb.CloudResponse{
+				Id: reqID,
+				Result: &agentpb.CloudResponse_StartMatch{StartMatch: &agentpb.StartMatchResult{
+					Match: netstate.ToMatchState(m),
+				}},
+			}
+		}
+	}
+	return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+		"no server of that game's group could take a match now; the same request may work in a moment")
+}
+
+type matchOrder struct {
+	namespace   string
+	game        *spawneryv1alpha1.GameSpec
+	attributes  map[string]string
+	minFreeHeap int64
+	limits      match.Limits
+}
+
+// orderMatch reserves a match on one server and orders it there. taken means
+// the server took it; the only error is match.ErrGameFull, which ends the
+// request. The candidate list is seconds old by the second try, so the limits
+// are checked again by Reserve.
+func (s *Server) orderMatch(
+	ctx context.Context,
+	logger logr.Logger,
+	o matchOrder,
+	c placeCandidate,
+) (m match.Match, taken bool, err error) {
+	namespace, game := o.namespace, o.game
+	m, err = s.opts.Matches.Reserve(namespace, c.PodUID, c.Name, game.Name, o.attributes, game.MaxPlayers, o.limits)
+	switch {
+	case errors.Is(err, match.ErrServerFull):
+		return match.Match{}, false, nil
+	case err != nil:
+		return match.Match{}, false, err
+	}
+	s.matchesChanged(namespace)
+
+	orderID, answer, forget := s.matchOrders.open(c.PodUID)
+	sent := s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
+		Message: &agentpb.OperatorToServer_StartMatch{StartMatch: &agentpb.StartMatch{
+			Id: orderID,
+			Match: &agentpb.ReportedMatch{
+				Id:         m.ID,
+				Game:       m.Game,
+				Number:     m.Number,
+				State:      agentpb.MatchState_STARTING,
+				Attributes: m.Attributes,
+				MaxPlayers: m.MaxPlayers,
+			},
+			MaxSeconds:       game.LifetimeSeconds(),
+			MinFreeHeapBytes: o.minFreeHeap,
+		}},
+	})
+	if !sent {
+		forget()
+		s.opts.Matches.Release(m.ID)
+		s.matchesChanged(namespace)
+		return match.Match{}, false, nil
+	}
+
+	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
+	switch {
+	case !answered:
+		// The order may still arrive: the id is refused from now on, and the
+		// server is told to end the match should it have started it.
+		s.opts.Matches.Revoke(m.ID)
+		s.matchesChanged(namespace)
+		s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
+			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: m.ID}},
+		})
+		logger.Info("a server did not answer a match order in time", "server", c.Name, "match", m.Name())
+		return match.Match{}, false, nil
+	case outcome.GetOk():
+		s.opts.Matches.Confirm(m.ID)
+		logger.V(1).Info("started a match", "server", c.Name, "match", m.Name())
+		return m, true, nil
+	default:
+		s.opts.Matches.Release(m.ID)
+		s.matchesChanged(namespace)
+		logger.V(1).Info("a server refused a match", "server", c.Name, "refusal", outcome.GetRefusal().String(),
+			"message", clip(outcome.GetMessage(), matchOutcomeMaxMessage))
+		return match.Match{}, false, nil
+	}
+}
+
+func gameOwner(groups []spawneryv1alpha1.ServerGroup, name string) (*spawneryv1alpha1.ServerGroup, *spawneryv1alpha1.GameSpec) {
+	owner, ok := match.Owners(groups)[name]
+	if !ok {
+		return nil, nil
+	}
+	for i := range groups {
+		g := &groups[i]
+		if g.Name != owner {
+			continue
+		}
+		for j := range g.Spec.Matches.Games {
+			if g.Spec.Matches.Games[j].Name == name {
+				return g, &g.Spec.Matches.Games[j]
+			}
+		}
+	}
+	return nil, nil
+}
+
+// answerEndMatch ends a match on whichever server runs it, resolved under
+// id.Namespace. A server that no longer runs it has done what was asked.
+func (s *Server) answerEndMatch(
+	ctx context.Context,
+	logger logr.Logger,
+	id grpcauth.Identity,
+	reqID uint64,
+	req *agentpb.EndMatchRequest,
+) *agentpb.CloudResponse {
+	if s.opts.Matches == nil {
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "this operator does not run matches")
+	}
+	m, ok := s.opts.Matches.Find(id.Namespace, req.GetMatchId())
+	if !ok {
+		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no match with that id is on this network")
+	}
+
+	orderID, answer, forget := s.matchOrders.open(m.PodUID)
+	if !s.opts.Servers.Send(m.PodUID, &agentpb.OperatorToServer{
+		Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{Id: orderID, MatchId: m.ID}},
+	}) {
+		forget()
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			"that match's server has no agent connected, so nothing can reach it")
+	}
+	wait := s.matchOrderWait()
+	outcome, answered := await(ctx, wait, answer, forget)
+	switch {
+	case !answered:
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			fmt.Sprintf("that match's server did not answer within %s", wait))
+	case outcome.GetOk(), outcome.GetRefusal() == agentpb.MatchOutcome_UNKNOWN_MATCH:
+		s.opts.Matches.Release(m.ID)
+		s.matchesChanged(id.Namespace)
+		logger.V(1).Info("ended a match", "server", m.Server, "match", m.Name())
+		return &agentpb.CloudResponse{
+			Id:     reqID,
+			Result: &agentpb.CloudResponse_EndMatch{EndMatch: &agentpb.EndMatchResult{}},
+		}
+	default:
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			fmt.Sprintf("that match's server did not end it (%s): %s",
+				outcome.GetRefusal(), clip(outcome.GetMessage(), matchOutcomeMaxMessage)))
+	}
+}

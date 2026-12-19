@@ -55,6 +55,7 @@ import (
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/leaderonly"
 	"github.com/spawnery/spawnery/internal/leaseguard"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/netstatus"
 	"github.com/spawnery/spawnery/internal/phase"
@@ -528,9 +529,11 @@ func main() {
 
 	registry := agent.New(time.Now, reportInterval)
 
+	matches := match.New(time.Now)
+
 	// One Source for both fan-outs, so backends and proxies get the same
 	// picture.
-	state := netstate.Source{Reader: mgr.GetClient(), Agents: registry}
+	state := netstate.Source{Reader: mgr.GetClient(), Agents: registry, Matches: matches}
 
 	proxies := proxyreg.New(proxyreg.Options{Reader: mgr.GetClient(), State: state})
 
@@ -544,7 +547,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	statePush := statepush.New(statepush.Options{Proxies: proxies})
+	statePush := statepush.New(statepush.Options{Proxies: proxies, Servers: servers})
 	if err := mgr.Add(statePush); err != nil {
 		setupLog.Error(err, "unable to add the state push")
 		os.Exit(1)
@@ -613,10 +616,12 @@ func main() {
 			Cache:    grpcauth.NewReviewCache(time.Now),
 			Limiter:  grpcauth.NewPeerLimiter(time.Now),
 		},
-		Agents:  registry,
-		Proxies: proxies,
-		Servers: servers,
-		State:   state,
+		Agents:         registry,
+		Matches:        matches,
+		MatchesChanged: statePush.MatchesChanged,
+		Proxies:        proxies,
+		Servers:        servers,
+		State:          state,
 		Writer: agentserver.KubeWriter{
 			Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Clock: time.Now,
 			Worlds: worlds, History: history, Lease: guard,
@@ -655,6 +660,7 @@ func main() {
 
 	if err := controller.SetupAll(mgr, controller.Options{
 		Agents:               registry,
+		Matches:              matches,
 		Events:               cloudevent.Fanout{Backends: servers, Proxies: proxies},
 		AllowPluginVolumes:   allowPluginVolumes,
 		AllowFileVolumes:     allowFileVolumes,

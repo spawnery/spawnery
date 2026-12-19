@@ -32,7 +32,8 @@ tree() {
 			-e "s#(ghcr\.io/spawnery/(server|proxy):)[0-9]+\.[0-9]+\.[0-9]+#\1$1#g" \
 			"$manifest" >"$tmp/tree/$rel"
 	done < <("$here/hack/image-tag-pins-agree.sh" --list
-		printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml")
+		printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml" \
+			"$here/test/e2e/manifests/matches.yaml")
 	printf 'image: ghcr.io/spawnery/canvas:26.3-%s\n' "$1" >>"$tmp/tree/docs/tutorial/network.yaml"
 }
 
@@ -57,6 +58,7 @@ if grep -rqE 'purpur:26\.3-0\.26\.2' "$tmp/tree/docs/tutorial/network.yaml" &&
 	grep -qF 'spawnery-api:0.26.2' "$tmp/tree/agent/api/README.md" &&
 	grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/worldsync.yaml" &&
 	grep -qF 'velocity:e2e-no-such-tag' "$tmp/tree/test/e2e/manifests/worldsync.yaml" &&
+	grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/matches.yaml" &&
 	grep -qF 'canvas:26.3-0.26.2' "$tmp/tree/docs/tutorial/network.yaml" &&
 	grep -qF 'server: ghcr.io/spawnery/server:0.26.2' "$tmp/tree/charts/spawnery/values.yaml" &&
 	grep -qF 'proxy: ghcr.io/spawnery/proxy:0.26.2' "$tmp/tree/charts/spawnery/values.yaml" &&

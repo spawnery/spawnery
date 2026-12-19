@@ -260,6 +260,31 @@ class SessionLoopTest {
     }
 
     @Test
+    fun `runs the role's own report on the reporting timer, after the count`(@TempDir dir: Path) {
+        FakeOperator("own-report").use { operator ->
+            val countsBefore = LinkedBlockingQueue<Int>()
+            lateinit var role: FakeRole
+            role = FakeRole(afterReport = { countsBefore.add(role.reports.size) })
+            loopAgainst(operator, role, dir).use { loop ->
+                loop.start()
+                val stream = operator.awaitStream(0)
+                stream.awaitMessage { it.messageCase == ServerMessage.MessageCase.HELLO }
+                assertTrue(countsBefore.isEmpty(), "ran before the operator dictated an interval")
+
+                stream.toAgent.onNext(
+                    OperatorToServer.newBuilder()
+                        .setReportInterval(ReportInterval.newBuilder().setSeconds(1))
+                        .build(),
+                )
+
+                val counts = countsBefore.poll(5, TimeUnit.SECONDS)
+                assertNotNull(counts, "the reporting timer never ran the role's own report")
+                assertTrue(counts!! >= 1, "ran before the count was taken")
+            }
+        }
+    }
+
+    @Test
     fun `does not report before the operator has dictated an interval`(@TempDir dir: Path) {
         FakeOperator("no-interval").use { operator ->
             val role = FakeRole().apply { sample(players = 3, slots = 100) }

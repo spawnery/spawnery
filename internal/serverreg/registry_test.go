@@ -192,6 +192,58 @@ func TestResyncReachesEverySessionWithItsOwnNamespacesState(t *testing.T) {
 	}
 }
 
+func TestSendStateReachesTheSessionsOfOneNamespace(t *testing.T) {
+	r := newRegistry(t, serverreg.Options{},
+		group("ns-one", "lobby"), group("ns-two", "arena"))
+
+	join := func(namespace, podUID string) <-chan *agentpb.OperatorToServer {
+		outbox, leave, err := r.Join(context.Background(), namespace, podUID)
+		if err != nil {
+			t.Fatalf("Join %s: %v", podUID, err)
+		}
+		t.Cleanup(leave)
+		<-outbox
+		return outbox
+	}
+	first, second, other := join("ns-one", "pod-a"), join("ns-one", "pod-b"), join("ns-two", "pod-c")
+
+	r.SendState(context.Background(), "ns-one")
+
+	for name, outbox := range map[string]<-chan *agentpb.OperatorToServer{"pod-a": first, "pod-b": second} {
+		if len(outbox) != 1 {
+			t.Fatalf("%s was sent %d messages, want one", name, len(outbox))
+		}
+		if got := (<-outbox).GetNetworkState().GetGroups(); len(got) != 1 || got[0].GetName() != "lobby" {
+			t.Errorf("%s was sent groups %v, want lobby", name, got)
+		}
+	}
+	if len(other) != 0 {
+		t.Errorf("another namespace was sent %d messages", len(other))
+	}
+}
+
+// Pushes come up to once a second, so they alone must not fill a queue that
+// the resync would take minutes to fill.
+func TestAPushDoesNotCutASessionThatIsBehind(t *testing.T) {
+	r := newRegistry(t, serverreg.Options{OutboxSize: 4}, group("ns", "lobby"))
+	outbox, leave, err := r.Join(context.Background(), "ns", "pod-a")
+	if err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	defer leave()
+
+	for range 20 {
+		r.SendState(context.Background(), "ns")
+	}
+
+	if got := len(outbox); got != 3 {
+		t.Errorf("queued = %d, want the pushes to stop past half the queue", got)
+	}
+	if !r.Send("pod-a", &agentpb.OperatorToServer{}) {
+		t.Error("the pushes cut the session")
+	}
+}
+
 func TestASecondStreamFromOnePodSupersedesTheFirst(t *testing.T) {
 	r := newRegistry(t, serverreg.Options{}, group("ns", "lobby"))
 

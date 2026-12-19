@@ -2,6 +2,7 @@ package cloud.spawnery.agent
 
 import cloud.spawnery.agent.api.CloudPlayer
 import cloud.spawnery.agent.api.Group
+import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.ProxyInfo
 import cloud.spawnery.agent.api.ServerInfo
 import cloud.spawnery.agent.api.ServerPhase
@@ -36,6 +37,8 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
         val routings: Map<String, Routing> = emptyMap(),
         val fillViews: Map<String, FillView> = emptyMap(),
         val appliedAtNanos: Long = 0L,
+        val matches: List<MatchInfo> = emptyList(),
+        val matchesById: Map<String, MatchInfo> = emptyMap(),
     )
 
     // Swapped whole and never locked, so a read never mixes two states and never blocks.
@@ -51,7 +54,10 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
                 if (entry.server.isEmpty()) Optional.empty() else Optional.of(entry.server),
             )
         }
+        val matches = state.matchesList.map(::toMatchInfo)
         snapshot = Snapshot(
+            matches = matches.unmodifiable(),
+            matchesById = matches.associateBy { it.id() },
             feedFormat = state.feedFormat,
             admissions = state.groupsList.associate { it.name to GroupAdmission(it.playableSlots, it.enforcePlayableSlots) },
             closedDoors = state.serversList.filter { it.joinsClosed }.mapTo(mutableSetOf()) { it.name },
@@ -123,6 +129,10 @@ class NetworkMirror(private val clock: () -> Long = System::nanoTime) {
 
     /** The first entry with [id], as a scan of [players] would find it. */
     fun player(id: UUID): CloudPlayer? = snapshot.playersById[id]
+
+    fun matches(): List<MatchInfo> = snapshot.matches
+
+    fun match(id: String): MatchInfo? = snapshot.matchesById[id]
 
     fun feedFormat(): String = snapshot.feedFormat
 

@@ -1,6 +1,7 @@
 package cloud.spawnery.agent
 
 import cloud.spawnery.agent.api.Group
+import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.api.RestorePoint
 import cloud.spawnery.agent.api.RestorePoints
 import cloud.spawnery.agent.api.RestoredWorld
@@ -9,15 +10,18 @@ import cloud.spawnery.agent.pb.AnnounceResult
 import cloud.spawnery.agent.pb.CloudRequest
 import cloud.spawnery.agent.pb.CloudResponse
 import cloud.spawnery.agent.pb.DeleteServerResult
+import cloud.spawnery.agent.pb.EndMatchResult
 import cloud.spawnery.agent.pb.ExecuteOutcome
 import cloud.spawnery.agent.pb.ExecuteResult
 import cloud.spawnery.agent.pb.ForceStopResult
 import cloud.spawnery.agent.pb.GroupState
 import cloud.spawnery.agent.pb.ListRestorePointsResult
+import cloud.spawnery.agent.pb.MatchState
 import cloud.spawnery.agent.pb.RequestError
 import cloud.spawnery.agent.pb.RestorePoint as PbRestorePoint
 import cloud.spawnery.agent.pb.RestoreWorldResult
 import cloud.spawnery.agent.pb.ScaleResult as PbScaleResult
+import cloud.spawnery.agent.pb.StartMatchResult
 import cloud.spawnery.agent.pb.StartResources
 import cloud.spawnery.agent.pb.StartServerResult
 import cloud.spawnery.agent.pb.StatusResult
@@ -727,6 +731,61 @@ class CloudConnectorTest {
         val failure = assertFailsWith<ExecutionException> { stage.toCompletableFuture().get(1, TimeUnit.SECONDS) }
         assertTrue(failure.cause is IllegalStateException, "${failure.cause}")
         assertEquals("UNAVAILABLE: that world is being written", failure.cause!!.message)
+    }
+
+    @Test
+    fun `startMatch sends the game and attributes and completes with the placed match`() {
+        val connector = connector()
+        val stage = connector.startMatch("skyduel", mapOf("map" to "islands"))
+
+        assertEquals("skyduel", requested.single().startMatch.game)
+        assertEquals(mapOf("map" to "islands"), requested.single().startMatch.attributesMap)
+        answer(connector) {
+            setStartMatch(
+                StartMatchResult.newBuilder().setMatch(
+                    MatchState.newBuilder().setId("id-1").setName("skyduel-1").setGame("skyduel").setNumber(1)
+                        .setServer("duels-a").setState(MatchState.State.STARTING).setMaxPlayers(4)
+                        .putAttributes("map", "islands"),
+                ),
+            )
+        }
+
+        assertEquals(
+            MatchInfo(
+                "id-1", "skyduel-1", "skyduel", 1, "duels-a", MatchInfo.State.STARTING,
+                emptyList(), 4, mapOf("map" to "islands"),
+            ),
+            stage.toCompletableFuture().get(1, TimeUnit.SECONDS),
+        )
+    }
+
+    @Test
+    fun `a refused start fails the stage with the operator's reason`() {
+        val connector = connector()
+        val stage = connector.startMatch("skyduel", emptyMap())
+        answer(connector) {
+            setError(
+                RequestError.newBuilder()
+                    .setReason(RequestError.Reason.UNAVAILABLE)
+                    .setMessage("no server can take a match of skyduel now"),
+            )
+        }
+
+        val failure = assertFailsWith<ExecutionException> { stage.toCompletableFuture().get(1, TimeUnit.SECONDS) }
+        assertTrue(failure.cause is IllegalStateException, "${failure.cause}")
+        assertEquals("UNAVAILABLE: no server can take a match of skyduel now", failure.cause!!.message)
+    }
+
+    @Test
+    fun `endMatch completes on the operator's answer`() {
+        val connector = connector()
+        val stage = connector.endMatch("id-1").toCompletableFuture()
+
+        assertEquals("id-1", requested.single().endMatch.matchId)
+        assertFalse(stage.isDone)
+        answer(connector) { setEndMatch(EndMatchResult.getDefaultInstance()) }
+
+        assertEquals(null, stage.get(1, TimeUnit.SECONDS))
     }
 
     @Test

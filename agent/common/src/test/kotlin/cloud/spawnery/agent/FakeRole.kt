@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * [Directive]. Its counters are its own because `ServerState` is in `:paper`.
  */
 class FakeRole(
+    private val afterReport: () -> Unit = {},
     private val decide: (OperatorToServer) -> Directive = ::asServerRoleWould,
 ) : AgentRole<ServerMessage, OperatorToServer> {
     private val readyFlag = AtomicBoolean(false)
@@ -63,6 +64,8 @@ class FakeRole(
     override fun onMessage(message: OperatorToServer): Directive =
         decide(message).also { directives.add(it) }
 
+    override fun afterReport() = afterReport.invoke()
+
     /** Readiness itself rides on Hello. */
     fun ready(): ServerMessage =
         ServerMessage.newBuilder().setReady(Ready.getDefaultInstance()).build()
@@ -71,8 +74,9 @@ class FakeRole(
 /**
  * A hand-maintained copy of `ServerRole.onMessage`, which is in `:paper`.
  * Nothing enforces the copy: a case added there and not here fails no test.
- * NETWORK_STATE falls to `else` because ServerRole's branch also returns
- * Directive.None; its effect is on the mirror, which this does not model.
+ * NETWORK_STATE, CLOUD_RESPONSE, CLOUD_EVENT, EXECUTE_COMMAND, START_MATCH and
+ * END_MATCH fall to `else` because ServerRole's branches also return
+ * Directive.None; their effects are on objects this does not model.
  */
 private fun asServerRoleWould(message: OperatorToServer): Directive =
     when (message.messageCase) {

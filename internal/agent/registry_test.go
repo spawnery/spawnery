@@ -33,6 +33,23 @@ func newTestRegistry() (*Registry, *fakeClock) {
 	return New(clock.Now, 5*time.Second), clock
 }
 
+func TestServingForCountsFromMarkServing(t *testing.T) {
+	r, clock := newTestRegistry()
+	clock.Advance(time.Minute)
+	if got := r.ServingFor(); got != 0 {
+		t.Errorf("ServingFor before MarkServing = %v, want 0", got)
+	}
+
+	r.MarkServing()
+	clock.Advance(7 * time.Second)
+	r.MarkServing()
+	clock.Advance(3 * time.Second)
+
+	if got := r.ServingFor(); got != 10*time.Second {
+		t.Errorf("ServingFor = %v, want 10s since the first MarkServing", got)
+	}
+}
+
 func TestLookupUnknownPod(t *testing.T) {
 	r, clock := newTestRegistry()
 	r.MarkServing()
