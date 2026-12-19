@@ -70,7 +70,7 @@ spec:
   networkRef:
     name: production
   replicas: 1
-  image: ghcr.io/spawnery/velocity:4.3.2-SNAPSHOT-0.39.0
+  image: ghcr.io/spawnery/velocity:4.3.2-SNAPSHOT-0.41.0
   resources:
     requests:
       cpu: 100m
@@ -100,7 +100,7 @@ spec:
   networkRef:
     name: production
   type: Ephemeral
-  image: ghcr.io/spawnery/purpur:26.3-0.39.0
+  image: ghcr.io/spawnery/purpur:26.3-0.41.0
   maxPlayers: 20
   scaling:
     minReplicas: 1
@@ -182,7 +182,7 @@ spec:
   networkRef:
     name: production
   type: Ephemeral
-  image: ghcr.io/spawnery/canvas:26.3-0.39.0
+  image: ghcr.io/spawnery/canvas:26.3-0.41.0
   maxPlayers: 8
   scaling:
     minReplicas: 2

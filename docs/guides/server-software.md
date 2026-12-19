@@ -139,7 +139,7 @@ moves it when it chooses:
 
 ```yaml
 spec:
-  image: ghcr.io/spawnery/server:0.39.0
+  image: ghcr.io/spawnery/server:0.41.0
   software:
     type: purpur
     version: "26.3"
