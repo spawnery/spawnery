@@ -27,12 +27,14 @@ import (
 
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
+	"github.com/spawnery/spawnery/internal/controller"
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/phase"
@@ -88,6 +90,26 @@ func TestPlacementOffersAtMostThree(t *testing.T) {
 
 	if got := names(placementOrder(cands)); !reflect.DeepEqual(got, []string{"duels-0", "duels-1", "duels-2"}) {
 		t.Errorf("order = %v, want the first three", got)
+	}
+}
+
+func TestAnExhaustedServerIsAskedLast(t *testing.T) {
+	got := placementOrder([]placeCandidate{
+		{Name: "duels-a", Number: 1, Matches: 3, HeapExhausted: true},
+		{Name: "duels-b", Number: 2, Matches: 1},
+	})
+	if want := []string{"duels-b", "duels-a"}; !reflect.DeepEqual(names(got), want) {
+		t.Errorf("order = %v, want %v: the fresh server before the exhausted fuller one", names(got), want)
+	}
+
+	got = placementOrder([]placeCandidate{
+		{Name: "duels-a", Number: 1, Matches: 3, HeapExhausted: true},
+		{Name: "duels-b", Number: 2, Matches: 1},
+		{Name: "duels-c", Number: 3, Matches: 2, HeapExhausted: true},
+		{Name: "duels-d", Number: 4, Matches: 2},
+	})
+	if want := []string{"duels-d", "duels-b", "duels-a"}; !reflect.DeepEqual(names(got), want) {
+		t.Errorf("order = %v, want %v: fullest first within the fresh and within the exhausted", names(got), want)
 	}
 }
 
@@ -544,24 +566,24 @@ func TestAStartWaitsForTheFleetToReportAfterARestart(t *testing.T) {
 	}
 }
 
-func TestARetiringOrClosedOrStaleServerIsNoCandidate(t *testing.T) {
+func TestARetiringOrClosedServerIsNoCandidate(t *testing.T) {
 	retiring := matchServer("duels-a", "pod-a", 1)
 	retiring.Spec.Retire = true
 	closed := matchServer("duels-b", "pod-b", 2)
-	stale := matchServer("duels-c", "pod-c", 3)
-	stale.Spec.PodHash = "old"
+	outdatedRetiring := matchServer("duels-c", "pod-c", 3)
+	outdatedRetiring.Spec.PodHash, outdatedRetiring.Spec.Retire = "old", true
 	unregistered := matchServer("duels-d", "pod-d", 4)
 	unregistered.Status.Registered = false
 	starting := matchServer("duels-e", "pod-e", 5)
 	starting.Status.Phase = string(phase.Starting)
 	podless := matchServer("duels-f", "", 6)
-	rig := newStartRig(t, skyduelGroup(2), retiring, closed, stale, unregistered, starting, podless)
+	rig := newStartRig(t, skyduelGroup(2), retiring, closed, outdatedRetiring, unregistered, starting, podless)
 	rig.agents.SetDesiredServerHash("ns", "duels", "new")
 	rig.agents.Connect("pod-b", agent.RoleServer)
 	if _, err := rig.agents.ReportAcceptJoins("pod-b", "ns", false, false); err != nil {
 		t.Fatalf("close duels-b: %v", err)
 	}
-	for _, srv := range []*spawneryv1alpha1.Server{retiring, closed, stale, unregistered, starting} {
+	for _, srv := range []*spawneryv1alpha1.Server{retiring, closed, outdatedRetiring, unregistered, starting} {
 		rig.host(srv.Status.PodUID, srv.Name)
 	}
 	rig.answer(acceptStarts)
@@ -570,6 +592,95 @@ func TestARetiringOrClosedOrStaleServerIsNoCandidate(t *testing.T) {
 		agentpb.RequestError_UNAVAILABLE, "no server of that game's group is ready and hosting it")
 	if n := rig.ordersSent(); n != 0 {
 		t.Errorf("%d orders went out, want none", n)
+	}
+}
+
+func outdatedMatchServer(name, podUID string, number int32) *spawneryv1alpha1.Server {
+	srv := matchServer(name, podUID, number)
+	srv.Spec.PodHash = "old"
+	return srv
+}
+
+func TestAStartFallsBackToAnOutdatedServer(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2),
+		matchServer("duels-a", "pod-a", 1), outdatedMatchServer("duels-b", "pod-b", 2))
+	rig.agents.SetDesiredServerHash("ns", "duels", "new")
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1), runningMatch(matchTwo, 2))
+	rig.host("pod-b", "duels-b")
+	rig.answer(acceptStarts)
+
+	if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-b" {
+		t.Errorf("match = %v, want it on duels-b: the only current server is full", got)
+	}
+}
+
+func TestAStartLandsOnAnOutdatedServerWhenNoneIsCurrent(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2),
+		outdatedMatchServer("duels-a", "pod-a", 1), outdatedMatchServer("duels-b", "pod-b", 2))
+	rig.agents.SetDesiredServerHash("ns", "duels", "new")
+	rig.host("pod-a", "duels-a")
+	rig.host("pod-b", "duels-b", runningMatch(matchOne, 1))
+	rig.answer(acceptStarts)
+
+	if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-b" {
+		t.Errorf("match = %v, want it on duels-b, the fuller of the two outdated servers", got)
+	}
+}
+
+func TestAStartPrefersACurrentServerToAnOutdatedOne(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2),
+		matchServer("duels-a", "pod-a", 1), outdatedMatchServer("duels-b", "pod-b", 2))
+	rig.agents.SetDesiredServerHash("ns", "duels", "new")
+	rig.host("pod-a", "duels-a")
+	rig.host("pod-b", "duels-b", runningMatch(matchOne, 1))
+	rig.answer(acceptStarts)
+
+	if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-a" {
+		t.Errorf("match = %v, want it on duels-a: a current server with room goes before a fuller outdated one", got)
+	}
+	if sent := rig.sentTo("pod-b"); len(sent) != 0 {
+		t.Errorf("orders to the outdated duels-b = %v, want none", sent)
+	}
+}
+
+func TestAnOutdatedServerIsAskedAfterEveryCurrentOne(t *testing.T) {
+	got := placementOrder([]placeCandidate{
+		{Name: "duels-a", Number: 1, Matches: 3, Outdated: true},
+		{Name: "duels-b", Number: 2, Matches: 1, HeapExhausted: true},
+		{Name: "duels-c", Number: 3, Matches: 0},
+		{Name: "duels-d", Number: 4, Matches: 2, Outdated: true, HeapExhausted: true},
+		{Name: "duels-e", Number: 5, Matches: 0, Outdated: true},
+	})
+	if want := []string{"duels-c", "duels-b", "duels-a"}; !reflect.DeepEqual(names(got), want) {
+		t.Errorf("order = %v, want %v: current fresh, current exhausted, then the fullest outdated", names(got), want)
+	}
+
+	got = placementOrder([]placeCandidate{
+		{Name: "duels-a", Number: 1, Matches: 0, Outdated: true},
+		{Name: "duels-d", Number: 4, Matches: 2, Outdated: true, HeapExhausted: true},
+		{Name: "duels-e", Number: 5, Matches: 1, Outdated: true},
+	})
+	if want := []string{"duels-e", "duels-a", "duels-d"}; !reflect.DeepEqual(names(got), want) {
+		t.Errorf("order = %v, want %v: today's order among outdated servers", names(got), want)
+	}
+}
+
+func deletedMatchServer(name, podUID string, number int32) *spawneryv1alpha1.Server {
+	srv := matchServer(name, podUID, number)
+	srv.DeletionTimestamp = &metav1.Time{Time: commandNow}
+	srv.Finalizers = []string{controller.ServerFinalizer}
+	return srv
+}
+
+func TestAServerBeingDeletedIsNoCandidate(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), deletedMatchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(acceptStarts)
+
+	refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", nil),
+		agentpb.RequestError_UNAVAILABLE, "no server of that game's group is ready and hosting it")
+	if n := rig.ordersSent(); n != 0 {
+		t.Errorf("%d orders went out to a server whose deletion is in flight, want none", n)
 	}
 }
 
@@ -586,6 +697,94 @@ func TestAFullServerIsNoCandidate(t *testing.T) {
 	}
 	if sent := rig.sentTo("pod-a"); len(sent) != 0 {
 		t.Errorf("orders to the full duels-a = %v, want none", sent)
+	}
+}
+
+func refuseStarts(refusal agentpb.MatchOutcome_Refusal) func(string, *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+	return func(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if start := msg.GetStartMatch(); start != nil {
+			return &agentpb.MatchOutcome{Id: start.GetId(), Refusal: refusal}
+		}
+		return nil
+	}
+}
+
+func TestALowHeapRefusalIsCounted(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(refuseStarts(agentpb.MatchOutcome_LOW_HEAP))
+
+	for i := range match.HeapRefusalLimit {
+		if rig.matches.HeapExhausted("pod-a") {
+			t.Fatalf("duels-a is exhausted after %d refusals, want %d", i, match.HeapRefusalLimit)
+		}
+		askStartMatch(rig.s, proxyCaller, "skyduel", nil)
+	}
+
+	if !rig.matches.HeapExhausted("pod-a") {
+		t.Errorf("duels-a is not exhausted after %d refusals for heap", match.HeapRefusalLimit)
+	}
+}
+
+func TestANoHostRefusalIsNotCounted(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(refuseStarts(agentpb.MatchOutcome_NO_HOST))
+
+	for range match.HeapRefusalLimit {
+		askStartMatch(rig.s, proxyCaller, "skyduel", nil)
+	}
+
+	if rig.matches.HeapExhausted("pod-a") {
+		t.Errorf("duels-a is exhausted after %d refusals for NO_HOST, want only heap counted", match.HeapRefusalLimit)
+	}
+}
+
+func TestAnUnansweredOrderIsNotCounted(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+
+	for range match.HeapRefusalLimit {
+		askStartMatch(rig.s, proxyCaller, "skyduel", nil)
+	}
+
+	if n := rig.ordersSent(); n != 2*match.HeapRefusalLimit {
+		t.Fatalf("%d orders went out, want a start and an end per ask", n)
+	}
+	if rig.matches.HeapExhausted("pod-a") {
+		t.Errorf("duels-a is exhausted after %d unanswered orders, want only heap refusals counted", match.HeapRefusalLimit)
+	}
+}
+
+func TestThreeExhaustedServersDoNotHideAFourth(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(4),
+		matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2),
+		matchServer("duels-c", "pod-c", 3), matchServer("duels-d", "pod-d", 4))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.host("pod-b", "duels-b", runningMatch(matchTwo, 2))
+	rig.host("pod-c", "duels-c", runningMatch(matchThree, 3))
+	rig.host("pod-d", "duels-d")
+	for _, pod := range []string{"pod-a", "pod-b", "pod-c"} {
+		for range match.HeapRefusalLimit {
+			rig.matches.RefusedForHeap(pod)
+		}
+	}
+	rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if podUID == "pod-d" {
+			return acceptStarts(podUID, msg)
+		}
+		return refuseStarts(agentpb.MatchOutcome_LOW_HEAP)(podUID, msg)
+	})
+
+	got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch()
+
+	if got.GetServer() != "duels-d" {
+		t.Fatalf("match = %v, want it on duels-d, the one server not exhausted", got)
+	}
+	for _, pod := range []string{"pod-a", "pod-b", "pod-c"} {
+		if sent := rig.sentTo(pod); len(sent) != 0 {
+			t.Errorf("orders to the exhausted %s = %v, want none", pod, sent)
+		}
 	}
 }
 

@@ -39,6 +39,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
 	"github.com/spawnery/spawnery/internal/render"
@@ -4398,6 +4399,97 @@ func TestCollectViewsResolvesThePlayableFigure(t *testing.T) {
 	views, _, _ = r.collectViews(f.ctx, f.group)
 	if views[0].Playable != 12 {
 		t.Errorf("Playable = %d, want the plugin's 12", views[0].Playable)
+	}
+}
+
+func TestCollectViewsReadsTheMatchRegistry(t *testing.T) {
+	f := newFixture(t)
+	setMatches(t, f.ctx, f.c, f.group, &spawneryv1alpha1.MatchesSpec{
+		PerServer: 4,
+		Games:     []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 8}},
+	})
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	r := groupReconciler(f)
+	r.Matches = match.New(f.clock.Now)
+
+	views, _, err := r.collectViews(f.ctx, f.group)
+	if err != nil || len(views) != 1 {
+		t.Fatalf("collectViews = %v, %v; want one view", views, err)
+	}
+	if v := views[0]; !v.MatchHost || !v.MatchesUnknown || !v.holdsMatches() {
+		t.Errorf("view = %+v before the host reported, want a match host whose matches are unknown", v)
+	}
+
+	r.Matches.Report(f.ns, uid, "lobby-m4tch", match.Report{
+		Games:   []string{"skyduel"},
+		Matches: []match.Match{{ID: "m1", Game: "skyduel", Number: 1, State: match.Open}},
+	})
+	for range match.HeapRefusalLimit {
+		r.Matches.RefusedForHeap(uid)
+	}
+	views, _, _ = r.collectViews(f.ctx, f.group)
+	if v := views[0]; v.Matches != 1 || v.MatchesUnknown || v.MatchlessFor != 0 || !v.HeapExhausted {
+		t.Errorf("view = %+v with one reported match and three heap refusals, want Matches 1, "+
+			"known, never matchless, heap exhausted", v)
+	}
+
+	r.Matches.Report(f.ns, uid, "lobby-m4tch", match.Report{Games: []string{"skyduel"}})
+	f.clock.Advance(time.Minute)
+	views, _, _ = r.collectViews(f.ctx, f.group)
+	if v := views[0]; v.Matches != 0 || v.holdsMatches() || v.MatchlessFor != time.Minute {
+		t.Errorf("view = %+v a minute after the last match ended, want no match for 1m", v)
+	}
+}
+
+func TestAMatchGroupGrowsWhenItsPlacesAreTaken(t *testing.T) {
+	f := newFixture(t)
+	setMatches(t, f.ctx, f.c, f.group, &spawneryv1alpha1.MatchesSpec{
+		PerServer: 2,
+		Games:     []spawneryv1alpha1.GameSpec{{Name: "skyduel", MaxPlayers: 8}},
+	})
+	r := groupReconciler(f)
+	r.Matches = match.New(f.clock.Now)
+	f.reconcileGroup(t, r)
+	servers := f.listServers(t)
+	if len(servers) != 1 {
+		t.Fatalf("got %d servers, want the floor of 1", len(servers))
+	}
+	name := servers[0].Name
+	uid := bringUpNamed(t, f, name)
+	r.Matches.Report(f.ns, uid, name, match.Report{
+		Games: []string{"skyduel"},
+		Matches: []match.Match{
+			{ID: "m1", Game: "skyduel", Number: 1, State: match.Open},
+			{ID: "m2", Game: "skyduel", Number: 2, State: match.Open},
+		},
+	})
+
+	key := types.NamespacedName{Name: "lobby", Namespace: f.ns}
+	group := &spawneryv1alpha1.ServerGroup{}
+	if err := f.c.Get(f.ctx, key, group); err != nil {
+		t.Fatalf("get group: %v", err)
+	}
+	group.Spec.Scaling.MaxReplicas = 1
+	if err := f.c.Update(f.ctx, group); err != nil {
+		t.Fatalf("update group: %v", err)
+	}
+	f.reconcileGroup(t, r)
+	if err := f.c.Get(f.ctx, key, group); err != nil {
+		t.Fatalf("get group: %v", err)
+	}
+	cond := meta.FindStatusCondition(group.Status.Conditions, spawneryv1alpha1.ConditionScalingLimited)
+	wantMsg := "1 more server(s) needed to cover spareSlots 40 and spareMatches 1; maxReplicas 1 allows 0 now"
+	if cond == nil || cond.Status != metav1.ConditionTrue || cond.Message != wantMsg {
+		t.Errorf("ScalingLimited = %+v, want True with %q", cond, wantMsg)
+	}
+
+	group.Spec.Scaling.MaxReplicas = 10
+	if err := f.c.Update(f.ctx, group); err != nil {
+		t.Fatalf("update group: %v", err)
+	}
+	f.reconcileGroup(t, r)
+	if got := len(f.listServers(t)); got != 2 {
+		t.Errorf("got %d servers, want 2: 100 free slots cover spareSlots 40, but no match place is free", got)
 	}
 }
 

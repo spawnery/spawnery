@@ -48,6 +48,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	boostpkg "github.com/spawnery/spawnery/internal/boost"
+	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
@@ -107,6 +108,9 @@ type ServerGroupReconciler struct {
 
 	// Retention is nil when the operator runs without --world-sync.
 	Retention RetentionPublisher
+
+	// Matches may be nil.
+	Matches *match.Registry
 
 	Software *SoftwareResolver
 }
@@ -432,18 +436,26 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			Reason:  spawneryv1alpha1.ReasonWithinLimits,
 			Message: "free slots cover spec.scaling.spareSlots",
 		}
+		if group.HostsMatches() {
+			limited.Message = "free slots and match places cover spec.scaling.spareSlots and spec.matches.spareMatches"
+		}
 		if decision.Limited {
+			spare, asks := fmt.Sprintf("spareSlots %d", group.Spec.Scaling.SpareSlots), "asks"
+			if group.HostsMatches() {
+				spare = fmt.Sprintf("spareSlots %d and spareMatches %d", group.Spec.Scaling.SpareSlots, group.Spec.Matches.SpareMatchPlaces())
+				asks = "ask"
+			}
 			limited.Status = metav1.ConditionTrue
 			limited.Reason = spawneryv1alpha1.ReasonMaxReplicasReached
 			switch {
 			case boosts.Pinned:
 				limited.Reason = spawneryv1alpha1.ReasonPinned
 				limited.Message = fmt.Sprintf(
-					"a ScaleBoost pins the group to %d server(s); spareSlots %d asks for %d more",
-					boosts.Pin.Replicas, group.Spec.Scaling.SpareSlots, decision.Wanted)
+					"a ScaleBoost pins the group to %d server(s); %s %s for %d more",
+					boosts.Pin.Replicas, spare, asks, decision.Wanted)
 			case decision.ColdStartBlocked:
-				// Wanted and Create are both 0 here, so the shortfall message would say
-				// nothing is needed.
+				// Ahead of the shortfall: Wanted can be 0 here, only the changeover's
+				// places, or real demand, and raising maxReplicas answers each.
 				limited.Message = fmt.Sprintf(
 					"changeover cannot begin: the group is already at maxReplicas %d; raise it by at least 1 to start the new generation",
 					group.Spec.Scaling.MaxReplicas)
@@ -453,8 +465,8 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 					group.UpdateMinAvailable(), group.Spec.Scaling.MaxReplicas)
 			default:
 				limited.Message = fmt.Sprintf(
-					"%d more server(s) needed to cover spareSlots %d; maxReplicas %d allows %d now",
-					decision.Wanted, group.Spec.Scaling.SpareSlots,
+					"%d more server(s) needed to cover %s; maxReplicas %d allows %d now",
+					decision.Wanted, spare,
 					group.Spec.Scaling.MaxReplicas, decision.Create)
 			}
 		}
@@ -723,6 +735,10 @@ func (r *ServerGroupReconciler) size(
 		if group.Spec.Scaling != nil {
 			own := ownServerChangeover(views, podHash, int32(len(pendingCreates)), group.UpdateWhenEmpty(), was)
 			self.State = own
+			var perServer, spareMatches int32
+			if group.HostsMatches() {
+				perServer, spareMatches = group.Spec.Matches.PerServer, group.Spec.Matches.SpareMatchPlaces()
+			}
 			decision = DecideSize(ScalingInputs{
 				Views:         views,
 				MinReplicas:   group.Spec.Scaling.MinReplicas,
@@ -734,6 +750,8 @@ func (r *ServerGroupReconciler) size(
 				MaxPlayers:    group.Spec.MaxPlayers,
 				PlayableSlots: playableSpec(group),
 				Stabilization: time.Duration(group.Spec.Scaling.ScaleDownStabilizationSeconds) * time.Second,
+				PerServer:     perServer,
+				SpareMatches:  spareMatches,
 
 				PodHash:        podHash,
 				MaxUnavailable: group.UpdateMaxUnavailable(),
@@ -1137,6 +1155,12 @@ func (r *ServerGroupReconciler) collectViews(
 		if podFound {
 			v.NodeName = pod.Spec.NodeName
 		}
+		facts := readMatches(r.Matches, r.Agents, group, podUID(pod, podFound), v.WasRegistered, v.SessionsGone)
+		v.MatchHost = group.HostsMatches()
+		v.Matches = facts.Live
+		v.MatchesUnknown = facts.Unknown
+		v.MatchlessFor = facts.IdleFor
+		v.HeapExhausted = facts.HeapExhausted
 		if srv.Status.FailedAt != nil {
 			v.FailedAt = srv.Status.FailedAt.Time
 		}
