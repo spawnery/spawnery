@@ -453,6 +453,10 @@ private fun <S> sendToMatch(
     val match = findMatch(api.matches(), word) ?: return noMatch(adapter, format, source, word)
     val online = api.players()
     val distinct = names.split(' ').filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    if (distinct.isEmpty()) {
+        replyFail(adapter, format, source, Style.bad("name at least one player to send to ") + Style.name(match.name()))
+        return 0
+    }
     var asked = 0
     for (typed in distinct.take(SEND_MAX_NAMES)) {
         val player = online.firstOrNull { it.name().equals(typed, ignoreCase = true) }

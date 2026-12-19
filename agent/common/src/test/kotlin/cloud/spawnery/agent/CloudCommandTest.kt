@@ -1660,6 +1660,18 @@ class CloudCommandTest {
     }
 
     @Test
+    fun `match send with nothing but spaces after the match asks nothing and says a name is missing`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        val result = run("cloud match send skyduel-1  ", matchApi())
+
+        assertEquals(0, result)
+        assertTrue(requested.isEmpty(), "$requested")
+        assertEquals(1, sent.size, "want one line saying a name is missing: $sent")
+        assertTrue(sent[0].startsWith("<red>✘</red> ") && plain(sent[0]).contains("name at least one player"), sent[0])
+    }
+
+    @Test
     fun `match send asks once for a name typed three ways`() {
         permissions = setOf(PERMISSION_MATCH_MANAGE)
 
