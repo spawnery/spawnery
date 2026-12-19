@@ -57,7 +57,7 @@ func TestSeatOrderFillsTheFullestMatchFirst(t *testing.T) {
 		{ID: "m-two-low", Number: 2, Players: 2, MaxPlayers: 12},
 	})
 
-	if want := []string{"m-five", "m-two-low", "m-two"}; !reflect.DeepEqual(seatIDs(got), want) {
+	if want := []string{"m-five", "m-two-low", "m-two", "m-empty"}; !reflect.DeepEqual(seatIDs(got), want) {
 		t.Errorf("order = %v, want %v", seatIDs(got), want)
 	}
 	tie := seatOrder([]seatCandidate{{ID: "m-b", Number: 1}, {ID: "m-a", Number: 1}})
@@ -66,14 +66,58 @@ func TestSeatOrderFillsTheFullestMatchFirst(t *testing.T) {
 	}
 }
 
-func TestSeatOrderOffersAtMostThree(t *testing.T) {
+func TestSeatOrderListsEveryMatch(t *testing.T) {
 	var cands []seatCandidate
 	for i := range 5 {
 		cands = append(cands, seatCandidate{ID: fmt.Sprintf("m-%d", i), Number: int32(i + 1), MaxPlayers: 12})
 	}
 
-	if got := seatIDs(seatOrder(cands)); !reflect.DeepEqual(got, []string{"m-0", "m-1", "m-2"}) {
-		t.Errorf("order = %v, want the first three", got)
+	want := []string{"m-0", "m-1", "m-2", "m-3", "m-4"}
+	if got := seatIDs(seatOrder(cands)); !reflect.DeepEqual(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+}
+
+const matchFour = "44444444-4444-4444-8444-444444444444"
+
+func fourSeatServers(t *testing.T) *seatRig {
+	t.Helper()
+	rig := newSeatRig(t, skyduelGroup(2),
+		matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2),
+		matchServer("duels-c", "pod-c", 3), matchServer("duels-d", "pod-d", 4))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1, seatedBob))
+	rig.host("pod-b", "duels-b", openMatch(matchTwo, 2, seatedBob))
+	rig.host("pod-c", "duels-c", openMatch(matchThree, 3, seatedBob))
+	rig.host("pod-d", "duels-d", openMatch(matchFour, 4))
+	rig.online(t, "lobby-a")
+	return rig
+}
+
+func TestThreeUnreachableSeatServersDoNotHideAFourth(t *testing.T) {
+	rig := fourSeatServers(t)
+	rig.fan.mu.Lock()
+	for _, pod := range []string{"pod-a", "pod-b", "pod-c"} {
+		rig.fan.live[pod] = false
+	}
+	rig.fan.mu.Unlock()
+	rig.seat(grantSeats)
+
+	resp := askSeat(rig.s, proxyCaller, byGame("skyduel"))
+
+	if got := resp.GetConnect(); got.GetTarget() != "duels-d" || got.GetMatch() != matchFour {
+		t.Errorf("answer = %v, want a move to duels-d, the one server with a session", resp.GetResult())
+	}
+}
+
+func TestAConnectByGameSendsAtMostThreeSeatOrders(t *testing.T) {
+	rig := fourSeatServers(t)
+	rig.seat(func(podUID string, order *agentpb.SeatPlayer) (string, *agentpb.SeatOutcome) {
+		return podUID, &agentpb.SeatOutcome{Id: order.GetId(), Refusal: agentpb.SeatOutcome_FULL}
+	})
+
+	refusedWith(t, askSeat(rig.s, proxyCaller, byGame("skyduel")), agentpb.RequestError_UNAVAILABLE, "could seat")
+	if n := len(rig.seatOrders()); n != placeMaxTries {
+		t.Errorf("%d seat orders went out, want %d", n, placeMaxTries)
 	}
 }
 

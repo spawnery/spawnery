@@ -458,8 +458,10 @@ more minutes, and one whose player has not logged in yet 30 more seconds; a
 seat keeps the rest of its time if that is longer.
 `Target.game(name)` considers the game's `OPEN` matches with a free seat on a
 server that is registered with the proxies, open to new players, and neither
-retiring nor being deleted. It asks up to three of them, those with the most players first and ties to the lowest
-match number, so rounds fill up one at a time. The operator starts no match for
+retiring nor being deleted. It asks up to three of them, those with the most
+players first and ties to the lowest match number, so rounds fill up one at a
+time. A match whose server lost its connection before its turn is passed over
+and not counted among the three. The operator starts no match for
 a connect: with no open match that has room, the answer is `UNAVAILABLE`, and
 starting one is your decision.
 

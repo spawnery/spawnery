@@ -57,7 +57,7 @@ func seatOrder(cands []seatCandidate) []seatCandidate {
 			cmp.Compare(a.ID, b.ID),
 		)
 	})
-	return sorted[:min(len(sorted), placeMaxTries)]
+	return sorted
 }
 
 func seatsAPlayer(req *agentpb.ConnectRequest) bool {
@@ -205,8 +205,15 @@ func (s *Server) seatInGame(
 				"so starting one is the caller's decision")
 	}
 
+	tries := 0
 	for _, c := range seatOrder(cands) {
+		if tries == placeMaxTries {
+			break
+		}
 		outcome, sent := s.askSeat(ctx, c, player.GetUuid())
+		if sent {
+			tries++
+		}
 		if outcome.GetOk() {
 			return s.seated(logger, id, reqID, player, c, confirm)
 		}
