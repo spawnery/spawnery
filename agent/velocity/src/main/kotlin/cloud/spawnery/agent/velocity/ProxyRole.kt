@@ -296,13 +296,15 @@ class ProxyRole(
      * out of [held] is made outside the lock, and an order that arrives in
      * between must win over it. Guarded by [held], like [orders].
      */
-    private val latest = HashMap<UUID, Long>()
+    private val latest = HashMap<UUID, Latest>()
+
+    private class Latest(val session: Any, val order: Long)
 
     private var orders = 0L
 
     private fun move(playerUuid: String, targetServer: String, seat: String?) {
         val player = players.all().firstOrNull { it.uuid.toString() == playerUuid } ?: return
-        val order = synchronized(held) { (++orders).also { latest[player.uuid] = it } }
+        val order = synchronized(held) { (++orders).also { latest[player.uuid] = Latest(player.session, it) } }
         move(player, order, targetServer, seat)
     }
 
@@ -316,7 +318,7 @@ class ProxyRole(
         val target: RegisteredServer?
         val awaiting: Awaited?
         synchronized(held) {
-            if (latest[player.uuid] != order) return false
+            if (latest[player.uuid]?.order != order) return false
             held.remove(player.uuid)
             awaited.remove(player.uuid)
             if (player.attachedServer != player.currentServer) {
@@ -409,11 +411,16 @@ class ProxyRole(
         }
     }
 
-    fun forgetMove(player: UUID) {
+    /**
+     * Forgets the moves of [player]'s login only: Velocity also fires a
+     * disconnect for a second login it refused under the same UUID.
+     */
+    fun forgetMove(player: PlayerRef) {
+        val session = player.session
         synchronized(held) {
-            held.remove(player)
-            awaited.remove(player)
-            latest.remove(player)
+            if (held[player.uuid]?.session == session) held.remove(player.uuid)
+            if (awaited[player.uuid]?.session == session) awaited.remove(player.uuid)
+            if (latest[player.uuid]?.session == session) latest.remove(player.uuid)
         }
     }
 

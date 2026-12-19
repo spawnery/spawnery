@@ -467,7 +467,7 @@ class AgentPlugin @Inject constructor(
     fun onDisconnect(event: DisconnectEvent) {
         rescue?.forget(event.player.uniqueId)
         voice?.forget(event.player.uniqueId)
-        role?.forgetMove(event.player.uniqueId)
+        role?.forgetMove(VelocityPlayer(event.player))
     }
 
     /** Last, so every other plugin's listener can still ask leavingByTransfer. */

@@ -471,12 +471,31 @@ class ProxyRoleTest {
         roster[0].attachedServer = "lobby-1"
         role.onMessage(movePlayer(roster[0].uuid, "skyduel-1"))
 
-        role.forgetMove(roster[0].uuid)
+        role.forgetMove(players.ref(roster[0]))
         roster[0].currentServer = "lobby-1"
         roster[0].attachedServer = null
 
         role.landed(players.ref(roster[0]))
         assertEquals(emptyList<Pair<String, String>>(), players.moves)
+    }
+
+    @Test
+    fun `the disconnect of another login under the same UUID leaves this login's moves alone`() {
+        role.onMessage(fullSync(backend("lobby-1", "10.0.0.1:25565", "lobby"), backend("duels-a", "10.0.0.2:25565", "duels")))
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+        val refused = FakePlayer("alice", uuid = roster[0].uuid)
+
+        role.forgetMove(players.ref(refused))
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+        assertEquals(listOf("alice" to "duels-a"), players.moves, "the held move was forgotten")
+
+        role.forgetMove(players.ref(refused))
+        roster[0].currentServer = "duels-a"
+        role.landed(players.ref(roster[0]))
+        assertEquals(listOf(seatedLine("skyduel-1")), players.told, "the awaited confirmation was forgotten")
     }
 
     @Test
@@ -848,7 +867,7 @@ class ProxyRoleTest {
         roster[0].currentServer = "lobby-1"
         role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
 
-        role.forgetMove(roster[0].uuid)
+        role.forgetMove(players.ref(roster[0]))
         roster[0].currentServer = "duels-a"
         role.landed(players.ref(roster[0]))
 
