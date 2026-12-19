@@ -1829,8 +1829,8 @@ func waitEndEvent(t *testing.T, host string, from int, m *agentpb.MatchState, re
 
 // pluginEventLine is the stand-in's line for a match event of the plugin API.
 func pluginEventLine(kind, id, reason string) *regexp.Regexp {
-	return regexp.MustCompile(`cloud event kind=` + kind + ` subject=\S+ match=` + regexp.QuoteMeta(id) +
-		` reason=` + regexp.QuoteMeta(reason))
+	return regexp.MustCompile(`(?m)cloud event kind=` + kind + ` subject=\S+ match=` + regexp.QuoteMeta(id) +
+		` reason=` + regexp.QuoteMeta(reason) + `\r?$`)
 }
 
 // sentOn waits for c, whose match has ended, on a lobby server after a login

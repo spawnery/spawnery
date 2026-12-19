@@ -147,7 +147,10 @@ func TestMatchesStartAndEnd(t *testing.T) {
 	}
 	waitOpen(t, proxy, again)
 
-	lost := third.GetServer()
+	lost, survivor, kept := third.GetServer(), first.GetServer(), []*agentpb.MatchState{second, again}
+	if again.GetServer() == lost {
+		lost, survivor, kept = first.GetServer(), third.GetServer(), []*agentpb.MatchState{third, again}
+	}
 	deleteServerPod(t, lost)
 	eventually(t, serverReplacedWithin, lost+"'s match to be gone and "+lost+" replaced", func() (bool, string) {
 		picture := networkPicture(t, proxy)
@@ -157,16 +160,16 @@ func TestMatchesStartAndEnd(t *testing.T) {
 				return false, fmt.Sprintf("%s (%s) is still listed on %s", m.GetName(), m.GetId(), lost)
 			}
 		}
-		for _, kept := range []*agentpb.MatchState{second, again} {
-			if matchByID(picture, kept.GetId()) == nil {
+		for _, k := range kept {
+			if matchByID(picture, k.GetId()) == nil {
 				t.Fatalf("%s on %s left the picture when the pod of %s was deleted",
-					kept.GetName(), kept.GetServer(), lost)
+					k.GetName(), k.GetServer(), lost)
 			}
 		}
 		var replacements []string
 		for _, srv := range picture.GetServers() {
 			if srv.GetGroup() == matchesGroup && srv.GetPhase() == string(phase.Ready) &&
-				srv.GetName() != first.GetServer() && srv.GetName() != lost {
+				srv.GetName() != survivor && srv.GetName() != lost {
 				replacements = append(replacements, srv.GetName())
 			}
 		}
@@ -1272,6 +1275,7 @@ func TestMatchesSwitchInProcess(t *testing.T) {
 		}
 		return true, ""
 	})
+	landedAtTheSpawn(t, host, b.GetId(), uuid, 1)
 
 	log = serverLogOrFail(t, host)
 	if len(log) < seatedFrom {
