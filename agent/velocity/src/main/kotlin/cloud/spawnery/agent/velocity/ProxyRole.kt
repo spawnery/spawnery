@@ -21,6 +21,7 @@ import cloud.spawnery.agent.pb.ProxyMessage
 import cloud.spawnery.agent.velocity.voice.VoiceControl
 import io.grpc.CallCredentials
 import io.grpc.ManagedChannel
+import com.velocitypowered.api.proxy.server.RegisteredServer
 import io.grpc.stub.StreamObserver
 import java.util.UUID
 import cloud.spawnery.agent.pb.RegisteredServer as PbServer
@@ -267,8 +268,11 @@ class ProxyRole(
             else -> Directive.None
         }
 
-    /** [seat] is the match a confirmed move tells the player about, null for any other move. */
-    private class Held(val session: Any, val target: String, val seat: String?)
+    /**
+     * [seat] is the match a confirmed move tells the player about, null for any
+     * other move; [order] is the number [latest] knows the move by.
+     */
+    private class Held(val session: Any, val order: Long, val target: String, val seat: String?)
 
     /**
      * Moves that met a connection of their player's still in flight, which
@@ -287,33 +291,52 @@ class ProxyRole(
      */
     private val awaited = HashMap<UUID, Awaited>()
 
+    /**
+     * The number of the last move ordered for each player. A held move taken
+     * out of [held] is made outside the lock, and an order that arrives in
+     * between must win over it. Guarded by [held], like [orders].
+     */
+    private val latest = HashMap<UUID, Long>()
+
+    private var orders = 0L
+
     private fun move(playerUuid: String, targetServer: String, seat: String?) {
         val player = players.all().firstOrNull { it.uuid.toString() == playerUuid } ?: return
-        move(player, targetServer, seat)
+        val order = synchronized(held) { (++orders).also { latest[player.uuid] = it } }
+        move(player, order, targetServer, seat)
     }
 
-    /** Reports whether a connection was started. */
-    private fun move(player: PlayerRef, targetServer: String, seat: String?): Boolean {
+    /**
+     * Reports whether a connection was started. Does nothing once a later
+     * order for the player has arrived; everything it decides, it decides in
+     * one hold of the lock, so no later order can come in between.
+     */
+    private fun move(player: PlayerRef, order: Long, targetServer: String, seat: String?): Boolean {
+        val there: Boolean
+        val target: RegisteredServer?
+        val awaiting: Awaited?
         synchronized(held) {
+            if (latest[player.uuid] != order) return false
             held.remove(player.uuid)
             awaited.remove(player.uuid)
             if (player.attachedServer != player.currentServer) {
-                held[player.uuid] = Held(player.session, targetServer, seat)
+                held[player.uuid] = Held(player.session, order, targetServer, seat)
                 return false
             }
+            there = player.currentServer.equals(targetServer, ignoreCase = true)
+            target = if (there) null else directory.server(targetServer)
+            awaiting = seat?.takeIf { target != null }?.let { Awaited(player.session, targetServer, it) }
+            if (awaiting != null) awaited[player.uuid] = awaiting
         }
-        if (player.currentServer.equals(targetServer, ignoreCase = true)) {
+        if (there) {
             if (seat != null) player.tell(joinArrivedLine(mirror.feedFormat(), seat))
             return false
         }
-        val target = directory.server(targetServer)
         if (target == null) {
             log("spawnery: the operator asked to move '${player.username}' to '$targetServer', which this proxy does not route to", null)
             if (seat != null) player.tell(joinFailedLine(mirror.feedFormat(), seat, targetServer))
             return false
         }
-        val awaiting = seat?.let { Awaited(player.session, targetServer, it) }
-        if (awaiting != null) synchronized(held) { awaited[player.uuid] = awaiting }
         try {
             player.moveTo(target).whenComplete { arrived, error ->
                 if (arrived != true) {
@@ -344,7 +367,7 @@ class ProxyRole(
     private fun makeHeld(player: PlayerRef): Boolean {
         val move = synchronized(held) { held.remove(player.uuid) } ?: return false
         if (move.session != player.session) return false
-        return move(player, move.target, move.seat)
+        return move(player, move.order, move.target, move.seat)
     }
 
     private fun arrived(player: PlayerRef) {
@@ -390,6 +413,7 @@ class ProxyRole(
         synchronized(held) {
             held.remove(player)
             awaited.remove(player)
+            latest.remove(player)
         }
     }
 

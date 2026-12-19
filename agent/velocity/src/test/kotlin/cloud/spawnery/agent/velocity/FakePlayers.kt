@@ -31,7 +31,11 @@ class FakePlayers(private val roster: List<FakePlayer>) : Players {
                 return fake.attachedServer ?: fake.currentServer
             }
 
-        override val session: Any get() = fake.session
+        override val session: Any
+            get() {
+                fake.beforeSessionRead?.also { fake.beforeSessionRead = null }?.invoke()
+                return fake.session
+            }
 
         override fun moveTo(target: RegisteredServer): CompletableFuture<Boolean> {
             fake.failWith?.let { throw it }
@@ -68,4 +72,7 @@ class FakePlayer(
     var readFailsWith: Throwable? = null,
     /** Last, so a positional caller cannot bind a String into it. */
     val uuid: UUID = UUID.nameUUIDFromBytes(username.toByteArray()),
-)
+) {
+    /** Runs once, at the next read of [PlayerRef.session], to put something between two steps of the code under test. */
+    var beforeSessionRead: (() -> Unit)? = null
+}

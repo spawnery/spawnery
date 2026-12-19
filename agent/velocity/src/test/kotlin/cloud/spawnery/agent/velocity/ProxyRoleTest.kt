@@ -670,6 +670,34 @@ class ProxyRoleTest {
         assertEquals(listOf("alice" to "skyduel-2"), players.moves)
     }
 
+    @Test
+    fun `an order that arrives while a held move is taken out wins over it`() {
+        role.onMessage(
+            fullSync(
+                backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                backend("duels-a", "10.0.0.2:25565", "duels"),
+                backend("duels-b", "10.0.0.3:25565", "duels"),
+            ),
+        )
+        roster[0].attachedServer = "lobby-1"
+        role.onMessage(confirmedMove(roster[0].uuid, "duels-a", "skyduel-1"))
+        roster[0].currentServer = "lobby-1"
+        roster[0].attachedServer = null
+        roster[0].beforeSessionRead = {
+            role.onMessage(confirmedMove(roster[0].uuid, "duels-b", "skyduel-2"))
+            roster[0].attachedServer = "duels-b"
+        }
+
+        role.landed(players.ref(roster[0]))
+        roster[0].currentServer = "duels-b"
+        roster[0].attachedServer = null
+        role.landed(players.ref(roster[0]))
+
+        assertEquals(listOf("alice" to "duels-b"), players.moves)
+        assertEquals(emptyList<Pair<String, String>>(), players.refused)
+        assertEquals(listOf(seatedLine("skyduel-2")), players.told)
+    }
+
     private fun confirmedMove(player: UUID, server: String, match: String): OperatorToProxy =
         OperatorToProxy.newBuilder()
             .setMovePlayer(
