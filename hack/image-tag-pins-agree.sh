@@ -8,7 +8,9 @@
 # are tagged "${imageVersion}" alone.
 #
 # Not listed: docs/archive/ and docs/superpowers/, where an old tag records
-# what was true then. A new guide that pins a tag belongs in the list.
+# what was true then. A new guide that pins a tag belongs in the list, and a
+# file that no longer pins one, such as an example moved to spec.software,
+# leaves it: every file checked has to name at least one.
 #
 # Compares against what flake.nix builds, not against what is published.
 #
@@ -22,8 +24,8 @@
 # With no --manifest, checks the list below. --list prints it and checks
 # nothing; hack/image-version-bump.sh rewrites the files it names.
 #
-# Exit status: 0 every tag agrees, 1 one does not or something could not be
-# read.
+# Exit status: 0 every tag agrees, 1 one does not, a file names none, or
+# something could not be read.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,17 +52,6 @@ done
 
 if [ "${#manifests[@]}" -eq 0 ]; then
   manifests=(
-    "$root/docs/tutorial/network.yaml"
-    "$root/docs/tutorial/index.md"
-    "$root/config/samples/network.yaml"
-    "$root/config/samples/ondemand.yaml"
-    "$root/docs/guides/expose-strategies.md"
-    "$root/docs/guides/on-demand-servers.md"
-    "$root/docs/guides/matches.md"
-    "$root/docs/guides/persistent-worlds.md"
-    "$root/docs/guides/object-store-worlds.md"
-    "$root/docs/guides/scaling-and-boosts.md"
-    "$root/docs/guides/scheduling.md"
     "$root/docs/guides/canvas.md"
     "$root/docs/guides/server-software.md"
     "$root/docs/plugin-api/index.md"
@@ -96,11 +87,12 @@ if [ -z "$velocity_version" ]; then
 fi
 
 bad=0
-found_any=0
+pinless=0
 for manifest in "${manifests[@]}"; do
   [ -r "$manifest" ] || fail "cannot read $manifest"
+  found=0
   while IFS= read -r ref; do
-    found_any=1
+    found=1
     tag="${ref#*:}"
     got="${tag##*-}"
     if [ "$got" != "$image_version" ]; then
@@ -121,7 +113,7 @@ for manifest in "${manifests[@]}"; do
   done < <(grep -oE 'ghcr\.io/spawnery/(purpur|canvas|velocity):[^[:space:]]+' "$manifest" || true)
 
   while IFS= read -r ref; do
-    found_any=1
+    found=1
     got="${ref##*:}"
     if [ "$got" != "$image_version" ]; then
       echo "image-tag-pins-agree: $manifest pins $ref, imageVersion $got;" \
@@ -132,7 +124,7 @@ for manifest in "${manifests[@]}"; do
 
   # The Maven coordinate is imageVersion undivided (nix/agents.nix -PagentVersion).
   while IFS= read -r ref; do
-    found_any=1
+    found=1
     got="${ref##*:}"
     if [ "$got" != "$image_version" ]; then
       echo "image-tag-pins-agree: $manifest pins $ref, agent version $got;" \
@@ -140,10 +132,13 @@ for manifest in "${manifests[@]}"; do
       bad=1
     fi
   done < <(grep -oE 'cloud\.spawnery:spawnery-api:[0-9][^"[:space:]]*' "$manifest" || true)
-done
 
-[ "$found_any" -eq 1 ] ||
-  fail "none of the given manifests name a ghcr.io/spawnery/{purpur,canvas,velocity,server,proxy} image; this check would pass vacuously"
+  if [ "$found" -eq 0 ]; then
+    echo "image-tag-pins-agree: $manifest names no ghcr.io/spawnery/{purpur,canvas,velocity,server,proxy}" \
+      "image and no spawnery-api coordinate, so its check would pass vacuously; take it off the list" >&2
+    pinless=1
+  fi
+done
 
 if [ "$bad" -ne 0 ]; then
   echo "image-tag-pins-agree: move the tags above to purpur:$purpur_version-$image_version," \
@@ -151,3 +146,4 @@ if [ "$bad" -ne 0 ]; then
     "server:$image_version and proxy:$image_version." >&2
   exit 1
 fi
+[ "$pinless" -eq 0 ] || exit 1
