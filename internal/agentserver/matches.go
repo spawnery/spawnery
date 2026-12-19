@@ -73,7 +73,7 @@ func placementOrder(cands []placeCandidate) []placeCandidate {
 			cmp.Compare(a.Name, b.Name),
 		)
 	})
-	return sorted[:min(len(sorted), placeMaxTries)]
+	return sorted
 }
 
 func trueLast(b bool) int {
@@ -171,7 +171,7 @@ func (s *Server) answerStartMatch(
 	}
 
 	members := readyMembers(state, group.Name)
-	if s.awaitingReports(members) {
+	if s.awaitingReports(state, group.Name) {
 		return refused(startRefusedAwaitingReports, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
 	}
 	limits := match.Limits{
@@ -212,10 +212,17 @@ func (s *Server) answerStartMatch(
 	if q := group.Spec.Matches.MinFreeHeap; q != nil {
 		order.minFreeHeap = q.Value()
 	}
+	tries := 0
 	for _, c := range placementOrder(cands) {
-		m, taken, err := s.orderMatch(ctx, logger, order, c)
+		if tries == placeMaxTries {
+			break
+		}
+		m, sent, taken, err := s.orderMatch(ctx, logger, order, c)
 		if errors.Is(err, match.ErrGameFull) {
 			return gameFull()
+		}
+		if sent {
+			tries++
 		}
 		if taken {
 			return &agentpb.CloudResponse{
@@ -239,29 +246,29 @@ type matchOrder struct {
 	limits      match.Limits
 }
 
-// orderMatch reserves a match on one server and orders it there. taken means
-// the server took it; the only error is match.ErrGameFull, which ends the
-// request. The candidate list is seconds old by the second try, so the limits
-// are checked again by Reserve.
+// orderMatch reserves a match on one server and orders it there. sent means the
+// order went out, taken that the server took it; the only error is
+// match.ErrGameFull, which ends the request. The candidate list is seconds old
+// by the second try, so the limits are checked again by Reserve.
 func (s *Server) orderMatch(
 	ctx context.Context,
 	logger logr.Logger,
 	o matchOrder,
 	c placeCandidate,
-) (m match.Match, taken bool, err error) {
+) (m match.Match, sent, taken bool, err error) {
 	namespace, game := o.namespace, o.game
 	m, err = s.opts.Matches.Reserve(namespace, c.PodUID, c.Name, o.group, game.Name, o.attributes, game.MaxPlayers,
 		o.limits)
 	switch {
-	case errors.Is(err, match.ErrServerFull):
-		return match.Match{}, false, nil
+	case errors.Is(err, match.ErrServerFull), errors.Is(err, match.ErrServerGone):
+		return match.Match{}, false, false, nil
 	case err != nil:
-		return match.Match{}, false, err
+		return match.Match{}, false, false, err
 	}
 	s.matchesChanged(namespace)
 
 	orderID, answer, forget := s.matchOrders.open(c.PodUID)
-	sent := s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
+	sent = s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
 		Message: &agentpb.OperatorToServer_StartMatch{StartMatch: &agentpb.StartMatch{
 			Id: orderID,
 			Match: &agentpb.ReportedMatch{
@@ -281,12 +288,14 @@ func (s *Server) orderMatch(
 		forget()
 		s.opts.Matches.Release(m.ID)
 		s.matchesChanged(namespace)
-		return match.Match{}, false, nil
+		MatchOrdersRefused.WithLabelValues(orderRefusedNotSent).Inc()
+		return match.Match{}, false, false, nil
 	}
 
 	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
 	switch {
 	case !answered:
+		MatchOrdersRefused.WithLabelValues(orderRefusedNoAnswer).Inc()
 		// The order may still arrive: the id is refused from now on, and the
 		// server is told to end the match should it have started it.
 		s.opts.Matches.Revoke(m.ID)
@@ -295,20 +304,34 @@ func (s *Server) orderMatch(
 			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: m.ID}},
 		})
 		logger.Info("a server did not answer a match order in time", "server", c.Name, "match", m.Name())
-		return match.Match{}, false, nil
+		return match.Match{}, true, false, nil
 	case outcome.GetOk():
 		s.opts.Matches.Confirm(m.ID)
 		logger.V(1).Info("started a match", "server", c.Name, "match", m.Name())
-		return m, true, nil
+		return m, true, true, nil
 	default:
 		s.opts.Matches.Release(m.ID)
 		if outcome.GetRefusal() == agentpb.MatchOutcome_LOW_HEAP {
 			s.opts.Matches.RefusedForHeap(c.PodUID)
 		}
 		s.matchesChanged(namespace)
+		MatchOrdersRefused.WithLabelValues(orderRefusal(outcome.GetRefusal())).Inc()
 		logger.V(1).Info("a server refused a match", "server", c.Name, "refusal", outcome.GetRefusal().String(),
 			"message", clip(outcome.GetMessage(), matchOutcomeMaxMessage))
-		return match.Match{}, false, nil
+		return match.Match{}, true, false, nil
+	}
+}
+
+func orderRefusal(refusal agentpb.MatchOutcome_Refusal) string {
+	switch refusal {
+	case agentpb.MatchOutcome_LOW_HEAP:
+		return orderRefusedLowHeap
+	case agentpb.MatchOutcome_SHUTTING_DOWN:
+		return orderRefusedShuttingDown
+	case agentpb.MatchOutcome_NO_HOST:
+		return orderRefusedNoHost
+	default:
+		return orderRefusedOther
 	}
 }
 
@@ -332,9 +355,13 @@ func gameOwner(groups []spawneryv1alpha1.ServerGroup, name string) (*spawneryv1a
 }
 
 func readyMembers(state *agentpb.NetworkState, group string) []*agentpb.ServerState {
+	return membersIn(state, group, phase.Ready)
+}
+
+func membersIn(state *agentpb.NetworkState, group string, phases ...phase.Phase) []*agentpb.ServerState {
 	var members []*agentpb.ServerState
 	for _, srv := range state.GetServers() {
-		if srv.GetGroup() == group && srv.GetPhase() == string(phase.Ready) && srv.GetIncarnation() != "" {
+		if srv.GetGroup() == group && slices.Contains(phases, phase.Phase(srv.GetPhase())) && srv.GetIncarnation() != "" {
 			members = append(members, srv)
 		}
 	}
@@ -345,14 +372,15 @@ const awaitingReportsMessage = "the operator came up moments ago and not every s
 	"has told it its matches yet; the same request works shortly"
 
 // awaitingReports holds back a start or a connect by game after a restart:
-// until every server has reported, the registry misses matches, so a start
-// could overfill a server or pass maxMatches, and a connect could pass over
-// the match with room.
-func (s *Server) awaitingReports(members []*agentpb.ServerState) bool {
+// until every server that may run a match has reported, the registry misses
+// matches, so a start could overfill a server or pass maxMatches, and a
+// connect could pass over the match with room. A Retiring or Draining server
+// takes no new match but may still run some.
+func (s *Server) awaitingReports(state *agentpb.NetworkState, group string) bool {
 	if s.opts.Agents.ServingFor() >= phase.ReconnectGrace {
 		return false
 	}
-	for _, srv := range members {
+	for _, srv := range membersIn(state, group, phase.Ready, phase.Retiring, phase.Draining) {
 		if !s.opts.Matches.Reported(srv.GetIncarnation()) {
 			return true
 		}
@@ -383,6 +411,7 @@ func (s *Server) answerEndMatch(
 		Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{Id: orderID, MatchId: m.ID}},
 	}) {
 		forget()
+		s.opts.Matches.Unmark(m.ID, match.EndRequested)
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			"that match's server has no agent connected, so nothing can reach it")
 	}
@@ -390,10 +419,17 @@ func (s *Server) answerEndMatch(
 	outcome, answered := await(ctx, wait, answer, forget)
 	switch {
 	case !answered:
+		// The server may still act on the order, so its mark stands.
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			fmt.Sprintf("that match's server did not answer within %s", wait))
 	case outcome.GetOk(), outcome.GetRefusal() == agentpb.MatchOutcome_UNKNOWN_MATCH:
-		s.opts.Matches.Release(m.ID)
+		if outcome.GetOk() {
+			s.opts.Matches.Release(m.ID)
+		} else {
+			// Its StartMatch may still reach the server on a stream the EndMatch
+			// overtook.
+			s.opts.Matches.Revoke(m.ID)
+		}
 		s.matchesChanged(id.Namespace)
 		logger.V(1).Info("ended a match", "server", m.Server, "match", m.Name())
 		return &agentpb.CloudResponse{
@@ -401,6 +437,7 @@ func (s *Server) answerEndMatch(
 			Result: &agentpb.CloudResponse_EndMatch{EndMatch: &agentpb.EndMatchResult{}},
 		}
 	default:
+		s.opts.Matches.Unmark(m.ID, match.EndRequested)
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			fmt.Sprintf("that match's server did not end it (%s): %s",
 				outcome.GetRefusal(), clip(outcome.GetMessage(), matchOutcomeMaxMessage)))

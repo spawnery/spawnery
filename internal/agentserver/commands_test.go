@@ -67,6 +67,7 @@ func commandFixture(t *testing.T, objects ...client.Object) (*Server, client.Cli
 			ExecuteWait: 300 * time.Millisecond,
 		},
 		requestRate: newRequestLimiter(time.Now),
+		ends:        newEndsInFlight(),
 	}
 	return s, c, rec
 }

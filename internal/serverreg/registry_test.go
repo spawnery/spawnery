@@ -18,6 +18,7 @@ package serverreg_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/netstate"
+	"github.com/spawnery/spawnery/internal/podspec"
 	"github.com/spawnery/spawnery/internal/serverreg"
 )
 
@@ -189,6 +191,57 @@ func TestResyncReachesEverySessionWithItsOwnNamespacesState(t *testing.T) {
 	}
 	if got := (<-two).GetNetworkState().GetGroups()[0].GetName(); got != "arena" {
 		t.Errorf("ns-two was sent %q, want its own group", got)
+	}
+}
+
+// No push follows a ProxyGroup edit: the proxies read their fallback list
+// from the pod's environment and take a new one only with the rollout.
+func TestAChangedFallbackListReachesABackendWithTheNextResync(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = corev1.AddToScheme(scheme)
+	if err := spawneryv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
+	proxies := &spawneryv1alpha1.ProxyGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "gateway", Namespace: "ns"},
+		Spec: spawneryv1alpha1.ProxyGroupSpec{
+			Routing: spawneryv1alpha1.RoutingSpec{FallbackGroups: []string{"lobby"}},
+		},
+	}
+	proxy := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "gateway-a", Namespace: "ns", Labels: podspec.ProxyLabels("production", "gateway")},
+		Status:     corev1.PodStatus{Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}},
+	}
+	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(group("ns", "lobby"), proxies, proxy).Build()
+	r := serverreg.New(serverreg.Options{State: netstate.Source{
+		Reader: reader,
+		Agents: agent.New(time.Now, 5*time.Second),
+	}})
+
+	outbox, leave, err := r.Join(context.Background(), "ns", "pod-a")
+	if err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	defer leave()
+	fallbacks := func(msg *agentpb.OperatorToServer) []string {
+		f := msg.GetNetworkState().GetProxyFallbacks()
+		if len(f) != 1 || f[0].GetProxyGroup() != "gateway" {
+			t.Fatalf("proxy fallbacks = %v, want gateway's alone", f)
+		}
+		return f[0].GetGroups()
+	}
+	if got := fallbacks(<-outbox); !slices.Equal(got, []string{"lobby"}) {
+		t.Fatalf("on join: gateway falls back to %v, want lobby", got)
+	}
+
+	proxies.Spec.Routing.FallbackGroups = []string{"hub", "lobby"}
+	if err := reader.Update(context.Background(), proxies); err != nil {
+		t.Fatalf("update the proxy group: %v", err)
+	}
+	r.Resync(context.Background())
+
+	if got := fallbacks(<-outbox); !slices.Equal(got, []string{"hub", "lobby"}) {
+		t.Errorf("on resync: gateway falls back to %v, want hub, lobby", got)
 	}
 }
 

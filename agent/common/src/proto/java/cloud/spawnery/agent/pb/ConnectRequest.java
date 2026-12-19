@@ -278,7 +278,8 @@ private static final long serialVersionUID = 0L;
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
    * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
    * agent connected, does not answer in time, is shutting down, or refuses
@@ -300,7 +301,8 @@ private static final long serialVersionUID = 0L;
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
    * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
    * agent connected, does not answer in time, is shutting down, or refuses
@@ -334,7 +336,8 @@ private static final long serialVersionUID = 0L;
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
    * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
    * agent connected, does not answer in time, is shutting down, or refuses
@@ -452,6 +455,26 @@ private static final long serialVersionUID = 0L;
     }
   }
 
+  public static final int CONFIRM_FIELD_NUMBER = 6;
+  private boolean confirm_ = false;
+  /**
+   * <pre>
+   * For a match or a game: the asking agent wants the player told by the
+   * proxy that moves them, once they have arrived or the move has failed
+   * (MovePlayer.confirmation). The operator asks for that only when every
+   * proxy session of the namespace has said it can (Hello.confirms_moves),
+   * and answers whether it did in ConnectResult.confirming. Ignored for a
+   * server or a group, and by an older operator.
+   * </pre>
+   *
+   * <code>bool confirm = 6;</code>
+   * @return The confirm.
+   */
+  @java.lang.Override
+  public boolean getConfirm() {
+    return confirm_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -481,6 +504,9 @@ private static final long serialVersionUID = 0L;
     if (targetCase_ == 5) {
       com.google.protobuf.GeneratedMessage.writeString(output, 5, target_);
     }
+    if (confirm_ != false) {
+      output.writeBool(6, confirm_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -499,6 +525,10 @@ private static final long serialVersionUID = 0L;
     }
     if (targetCase_ == 5) {
       size += com.google.protobuf.GeneratedMessage.computeStringSize(5, target_);
+    }
+    if (confirm_ != false) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeBoolSize(6, confirm_);
     }
     return size;
   }
@@ -526,6 +556,8 @@ private static final long serialVersionUID = 0L;
 
     if (!getPlayerUuid()
         .equals(other.getPlayerUuid())) return false;
+    if (getConfirm()
+        != other.getConfirm()) return false;
     if (!getTargetCase().equals(other.getTargetCase())) return false;
     switch (targetCase_) {
       case 2:
@@ -560,6 +592,9 @@ private static final long serialVersionUID = 0L;
     hash = (19 * hash) + getDescriptor().hashCode();
     hash = (37 * hash) + PLAYER_UUID_FIELD_NUMBER;
     hash = (53 * hash) + getPlayerUuid().hashCode();
+    hash = (37 * hash) + CONFIRM_FIELD_NUMBER;
+    hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
+        getConfirm());
     switch (targetCase_) {
       case 2:
         hash = (37 * hash) + SERVER_FIELD_NUMBER;
@@ -724,6 +759,7 @@ private static final long serialVersionUID = 0L;
       super.clear();
       bitField0_ = 0;
       playerUuid_ = "";
+      confirm_ = false;
       targetCase_ = 0;
       target_ = null;
       return this;
@@ -763,6 +799,9 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000001) != 0)) {
         result.playerUuid_ = playerUuid_;
       }
+      if (((from_bitField0_ & 0x00000020) != 0)) {
+        result.confirm_ = confirm_;
+      }
     }
 
     private void buildPartialOneofs(cloud.spawnery.agent.pb.ConnectRequest result) {
@@ -786,6 +825,9 @@ private static final long serialVersionUID = 0L;
         playerUuid_ = other.playerUuid_;
         bitField0_ |= 0x00000001;
         onChanged();
+      }
+      if (other.getConfirm() != false) {
+        setConfirm(other.getConfirm());
       }
       switch (other.getTargetCase()) {
         case SERVER: {
@@ -867,6 +909,11 @@ private static final long serialVersionUID = 0L;
               target_ = input.readStringRequireUtf8();
               break;
             } // case 42
+            case 48: {
+              confirm_ = input.readBool();
+              bitField0_ |= 0x00000020;
+              break;
+            } // case 48
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1211,7 +1258,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1234,7 +1282,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1269,7 +1318,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1305,7 +1355,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1333,7 +1384,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1360,7 +1412,8 @@ private static final long serialVersionUID = 0L;
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
      * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
      * agent connected, does not answer in time, is shutting down, or refuses
@@ -1551,6 +1604,65 @@ private static final long serialVersionUID = 0L;
       checkByteStringIsUtf8(value);
       targetCase_ = 5;
       target_ = value;
+      onChanged();
+      return this;
+    }
+
+    private boolean confirm_ ;
+    /**
+     * <pre>
+     * For a match or a game: the asking agent wants the player told by the
+     * proxy that moves them, once they have arrived or the move has failed
+     * (MovePlayer.confirmation). The operator asks for that only when every
+     * proxy session of the namespace has said it can (Hello.confirms_moves),
+     * and answers whether it did in ConnectResult.confirming. Ignored for a
+     * server or a group, and by an older operator.
+     * </pre>
+     *
+     * <code>bool confirm = 6;</code>
+     * @return The confirm.
+     */
+    @java.lang.Override
+    public boolean getConfirm() {
+      return confirm_;
+    }
+    /**
+     * <pre>
+     * For a match or a game: the asking agent wants the player told by the
+     * proxy that moves them, once they have arrived or the move has failed
+     * (MovePlayer.confirmation). The operator asks for that only when every
+     * proxy session of the namespace has said it can (Hello.confirms_moves),
+     * and answers whether it did in ConnectResult.confirming. Ignored for a
+     * server or a group, and by an older operator.
+     * </pre>
+     *
+     * <code>bool confirm = 6;</code>
+     * @param value The confirm to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConfirm(boolean value) {
+
+      confirm_ = value;
+      bitField0_ |= 0x00000020;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * For a match or a game: the asking agent wants the player told by the
+     * proxy that moves them, once they have arrived or the move has failed
+     * (MovePlayer.confirmation). The operator asks for that only when every
+     * proxy session of the namespace has said it can (Hello.confirms_moves),
+     * and answers whether it did in ConnectResult.confirming. Ignored for a
+     * server or a group, and by an older operator.
+     * </pre>
+     *
+     * <code>bool confirm = 6;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearConfirm() {
+      bitField0_ = (bitField0_ & ~0x00000020);
+      confirm_ = false;
       onChanged();
       return this;
     }

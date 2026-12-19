@@ -8,10 +8,13 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * How a player without a seat leaves a match host: by a kick, which the
  * Velocity agent's rescue turns into a move to the proxy's fallback groups.
- * Only the proxy knows those, so this server kicks [GRACE_MILLIS] after it
- * first sees the player without a seat when its network picture shows room
- * somewhere a rescue could land, and otherwise once room appears, at the
- * latest after [WAIT_MILLIS].
+ * This server kicks [GRACE_MILLIS] after it first sees the player without a
+ * seat when its network picture shows room for every proxy group in that
+ * group's own fallback list, and otherwise once there is, at the latest after
+ * [WAIT_MILLIS]. It does not know which proxy the player is on. A list that
+ * names no group of this server's picture (on-demand groups are not in it)
+ * cannot be judged and is left out; with no list left, room in any group
+ * counts.
  *
  * [check] runs on each player's own region, so on several threads at once.
  */
@@ -50,8 +53,16 @@ class WayOut(private val clockMillis: () -> Long) {
             servers: List<ServerInfo>,
             closedDoors: Set<String>,
             hostsMatches: (group: String) -> Boolean,
-        ): Boolean = servers.any {
-            it.registered() && it.players() < it.slots() && it.name() !in closedDoors && !hostsMatches(it.group())
+            fallbackLists: Collection<List<String>>,
+            knowsGroup: (group: String) -> Boolean,
+        ): Boolean {
+            fun roomIn(listed: (group: String) -> Boolean) = servers.any {
+                it.registered() && it.players() < it.slots() && it.name() !in closedDoors &&
+                    !hostsMatches(it.group()) && listed(it.group())
+            }
+            val judged = fallbackLists.filter { list -> list.any(knowsGroup) }
+            if (judged.isEmpty()) return roomIn { true }
+            return judged.all { list -> roomIn { it in list } }
         }
     }
 }

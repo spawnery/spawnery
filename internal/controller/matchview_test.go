@@ -17,6 +17,7 @@ limitations under the License.
 package controller
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -152,6 +153,177 @@ func TestReadMatchesWithoutAnAgentRegistryKnowsNothingUnknown(t *testing.T) {
 	f.reportMatch("pod-1")
 	if got := readMatches(f.matches, nil, f.group, "pod-1", true, false); got.Live != 1 || got.Unknown {
 		t.Errorf("readMatches = %+v with one reported match and no agent registry, want Live 1", got)
+	}
+}
+
+func TestAReconnectedHostIsUnknownForItsFirstReportInterval(t *testing.T) {
+	f := newMatchViewFixture()
+	f.clock.Advance(phase.ReconnectGrace + time.Minute)
+	f.agents.Connect("pod-1", agent.RoleServer)
+	if err := f.agents.ReportPlayers("pod-1", 0, 100); err != nil {
+		t.Fatalf("ReportPlayers: %v", err)
+	}
+
+	f.clock.Advance(5*time.Second - time.Millisecond)
+	if got := readMatches(f.matches, f.agents, f.group, "pod-1", true, false); !got.Unknown || !got.holds() {
+		t.Errorf("readMatches = %+v inside the first report interval of a new session, past the "+
+			"restart grace, want Unknown: the match report has not had its turn", got)
+	}
+	if got := readMatches(f.matches, f.agents, f.group, "pod-1", false, false); got.Unknown {
+		t.Errorf("readMatches = %+v for a server never registered, want it known to hold nothing", got)
+	}
+
+	f.clock.Advance(time.Millisecond)
+	if got := readMatches(f.matches, f.agents, f.group, "pod-1", true, false); got.Unknown || got.holds() {
+		t.Errorf("readMatches = %+v one report interval into the session, want no match held", got)
+	}
+}
+
+func TestAReconnectedHostIsKnownAtItsMatchReport(t *testing.T) {
+	f := newMatchViewFixture()
+	f.clock.Advance(phase.ReconnectGrace + time.Minute)
+	f.agents.Connect("pod-1", agent.RoleServer)
+	f.matches.Report("ns", "pod-1", "duels-a1", f.group.Name, match.Report{Games: []string{"skyduel"}})
+
+	if got := readMatches(f.matches, f.agents, f.group, "pod-1", true, false); got.Unknown || got.holds() {
+		t.Errorf("readMatches = %+v after the session's match report listed no match, want none held", got)
+	}
+}
+
+func TestHostedGamesListsTheGroupsGamesThePodLast(t *testing.T) {
+	f := newMatchViewFixture()
+	setGames(f.group, "skyduel", "tower")
+
+	if reported, games := hostedGames(f.matches, f.group, "pod-1", false); reported || games != nil {
+		t.Errorf("hostedGames = %v, %v before a report, want unreported and none", reported, games)
+	}
+
+	f.matches.Report("ns", "pod-1", "duels-a1", f.group.Name, match.Report{Games: []string{"tower", "maze"}})
+	if reported, games := hostedGames(f.matches, f.group, "pod-1", false); !reported ||
+		!slices.Equal(games, []string{"tower"}) {
+		t.Errorf("hostedGames = %v, %v, want reported and [tower]: maze is not the group's", reported, games)
+	}
+	if reported, games := hostedGames(f.matches, f.group, "pod-1", true); reported || games != nil {
+		t.Errorf("hostedGames = %v, %v for a gone pod, want unreported and none", reported, games)
+	}
+
+	plain := &spawneryv1alpha1.ServerGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "lobby", Namespace: "ns"},
+		Spec:       spawneryv1alpha1.ServerGroupSpec{Type: spawneryv1alpha1.ServerGroupEphemeral},
+	}
+	if reported, games := hostedGames(f.matches, plain, "pod-1", false); reported || games != nil {
+		t.Errorf("hostedGames = %v, %v for a group without spec.matches, want unreported and none", reported, games)
+	}
+}
+
+func TestGamesHosted(t *testing.T) {
+	host := func(name string, games ...string) ServerView {
+		return ServerView{Name: name, Phase: phase.Ready, Registered: true, MatchHost: true,
+			MatchesReported: true, HostedGames: games}
+	}
+	stale := func(v ServerView) ServerView { v.PodHash = "old"; return v }
+	current := func(v ServerView) ServerView { v.PodHash = "current"; return v }
+	group := matchGroup("ns", "duels", "production", "skyduel", "tower", "maze")
+	for _, tc := range []struct {
+		name    string
+		views   []ServerView
+		lost    []string
+		status  metav1.ConditionStatus
+		reason  string
+		message string
+	}{
+		{
+			name: "a roll that adds a game, before a new server has reported",
+			views: []ServerView{
+				stale(host("a", "skyduel", "tower")),
+				current(ServerView{Name: "b", Phase: phase.Ready, Registered: true, MatchHost: true}),
+				current(starting("c")),
+			},
+			status: metav1.ConditionUnknown,
+			reason: spawneryv1alpha1.ReasonAwaitingReports,
+		},
+		{
+			name:    "a roll that adds a game, judged on the new servers",
+			views:   []ServerView{stale(host("a", "skyduel", "tower")), current(host("b", "skyduel", "maze"))},
+			status:  metav1.ConditionFalse,
+			reason:  spawneryv1alpha1.ReasonNoHost,
+			message: "no Ready, registered server of this group hosts tower; a server hosts a game once a plugin on it calls hostGame",
+		},
+		{
+			name:   "a game lost to an older group",
+			views:  []ServerView{host("a", "skyduel", "maze")},
+			lost:   []string{"tower"},
+			status: metav1.ConditionTrue,
+			reason: spawneryv1alpha1.ReasonHosted,
+		},
+		{
+			name:    "a lost game beside one nobody hosts",
+			views:   []ServerView{host("a", "skyduel")},
+			lost:    []string{"tower"},
+			status:  metav1.ConditionFalse,
+			reason:  spawneryv1alpha1.ReasonNoHost,
+			message: "no Ready, registered server of this group hosts maze; a server hosts a game once a plugin on it calls hostGame",
+		},
+		{
+			name:    "nobody hosts tower or maze",
+			views:   []ServerView{host("a", "skyduel"), host("b", "skyduel")},
+			status:  metav1.ConditionFalse,
+			reason:  spawneryv1alpha1.ReasonNoHost,
+			message: "no Ready, registered server of this group hosts maze, tower; a server hosts a game once a plugin on it calls hostGame",
+		},
+		{
+			name:   "each game has a host",
+			views:  []ServerView{host("a", "skyduel"), host("b", "tower", "maze")},
+			status: metav1.ConditionTrue,
+			reason: spawneryv1alpha1.ReasonHosted,
+		},
+		{
+			name: "only reported, Ready, registered servers count",
+			views: []ServerView{
+				host("a", "skyduel", "tower"),
+				{Name: "b", Phase: phase.Ready, Registered: true, MatchHost: true},
+				func() ServerView { v := host("c", "maze"); v.Phase = phase.Starting; return v }(),
+				func() ServerView { v := host("d", "maze"); v.Registered = false; return v }(),
+			},
+			status:  metav1.ConditionFalse,
+			reason:  spawneryv1alpha1.ReasonNoHost,
+			message: "no Ready, registered server of this group hosts maze; a server hosts a game once a plugin on it calls hostGame",
+		},
+		{
+			name: "no report yet",
+			views: []ServerView{
+				{Name: "a", Phase: phase.Ready, Registered: true, MatchHost: true},
+				func() ServerView { v := host("b", "skyduel"); v.Phase = phase.Starting; return v }(),
+			},
+			status: metav1.ConditionUnknown,
+			reason: spawneryv1alpha1.ReasonAwaitingReports,
+		},
+		{
+			name:   "no server at all",
+			status: metav1.ConditionUnknown,
+			reason: spawneryv1alpha1.ReasonAwaitingReports,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := gamesHosted(group, tc.views, "current", tc.lost)
+			if got == nil {
+				t.Fatal("gamesHosted = nil for a group with spec.matches, want a condition")
+			}
+			if got.Type != spawneryv1alpha1.ConditionGamesHosted || got.Status != tc.status || got.Reason != tc.reason {
+				t.Errorf("condition = %+v, want %s %s/%s", got, spawneryv1alpha1.ConditionGamesHosted, tc.status, tc.reason)
+			}
+			if tc.message != "" && got.Message != tc.message {
+				t.Errorf("message = %q, want %q", got.Message, tc.message)
+			}
+		})
+	}
+
+	plain := &spawneryv1alpha1.ServerGroup{
+		ObjectMeta: metav1.ObjectMeta{Name: "lobby", Namespace: "ns"},
+		Spec:       spawneryv1alpha1.ServerGroupSpec{Type: spawneryv1alpha1.ServerGroupEphemeral},
+	}
+	if got := gamesHosted(plain, []ServerView{host("a")}, "", nil); got != nil {
+		t.Errorf("gamesHosted = %+v for a group without spec.matches, want no condition", got)
 	}
 }
 

@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.velocity
 
+import cloud.spawnery.agent.NetworkMirror
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -122,6 +123,38 @@ class RescueTest {
 
         assertEquals("lobby-1", target?.serverInfo?.name)
         assertNull(rescue.target(player, "lobby-1", false, listOf("skyduel", "lobby")))
+    }
+
+    @Test
+    fun `a rescue passes over a server whose door is closed`() {
+        val directory = ServerDirectory(FakeRegistry()) { _, _ -> }
+        directory.apply(
+            listOf(
+                Backend("lobby-1", "10.0.0.1:25565", "lobby"),
+                Backend("lobby-2", "10.0.0.2:25565", "lobby"),
+                Backend("hub-1", "10.0.0.3:25565", "hub"),
+            ),
+        )
+        val mirror = NetworkMirror().apply { apply(closedDoors("lobby-1")) }
+        val rescue = Rescue(Router(directory, closed = mirror::doorClosed), { message, _ -> logs += message })
+
+        val target = rescue.target(UUID.randomUUID(), "skyduel-1", false, listOf("lobby", "hub"))
+
+        assertEquals("lobby-2", target?.serverInfo?.name)
+    }
+
+    @Test
+    fun `with every door closed the rescue leaves velocity's disconnect in place`() {
+        val directory = ServerDirectory(FakeRegistry()) { _, _ -> }
+        directory.apply(listOf(Backend("lobby-1", "10.0.0.1:25565", "lobby")))
+        val mirror = NetworkMirror().apply { apply(closedDoors("lobby-1")) }
+        val rescue = Rescue(Router(directory, closed = mirror::doorClosed), { message, _ -> logs += message })
+
+        val target = rescue.target(UUID.randomUUID(), "skyduel-1", false, listOf("lobby"))
+
+        assertNull(target)
+        assertEquals(1, logs.size, logs.toString())
+        assertTrue(logs.single().contains("door"), logs.single())
     }
 
     @Test

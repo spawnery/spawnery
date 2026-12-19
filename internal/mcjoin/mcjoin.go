@@ -29,6 +29,11 @@ limitations under the License.
 // length-prefixed JSON string; in configuration state, packet 0x02 with network
 // NBT and a nameless root compound.
 //
+// Connect goes further, for tests that check what players see: it returns a
+// Client that plays on at protocol 777, through switches and transfers, and
+// keeps the tab list, the players around it, the messages, its health and its
+// dimension, and can chat, run commands and respawn.
+//
 // The proxy has to be in offline mode. Set spec.config.onlineMode: false on the
 // ProxyGroup; no configOverlay can reach that key.
 package mcjoin
@@ -46,6 +51,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -79,30 +85,6 @@ const (
 	// Configuration: clientbound request, serverbound response.
 	idConfigurationCookieRequest  = 0x00
 	idConfigurationCookieResponse = 0x01
-)
-
-// Configuration state from 1.20.5 on, used only when following transfers:
-// clientbound Known Packs is postEffectsProtocol's id.
-const (
-	idConfigurationKnownPacks       = 0x0f
-	idConfigurationKnownPacksAnswer = 0x07
-	idConfigurationFinish           = 0x03
-	idConfigurationFinishAnswer     = 0x03
-)
-
-// Play state, playProtocol only: these ids move with nearly every release.
-const (
-	playProtocol = 777
-
-	idPlayDisconnect         = 0x20
-	idPlayKeepAlive          = 0x2d
-	idPlayKeepAliveAnswer    = 0x1c
-	idPlayCookieRequest      = 0x15
-	idPlayCookieResponse     = 0x15
-	idPlayStoreCookie        = 0x7a
-	idPlayTransfer           = 0x84
-	idPlayStartConfiguration = 0x78
-	idPlayAcknowledgeConfig  = 0x10
 )
 
 // cookieProtocol (1.20.5) introduced cookies and transfers. 26.3
@@ -199,7 +181,11 @@ func JoinWith(ctx context.Context, host string, port int, username string, opts 
 		return nil, fmt.Errorf("%q is not a valid Minecraft username: 1 to 16 characters of A-Z, a-z, 0-9 or _", username)
 	}
 
-	status, err := slp.PingVersion(ctx, host, port, announceUnsupported)
+	announce := int32(announceUnsupported)
+	if opts.FollowTransfers {
+		announce = playProtocol
+	}
+	status, err := slp.PingVersion(ctx, host, port, announce)
 	if err != nil {
 		return nil, fmt.Errorf("ask for the protocol version: %w", err)
 	}
@@ -250,6 +236,10 @@ type session struct {
 	transfers     bool
 	idStoreCookie int32
 	idTransfer    int32
+
+	// client, when set, holds every connection until it is closed and is
+	// shown every play packet; see Connect.
+	client *Client
 }
 
 func newSession(protocol int, username string, opts Options) *session {
@@ -278,6 +268,9 @@ func (s *session) visit(ctx context.Context, host string, port int, nextState in
 		return nil, fmt.Errorf("dial: %w", err)
 	}
 	defer func() { _ = c.Close() }()
+	if s.client != nil && !s.client.attach(c) {
+		return nil, errClosed
+	}
 
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := c.SetDeadline(deadline); err != nil {
@@ -348,6 +341,9 @@ func (s *session) visit(ctx context.Context, host string, port int, nextState in
 			id, payload, err := conn.awaitRouting()
 			if err != nil {
 				return nil, err
+			}
+			if s.client != nil {
+				return s.client.hold(s, c, conn, id, payload)
 			}
 			if s.opts.Hold == 0 {
 				return nil, nil
@@ -469,6 +465,14 @@ func (s *session) configurationPacket(c *framedConn, id int32, payload []byte) (
 			return nil, false, fmt.Errorf("answer a keep alive: %w", err)
 		}
 		return nil, false, nil
+	case idConfigurationPing:
+		if s.client == nil {
+			return nil, false, nil
+		}
+		if err := c.writePacket(idConfigurationPong, payload); err != nil {
+			return nil, false, fmt.Errorf("answer a ping: %w", err)
+		}
+		return nil, false, nil
 	}
 	if !s.transfers {
 		return nil, false, nil
@@ -516,10 +520,16 @@ func (s *session) playPacket(c *framedConn, id int32, payload []byte) (*transfer
 		to, err := s.transferTo(payload)
 		return to, true, err
 	case idPlayStartConfiguration:
+		if s.client != nil {
+			s.client.leavePlay()
+		}
 		if err := c.writePacket(idPlayAcknowledgeConfig, nil); err != nil {
 			return nil, true, fmt.Errorf("acknowledge configuration: %w", err)
 		}
 		return nil, false, nil
+	}
+	if s.client != nil {
+		return nil, true, s.client.playPacket(c, id, payload)
 	}
 	return nil, true, nil
 }
@@ -651,11 +661,16 @@ type framedConn struct {
 	// threshold is the compressed framing's minimum body size, or negative
 	// while compression is off; zero means compress everything.
 	threshold int
+
+	// A Client writes from the test's goroutine as well as from its reader.
+	writeMu sync.Mutex
 }
 
 func (c *framedConn) compressed() bool { return c.threshold >= 0 }
 
 func (c *framedConn) writePacket(id int32, payload []byte) error {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
 	if !c.compressed() {
 		return mcproto.WritePacket(c.rw, id, payload)
 	}

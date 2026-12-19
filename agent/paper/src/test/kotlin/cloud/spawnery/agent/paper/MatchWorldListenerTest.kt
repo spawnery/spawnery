@@ -3,10 +3,13 @@ package cloud.spawnery.agent.paper
 import org.bukkit.Location
 import org.bukkit.NamespacedKey
 import org.bukkit.World
+import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
+import org.bukkit.entity.Zombie
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.event.world.WorldInitEvent
 import org.bukkit.event.world.WorldLoadEvent
+import org.bukkit.event.world.WorldUnloadEvent
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -28,19 +31,19 @@ class MatchWorldListenerTest {
         override fun unload(world: String, done: (WorldUnload) -> Unit) = done(WorldUnload.REFUSED)
     }
 
-    private val listener = MatchWorldListener(
-        MatchWorldKeeper(
-            ops = ops,
-            isLive = { false },
-            held = { false },
-            seatOf = { null },
-            toHolding = {},
-            offTick = {},
-            deleteTree = {},
-            clockMillis = { 0L },
-            warn = { _, _ -> },
-        ),
+    private val keeper = MatchWorldKeeper(
+        ops = ops,
+        isLive = { false },
+        held = { false },
+        seatOf = { null },
+        toHolding = {},
+        offTick = {},
+        deleteTree = {},
+        clockMillis = { 0L },
+        warn = { _, _ -> },
     )
+
+    private val listener = MatchWorldListener(keeper)
 
     private val player = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Player::class.java)) { _, method, _ ->
         error("called Player.${method.name}")
@@ -76,6 +79,31 @@ class MatchWorldListenerTest {
         assertFalse(teleport(arena, world("world")))
     }
 
+    private fun asyncTeleport(entity: Entity, from: World, to: World): Boolean {
+        var cancelled = false
+        listener.onAsyncTeleport(entity, Location(from, 0.0, 64.0, 0.0), Location(to, 0.5, 64.0, 0.5)) { cancelled = true }
+        return cancelled
+    }
+
+    @Test
+    fun `a player's teleport that Canvas announces with its own event is guarded the same`() {
+        val arena = world("${SKYDUEL_1}_arena")
+
+        assertTrue(asyncTeleport(player, world("world"), arena))
+        assertFalse(asyncTeleport(player, arena, arena))
+        assertFalse(asyncTeleport(player, world("${SKYDUEL_1}_arena_nether"), arena))
+        assertFalse(asyncTeleport(player, arena, world("world")))
+    }
+
+    @Test
+    fun `another entity's teleport is not guarded, as on Paper`() {
+        val zombie = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Zombie::class.java)) { _, method, _ ->
+            error("called Zombie.${method.name}")
+        } as Zombie
+
+        assertFalse(asyncTeleport(zombie, world("world"), world("${SKYDUEL_1}_arena")))
+    }
+
     @Test
     fun `autosave goes off on the event's own world, which the server does not list yet`() {
         val arena = "${SKYDUEL_1}_arena"
@@ -88,6 +116,20 @@ class MatchWorldListenerTest {
         autoSave.clear()
         listener.onLoad(WorldLoadEvent(world(arena)))
         assertEquals(mapOf(arena to false), autoSave)
+    }
+
+    @Test
+    fun `a world Canvas announces as unloading leaves its match's world names, as on Paper`() {
+        val arena = "${SKYDUEL_1}_arena"
+        val nether = "${SKYDUEL_1}_arena_nether"
+        listener.onLoad(WorldLoadEvent(world(arena)))
+        listener.onLoad(WorldLoadEvent(world(nether)))
+
+        listener.onUnload(WorldUnloadEvent(world(nether)))
+        assertEquals(listOf(arena), keeper.namesOf(SKYDUEL_1))
+
+        listener.onAsyncUnload(world(arena))
+        assertEquals(emptyList<String>(), keeper.namesOf(SKYDUEL_1))
     }
 
     private companion object {

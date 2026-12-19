@@ -17,6 +17,8 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder
 import com.mojang.brigadier.suggestion.SuggestionProvider
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.UUID
+import java.util.concurrent.CompletionStage
 
 const val PERMISSION_READ: String = "spawnery.cloud.read"
 
@@ -63,6 +65,16 @@ fun <S> cloudCommand(
     proxy: ProxyCommands<S>? = null,
     games: () -> List<String> = { emptyList() },
     clock: () -> Long = ::monotonicMillis,
+    /** [CloudConnector.join]; the default never hands the line to a proxy. */
+    join: (UUID, Target) -> CompletionStage<Joined> = { player, to ->
+        api.connect(player, to).toCompletableFuture().mapped { Joined(it, confirming = false) }
+    },
+    /**
+     * The server a player stands on as the side running the command knows it
+     * first-hand, or null for a player it cannot see, whose server is then
+     * taken from the network picture.
+     */
+    serverOf: (UUID) -> String? = { null },
 ): LiteralArgumentBuilder<S> {
     val root = LiteralArgumentBuilder.literal<S>("cloud")
         // Any branch's permission opens the root; the branches gate themselves.
@@ -234,7 +246,7 @@ fun <S> cloudCommand(
                 ),
         )
 
-        .then(matchBranch(api, adapter, format, games, JoinLimiter(clock)))
+        .then(matchBranch(api, adapter, format, games, JoinLimiter(clock), join, serverOf))
         .then(eventsBranch(adapter, format, levels))
 
     if (proxy != null) {
@@ -258,6 +270,8 @@ private fun <S> matchBranch(
     format: () -> String,
     games: () -> List<String>,
     joins: JoinLimiter,
+    join: (UUID, Target) -> CompletionStage<Joined>,
+    serverOf: (UUID) -> String?,
 ): LiteralArgumentBuilder<S> {
     val matchNames = suggesting<S> { api.matches().map(MatchInfo::name) }
     return LiteralArgumentBuilder.literal<S>("match")
@@ -303,7 +317,10 @@ private fun <S> matchBranch(
                     RequiredArgumentBuilder.argument<S, String>("target", StringArgumentType.word())
                         .suggests(suggesting { api.matches().map(MatchInfo::name) + games() })
                         .executes { ctx ->
-                            joinMatch(api, adapter, format, ctx.source, games, joins, StringArgumentType.getString(ctx, "target"))
+                            joinMatch(
+                                api, adapter, format, ctx.source, games, joins, join, serverOf,
+                                StringArgumentType.getString(ctx, "target"),
+                            )
                         },
                 ),
         )
@@ -318,7 +335,7 @@ private fun <S> matchBranch(
                                 .suggests(suggestingLastWord { api.players().map(CloudPlayer::name) })
                                 .executes { ctx ->
                                     sendToMatch(
-                                        api, adapter, format, ctx.source,
+                                        api, adapter, format, ctx.source, serverOf,
                                         StringArgumentType.getString(ctx, "match"),
                                         StringArgumentType.getString(ctx, "players"),
                                     )
@@ -380,6 +397,8 @@ private fun <S> joinMatch(
     source: S,
     games: () -> List<String>,
     joins: JoinLimiter,
+    join: (UUID, Target) -> CompletionStage<Joined>,
+    serverOf: (UUID) -> String?,
     word: String,
 ): Int {
     val player = adapter.playerId(source)
@@ -402,7 +421,8 @@ private fun <S> joinMatch(
         return 0
     }
     val target = if (match != null) Target.match(match.id()) else Target.game(word)
-    api.connect(player, target).whenComplete { result, failure ->
+    val at = serverOf(player) ?: api.players().firstOrNull { it.id() == player }?.server()?.orElse(null)
+    join(player, target).whenComplete { joined, failure ->
         joins.answered(player)
         if (failure != null) {
             val what = if (match != null) Style.name(match.name()) else Style.quiet("a match of ") + Style.name(word)
@@ -410,24 +430,46 @@ private fun <S> joinMatch(
                 Style.bad("could not join") + " " + what + Style.quiet(": ") + Style.bad(reason(failure)))
             return@whenComplete
         }
+        // Sent from here, the line would race the move and could be lost with the old connection.
+        if (joined.confirming) return@whenComplete
+        val result = joined.result
         val seat = match?.name() ?: api.match(result.match()).map(MatchInfo::name).orElse(result.match())
-        replyOk(adapter, format, source,
-            Style.good("you are seated in ") + Style.name(seat) + whereabouts(result))
+        replyOk(adapter, format, source, seatedIn(seat) + whereabouts(result, at))
     }
     return 1
 }
+
+private fun seatedIn(match: String): String = Style.good("you are seated in ") + Style.name(match)
+
+/** What a proxy tells a player once the move of a typed `/cloud match join` has landed. */
+fun joinArrivedLine(format: String, match: String): String = formatted(format, Layout.ok(seatedIn(match)))
+
+/** What a proxy tells a player whose typed `/cloud match join` it could not move. */
+fun joinFailedLine(format: String, match: String, server: String): String =
+    formatted(
+        format,
+        Layout.fail(
+            Style.bad("could not join") + " " + Style.name(match) + Style.quiet(": ") +
+                Style.bad("the move to ") + Style.name(server) + Style.bad(" did not happen"),
+        ),
+    )
 
 private fun <S> sendToMatch(
     api: SpawneryApi,
     adapter: SourceAdapter<S>,
     format: () -> String,
     source: S,
+    serverOf: (UUID) -> String?,
     word: String,
     names: String,
 ): Int {
     val match = findMatch(api.matches(), word) ?: return noMatch(adapter, format, source, word)
     val online = api.players()
     val distinct = names.split(' ').filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+    if (distinct.isEmpty()) {
+        replyFail(adapter, format, source, Style.bad("name at least one player to send to ") + Style.name(match.name()))
+        return 0
+    }
     var asked = 0
     for (typed in distinct.take(SEND_MAX_NAMES)) {
         val player = online.firstOrNull { it.name().equals(typed, ignoreCase = true) }
@@ -436,13 +478,15 @@ private fun <S> sendToMatch(
             continue
         }
         asked++
+        val at = serverOf(player.id()) ?: player.server().orElse(null)
         api.connect(player.id(), Target.match(match.id())).whenComplete { result, failure ->
             if (failure != null) {
                 replyFail(adapter, format, source,
                     Style.bad("could not send") + " " + Style.name(player.name()) + Style.quiet(": ") + Style.bad(reason(failure)))
             } else {
                 replyOk(adapter, format, source,
-                    Style.name(player.name()) + Style.good(" is seated in ") + Style.name(match.name()) + whereabouts(result))
+                    Style.name(player.name()) + Style.good(" is seated in ") + Style.name(match.name()) +
+                        whereabouts(result, at))
             }
         }
     }
@@ -456,10 +500,19 @@ private fun <S> sendToMatch(
     return if (asked > 0) 1 else 0
 }
 
-/** Ordered is not arrived: the proxy does not wait for the connection to finish. */
-private fun whereabouts(result: ConnectResult): String =
+/**
+ * Ordered is not arrived: the proxy does not wait for the connection to finish.
+ * [at] is where the player stood when the command ran. The operator orders
+ * the move to a match's server even for a player on it, and the proxy leaves
+ * that move undone, so only [at] can tell them apart. The network picture
+ * reaches a server only with the operator's next push, so for a player who
+ * just arrived it still names the server they left; [at] comes from the
+ * picture only for a player the running side cannot see.
+ */
+private fun whereabouts(result: ConnectResult, at: String?): String =
     when {
-        result.alreadyThere() -> Style.quiet(", already on ") + Style.name(result.target())
+        result.alreadyThere() || result.ordered() && result.target().equals(at, ignoreCase = true) ->
+            Style.quiet(", already on ") + Style.name(result.target())
         result.ordered() -> Style.quiet(", on the way to ") + Style.name(result.target())
         else -> ""
     }
@@ -558,10 +611,13 @@ private fun <S> consoleHasNoLevel(adapter: SourceAdapter<S>, format: () -> Strin
     return 0
 }
 
-/** A blank format is what an operator older than the field sends. */
 private fun <S> reply(adapter: SourceAdapter<S>, format: () -> String, source: S, message: String) {
-    adapter.send(source, format().ifBlank { Feed.DEFAULT_FORMAT }.replace(Feed.MESSAGE_TOKEN, message))
+    adapter.send(source, formatted(format(), message))
 }
+
+/** A blank format is what an operator older than the field sends. */
+private fun formatted(format: String, message: String): String =
+    format.ifBlank { Feed.DEFAULT_FORMAT }.replace(Feed.MESSAGE_TOKEN, message)
 
 private fun <S> replyOk(adapter: SourceAdapter<S>, format: () -> String, source: S, message: String) =
     reply(adapter, format, source, Layout.ok(message))

@@ -91,7 +91,8 @@ public interface ConnectRequestOrBuilder extends
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
    * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
    * agent connected, does not answer in time, is shutting down, or refuses
@@ -111,7 +112,8 @@ public interface ConnectRequestOrBuilder extends
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
    * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
    * agent connected, does not answer in time, is shutting down, or refuses
@@ -131,7 +133,8 @@ public interface ConnectRequestOrBuilder extends
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
    * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
    * agent connected, does not answer in time, is shutting down, or refuses
@@ -203,6 +206,21 @@ public interface ConnectRequestOrBuilder extends
    */
   com.google.protobuf.ByteString
       getGameBytes();
+
+  /**
+   * <pre>
+   * For a match or a game: the asking agent wants the player told by the
+   * proxy that moves them, once they have arrived or the move has failed
+   * (MovePlayer.confirmation). The operator asks for that only when every
+   * proxy session of the namespace has said it can (Hello.confirms_moves),
+   * and answers whether it did in ConnectResult.confirming. Ignored for a
+   * server or a group, and by an older operator.
+   * </pre>
+   *
+   * <code>bool confirm = 6;</code>
+   * @return The confirm.
+   */
+  boolean getConfirm();
 
   cloud.spawnery.agent.pb.ConnectRequest.TargetCase getTargetCase();
 }

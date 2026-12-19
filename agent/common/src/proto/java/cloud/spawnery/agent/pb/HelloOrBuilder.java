@@ -77,4 +77,16 @@ public interface HelloOrBuilder extends
    */
   com.google.protobuf.ByteString
       getServerVersionBytes();
+
+  /**
+   * <pre>
+   * Proxy agents only: the agent tells a player about a MovePlayer that
+   * carries a confirmation. False from an older agent; the operator then puts
+   * no confirmation on a move.
+   * </pre>
+   *
+   * <code>bool confirms_moves = 6;</code>
+   * @return The confirmsMoves.
+   */
+  boolean getConfirmsMoves();
 }

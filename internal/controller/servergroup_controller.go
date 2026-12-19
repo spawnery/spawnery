@@ -440,19 +440,14 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			limited.Message = "free slots and match places cover spec.scaling.spareSlots and spec.matches.spareMatches"
 		}
 		if decision.Limited {
-			spare, asks := fmt.Sprintf("spareSlots %d", group.Spec.Scaling.SpareSlots), "asks"
-			if group.HostsMatches() {
-				spare = fmt.Sprintf("spareSlots %d and spareMatches %d", group.Spec.Scaling.SpareSlots, group.Spec.Matches.SpareMatchPlaces())
-				asks = "ask"
-			}
 			limited.Status = metav1.ConditionTrue
 			limited.Reason = spawneryv1alpha1.ReasonMaxReplicasReached
 			switch {
 			case boosts.Pinned:
 				limited.Reason = spawneryv1alpha1.ReasonPinned
 				limited.Message = fmt.Sprintf(
-					"a ScaleBoost pins the group to %d server(s); %s %s for %d more",
-					boosts.Pin.Replicas, spare, asks, decision.Wanted)
+					"a ScaleBoost pins the group to %d server(s); %s",
+					boosts.Pin.Replicas, pinnedAsks(group, decision))
 			case decision.ColdStartBlocked:
 				// Ahead of the shortfall: Wanted can be 0 here, only the changeover's
 				// places, or real demand, and raising maxReplicas answers each.
@@ -464,10 +459,8 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 					"the changeover keeps minAvailable %d joinable and needs one extra server; the group is at maxReplicas %d",
 					group.UpdateMinAvailable(), group.Spec.Scaling.MaxReplicas)
 			default:
-				limited.Message = fmt.Sprintf(
-					"%d more server(s) needed to cover %s; maxReplicas %d allows %d now",
-					decision.Wanted, spare,
-					group.Spec.Scaling.MaxReplicas, decision.Create)
+				limited.Message = fmt.Sprintf("%s; maxReplicas %d allows %d now",
+					shortfall(group, decision), group.Spec.Scaling.MaxReplicas, decision.Create)
 			}
 		}
 		if !sized {
@@ -625,7 +618,8 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		floor = FloorReport{Joinable: decision.Joinable, Min: group.UpdateMinAvailable()}
 	}
 	reportProgressing(group, views, podHash, wait, floor)
-	r.reportGameConflict(ctx, group)
+	lost := r.reportGameConflict(ctx, group)
+	r.reportGamesHosted(group, views, podHash, lost)
 	// A failed list leaves the rotation condition as it was rather than failing
 	// the pass.
 	if pods, err := r.groupPods(ctx, group); err != nil {
@@ -636,6 +630,45 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	}
 
 	return ctrl.Result{RequeueAfter: requeue}, r.Status().Update(ctx, group)
+}
+
+// shortfall names, for ScalingLimited, each rule that asks for more servers than
+// the ceiling lets the pass create.
+func shortfall(group *spawneryv1alpha1.ServerGroup, d SizeDecision) string {
+	slots := group.Spec.Scaling.SpareSlots
+	if !group.HostsMatches() {
+		return fmt.Sprintf("%d more server(s) needed to cover spareSlots %d", d.Wanted, slots)
+	}
+	matches := group.Spec.Matches.SpareMatchPlaces()
+	switch slotsShort, placesShort := d.SlotsWanted > d.Create, d.PlacesWanted > d.Create; {
+	case slotsShort && placesShort:
+		return fmt.Sprintf("%d more server(s) needed to cover spareSlots %d and %d to cover spareMatches %d",
+			d.SlotsWanted, slots, d.PlacesWanted, matches)
+	case slotsShort:
+		return fmt.Sprintf("%d more server(s) needed to cover spareSlots %d", d.SlotsWanted, slots)
+	case placesShort:
+		return fmt.Sprintf("%d more server(s) needed to cover spareMatches %d", d.PlacesWanted, matches)
+	}
+	return fmt.Sprintf("%d more server(s) needed to cover spareSlots %d and spareMatches %d", d.Wanted, slots, matches)
+}
+
+// pinnedAsks is shortfall for a group a ScaleBoost pins.
+func pinnedAsks(group *spawneryv1alpha1.ServerGroup, d SizeDecision) string {
+	slots := group.Spec.Scaling.SpareSlots
+	if !group.HostsMatches() {
+		return fmt.Sprintf("spareSlots %d asks for %d more", slots, d.Wanted)
+	}
+	matches := group.Spec.Matches.SpareMatchPlaces()
+	switch slotsShort, placesShort := d.SlotsWanted > d.Create, d.PlacesWanted > d.Create; {
+	case slotsShort && placesShort:
+		return fmt.Sprintf("spareSlots %d asks for %d more and spareMatches %d for %d more",
+			slots, d.SlotsWanted, matches, d.PlacesWanted)
+	case slotsShort:
+		return fmt.Sprintf("spareSlots %d asks for %d more", slots, d.SlotsWanted)
+	case placesShort:
+		return fmt.Sprintf("spareMatches %d asks for %d more", matches, d.PlacesWanted)
+	}
+	return fmt.Sprintf("spareSlots %d and spareMatches %d ask for %d more", slots, matches, d.Wanted)
 }
 
 // networkNotAcceptedMessage quotes the Network's own Accepted condition when
@@ -826,7 +859,7 @@ func (r *ServerGroupReconciler) size(
 			// Added to the set so the next create of this pass gets a new number.
 			number := NextNumber(taken)
 			taken[number] = true
-			name, err := r.createServer(ctx, group, podHash, number)
+			name, err := r.createServer(ctx, group, podHash, number, decision.GrownBy)
 			if err != nil {
 				return decision, in, err
 			}
@@ -1172,6 +1205,7 @@ func (r *ServerGroupReconciler) collectViews(
 		v.MatchesUnknown = facts.Unknown
 		v.MatchlessFor = facts.IdleFor
 		v.HeapExhausted = facts.HeapExhausted
+		v.MatchesReported, v.HostedGames = hostedGames(r.Matches, group, podUID(pod, podFound), v.SessionsGone)
 		if srv.Status.FailedAt != nil {
 			v.FailedAt = srv.Status.FailedAt.Time
 		}
@@ -1239,6 +1273,7 @@ func (r *ServerGroupReconciler) createServer(
 	group *spawneryv1alpha1.ServerGroup,
 	podHash string,
 	number int32,
+	grownBy []GrowthRule,
 ) (string, error) {
 	srv, err := r.newServer(group, NewServerName(group.Name), podHash)
 	if err != nil {
@@ -1249,8 +1284,21 @@ func (r *ServerGroupReconciler) createServer(
 		return "", err
 	}
 	r.Recorder.Eventf(group, nil, corev1.EventTypeNormal, "ServerCreated", actionCreateServer,
-		"created server %s", srv.Name)
+		"created server %s%s", srv.Name, growthNote(group, grownBy))
 	return srv.Name, nil
+}
+
+// growthNote names the rules a match group grows for; a group without
+// spec.matches keeps the note it always had.
+func growthNote(group *spawneryv1alpha1.ServerGroup, rules []GrowthRule) string {
+	if !group.HostsMatches() || len(rules) == 0 {
+		return ""
+	}
+	names := make([]string, len(rules))
+	for i, rule := range rules {
+		names[i] = string(rule)
+	}
+	return " for " + strings.Join(names, ", ")
 }
 
 // createPersistentServer creates the server holding one ordinal, under a

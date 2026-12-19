@@ -116,17 +116,14 @@ calls and events at runtime; what differs was measured on the development VM
 on 2026-12-12 and 2026-12-13 with Canvas 26.3 build 991 beside Purpur 26.3
 build 2661, both started as plain `java` processes with a test plugin and a
 client that holds a connection but never moves. The test plugin created,
-entered, unloaded and deleted worlds, ten cycles of each kind. The
-end-to-end run of matches, `make e2e-matches`, uses Purpur only. The agent's
-match code has run on Canvas once, by hand on 2026-12-13 with one client
-(`hack/matches-playground.sh`): a match started, its two worlds created, the
-join, a nether portal into the match's own nether, a death and respawn, the
-end, the kick to the lobby, and both worlds unloaded and their folders
-deleted. Nothing of the [switch between two matches on one
-server](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server)
-has run on Canvas. Everything else about matches on Canvas rests on the
-measurements below, which ran a test plugin that makes the same calls, and on
-unit tests.
+entered, unloaded and deleted worlds, ten cycles of each kind.
+`make e2e-matches-canvas` runs the agent's match code on two Canvas servers
+with the stand-in game plugin and test clients: a match's worlds from their
+creation to their deleted folders, the seat check, the
+[switch between two matches on one
+server](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server),
+who sees and hears whom, the way out, the teleport guard and portals. All
+eleven of its tests passed on 2026-12-17 with Canvas 26.3 build 991.
 
 - Creating a world works only on the global tick. From any other thread
   Canvas throws `IllegalStateException: Cannot create worlds off global tick`.
@@ -141,15 +138,49 @@ unit tests.
   thread of its own named `<world> shutdown thread`. With a player inside it
   answers `FAIL_PLAYERS_PRESENT` and throws nothing. Ten cycles left no world
   object reachable and the heap no higher than before.
-- The unload writes the chunks although `save` is false: a void world's
-  folder held only its two configuration files before the unload and four
-  region files of 0.9 to 2.8 MB after it. Autosave off held until then. The
-  agent deletes the folder in the callback, so nothing stays, but every match
-  world costs those writes. Purpur writes no chunks at its unload.
+- Canvas never reads the `save` argument: its unload writes every chunk not
+  marked saved. Before the unload the agent therefore discards every level
+  chunk the world still holds on its region, with `unloadChunk(x, z, false)`
+  while it is loaded and by clearing its unsaved flag once it has left full
+  status, clears the flag of the chunks below that, then unloads on the next
+  global tick. Measured on 2026-12-17 on a plain Canvas process with view
+  distance 10 and a client in the world for 10 seconds: a void world wrote
+  9.1 MB of region files before this and about 2.6 KB of data files after it,
+  a normal world 13.4 MB before and 0.6 to 0.7 MB after. A client that went
+  from a normal world into an end world, sat through the credits and quit
+  left 368 chunks (4.6 MB) and 643 chunks (2.9 MB) written before the level
+  chunks past full status were discarded too, and 57 chunks (0.9 MB) and none
+  (0.15 MB) after. What is still written is listed in
+  [known issues](../reference/known-issues.md#on-canvas-a-match-worlds-unload-still-writes-some-chunks).
+  The agent deletes the folder in the callback, so nothing stays. Purpur
+  writes no chunks at its unload.
+- `unloadWorldAsync` fires Canvas's `WorldUnloadAsyncEvent` and never
+  `WorldUnloadEvent`. The agent listens to both, so a match world that a game
+  plugin unloads itself leaves the match's `worldNames()` at once.
+- Canvas marks a joining player in the world their saved data names and
+  clears the mark in the world they spawn in. The holding world's spawn moves
+  a login to another world, which left the mark behind, and Canvas then
+  answered every unload of that world with `FAIL_PLAYERS_JOINING`; seen on a
+  local Canvas process on 2026-12-17. The agent moves the mark to the world
+  the player spawns in.
+- `teleportAsync` fires Canvas's `EntityTeleportAsyncEvent` and never
+  `PlayerTeleportEvent`. The agent listens to both, so the teleport guard
+  that keeps players out of an ended match's worlds holds on Canvas too.
 - `PlayerChangedWorldEvent` does not fire for `teleportAsync` into or out
   of a world; on Purpur it does. The agent's once-a-second check per player
   notices a player entering or leaving the holding world instead, so on Canvas
   that takes up to a second to change who sees whom.
+- `showPlayer` between two players in different worlds throws
+  `IllegalStateException: World mismatch` after it has sent the target's
+  player entity, so the viewer sees a body that is not there. In an e2e run
+  on 2026-12-17 the viewer was shown it in 116 of 202 samples, about 2.3
+  seconds. On Canvas the agent therefore shows two players of one match to
+  each other only while they stand in one world, and they are missing from
+  each other's tab list while they stand in two. Within one world they see
+  each other as on Purpur.
+- Canvas sends the respawn packet after a dimension change before it places
+  the player in the new world. A command the client sends in that moment is
+  refused with `chat.disabled.options`; seen in an e2e run on 2026-12-17.
 - Portals fire none of Paper's portal events and no `PlayerTeleportEvent`.
   Every traversal, a player's or a mob's, nether or end, fires Canvas's
   `EntityPortalAsyncEvent` on the entity's region thread, which the agent
@@ -158,7 +189,12 @@ unit tests.
   platform in the target world itself. On the way back from a match's nether
   Canvas built a new portal rather than finding the one the player came
   through; Purpur found it. Leaving an end is a respawn through
-  `PlayerRespawnAsyncEvent`, after the end credits the first time.
+  `PlayerRespawnAsyncEvent`. Canvas shows the end credits the first time a
+  player leaves any world of the end type, where Paper and Purpur show them
+  only for the server's own end, and the player stays in the end until the
+  client says the credits are over. The agent denies
+  `PlayerViewEndCreditsEvent` for a match's end, so the player leaves it at
+  once, as on Purpur.
 - A respawn after death fires only `PlayerRespawnAsyncEvent`, never
   `PlayerRespawnEvent`. Read from the server's code, not measured.
 
@@ -166,16 +202,14 @@ Also read from the server's code and not measured: that a login fires
 `AsyncPlayerSpawnLocationEvent`, which puts every login at the holding world's
 spawn; that `PlayerJoinEvent` fires on the newcomer's region, so the hides a
 login decides for the newcomer run before the server sends the tab list; that
-a teleport into a world fires `PlayerTeleportEvent`, which the agent uses to
-keep players out of an ended match's worlds; that `Player.getWorld` still
-names the world a player died in or leaves while `PlayerRespawnAsyncEvent`
-runs, which the respawn rule reads; and that looking a world up by its key
-is safe on a region thread, which the portal rule does to find a sibling
-world. The agent hides and shows a player
-on the viewer's region. A viewer on another region can see a newcomer's tab
-entry for up to one tick, and a hide or show between two regions touches the
-other player's tracker from the viewer's thread, which may race; see
-[known issues](../reference/known-issues.md).
+`Player.getWorld` still names the world a player died in or leaves while
+`PlayerRespawnAsyncEvent` runs, which the respawn rule reads; and that
+looking a world up by its key is safe on a region thread, which the portal
+rule does to find a sibling world. The agent hides and shows a player on the
+viewer's region. A viewer on another region can see a newcomer's tab entry
+for up to one tick, and a hide or show between two regions touches the other
+player's tracker from the viewer's thread, which may race; see
+[known issues](../reference/known-issues.md#on-canvas-a-hide-across-regions-touches-another-regions-tracker).
 
 `unloadWorldAsync`'s answers are an enum the agent maps by name. When the
 Canvas pin moves, measure them again.

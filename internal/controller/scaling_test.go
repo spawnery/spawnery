@@ -2240,6 +2240,46 @@ func TestAMatchGroupAtItsCeilingRetiresWhileItsCurrentHostIsFull(t *testing.T) {
 	}
 }
 
+func TestAChangeoverKeepsTheOutdatedHostItsFreePlacesAreOnUntilTheNewOneIsReady(t *testing.T) {
+	replacement := func(p phase.Phase) ServerView {
+		return ServerView{Name: "new-1", Phase: p, Slots: 120, EmptyFor: time.Second, MatchHost: true, PodHash: "new"}
+	}
+	full := outdatedHost(host("old-2", 2))
+	for _, tc := range []struct {
+		name  string
+		views []ServerView
+	}{
+		{"replacement starting", []ServerView{outdatedHost(idleHost("old-1", time.Hour)), replacement(phase.Starting)}},
+		{"replacement pending", []ServerView{outdatedHost(idleHost("old-1", time.Hour)), replacement(phase.Pending)}},
+		{"beside a full outdated host", []ServerView{
+			outdatedHost(idleHost("old-1", time.Hour)), full, replacement(phase.Starting)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := matchInputs(tc.views...)
+			in.PodHash, in.MaxUnavailable = "new", 1
+			if got := DecideSize(in); len(got.Delete) != 0 {
+				t.Errorf("decision = %+v, want old-1 kept: it holds the only free places that have arrived", got)
+			}
+
+			in.Views = append(slices.Clone(in.Views), outdatedHost(host("old-3", 1)))
+			if got := DecideSize(in); !slices.Equal(got.Delete, []string{"old-1"}) {
+				t.Errorf("decision = %+v, want old-1 deleted once old-3's free place covers the spare", got)
+			}
+		})
+	}
+}
+
+func TestAMatchGroupAtItsCeilingWithEveryPlaceTakenElsewhereKeepsItsIdleOutdatedHost(t *testing.T) {
+	in := matchInputs(outdatedHost(idleHost("a", time.Hour)), outdatedHost(host("b", 2)), outdatedHost(host("c", 2)))
+	in.MaxReplicas, in.PodHash, in.MaxUnavailable = 3, "new", 1
+
+	got := DecideSize(in)
+	if len(got.Delete) != 0 || got.Create != 0 || !got.ColdStartBlocked {
+		t.Errorf("decision = %+v, want a kept and the cold start blocked: a holds the only free places, "+
+			"so the cold start waits for b or c to free one", got)
+	}
+}
+
 func TestAWaitingMatchGroupDoesNotBeginThroughItsPlaces(t *testing.T) {
 	in := matchInputs(outdatedHost(host("a", 1)), outdatedHost(host("b", 1)))
 	in.PodHash, in.ChangeoverRefused = "new", true
@@ -2436,6 +2476,90 @@ func TestAGroupWithoutMatchesDecidesAsBefore(t *testing.T) {
 			in.PerServer, in.SpareMatches = 0, 5
 			if got := DecideSize(in); !reflect.DeepEqual(got, want) {
 				t.Errorf("decision = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestDecideSizeNamesTheRulesItGrowsFor(t *testing.T) {
+	both := matchInputs(host("a", 2))
+	both.SpareSlots = 200
+	boosted := ScalingInputs{
+		Views:       []ServerView{ready("a", 0, 100)},
+		MinReplicas: 1, Boost: 1, MaxReplicas: 10, MaxPlayers: 100,
+	}
+	outdated := host("a", 0)
+	outdated.PodHash = "old"
+	matchChangeover := matchInputs(outdated)
+	matchChangeover.PodHash = "current"
+	for _, tc := range []struct {
+		name          string
+		in            ScalingInputs
+		rules         []GrowthRule
+		slots, places int32
+	}{
+		{"slots", ScalingInputs{
+			Views:       []ServerView{ready("a", 100, 100)},
+			MinReplicas: 1, MaxReplicas: 10, SpareSlots: 250, MaxPlayers: 100,
+		}, []GrowthRule{GrowForSlots}, 3, 0},
+		{"match places", matchInputs(host("a", 2)), []GrowthRule{GrowForMatches}, 0, 1},
+		{"slots and match places", both, []GrowthRule{GrowForSlots, GrowForMatches}, 1, 1},
+		{"minReplicas", ScalingInputs{MinReplicas: 2, MaxReplicas: 10, MaxPlayers: 100},
+			[]GrowthRule{GrowForMinReplicas}, 0, 0},
+		{"a boost", boosted, []GrowthRule{GrowForBoost}, 0, 0},
+		{"minReplicas and a boost", ScalingInputs{MinReplicas: 2, Boost: 1, MaxReplicas: 10, MaxPlayers: 100},
+			[]GrowthRule{GrowForMinReplicas, GrowForBoost}, 0, 0},
+		{"the changeover of a match group", matchChangeover, []GrowthRule{GrowForChangeover}, 0, 0},
+		{"the changeover", ScalingInputs{
+			Views:       []ServerView{staleReady("a", 60, 100, "old"), staleReady("b", 60, 100, "old")},
+			PodHash:     "current",
+			MinReplicas: 1, MaxReplicas: 10, SpareSlots: 40, MaxPlayers: 100,
+		}, []GrowthRule{GrowForChangeover}, 0, 0},
+		{"minAvailable", floorInputs(3,
+			staleReady("old1", 10, 100, "old"),
+			staleReady("old2", 10, 100, "old"),
+			ready("new", 0, 100),
+		), []GrowthRule{GrowForMinAvailable}, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := DecideSize(tc.in)
+			if got.Create < 1 {
+				t.Fatalf("Create = %d, want a scale-up", got.Create)
+			}
+			if !slices.Equal(got.GrownBy, tc.rules) || got.SlotsWanted != tc.slots || got.PlacesWanted != tc.places {
+				t.Errorf("GrownBy = %v, SlotsWanted = %d, PlacesWanted = %d; want %v, %d, %d",
+					got.GrownBy, got.SlotsWanted, got.PlacesWanted, tc.rules, tc.slots, tc.places)
+			}
+		})
+	}
+
+	if got := DecideSize(matchInputs(host("a", 0))); got.Create != 0 || got.GrownBy != nil {
+		t.Errorf("Create = %d, GrownBy = %v with two free places, want no scale-up and no rule",
+			got.Create, got.GrownBy)
+	}
+}
+
+func TestDecideSizeSaysWhichRuleTheCeilingHoldsBack(t *testing.T) {
+	slots := matchInputs(host("a", 0))
+	slots.SpareSlots, slots.MaxReplicas = 200, 1
+	places := matchInputs(host("a", 2))
+	places.MaxReplicas = 1
+	both := matchInputs(host("a", 2))
+	both.SpareSlots, both.MaxReplicas = 200, 1
+	for _, tc := range []struct {
+		name          string
+		in            ScalingInputs
+		slots, places int32
+	}{
+		{"slots", slots, 1, 0},
+		{"match places", places, 0, 1},
+		{"both", both, 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := DecideSize(tc.in)
+			if !got.Limited || got.Create != 0 || got.SlotsWanted != tc.slots || got.PlacesWanted != tc.places {
+				t.Errorf("Limited = %v, Create = %d, SlotsWanted = %d, PlacesWanted = %d; want Limited, 0, %d, %d",
+					got.Limited, got.Create, got.SlotsWanted, got.PlacesWanted, tc.slots, tc.places)
 			}
 		})
 	}

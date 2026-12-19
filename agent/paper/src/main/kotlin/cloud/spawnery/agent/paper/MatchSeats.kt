@@ -6,9 +6,9 @@ import java.util.UUID
  * The seats of this server's matches, at most one per player. A seat is
  * pending (granted, the player is not here yet), present, away (the player
  * quit inside the match's rejoin time), or moving (the player is here and
- * being switched into its match; until [moved], they count as present in the
- * match they leave). Not thread-safe: [MatchHosts] calls it only under its
- * lock.
+ * being switched into its match; they count as present in the match they
+ * leave until [leftFrom], and in the one they go to from [moved]). Not
+ * thread-safe: [MatchHosts] calls it only under its lock.
  */
 internal class MatchSeats(private val clockMillis: () -> Long) {
     private enum class State { PENDING, PRESENT, AWAY, MOVING }
@@ -19,6 +19,9 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
         var until: Long,
         var released: Boolean = false,
         var from: String? = null,
+        var fromReleased: Boolean = false,
+        var longBound: Boolean = false,
+        var leftFrom: Boolean = false,
     ) {
         val waits: Boolean get() = state == State.PENDING || state == State.AWAY
     }
@@ -30,15 +33,26 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
     fun seated(match: String): List<UUID> = byMatch[match].orEmpty().toList()
 
     fun present(match: String): List<UUID> =
-        byMatch[match].orEmpty().filter { byPlayer.getValue(it).state == State.PRESENT } + movingOut[match].orEmpty()
+        byMatch[match].orEmpty().filter { byPlayer.getValue(it).state == State.PRESENT } +
+            movingOut[match].orEmpty().filter { !byPlayer.getValue(it).leftFrom }
 
     fun presentIn(player: UUID): String? {
         val seat = byPlayer[player] ?: return null
         return when (seat.state) {
             State.PRESENT -> seat.match
-            State.MOVING -> seat.from
+            State.MOVING -> seat.from.takeUnless { seat.leftFrom }
             State.PENDING, State.AWAY -> null
         }
+    }
+
+    /** The match a moving seat leaves, also after [leftFrom]. */
+    fun leaves(player: UUID): String? = byPlayer[player]?.takeIf { it.state == State.MOVING }?.from
+
+    /** The player of a moving seat has left the match it leaves; true when they were present in it until now. */
+    fun leftFrom(player: UUID): Boolean {
+        val seat = byPlayer[player]?.takeIf { it.state == State.MOVING && !it.leftFrom } ?: return false
+        seat.leftFrom = true
+        return seat.from != null
     }
 
     /** The match of a present seat, or the one a moving seat goes to. */
@@ -53,16 +67,33 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
 
     fun total(): Int = byPlayer.size
 
+    /** A pending seat with a long bound, replaced inside its time, hands the bound on. */
     fun put(match: String, player: UUID) {
+        val long = waiting(player)?.takeIf { it.state == State.PENDING && it.longBound }
         remove(player)
-        add(player, Seat(match, State.PENDING, clockMillis() + PENDING_MILLIS))
+        val until = maxOf(long?.until ?: 0L, clockMillis() + UNSEEN_MILLIS)
+        add(player, Seat(match, State.PENDING, until, longBound = long != null))
+    }
+
+    /** A pending seat inside its time waits [PENDING_MILLIS] from now; an away seat keeps its rejoin time. */
+    fun loginSeen(player: UUID) {
+        val seat = waiting(player)?.takeIf { it.state == State.PENDING } ?: return
+        seat.longBound = true
+        seat.until = maxOf(seat.until, clockMillis() + PENDING_MILLIS)
     }
 
     /** Not for the match [player] is present in while no seat of theirs moves: that seat is renewed. */
     fun move(match: String, player: UUID) {
-        val from = presentIn(player)
+        val old = byPlayer[player]
+        val from = presentIn(player) ?: leaves(player)
+        val fromReleased = when (old?.state) {
+            State.PRESENT -> old.released
+            State.MOVING -> old.fromReleased
+            else -> false
+        }
+        val leftFrom = old?.state == State.MOVING && old.leftFrom
         remove(player)
-        add(player, Seat(match, State.MOVING, Long.MAX_VALUE, from = from))
+        add(player, Seat(match, State.MOVING, Long.MAX_VALUE, from = from, fromReleased = fromReleased, leftFrom = leftFrom))
         if (from != null) movingOut.getOrPut(from) { LinkedHashSet() } += player
     }
 
@@ -76,10 +107,26 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
     fun renew(player: UUID) {
         val seat = byPlayer[player] ?: return
         seat.released = false
-        if (seat.waits) {
+        if (seat.state == State.AWAY) {
             seat.state = State.PENDING
-            seat.until = maxOf(seat.until, clockMillis() + PENDING_MILLIS)
+            seat.longBound = true
         }
+        if (seat.state == State.PENDING) {
+            seat.until = maxOf(seat.until, clockMillis() + if (seat.longBound) PENDING_MILLIS else UNSEEN_MILLIS)
+        }
+    }
+
+    /** Present again at once, or moving back while [switching]; released if the seat it left was, gone if it left none. */
+    fun back(player: UUID, switching: Boolean) {
+        val seat = byPlayer[player]?.takeIf { it.state == State.MOVING } ?: return
+        val from = seat.from ?: return remove(player)
+        if (switching) {
+            move(from, player)
+        } else {
+            remove(player)
+            add(player, Seat(from, State.PRESENT, Long.MAX_VALUE))
+        }
+        byPlayer.getValue(player).released = seat.fromReleased
     }
 
     fun release(match: String, player: UUID): Boolean {
@@ -119,7 +166,7 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
     fun drop(match: String): List<UUID> {
         movingOut.remove(match)?.forEach { byPlayer[it]?.from = null }
         val players = byMatch.remove(match).orEmpty()
-        val unseated = players.filter { byPlayer[it]?.from != null }
+        val unseated = players.filter { player -> byPlayer[player]?.let { it.from != null && !it.leftFrom } == true }
         for (player in players) byPlayer.remove(player)?.let { unlinkFrom(player, it) }
         return unseated
     }
@@ -138,7 +185,7 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
         byMatch.getOrPut(seat.match) { LinkedHashSet() } += player
     }
 
-    private fun remove(player: UUID) {
+    fun remove(player: UUID) {
         val seat = byPlayer.remove(player) ?: return
         unlinkFrom(player, seat)
         val players = byMatch[seat.match] ?: return
@@ -155,7 +202,10 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
     }
 
     companion object {
-        /** The bound `PendingSeats` uses for a login that never completes. */
+        /** The proxy normally moves the player within its connect timeout; a move it holds behind a longer earlier connect finds the seat gone. */
+        const val UNSEEN_MILLIS = 30_000L
+
+        /** From the login to the join, which a resource pack can stretch; also the bound `PendingSeats` uses. */
         const val PENDING_MILLIS = 300_000L
 
         /** The operator's `MaxSeatsPerServer`: it discards a report with more seats whole. */

@@ -66,6 +66,10 @@ message Hello {
   // Both agents: the platform's own version string, Bukkit.getVersion() or
   // Velocity's ProxyVersion.getVersion(). Empty from an older agent.
   string server_version = 5;
+  // Proxy agents only: the agent tells a player about a MovePlayer that
+  // carries a confirmation. False from an older agent; the operator then puts
+  // no confirmation on a move.
+  bool confirms_moves = 6;
 }
 
 // PlayerCount is the periodic report.
@@ -176,7 +180,8 @@ message ConnectRequest {
     // longer runs it, and for a player not on the network; REFUSED for a match
     // that is still STARTING, in the operator's picture or on its server, or
     // has no free seat, and when its server has closed its door
-    // (ServerState.joins_closed); UNAVAILABLE when its server is not in the
+    // (ServerState.joins_closed) and the player holds no seat in the match;
+    // UNAVAILABLE when its server is not in the
     // picture or a new pod has replaced the one that ran it, is not
     // registered with the proxies and the player is not on it already, has no
     // agent connected, does not answer in time, is shutting down, or refuses
@@ -196,6 +201,13 @@ message ConnectRequest {
     // no match for it.
     string game = 5;
   }
+  // For a match or a game: the asking agent wants the player told by the
+  // proxy that moves them, once they have arrived or the move has failed
+  // (MovePlayer.confirmation). The operator asks for that only when every
+  // proxy session of the namespace has said it can (Hello.confirms_moves),
+  // and answers whether it did in ConnectResult.confirming. Ignored for a
+  // server or a group, and by an older operator.
+  bool confirm = 6;
 }
 
 // ConnectResult is what the operator did, which is not the same as what
@@ -205,13 +217,15 @@ message ConnectRequest {
 // waits on the move, so whether the player arrived shows only in the next
 // NetworkState.
 //
-// `already_there`: nothing was ordered because the player was on the target.
-// For a match or a game that is the match's server, and the player has the
-// seat. Nothing is ordered, and the player keeps their connection: the server
-// switches them into the match, with a replayed quit and join for the
-// server's plugins, and the host of the match they leave hears onLeave and the
-// new match's host onJoin. For the match their seat is already in, nothing
-// happens.
+// `already_there`: nothing was ordered because the player was on the target
+// server or in the target group. Never set for a match or a game: the move is
+// ordered even when the player seems to be on the match's server already,
+// because the operator's picture of where they are is up to a report interval
+// old. A proxy leaves a move to the server the player is on undone, and the
+// player keeps their connection: the server switches them into the match,
+// with a replayed quit and join for the server's plugins, and the host of the
+// match they leave hears onLeave and the new match's host onJoin. For the
+// match their seat is already in, nothing happens.
 message ConnectResult {
   bool ordered = 1;
   bool already_there = 2;
@@ -221,6 +235,11 @@ message ConnectResult {
   // The id of the match the player was seated in. Empty for a server or group
   // target, and from an operator older than this field.
   string match = 4;
+  // The move carries a confirmation for the proxy to send (see
+  // ConnectRequest.confirm), so the asking agent tells the player nothing
+  // itself. False when the request did not ask, when nothing was ordered, when
+  // a proxy of the namespace cannot confirm, and from an older operator.
+  bool confirming = 5;
 }
 
 // RetireRequest asks that one server stop taking joins and empty out.
@@ -414,10 +433,12 @@ message ExecuteOutcome {
 // AcceptJoinsRequest is a server opening or closing its own door.
 //
 // Closing is not retiring: the server is not going away, and it can open
-// again. The phase stays Ready; what changes is whether the server counts as
-// capacity (and, with round_ended, whether the proxies route to it).
-// ServerState.registered and joins_closed show the result. Nobody already on
-// the server is moved.
+// again. The phase stays Ready and the server stays registered; what changes
+// is whether it counts as capacity and whether the proxies pick it when they
+// choose a server themselves, or the operator for a ConnectRequest naming its
+// group. ServerState.joins_closed shows the result. With
+// round_ended the server also leaves the proxies' routing tables, which
+// ServerState.registered shows. Nobody already on the server is moved.
 //
 // Refused from a proxy.
 message AcceptJoinsRequest {
@@ -431,8 +452,10 @@ message AcceptJoinsRequest {
   bool round_ended = 2;
 }
 
-// AcceptJoinsResult says the operator has it. Whether the proxies have caught
-// up shows in ServerState.registered.
+// AcceptJoinsResult says the operator has it. Its picture of the network then
+// shows the door in ServerState.joins_closed, and the proxies act on that
+// picture once it reaches them. For round_ended, ServerState.registered is
+// the field to read.
 message AcceptJoinsResult {}
 
 // AnnounceRequest is a server describing itself.
@@ -638,6 +661,13 @@ message CloudEvent {
   string message = 4;
   // Whether this is the ordinary case or the one somebody should look at.
   bool warning = 5;
+  // Why a match ended, for MatchEnded: finished, ended by request, server
+  // lost or retired. Empty for every other kind, and from an operator older
+  // than this field.
+  string reason = 6;
+  // The id of the match, for MatchStarted and MatchEnded. Empty for every
+  // other kind, and from an operator older than this field.
+  string match = 7;
 }
 
 // EventInterest says whether this agent has anybody to show events to.
@@ -782,12 +812,17 @@ message MatchOutcome {
 //
 // The operator moves the player only after an ok, so nobody arrives ahead of
 // their seat. A seat granted ahead of its player's arrival is not yet a player
-// on the server: it counts against the match's max_players, and lapses if they
-// have not arrived after 300 seconds. A player has at most one seat on a
-// server: granting one ends their seat in another match here. Asking again for
-// a seat already held is ok; a seat whose player is not on the server is then
-// waiting for them again, for 300 seconds or the rest of its time, whichever
-// is longer.
+// on the server: it counts against the match's max_players, and lapses if the
+// player's login has not reached this server within 30 seconds, or has not
+// become a join within 300 seconds of the login. A player has at most one seat
+// on a server: granting one ends their seat in another match here. Asking
+// again for a seat already held is ok. A seat whose player is not on the
+// server is then waiting for them again: one that was away, or whose login
+// was seen, for 300 seconds or the rest of its time, whichever is longer; one
+// whose login has not been seen, for 30 seconds or the rest of its time. A
+// waiting seat with the 300-second bound, one whose login was seen or one
+// that was away and was asked for again, hands its time and that bound on
+// when a seat in another match here replaces it.
 message SeatPlayer {
   // The order's id, which the SeatOutcome echoes.
   uint64 id = 1;
@@ -938,6 +973,19 @@ message NetworkState {
   // Every match that has not ended, as the servers last reported them, sorted
   // by name, then id. Empty from an operator older than this field.
   repeated MatchState matches = 6;
+  // Each proxy group's fallback list, sorted by proxy group; a proxy group
+  // without one is left out, and so is one with no proxy that is Ready,
+  // holds players, or has no fresh player count with the operator. A list
+  // can name a group this picture leaves out. Empty from an operator older
+  // than this field.
+  repeated ProxyFallbacks proxy_fallbacks = 7;
+}
+
+// ProxyFallbacks is where one proxy group sends a player it has to move.
+message ProxyFallbacks {
+  string proxy_group = 1;
+  // In the order the proxy tries them.
+  repeated string groups = 2;
 }
 
 // GroupState is one group as the operator's status fields describe it.
@@ -1159,6 +1207,16 @@ message UnregisterServer {
 message MovePlayer {
   string player_uuid = 1;
   string target_server = 2;
+  // Present when the request that ordered the move asked for it
+  // (ConnectRequest.confirm). The proxy holding the player tells them once
+  // they are on target_server, or that the move failed. Sent only when every
+  // proxy session of the namespace has said it confirms moves.
+  MoveConfirmation confirmation = 3;
+}
+
+message MoveConfirmation {
+  // The name of the match the player was seated in (MatchState.name).
+  string match_name = 1;
 }
 
 message DrainPlayers {

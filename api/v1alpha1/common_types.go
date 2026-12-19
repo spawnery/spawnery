@@ -98,6 +98,13 @@ const (
 	// older group of the namespace, not being deleted, also lists; it hosts no
 	// match of that game. Absent otherwise.
 	ConditionGameConflict = "GameConflict"
+	// ConditionGamesHosted is False while a game the ServerGroup lists is
+	// hosted by none of its Ready, registered servers that have reported
+	// their games, and names those games. A server hosts a game once a plugin
+	// on it calls hostGame, so False usually means the plugin is missing or
+	// failed to load. Unknown until one such server has reported; absent on a
+	// group without spec.matches.
+	ConditionGamesHosted = "GamesHosted"
 	// ConditionSoftwareReady reports whether the build spec.software names is
 	// in the depot.
 	ConditionSoftwareReady = "SoftwareReady"
@@ -141,6 +148,10 @@ const (
 	ReasonHeapMismatched         = "HeapMismatched"
 	ReasonHeapAsAsked            = "HeapAsAsked"
 	ReasonGameListedTwice        = "GameListedTwice"
+	// The GamesHosted reasons on a ServerGroup.
+	ReasonNoHost          = "NoHost"
+	ReasonHosted          = "Hosted"
+	ReasonAwaitingReports = "AwaitingReports"
 	// The Voice reasons on a ProxyGroup.
 	ReasonVoiceRelaying         = "Relaying"
 	ReasonVoiceOffInNetwork     = "VoiceOffInNetwork"

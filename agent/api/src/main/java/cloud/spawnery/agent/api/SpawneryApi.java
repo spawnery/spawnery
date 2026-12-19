@@ -130,18 +130,22 @@ public interface SpawneryApi {
      * <p>For a {@link Target.Group}, the group's {@code spec.routing.strategy}
      * decides which server: {@code Spread} (the default) takes the one with the
      * most free playable seats, {@code Fill} the fullest one still below its
-     * playable slots.
+     * playable slots. A server that has closed its door with
+     * {@link #acceptJoins} is not picked unless the player is on it; when
+     * every registered member has and the player is on none of them, the
+     * stage fails with {@code UNAVAILABLE}, and the same request works once
+     * one of them opens it again.
      *
      * <p><b>A {@link Target.Match} or a {@link Target.Game} seats the player
      * before it moves them.</b> The match's server grants the seat, then the
      * move is ordered, and the stage completes with both done, which is not the
      * player's arrival. {@link ConnectResult#match()} says which match. A
-     * player already on that server keeps their connection and the answer is
-     * {@link ConnectResult#alreadyThere()}. When they are seated in another
-     * match there or in none, the agent switches them into the match inside
-     * the server and replays their quit and join to every plugin but the
-     * agent, see {@link MatchHost#onJoin}; a seat in the match they already
-     * hold changes nothing. A match is joined by id while it is open or
+     * player already on that server keeps their connection: the move is
+     * ordered all the same, and the proxy leaves it undone. When they are
+     * seated in another match there or in none, the agent switches them into
+     * the match inside the server and replays their quit and join to every
+     * plugin but the agent, see {@link MatchHost#onJoin}; a seat in the match
+     * they already hold changes nothing. A match is joined by id while it is open or
      * running; for a game the operator picks among the open matches,
      * see {@link Target#game}. A seat the player holds in a match on another
      * server ends once they are seated: at once if they are away from it, at
@@ -587,8 +591,9 @@ public interface SpawneryApi {
      * The match this player is in on this server. Empty for a player without a
      * seat here, for one who holds a seat and is not on the server, and for
      * one whose match has ended. While a player is switched between two
-     * matches on this server it names the match they leave until the seat
-     * changes, see {@link MatchHost#onJoin}.
+     * matches on this server it names the match they leave until its host
+     * gets {@link MatchHost#onLeave}, then none until the seat changes, see
+     * {@link MatchHost#onJoin}.
      *
      * <p>Local, with no stage to wait for. Servers only.
      *
@@ -627,7 +632,10 @@ public interface SpawneryApi {
      *
      * <p><b>Nobody is moved.</b> The players already here go on playing until
      * they leave on their own. What changes is only whether the proxies send
-     * anybody new.
+     * anybody new: wherever a proxy picks a server itself, at login, when it
+     * rescues a player whose server dropped them, and when it moves players
+     * off a draining server, it passes over a closed one. So does the
+     * operator when it picks a server for a {@link Target#group} connect.
      *
      * <p><b>The phase does not change, and neither does the routing table.</b>
      * A closed server is still {@link ServerPhase#READY} — the phase is the

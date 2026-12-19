@@ -25,6 +25,10 @@ import java.util.Objects;
  * {@code message} is the same sentence {@code kubectl get events} shows for
  * this event.
  *
+ * <p>{@code equals}, {@code hashCode} and {@code toString} cover {@code reason}
+ * and {@code match} as well, so an event built with the five-argument
+ * constructor does not equal a received {@code MatchEnded}.
+ *
  * @param kind the operator's reason, in UpperCamelCase — {@code
  *     ReadyGatePassed}, {@code PodRejected}. A string and not an enum, because
  *     the operator's vocabulary gains values. Match on the ones you know and
@@ -35,13 +39,26 @@ import java.util.Objects;
  *     the event is about a group. Never empty.
  * @param warning whether this is the ordinary case or the one somebody should
  *     look at.
+ * @param reason why a match ended, for {@code MatchEnded}: {@code finished},
+ *     {@code ended by request}, {@code server lost} or {@code retired}. Empty
+ *     for every other kind, and from an operator that does not send it.
+ * @param match the id of the match, for {@code MatchStarted} and {@code
+ *     MatchEnded}, the same id {@link MatchInfo#id()} gives. Empty for every
+ *     other kind, and from an operator that does not send it.
  */
 public record CloudEventInfo(
-        String kind, String subject, String group, String message, boolean warning) {
+        String kind, String subject, String group, String message, boolean warning, String reason, String match) {
     public CloudEventInfo {
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(subject, "subject");
         Objects.requireNonNull(group, "group");
         Objects.requireNonNull(message, "message");
+        reason = reason == null ? "" : reason;
+        match = match == null ? "" : match;
+    }
+
+    /** The record as it was before {@code reason} and {@code match}, which it reads as empty. */
+    public CloudEventInfo(String kind, String subject, String group, String message, boolean warning) {
+        this(kind, subject, group, message, warning, "", "");
     }
 }

@@ -727,6 +727,7 @@ func (r *ServerReconciler) collectInputs(
 		in.HoldsMatches = matches.holds()
 		// Never from the grace rule: an unreported host in Retiring would return to Ready and leave again.
 		in.LiveMatch = matches.Live > 0
+		in.UnendedMatch = matches.Unended > 0
 	}
 
 	snap := r.Agents.Lookup(podUID(pod, podFound))

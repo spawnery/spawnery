@@ -18,12 +18,12 @@ package agentserver
 
 import (
 	"context"
+	"slices"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
-	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/match"
 )
 
@@ -44,29 +44,36 @@ func (s *Server) leavingServers(ctx context.Context, namespace string) (map[stri
 }
 
 // EndMatchesOn marks every match the registry holds on the pod as retired,
-// ordered ones included, orders its end, and returns how many orders went out.
-// It waits for no answer and releases nothing: the pod's reports drop what it
-// ended.
+// ordered ones included, orders the end of as many as maxEndsInFlight lets
+// through, and returns how many orders went out. The pod's reports bring the
+// orders for the rest. It waits for no answer and releases nothing: the pod's
+// reports drop what it ended.
 func (s *Server) EndMatchesOn(namespace, podUID string) int {
 	if s.opts.Matches == nil {
 		return 0
 	}
 	logger := log.Log.WithName("agentserver").WithValues("namespace", namespace)
-	sent := 0
+	var held []match.Match
 	for _, m := range s.opts.Matches.Matches(namespace) {
-		if m.PodUID != podUID {
-			continue
+		if m.PodUID == podUID {
+			s.opts.Matches.Ending(m.ID, match.EndRetired)
+			held = append(held, m)
 		}
-		s.opts.Matches.Ending(m.ID, match.EndRetired)
-		if !s.opts.Servers.Send(podUID, &agentpb.OperatorToServer{
-			Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{MatchId: m.ID}},
-		}) {
+	}
+	ids := make([]string, len(held))
+	for i, m := range held {
+		ids[i] = m.ID
+	}
+	sent, reachable := s.orderEnds(podUID, ids)
+	for _, m := range held {
+		switch {
+		case slices.Contains(sent, m.ID):
+			logger.Info("ended a match", "server", m.Server, "match", m.Name(), "reason", "retired")
+		case !reachable:
+			s.opts.Matches.Unmark(m.ID, match.EndRetired)
 			logger.Info("could not reach a server to end its match", "server", m.Server, "match", m.Name(),
 				"reason", "retired")
-			continue
 		}
-		sent++
-		logger.Info("ended a match", "server", m.Server, "match", m.Name(), "reason", "retired")
 	}
-	return sent
+	return len(sent)
 }

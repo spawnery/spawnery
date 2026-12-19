@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -651,6 +653,45 @@ func TestAReportStoredWhileTheSweepForgetsThePodIsDropped(t *testing.T) {
 
 	if registry.Reported("pod-a") || len(registry.Matches("ns")) != 0 {
 		t.Errorf("matches = %+v, want nothing held for a pod forgotten during the store", registry.Matches("ns"))
+	}
+}
+
+// The report passed admitMatchReport while the agent was connected; the sweep
+// forgets the agent and its matches before the registry looks at the report,
+// or right after it stored it.
+func TestAPodSweptWhileItsReportIsAdmittedIsToldToEndItsMatches(t *testing.T) {
+	for name, matchesForgottenFirst := range map[string]bool{
+		"forgotten before the store": true,
+		"forgotten after the store":  false,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, orders := matchFixture(t)
+			var sweep atomic.Bool
+			registry := match.New(func() time.Time {
+				if sweep.CompareAndSwap(true, false) {
+					s.opts.Agents.Forget(matchCaller.PodUID)
+				}
+				return commandNow
+			})
+			s.opts.Matches = registry
+			sendReport(s, matchCaller, reportedMatch(matchOne, "skyduel"))
+			events := observeMatches(registry)
+			delete(orders.orders, matchCaller.PodUID)
+
+			if matchesForgottenFirst {
+				registry.Forget(matchCaller.PodUID)
+			}
+			sweep.Store(true)
+			sendReport(s, matchCaller, reportedMatch(matchTwo, "tower"), reportedMatch(matchOne, "skyduel"))
+
+			endedWithoutOrder(t, orders.orders[matchCaller.PodUID], matchTwo, matchOne)
+			if held := registry.Matches("ns"); len(held) != 0 {
+				t.Errorf("matches = %+v, want none held for a swept pod", held)
+			}
+			if got, want := events.seen(), []string{"ended skyduel-1 of duels: server lost"}; !slices.Equal(got, want) {
+				t.Errorf("events = %q, want %q", got, want)
+			}
+		})
 	}
 }
 

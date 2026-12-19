@@ -3278,12 +3278,25 @@ type recordingMatchEnder struct {
 	ended     []string
 	// drainsBefore holds, for each call, how many drains the registrar had seen.
 	drainsBefore []int
+	// marks, when set, is marked as the agentserver's ender marks it once its
+	// orders went out; nil plays a server it could not reach.
+	marks *match.Registry
 }
 
 func (e *recordingMatchEnder) EndMatchesOn(namespace, podUID string) int {
 	e.ended = append(e.ended, namespace+"/"+podUID)
 	e.drainsBefore = append(e.drainsBefore, len(e.registrar.drained))
-	return 1
+	if e.marks == nil {
+		return 0
+	}
+	n := 0
+	for _, m := range e.marks.Matches(namespace) {
+		if m.PodUID == podUID {
+			e.marks.Ending(m.ID, match.EndRetired)
+			n++
+		}
+	}
+	return n
 }
 
 func newMatchHostFixture(t *testing.T, maxStaleSeconds int32) *fixture {
@@ -3416,6 +3429,41 @@ func TestMaxStaleRunsFromTheRetirementOfAMatchHost(t *testing.T) {
 	}
 }
 
+func TestADrainingMatchHostOrdersTheEndOfMatchesItCouldNotReachBefore(t *testing.T) {
+	f := newMatchHostFixture(t, 60)
+	ender := &recordingMatchEnder{registrar: f.registrar}
+	f.reconc.MatchEnder = ender
+	uid := bringUpReady(t, f, "lobby-m4tch")
+	f.reportMatches(uid, "lobby-m4tch", "m1")
+	f.retire("lobby-m4tch")
+	f.reconcile("lobby-m4tch")
+
+	f.reconcileAfter(60*time.Second, uid, "lobby-m4tch", 2)
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Draining) {
+		t.Fatalf("phase = %q 60 s into the retirement, want Draining", got)
+	}
+	if len(ender.ended) != 1 {
+		t.Fatalf("ended = %v at the deadline, want one call", ender.ended)
+	}
+
+	ender.marks = f.reconc.Matches
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 2)
+	if len(ender.ended) != 2 {
+		t.Fatalf("ended = %v once the server is reachable again, want a second call", ender.ended)
+	}
+
+	f.reconcileAfter(5*time.Second, uid, "lobby-m4tch", 2)
+	if len(ender.ended) != 2 {
+		t.Errorf("ended = %v with every end ordered, want no third call", ender.ended)
+	}
+	if got := f.server("lobby-m4tch").Status.Phase; got != string(phase.Draining) {
+		t.Errorf("phase = %q with players on, want Draining", got)
+	}
+	if len(f.registrar.drained) != 1 {
+		t.Errorf("drained = %v, want one drain", f.registrar.drained)
+	}
+}
+
 func TestMaxStaleDrainsAMatchHostWithoutAMatchEnder(t *testing.T) {
 	f := newMatchHostFixture(t, 60)
 	uid := bringUpReady(t, f, "lobby-m4tch")
@@ -3456,6 +3504,48 @@ func TestAnUnreportedMatchHostKeepsItsRetirementWaitingThroughTheGrace(t *testin
 	}
 	if !got.Status.RetiringSince.Equal(stamped) {
 		t.Errorf("retiringSince = %v, want the stamp of the retirement %v", got.Status.RetiringSince, stamped)
+	}
+}
+
+func TestAReconnectedRetiringHostIsHeldUntilItsMatchReport(t *testing.T) {
+	const name = "lobby-m4tch"
+	for _, tc := range []struct {
+		name    string
+		release func(f *fixture, uid string)
+	}{
+		{"after one report interval", func(f *fixture, _ string) { f.clock.Advance(5 * time.Second) }},
+		{"at its match report", func(f *fixture, uid string) { f.reportMatches(uid, name) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMatchHostFixture(t, 0)
+			uid := bringUpReady(t, f, name)
+			f.clock.Advance(phase.ReconnectGrace)
+			f.retire(name)
+			f.reconcileAfter(0, uid, name, 0)
+			if got := f.server(name).Status.Phase; got != string(phase.Retiring) {
+				t.Fatalf("phase = %q past the grace with nobody on and no report, want Retiring", got)
+			}
+
+			f.agents.Disconnect(uid)
+			f.clock.Advance(2 * time.Second)
+			f.agents.Connect(uid, agentRoleServer())
+			f.agents.MarkReady(uid)
+			f.reconcileAfter(0, uid, name, 0)
+			f.reconcileAfter(time.Second, uid, name, 0)
+			if got := f.server(name).Status.Phase; got != string(phase.Retiring) {
+				t.Fatalf("phase = %q after a reconnect whose agent sent only its player report, "+
+					"want Retiring: its matches are not known yet", got)
+			}
+			if pod, ok := f.pod(name); !ok || !pod.DeletionTimestamp.IsZero() {
+				t.Fatal("the pod of a reconnected host was deleted before its match report")
+			}
+
+			tc.release(f, uid)
+			f.reconcileAfter(0, uid, name, 0)
+			if got := f.server(name).Status.Phase; got != string(phase.Terminating) {
+				t.Errorf("phase = %q, want Terminating: a host known to hold no match and nobody on goes", got)
+			}
+		})
 	}
 }
 

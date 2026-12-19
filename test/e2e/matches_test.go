@@ -19,6 +19,7 @@ limitations under the License.
 package e2e
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"os"
@@ -47,8 +48,11 @@ const (
 	// resolve; hack/e2e-matches.sh loads a real game image and the stand-in
 	// plugin that hosts the game.
 	matchesGate = "SPAWNERY_E2E_MATCHES"
+	// hack/e2e-matches-canvas.sh names its own manifest, whose match group
+	// runs the Canvas image, and the server that image carries.
+	matchesManifestEnv = "SPAWNERY_E2E_MATCHES_MANIFEST"
+	matchesServerEnv   = "SPAWNERY_E2E_MATCHES_SERVER"
 
-	matchesManifest     = "test/e2e/manifests/matches.yaml"
 	matchesGroup        = "duels"
 	matchesLobbyGroup   = "lobby"
 	matchesProxyGroup   = "caller"
@@ -56,7 +60,7 @@ const (
 	matchesGame         = "skyduel"
 
 	// skyduel's rejoinSeconds in matches.yaml.
-	matchesRejoin = 5 * time.Second
+	matchesRejoin = 15 * time.Second
 
 	matchOpenWithin = 10 * time.Second
 	seatedWithin    = 30 * time.Second
@@ -65,6 +69,29 @@ const (
 	// replacement server's start, as in waitReady.
 	serverReplacedWithin = 6 * time.Minute
 )
+
+var (
+	matchesManifest = cmp.Or(os.Getenv(matchesManifestEnv), "test/e2e/manifests/matches.yaml")
+	// The server the match group runs, purpur or canvas: the image's name.
+	matchesServer = cmp.Or(os.Getenv(matchesServerEnv), "purpur")
+)
+
+func onCanvas() bool { return matchesServer == "canvas" }
+
+// applyMatches applies the run's manifest and checks that its match group
+// runs the server the run names.
+func applyMatches(t *testing.T) {
+	t.Helper()
+	applyManifest(t, matchesManifest)
+	var g spawneryv1alpha1.ServerGroup
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesGroup}, &g); err != nil {
+		t.Fatalf("get ServerGroup %s: %v", matchesGroup, err)
+	}
+	if want := "ghcr.io/spawnery/" + matchesServer + ":"; !strings.HasPrefix(g.Spec.Image, want) {
+		t.Fatalf("ServerGroup %s runs %s, want %s<tag>: the manifest %s and %s=%q disagree",
+			matchesGroup, g.Spec.Image, want, matchesManifest, matchesServerEnv, os.Getenv(matchesServerEnv))
+	}
+}
 
 // TestMatchesStartAndEnd starts, numbers and ends matches of a game through a
 // proxy's session, the way a plugin would, and reads each result back from the
@@ -76,7 +103,7 @@ func TestMatchesStartAndEnd(t *testing.T) {
 			matchesGate)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	proxy := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 
@@ -120,7 +147,10 @@ func TestMatchesStartAndEnd(t *testing.T) {
 	}
 	waitOpen(t, proxy, again)
 
-	lost := third.GetServer()
+	lost, survivor, kept := third.GetServer(), first.GetServer(), []*agentpb.MatchState{second, again}
+	if again.GetServer() == lost {
+		lost, survivor, kept = first.GetServer(), third.GetServer(), []*agentpb.MatchState{third, again}
+	}
 	deleteServerPod(t, lost)
 	eventually(t, serverReplacedWithin, lost+"'s match to be gone and "+lost+" replaced", func() (bool, string) {
 		picture := networkPicture(t, proxy)
@@ -130,16 +160,16 @@ func TestMatchesStartAndEnd(t *testing.T) {
 				return false, fmt.Sprintf("%s (%s) is still listed on %s", m.GetName(), m.GetId(), lost)
 			}
 		}
-		for _, kept := range []*agentpb.MatchState{second, again} {
-			if matchByID(picture, kept.GetId()) == nil {
+		for _, k := range kept {
+			if matchByID(picture, k.GetId()) == nil {
 				t.Fatalf("%s on %s left the picture when the pod of %s was deleted",
-					kept.GetName(), kept.GetServer(), lost)
+					k.GetName(), k.GetServer(), lost)
 			}
 		}
 		var replacements []string
 		for _, srv := range picture.GetServers() {
 			if srv.GetGroup() == matchesGroup && srv.GetPhase() == string(phase.Ready) &&
-				srv.GetName() != first.GetServer() && srv.GetName() != lost {
+				srv.GetName() != survivor && srv.GetName() != lost {
 				replacements = append(replacements, srv.GetName())
 			}
 		}
@@ -169,7 +199,7 @@ func TestMatchesSeatAndDoor(t *testing.T) {
 		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 	waitForTheWayIn(t)
@@ -566,7 +596,7 @@ func TestMatchesSizeAndRetire(t *testing.T) {
 		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	waitForTheWayIn(t)
 	endEveryMatch(t, caller)
@@ -844,10 +874,8 @@ const (
 // lands at the holding world's spawn, a returning one too, and once the match
 // ends its player is sent on to the lobby, the world unloaded and its folder
 // deleted. A folder named like a match world that a server starts with is gone
-// once it is up. Visibility, messages, respawn and portals are covered by unit
-// tests only, since spawnery-join decodes neither the player list nor chat,
-// and Canvas by the unit tests of its seam and docs/guides/canvas.md's
-// measurements: this runs on Purpur. Every log line it reads names this run's
+// once it is up. Visibility, messages, respawn and portals are the tests' in
+// matches_with_clients_test.go. Every log line it reads names this run's
 // match, so it can run again on a kept cluster.
 func TestMatchesIsolateWorlds(t *testing.T) {
 	if os.Getenv(matchesGate) != "1" {
@@ -860,7 +888,7 @@ func TestMatchesIsolateWorlds(t *testing.T) {
 		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 	waitForTheWayIn(t)
@@ -1171,7 +1199,7 @@ func TestMatchesSwitchInProcess(t *testing.T) {
 		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 	waitForTheWayIn(t)
@@ -1210,10 +1238,9 @@ func TestMatchesSwitchInProcess(t *testing.T) {
 		PlayerUuid: uuid,
 		Target:     &agentpb.ConnectRequest_Match{Match: b.GetId()},
 	})
-	if got := resp.GetConnect(); !got.GetAlreadyThere() || got.GetOrdered() || got.GetMatch() != b.GetId() ||
-		got.GetTarget() != host {
-		t.Fatalf("connect(%s, match %s), with %s on %s in %s, was answered %v, want alreadyThere for %s on %s "+
-			"and no move order", username, b.GetId(), username, host, a.GetName(), resp, b.GetName(), host)
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != b.GetId() || got.GetTarget() != host {
+		t.Fatalf("connect(%s, match %s), with %s on %s in %s, was answered %v, want a move to %s ordered for %s, "+
+			"which the proxy leaves undone", username, b.GetId(), username, host, a.GetName(), resp, host, b.GetName())
 	}
 
 	want := []string{
@@ -1248,6 +1275,7 @@ func TestMatchesSwitchInProcess(t *testing.T) {
 		}
 		return true, ""
 	})
+	landedAtTheSpawn(t, host, b.GetId(), uuid, 1)
 
 	log = serverLogOrFail(t, host)
 	if len(log) < seatedFrom {
@@ -1289,7 +1317,7 @@ func twoMatchesOnOneServer(t *testing.T, caller *corev1.Pod) (*agentpb.MatchStat
 	var placed []string
 	for range 3 {
 		m := startMatch(t, caller)
-		t.Cleanup(func() { endMatch(t, caller, m.GetId()) })
+		t.Cleanup(func() { endMatchIfLive(t, caller, m.GetId()) })
 		waitOpen(t, caller, m)
 		placed = append(placed, m.GetName()+" on "+m.GetServer())
 		byServer[m.GetServer()] = append(byServer[m.GetServer()], m)
@@ -1339,7 +1367,7 @@ func TestMatchesCommandsStatusAndEvents(t *testing.T) {
 			matchesGate)
 	}
 
-	applyManifest(t, matchesManifest)
+	applyMatches(t)
 	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
 	twoReadyServers(t)
 	waitForTheWayIn(t)
@@ -1349,6 +1377,17 @@ func TestMatchesCommandsStatusAndEvents(t *testing.T) {
 		matchGroupSettled(t)
 	})
 	free := matchGroupSettled(t)
+	eventually(t, matchStatusWithin, matchesGroup+"'s GamesHosted condition to be True", func() (bool, string) {
+		var g spawneryv1alpha1.ServerGroup
+		if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: matchesGroup}, &g); err != nil {
+			return false, err.Error()
+		}
+		c := meta.FindStatusCondition(g.Status.Conditions, spawneryv1alpha1.ConditionGamesHosted)
+		if c == nil {
+			return false, "no GamesHosted condition"
+		}
+		return c.Status == metav1.ConditionTrue, fmt.Sprintf("%s %s: %s", c.Status, c.Reason, c.Message)
+	})
 	gateway := readyGatewayPod(t)
 
 	since := time.Now()

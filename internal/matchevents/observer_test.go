@@ -25,6 +25,7 @@ import (
 
 	"github.com/go-logr/logr"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -35,6 +36,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/cloudevent"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/testenv"
 )
 
 var _ match.Observer = Observer{}
@@ -44,10 +46,13 @@ type recorded struct {
 	eventtype, reason, action, note string
 }
 
-type fakeRecorder struct{ events []recorded }
+type fakeRecorder struct {
+	events  []recorded
+	related []runtime.Object
+}
 
 func (f *fakeRecorder) Eventf(
-	regarding runtime.Object, _ runtime.Object,
+	regarding runtime.Object, related runtime.Object,
 	eventtype, reason, action, note string, args ...interface{},
 ) {
 	var kind, name string
@@ -60,20 +65,34 @@ func (f *fakeRecorder) Eventf(
 		kind = fmt.Sprintf("%T", regarding)
 	}
 	f.events = append(f.events, recorded{kind, name, eventtype, reason, action, fmt.Sprintf(note, args...)})
+	f.related = append(f.related, related)
 }
 
-func fixture(t *testing.T, objects ...client.Object) (Observer, *fakeRecorder) {
+type published struct {
+	namespace string
+	event     *agentpb.CloudEvent
+	private   bool
+}
+
+type sink struct{ published []published }
+
+func (s *sink) Publish(namespace string, ev *agentpb.CloudEvent, private bool) {
+	s.published = append(s.published, published{namespace, ev, private})
+}
+
+func fixture(t *testing.T, objects ...client.Object) (Observer, *fakeRecorder, *sink) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := spawneryv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	rec := &fakeRecorder{}
+	rec, out := &fakeRecorder{}, &sink{}
 	return Observer{
 		Reader:   fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build(),
 		Recorder: rec,
+		Sink:     out,
 		Log:      logr.Discard(),
-	}, rec
+	}, rec, out
 }
 
 func duelsGroup() *spawneryv1alpha1.ServerGroup {
@@ -100,17 +119,33 @@ func expectOne(t *testing.T, rec *fakeRecorder, want recorded) {
 	}
 }
 
+func expectPublished(t *testing.T, out *sink, want ...published) {
+	t.Helper()
+	if len(out.published) != len(want) {
+		t.Fatalf("published %d cloud events %v, want %d", len(out.published), out.published, len(want))
+	}
+	for i, w := range want {
+		got := out.published[i]
+		if got.namespace != w.namespace || got.private != w.private || !proto.Equal(got.event, w.event) {
+			t.Errorf("cloud event %d = %s %v %v, want %s %v %v", i,
+				got.namespace, got.private, got.event, w.namespace, w.private, w.event)
+		}
+	}
+}
+
 // Before m.Run, since the tests create the series themselves.
 func TestMain(m *testing.M) {
 	if n := testutil.CollectAndCount(Ended); n != 4 {
 		fmt.Fprintf(os.Stderr, "%d end reason series at init, want the four end reasons\n", n)
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = testenv.Stop()
+	os.Exit(code)
 }
 
 func TestAStartIsRecordedOnTheServer(t *testing.T) {
-	o, rec := fixture(t, duelsGroup(), duelsServer())
+	o, rec, _ := fixture(t, duelsGroup(), duelsServer())
 
 	o.MatchStarted(skyduel())
 
@@ -119,7 +154,7 @@ func TestAStartIsRecordedOnTheServer(t *testing.T) {
 }
 
 func TestAnEndIsRecordedOnTheServerWithItsReason(t *testing.T) {
-	o, rec := fixture(t, duelsGroup(), duelsServer())
+	o, rec, _ := fixture(t, duelsGroup(), duelsServer())
 
 	o.MatchEnded(skyduel(), match.EndFinished)
 
@@ -136,7 +171,7 @@ func TestEveryEndIsNormalWithAnActionForItsReason(t *testing.T) {
 		match.EndReason("x"): "EndMatch",
 	} {
 		t.Run(string(reason), func(t *testing.T) {
-			o, rec := fixture(t, duelsGroup(), duelsServer())
+			o, rec, _ := fixture(t, duelsGroup(), duelsServer())
 
 			o.MatchEnded(skyduel(), reason)
 
@@ -146,9 +181,8 @@ func TestEveryEndIsNormalWithAnActionForItsReason(t *testing.T) {
 	}
 }
 
-// client-go's broadcaster folds these into one series; the observer records each.
 func TestTwoEndsOnOneServerAreTwoEvents(t *testing.T) {
-	o, rec := fixture(t, duelsGroup(), duelsServer())
+	o, rec, _ := fixture(t, duelsGroup(), duelsServer())
 	second := skyduel()
 	second.ID, second.Number = "m2", 2
 
@@ -166,17 +200,47 @@ func TestTwoEndsOnOneServerAreTwoEvents(t *testing.T) {
 	}
 }
 
+// client-go folds events on one key, and the related object is part of it.
+func TestTwoEndsOnOneServerNameTwoRelatedMatches(t *testing.T) {
+	o, rec, _ := fixture(t, duelsGroup(), duelsServer())
+	second := skyduel()
+	second.ID, second.Number = "m2", 2
+
+	o.MatchStarted(skyduel())
+	o.MatchEnded(skyduel(), match.EndServerLost)
+	o.MatchEnded(second, match.EndServerLost)
+
+	first := &corev1.ObjectReference{Kind: "Match", Namespace: "games", Name: "skyduel-1", UID: "m1"}
+	want := []runtime.Object{
+		first,
+		first,
+		&corev1.ObjectReference{Kind: "Match", Namespace: "games", Name: "skyduel-2", UID: "m2"},
+	}
+	if len(rec.related) != len(want) {
+		t.Fatalf("related = %v, want %v", rec.related, want)
+	}
+	for i := range want {
+		got, ok := rec.related[i].(*corev1.ObjectReference)
+		if !ok || *got != *want[i].(*corev1.ObjectReference) {
+			t.Errorf("related %d = %#v, want %#v", i, rec.related[i], want[i])
+		}
+	}
+}
+
 func TestWithTheServerGoneTheEventIsOnTheGroup(t *testing.T) {
-	o, rec := fixture(t, duelsGroup())
+	o, rec, _ := fixture(t, duelsGroup())
 
 	o.MatchEnded(skyduel(), match.EndServerLost)
 
 	expectOne(t, rec, recorded{"ServerGroup", "duels", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatchServerLost",
 		"match skyduel-1 of skyduel ended: server lost"})
+	if ref, ok := rec.related[0].(*corev1.ObjectReference); !ok || ref.Name != "skyduel-1" || ref.UID != "m1" {
+		t.Errorf("related = %#v, want the match", rec.related[0])
+	}
 }
 
 func TestWithServerAndGroupGoneNothingIsRecordedButTheEndCounts(t *testing.T) {
-	o, rec := fixture(t)
+	o, rec, out := fixture(t)
 	before := testutil.ToFloat64(Ended.WithLabelValues(string(match.EndServerLost)))
 
 	o.MatchStarted(skyduel())
@@ -185,13 +249,14 @@ func TestWithServerAndGroupGoneNothingIsRecordedButTheEndCounts(t *testing.T) {
 	if len(rec.events) != 0 {
 		t.Errorf("events = %+v, want none", rec.events)
 	}
+	expectPublished(t, out)
 	if got := testutil.ToFloat64(Ended.WithLabelValues(string(match.EndServerLost))); got != before+1 {
 		t.Errorf("ended (server lost) = %v, want %v", got, before+1)
 	}
 }
 
 func TestEndsAreCountedByReason(t *testing.T) {
-	o, _ := fixture(t, duelsGroup(), duelsServer())
+	o, _, _ := fixture(t, duelsGroup(), duelsServer())
 	reasons := []match.EndReason{match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired}
 	before := map[match.EndReason]float64{}
 	for _, r := range reasons {
@@ -211,14 +276,35 @@ func TestEndsAreCountedByReason(t *testing.T) {
 	}
 }
 
-type sink struct{ events []*agentpb.CloudEvent }
+func TestTheCloudEventOfAStartNamesItsMatch(t *testing.T) {
+	o, _, out := fixture(t, duelsGroup(), duelsServer())
 
-func (s *sink) Publish(_ string, ev *agentpb.CloudEvent, _ bool) { s.events = append(s.events, ev) }
+	o.MatchStarted(skyduel())
 
-func TestTheCloudEventNamesTheServerOrTheGroup(t *testing.T) {
-	o, rec := fixture(t, duelsGroup(), duelsServer())
-	published := &sink{}
-	o.Recorder = cloudevent.Recorder{Inner: rec, Sink: published}
+	expectPublished(t, out, published{"games", &agentpb.CloudEvent{
+		Kind: "MatchStarted", Subject: "duels-a", Group: "duels", Message: "match skyduel-1 of skyduel started",
+		Match: "m1",
+	}, false})
+}
+
+func TestTheCloudEventOfAnEndCarriesItsReasonAndItsMatch(t *testing.T) {
+	for _, reason := range []match.EndReason{match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired} {
+		t.Run(string(reason), func(t *testing.T) {
+			o, _, out := fixture(t, duelsGroup(), duelsServer())
+
+			o.MatchEnded(skyduel(), reason)
+
+			expectPublished(t, out, published{"games", &agentpb.CloudEvent{
+				Kind: "MatchEnded", Subject: "duels-a", Group: "duels",
+				Message: "match skyduel-1 of skyduel ended: " + string(reason),
+				Reason:  string(reason), Match: "m1",
+			}, false})
+		})
+	}
+}
+
+func TestWithTheServerGoneTheCloudEventNamesTheGroup(t *testing.T) {
+	o, _, out := fixture(t, duelsGroup(), duelsServer())
 
 	o.MatchStarted(skyduel())
 	if err := o.Reader.(client.Client).Delete(context.Background(), duelsServer()); err != nil {
@@ -226,18 +312,71 @@ func TestTheCloudEventNamesTheServerOrTheGroup(t *testing.T) {
 	}
 	o.MatchEnded(skyduel(), match.EndServerLost)
 
-	want := []string{
-		"MatchStarted duels-a/duels false: match skyduel-1 of skyduel started",
-		"MatchEnded duels/duels false: match skyduel-1 of skyduel ended: server lost",
+	expectPublished(t, out,
+		published{"games", &agentpb.CloudEvent{
+			Kind: "MatchStarted", Subject: "duels-a", Group: "duels", Message: "match skyduel-1 of skyduel started",
+			Match: "m1",
+		}, false},
+		published{"games", &agentpb.CloudEvent{
+			Kind: "MatchEnded", Subject: "duels", Group: "duels", Message: "match skyduel-1 of skyduel ended: server lost",
+			Reason: "server lost", Match: "m1",
+		}, false},
+	)
+}
+
+func TestTheCloudEventIsWhatDeriveGivesWithTheTwoFields(t *testing.T) {
+	for name, regarding := range map[string]client.Object{"server": duelsServer(), "group": duelsGroup()} {
+		t.Run(name, func(t *testing.T) {
+			objects := []client.Object{duelsGroup()}
+			if name == "server" {
+				objects = append(objects, duelsServer())
+			}
+			o, _, out := fixture(t, objects...)
+
+			o.MatchEnded(skyduel(), match.EndRetired)
+
+			note := "match skyduel-1 of skyduel ended: retired"
+			namespace, want, ok := cloudevent.Derive(regarding, corev1.EventTypeNormal, ReasonMatchEnded, note)
+			if !ok {
+				t.Fatal("Derive refused the object")
+			}
+			want.Reason, want.Match = "retired", "m1"
+			expectPublished(t, out, published{namespace, want, false})
+		})
 	}
-	var got []string
-	for _, ev := range published.events {
-		got = append(got, fmt.Sprintf("%s %s/%s %v: %s", ev.GetKind(), ev.GetSubject(), ev.GetGroup(), ev.GetWarning(),
-			ev.GetMessage()))
+}
+
+func TestAnOnDemandMembersEventsArePrivate(t *testing.T) {
+	group := duelsGroup()
+	group.Spec.Type = spawneryv1alpha1.ServerGroupOnDemand
+	server := duelsServer()
+	server.Spec.Key = "c0ffee"
+	o, _, out := fixture(t, group, server)
+
+	o.MatchStarted(skyduel())
+	if err := o.Reader.(client.Client).Delete(context.Background(), server); err != nil {
+		t.Fatal(err)
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("cloud events = %q, want %q", got, want)
+	o.MatchEnded(skyduel(), match.EndServerLost)
+
+	if len(out.published) != 2 {
+		t.Fatalf("published %v, want a start and an end", out.published)
 	}
+	for i, p := range out.published {
+		if !p.private {
+			t.Errorf("cloud event %d (%v) is public, want private", i, p.event)
+		}
+	}
+}
+
+func TestWithoutASinkKubernetesStillHearsOfIt(t *testing.T) {
+	o, rec, _ := fixture(t, duelsGroup(), duelsServer())
+	o.Sink = nil
+
+	o.MatchEnded(skyduel(), match.EndFinished)
+
+	expectOne(t, rec, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchEnded, "EndMatchFinished",
+		"match skyduel-1 of skyduel ended: finished"})
 }
 
 type failingReader struct{ client.Reader }
@@ -247,8 +386,8 @@ func (failingReader) Get(context.Context, client.ObjectKey, client.Object, ...cl
 }
 
 func TestAFailedReadRecordsNothingButTheEndCounts(t *testing.T) {
-	rec := &fakeRecorder{}
-	o := Observer{Reader: failingReader{}, Recorder: rec, Log: logr.Discard()}
+	rec, out := &fakeRecorder{}, &sink{}
+	o := Observer{Reader: failingReader{}, Recorder: rec, Sink: out, Log: logr.Discard()}
 	before := testutil.ToFloat64(Ended.WithLabelValues(string(match.EndFinished)))
 
 	o.MatchEnded(skyduel(), match.EndFinished)
@@ -256,6 +395,7 @@ func TestAFailedReadRecordsNothingButTheEndCounts(t *testing.T) {
 	if len(rec.events) != 0 {
 		t.Errorf("events = %+v, want none", rec.events)
 	}
+	expectPublished(t, out)
 	if got := testutil.ToFloat64(Ended.WithLabelValues(string(match.EndFinished))); got != before+1 {
 		t.Errorf("ended (finished) = %v, want %v", got, before+1)
 	}

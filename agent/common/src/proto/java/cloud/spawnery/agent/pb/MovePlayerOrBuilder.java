@@ -33,4 +33,40 @@ public interface MovePlayerOrBuilder extends
    */
   com.google.protobuf.ByteString
       getTargetServerBytes();
+
+  /**
+   * <pre>
+   * Present when the request that ordered the move asked for it
+   * (ConnectRequest.confirm). The proxy holding the player tells them once
+   * they are on target_server, or that the move failed. Sent only when every
+   * proxy session of the namespace has said it confirms moves.
+   * </pre>
+   *
+   * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+   * @return Whether the confirmation field is set.
+   */
+  boolean hasConfirmation();
+  /**
+   * <pre>
+   * Present when the request that ordered the move asked for it
+   * (ConnectRequest.confirm). The proxy holding the player tells them once
+   * they are on target_server, or that the move failed. Sent only when every
+   * proxy session of the namespace has said it confirms moves.
+   * </pre>
+   *
+   * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+   * @return The confirmation.
+   */
+  cloud.spawnery.agent.pb.MoveConfirmation getConfirmation();
+  /**
+   * <pre>
+   * Present when the request that ordered the move asked for it
+   * (ConnectRequest.confirm). The proxy holding the player tells them once
+   * they are on target_server, or that the move failed. Sent only when every
+   * proxy session of the namespace has said it confirms moves.
+   * </pre>
+   *
+   * <code>.spawnery.agent.v1alpha1.MoveConfirmation confirmation = 3;</code>
+   */
+  cloud.spawnery.agent.pb.MoveConfirmationOrBuilder getConfirmationOrBuilder();
 }

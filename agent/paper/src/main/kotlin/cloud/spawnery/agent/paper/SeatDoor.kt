@@ -10,7 +10,7 @@ object SeatDoor {
 
     /** Null leaves the login as it is; a refusal another plugin made keeps its own message. */
     fun turnsAway(hosts: MatchHosts, player: UUID, alreadyRefused: Boolean): Component? =
-        if (alreadyRefused || hosts.holdsSeat(player)) null else refusal()
+        if (alreadyRefused || hosts.letsIn(player)) null else refusal()
 
     /** Translatable, so a network with its own translations can render it. */
     fun refusal(): Component = Component.translatable().key(KEY).fallback(FALLBACK).build()

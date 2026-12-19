@@ -14,13 +14,15 @@ package cloud.spawnery.agent.pb;
  * waits on the move, so whether the player arrived shows only in the next
  * NetworkState.
  *
- * `already_there`: nothing was ordered because the player was on the target.
- * For a match or a game that is the match's server, and the player has the
- * seat. Nothing is ordered, and the player keeps their connection: the server
- * switches them into the match, with a replayed quit and join for the
- * server's plugins, and the host of the match they leave hears onLeave and the
- * new match's host onJoin. For the match their seat is already in, nothing
- * happens.
+ * `already_there`: nothing was ordered because the player was on the target
+ * server or in the target group. Never set for a match or a game: the move is
+ * ordered even when the player seems to be on the match's server already,
+ * because the operator's picture of where they are is up to a report interval
+ * old. A proxy leaves a move to the server the player is on undone, and the
+ * player keeps their connection: the server switches them into the match,
+ * with a replayed quit and join for the server's plugins, and the host of the
+ * match they leave hears onLeave and the new match's host onJoin. For the
+ * match their seat is already in, nothing happens.
  * </pre>
  *
  * Protobuf type {@code spawnery.agent.v1alpha1.ConnectResult}
@@ -187,6 +189,24 @@ private static final long serialVersionUID = 0L;
     }
   }
 
+  public static final int CONFIRMING_FIELD_NUMBER = 5;
+  private boolean confirming_ = false;
+  /**
+   * <pre>
+   * The move carries a confirmation for the proxy to send (see
+   * ConnectRequest.confirm), so the asking agent tells the player nothing
+   * itself. False when the request did not ask, when nothing was ordered, when
+   * a proxy of the namespace cannot confirm, and from an older operator.
+   * </pre>
+   *
+   * <code>bool confirming = 5;</code>
+   * @return The confirming.
+   */
+  @java.lang.Override
+  public boolean getConfirming() {
+    return confirming_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -213,6 +233,9 @@ private static final long serialVersionUID = 0L;
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(match_)) {
       com.google.protobuf.GeneratedMessage.writeString(output, 4, match_);
     }
+    if (confirming_ != false) {
+      output.writeBool(5, confirming_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -230,6 +253,10 @@ private static final long serialVersionUID = 0L;
     }
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(match_)) {
       size += com.google.protobuf.GeneratedMessage.computeStringSize(4, match_);
+    }
+    if (confirming_ != false) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeBoolSize(5, confirming_);
     }
     return size;
   }
@@ -263,6 +290,8 @@ private static final long serialVersionUID = 0L;
         .equals(other.getTarget())) return false;
     if (!getMatch()
         .equals(other.getMatch())) return false;
+    if (getConfirming()
+        != other.getConfirming()) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -284,6 +313,9 @@ private static final long serialVersionUID = 0L;
     hash = (53 * hash) + getTarget().hashCode();
     hash = (37 * hash) + MATCH_FIELD_NUMBER;
     hash = (53 * hash) + getMatch().hashCode();
+    hash = (37 * hash) + CONFIRMING_FIELD_NUMBER;
+    hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
+        getConfirming());
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -390,13 +422,15 @@ private static final long serialVersionUID = 0L;
    * waits on the move, so whether the player arrived shows only in the next
    * NetworkState.
    *
-   * `already_there`: nothing was ordered because the player was on the target.
-   * For a match or a game that is the match's server, and the player has the
-   * seat. Nothing is ordered, and the player keeps their connection: the server
-   * switches them into the match, with a replayed quit and join for the
-   * server's plugins, and the host of the match they leave hears onLeave and the
-   * new match's host onJoin. For the match their seat is already in, nothing
-   * happens.
+   * `already_there`: nothing was ordered because the player was on the target
+   * server or in the target group. Never set for a match or a game: the move is
+   * ordered even when the player seems to be on the match's server already,
+   * because the operator's picture of where they are is up to a report interval
+   * old. A proxy leaves a move to the server the player is on undone, and the
+   * player keeps their connection: the server switches them into the match,
+   * with a replayed quit and join for the server's plugins, and the host of the
+   * match they leave hears onLeave and the new match's host onJoin. For the
+   * match their seat is already in, nothing happens.
    * </pre>
    *
    * Protobuf type {@code spawnery.agent.v1alpha1.ConnectResult}
@@ -436,6 +470,7 @@ private static final long serialVersionUID = 0L;
       alreadyThere_ = false;
       target_ = "";
       match_ = "";
+      confirming_ = false;
       return this;
     }
 
@@ -481,6 +516,9 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000008) != 0)) {
         result.match_ = match_;
       }
+      if (((from_bitField0_ & 0x00000010) != 0)) {
+        result.confirming_ = confirming_;
+      }
     }
 
     @java.lang.Override
@@ -510,6 +548,9 @@ private static final long serialVersionUID = 0L;
         match_ = other.match_;
         bitField0_ |= 0x00000008;
         onChanged();
+      }
+      if (other.getConfirming() != false) {
+        setConfirming(other.getConfirming());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -557,6 +598,11 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000008;
               break;
             } // case 34
+            case 40: {
+              confirming_ = input.readBool();
+              bitField0_ |= 0x00000010;
+              break;
+            } // case 40
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -828,6 +874,59 @@ private static final long serialVersionUID = 0L;
       checkByteStringIsUtf8(value);
       match_ = value;
       bitField0_ |= 0x00000008;
+      onChanged();
+      return this;
+    }
+
+    private boolean confirming_ ;
+    /**
+     * <pre>
+     * The move carries a confirmation for the proxy to send (see
+     * ConnectRequest.confirm), so the asking agent tells the player nothing
+     * itself. False when the request did not ask, when nothing was ordered, when
+     * a proxy of the namespace cannot confirm, and from an older operator.
+     * </pre>
+     *
+     * <code>bool confirming = 5;</code>
+     * @return The confirming.
+     */
+    @java.lang.Override
+    public boolean getConfirming() {
+      return confirming_;
+    }
+    /**
+     * <pre>
+     * The move carries a confirmation for the proxy to send (see
+     * ConnectRequest.confirm), so the asking agent tells the player nothing
+     * itself. False when the request did not ask, when nothing was ordered, when
+     * a proxy of the namespace cannot confirm, and from an older operator.
+     * </pre>
+     *
+     * <code>bool confirming = 5;</code>
+     * @param value The confirming to set.
+     * @return This builder for chaining.
+     */
+    public Builder setConfirming(boolean value) {
+
+      confirming_ = value;
+      bitField0_ |= 0x00000010;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The move carries a confirmation for the proxy to send (see
+     * ConnectRequest.confirm), so the asking agent tells the player nothing
+     * itself. False when the request did not ask, when nothing was ordered, when
+     * a proxy of the namespace cannot confirm, and from an older operator.
+     * </pre>
+     *
+     * <code>bool confirming = 5;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearConfirming() {
+      bitField0_ = (bitField0_ & ~0x00000010);
+      confirming_ = false;
       onChanged();
       return this;
     }

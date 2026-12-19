@@ -9,11 +9,12 @@ import java.util.concurrent.CompletableFuture
  * can change mid-test. [moves] records every [PlayerRef.moveTo] as (username,
  * target server name), in order; [refused] the ones made while the player's
  * connection was in flight, which Velocity answers with CONNECTION_IN_PROGRESS
- * and drops.
+ * and drops; [told] every [PlayerRef.tell] as (username, line).
  */
 class FakePlayers(private val roster: List<FakePlayer>) : Players {
     val moves = mutableListOf<Pair<String, String>>()
     val refused = mutableListOf<Pair<String, String>>()
+    val told = mutableListOf<Pair<String, String>>()
 
     override fun all(): List<PlayerRef> = roster.map(::ref)
 
@@ -30,7 +31,11 @@ class FakePlayers(private val roster: List<FakePlayer>) : Players {
                 return fake.attachedServer ?: fake.currentServer
             }
 
-        override val session: Any get() = fake.session
+        override val session: Any
+            get() {
+                fake.beforeSessionRead?.also { fake.beforeSessionRead = null }?.invoke()
+                return fake.session
+            }
 
         override fun moveTo(target: RegisteredServer): CompletableFuture<Boolean> {
             fake.failWith?.let { throw it }
@@ -40,6 +45,10 @@ class FakePlayers(private val roster: List<FakePlayer>) : Players {
             }
             moves += fake.username to target.serverInfo.name
             return CompletableFuture.completedFuture(!fake.turnedAway)
+        }
+
+        override fun tell(message: String) {
+            told += fake.username to message
         }
     }
 
@@ -63,4 +72,7 @@ class FakePlayer(
     var readFailsWith: Throwable? = null,
     /** Last, so a positional caller cannot bind a String into it. */
     val uuid: UUID = UUID.nameUUIDFromBytes(username.toByteArray()),
-)
+) {
+    /** Runs once, at the next read of [PlayerRef.session], to put something between two steps of the code under test. */
+    var beforeSessionRead: (() -> Unit)? = null
+}

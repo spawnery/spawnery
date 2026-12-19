@@ -31,9 +31,11 @@ import java.util.Objects;
  * accessors rather than with a record pattern, which names every component.
  *
  * @param alreadyThere the one case where nothing was ordered and nothing is
- *     wrong: the player was on {@code target} when the request arrived. For a
- *     {@link Target.Match} or a {@link Target.Game} they are seated all the
- *     same.
+ *     wrong: the player was on {@code target} when the request arrived. A
+ *     {@link Target.Match} or a {@link Target.Game} orders the move even for a
+ *     player on the match's server, which the proxy leaves undone; an older
+ *     operator answered {@code alreadyThere} there, with the player seated all
+ *     the same.
  * @param match the id of the match the player was seated in; empty for a
  *     server or group target.
  */

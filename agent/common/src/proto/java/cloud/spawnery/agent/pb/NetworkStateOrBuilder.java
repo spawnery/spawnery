@@ -241,4 +241,68 @@ public interface NetworkStateOrBuilder extends
    */
   cloud.spawnery.agent.pb.MatchStateOrBuilder getMatchesOrBuilder(
       int index);
+
+  /**
+   * <pre>
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+   */
+  java.util.List<cloud.spawnery.agent.pb.ProxyFallbacks> 
+      getProxyFallbacksList();
+  /**
+   * <pre>
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+   */
+  cloud.spawnery.agent.pb.ProxyFallbacks getProxyFallbacks(int index);
+  /**
+   * <pre>
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+   */
+  int getProxyFallbacksCount();
+  /**
+   * <pre>
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+   */
+  java.util.List<? extends cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder> 
+      getProxyFallbacksOrBuilderList();
+  /**
+   * <pre>
+   * Each proxy group's fallback list, sorted by proxy group; a proxy group
+   * without one is left out, and so is one with no proxy that is Ready,
+   * holds players, or has no fresh player count with the operator. A list
+   * can name a group this picture leaves out. Empty from an operator older
+   * than this field.
+   * </pre>
+   *
+   * <code>repeated .spawnery.agent.v1alpha1.ProxyFallbacks proxy_fallbacks = 7;</code>
+   */
+  cloud.spawnery.agent.pb.ProxyFallbacksOrBuilder getProxyFallbacksOrBuilder(
+      int index);
 }

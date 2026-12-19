@@ -834,6 +834,46 @@ class CloudConnectorTest {
     }
 
     @Test
+    fun `a plugin's connect asks no proxy to tell the player`() {
+        val connector = connector()
+        val stage = connector.connect(UUID.randomUUID(), Target.game("skyduel"))
+
+        assertFalse(requested.single().connect.confirm)
+        answer(connector) {
+            setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch("id-1").setConfirming(true))
+        }
+        assertEquals(ConnectResult(true, false, "duels-a", "id-1"), stage.toCompletableFuture().get(1, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `a join asks the proxy to tell the player and says whether it will`() {
+        val connector = connector()
+        val stage = connector.join(UUID.randomUUID(), Target.match("id-1"))
+
+        assertTrue(requested.single().connect.confirm)
+        answer(connector) {
+            setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch("id-1").setConfirming(true))
+        }
+        assertEquals(
+            Joined(ConnectResult(true, false, "duels-a", "id-1"), confirming = true),
+            stage.toCompletableFuture().get(1, TimeUnit.SECONDS),
+        )
+    }
+
+    @Test
+    fun `a refused connect fails with the operator's refusal, not a wrapper`() {
+        val connector = connector()
+        val stage = connector.connect(UUID.randomUUID(), Target.match("id-1"))
+        answer(connector) {
+            setError(RequestError.newBuilder().setReason(RequestError.Reason.REFUSED).setMessage("that match is full"))
+        }
+
+        var seen: Throwable? = null
+        stage.whenComplete { _, failure -> seen = failure }
+        assertTrue(seen is IllegalStateException && seen!!.message!!.contains("that match is full"), "$seen")
+    }
+
+    @Test
     fun `a restore outlasts the operator's one-minute restore and fails at its own deadline`() {
         var now = 0L
         val connector = CloudConnector(Requests(timeoutMillis = CloudConnector.TIMEOUT_MILLIS, clock = { now })) { }

@@ -36,7 +36,11 @@ public sealed interface Target {
         return new Server(Objects.requireNonNull(name, "name"));
     }
 
-    /** Wherever that group has the most room, chosen by the operator. */
+    /**
+     * A server of that group, chosen by the operator by the group's routing
+     * strategy among the members whose door is open and the one the player
+     * is on, see {@link SpawneryApi#acceptJoins}.
+     */
     static Target group(String name) {
         return new Group(Objects.requireNonNull(name, "name"));
     }
@@ -45,8 +49,8 @@ public sealed interface Target {
      * That match, by its {@link MatchInfo#id()} and not its name. It can be
      * joined while it is {@link MatchInfo.State#OPEN} or
      * {@link MatchInfo.State#RUNNING}, and not while its server has closed its
-     * door to new players. Asking again for a player who holds a seat in it
-     * but is not on its server keeps the seat for them for at least five more
+     * door to new players, unless the player holds a seat in it. Asking again
+     * for a player who holds a seat in it but is not on its server keeps the seat for them for at least five more
      * minutes. See {@link SpawneryApi#connect} for the failures.
      */
     static Target match(String id) {

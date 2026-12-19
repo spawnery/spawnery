@@ -1,7 +1,9 @@
 package cloud.spawnery.agent.paper
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class PortalRuleTest {
@@ -136,6 +138,15 @@ class PortalRuleTest {
     fun `leaving an end outside the matches is left alone`() {
         assertNull(exit("the_end", HOLDING))
         assertNull(exit("the_end", ARENA))
+    }
+
+    @Test
+    fun `leaving a match's end shows no credits`() {
+        assertFalse(rule.showsCredits(ARENA_END))
+        assertFalse(rule.showsCredits("${TOWER_1}_arena_the_end"))
+        refused += ARENA_END
+        assertFalse(rule.showsCredits(ARENA_END), "an end being torn down")
+        assertTrue(rule.showsCredits("the_end"))
     }
 
     @Test

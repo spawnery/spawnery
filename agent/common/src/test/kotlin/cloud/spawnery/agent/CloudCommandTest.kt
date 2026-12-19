@@ -162,8 +162,14 @@ class CloudCommandTest {
 
     private var now = 0L
 
+    private var serverOf: (UUID) -> String? = { null }
+
     private fun tree(api: SpawneryApi): CommandDispatcher<Int> =
-        CommandDispatcher<Int>().also { it.register(cloudCommand(api, adapter, levels, { format }, games = games, clock = { now })) }
+        CommandDispatcher<Int>().also {
+            it.register(
+                cloudCommand(api, adapter, levels, { format }, games = games, clock = { now }, join = connector::join, serverOf = serverOf),
+            )
+        }
 
     private fun run(command: String, api: SpawneryApi = api()): Int = tree(api).execute(command, 0)
 
@@ -1314,6 +1320,59 @@ class CloudCommandTest {
     }
 
     @Test
+    fun `match join asks for the proxy's line and leaves it to a proxy that sends it`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        run("cloud match join skyduel-1", matchApi())
+
+        assertTrue(requested.single().connect.confirm, "the join did not ask for the proxy's line")
+        answer {
+            setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1).setConfirming(true))
+        }
+
+        assertEquals(emptyList<String>(), sent, "the server spoke over the proxy's line")
+    }
+
+    @Test
+    fun `match join leaves a confirming answer open for the next join`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        val tree = tree(matchApi())
+        tree.execute("cloud match join skyduel-1", 0)
+        answer {
+            setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1).setConfirming(true))
+        }
+        now += 2_000
+
+        tree.execute("cloud match join skyduel-1", 0)
+
+        assertEquals(2, requested.size, "the second join waited on the first: $sent")
+    }
+
+    @Test
+    fun `match send asks no proxy for a line`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        run("cloud match send skyduel-1 Alex", matchApi())
+
+        assertFalse(requested.single().connect.confirm)
+    }
+
+    @Test
+    fun `the proxy's lines read like the command's own`() {
+        format = "<gray>PREFIX</gray> ${Feed.MESSAGE_TOKEN}"
+
+        val arrived = joinArrivedLine(format, "skyduel-1")
+        val failed = joinFailedLine(format, "skyduel-1", "duels-a")
+
+        assertEquals("<gray>PREFIX</gray> <green>✔</green> ", arrived.substringBefore("<green>you"))
+        assertEquals("PREFIX ✔ you are seated in skyduel-1", plain(arrived))
+        assertEquals("PREFIX ✘ could not join skyduel-1: the move to duels-a did not happen", plain(failed))
+        assertEquals(
+            Feed.DEFAULT_FORMAT.replace(Feed.MESSAGE_TOKEN, Layout.ok("<green>you are seated in </green><aqua>skyduel-1</aqua>")),
+            joinArrivedLine("", "skyduel-1"),
+            "a blank format is an operator older than the field",
+        )
+    }
+
+    @Test
     fun `match join of a game lets the operator pick and names the match it picked`() {
         permissions = setOf(PERMISSION_MATCH_JOIN)
         run("cloud match join tower", matchApi())
@@ -1513,6 +1572,70 @@ class CloudCommandTest {
     }
 
     @Test
+    fun `match send says a player the picture shows on the match's server is already there, though the move was ordered`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        run("cloud match send skyduel-1 Steve", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        val line = plain(sent.single())
+        assertTrue(line.endsWith("Steve is seated in skyduel-1, already on duels-a"), line)
+    }
+
+    @Test
+    fun `match join says a player the picture shows on the match's server is already there, though the move was ordered`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        sourcePlayer = STEVE
+
+        run("cloud match join skyduel-1", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        val line = plain(sent.single())
+        assertTrue(line.endsWith("you are seated in skyduel-1, already on duels-a"), line)
+    }
+
+    @Test
+    fun `match join says a player is already there when the running side has them on the match's server, whatever the picture shows`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        sourcePlayer = ALEX
+        serverOf = { if (it == ALEX) "duels-a" else null }
+
+        run("cloud match join skyduel-1", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        val line = plain(sent.single())
+        assertTrue(line.endsWith("you are seated in skyduel-1, already on duels-a"), line)
+    }
+
+    @Test
+    fun `match join says a player is on the way when the running side has them elsewhere, though the picture shows the match's server`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        sourcePlayer = STEVE
+        serverOf = { if (it == STEVE) "lobby-a" else null }
+
+        run("cloud match join skyduel-1", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        val line = plain(sent.single())
+        assertTrue(line.endsWith("you are seated in skyduel-1, on the way to duels-a"), line)
+    }
+
+    @Test
+    fun `match send takes a player's server from the running side when it sees them, and from the picture when not`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        serverOf = { if (it == ALEX) "duels-a" else null }
+
+        run("cloud match send skyduel-1 Alex Steve", matchApi())
+        for (request in requested.toList()) {
+            answerTo(request) { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+        }
+
+        val lines = sent.map(::plain)
+        assertTrue(lines.any { it.endsWith("Alex is seated in skyduel-1, already on duels-a") }, "$lines")
+        assertTrue(lines.any { it.endsWith("Steve is seated in skyduel-1, already on duels-a") }, "$lines")
+    }
+
+    @Test
     fun `match send says why the operator refused a player`() {
         permissions = setOf(PERMISSION_MATCH_MANAGE)
         run("cloud match send skyduel-1 Alex", matchApi())
@@ -1602,6 +1725,18 @@ class CloudCommandTest {
 
         assertEquals(8, requested.size, "$requested")
         assertTrue(sent.isEmpty(), "$sent")
+    }
+
+    @Test
+    fun `match send with nothing but spaces after the match asks nothing and says a name is missing`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+
+        val result = run("cloud match send skyduel-1  ", matchApi())
+
+        assertEquals(0, result)
+        assertTrue(requested.isEmpty(), "$requested")
+        assertEquals(1, sent.size, "want one line saying a name is missing: $sent")
+        assertTrue(sent[0].startsWith("<red>✘</red> ") && plain(sent[0]).contains("name at least one player"), sent[0])
     }
 
     @Test

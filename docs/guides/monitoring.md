@@ -112,11 +112,20 @@ group does not pile up series for every server it ever had.
 - **Matches:** live matches per group, game and state
   (`spawnery_matches`). A group without a live match has no series.
 
-Two counters beside them say how matches end and why starts are refused,
-`spawnery_matches_ended_total` and `spawnery_match_starts_refused_total`.
+Counters beside them say how matches end, why starts are refused, and why a
+single server did not take a start order: `spawnery_matches_ended_total`,
+`spawnery_match_starts_refused_total` and
+`spawnery_match_orders_refused_total`.
 They are kept by the leader and start from zero in a new one.
 [Matches](matches.md#metrics-and-what-to-alert-on) explains their reasons and
 what is worth an alert; the chart ships none for them.
+
+A game plugin that is missing or failed to load shows on the group rather
+than in a metric: its `GamesHosted` condition turns `False` with reason
+`NoHost` and names the games no server hosts, and a `GamesNotHosted` warning
+event comes with it.
+[A group that hosts matches](scaling-and-boosts.md#a-group-that-hosts-matches)
+has the condition's states.
 
 A server whose agent has not reported yet, or whose agent is gone (crashed,
 restarting) or late, carries its phase and nothing else: a "lowest TPS"

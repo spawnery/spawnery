@@ -21,6 +21,7 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.plugin.Plugin
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Registered only on a server whose group hosts matches. The holding world's
@@ -28,7 +29,8 @@ import java.util.UUID
  * deliberately uncancel or move the player elsewhere.
  *
  * [everySecond] checks every player on their own region for [WayOut] and
- * hands them to [eachSecond] there.
+ * hands them to [eachSecond] there; while the server runs no task for the
+ * player, it checks [WayOut] alone, on the global region.
  */
 class HoldingWorldListener(
     private val plugin: Plugin,
@@ -39,6 +41,9 @@ class HoldingWorldListener(
     private val log: (String) -> Unit,
     private val eachSecond: (Player) -> Unit,
 ) : Listener {
+    private val failures = WarnOnce(plugin.logger)
+    private val waiting = ConcurrentHashMap<UUID, Any>()
+
     private fun holds(world: World) = holding.protects(world.name)
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -113,23 +118,50 @@ class HoldingWorldListener(
     }
 
     /**
-     * On the global region, once a second. A repeating task on the player
-     * would end at their first death: the server drops a player's task that
-     * comes due between the death and the respawn.
+     * On the global region, once a second, with one task at a time on each
+     * player's region; a repeating task there would end at the player's first
+     * death. While the server has the player out of the world, on the death
+     * screen or in the end credits, Paper retires the task and Canvas keeps
+     * it until they are back (26.3 builds 271 and 991, read in the bytecode),
+     * so [WayOut] is checked without the region then.
      */
     fun everySecond() {
         for (player in plugin.server.onlinePlayers) {
-            player.scheduler.run(plugin, { _ ->
-                eachSecond(player)
+            val id = player.uniqueId
+            if (waiting.containsKey(id)) {
                 sendOn(player)
-            }, null)
+                continue
+            }
+            val token = Any()
+            waiting[id] = token
+            val task = player.scheduler.run(plugin, { _ ->
+                waiting.remove(id, token)
+                check(player)
+                sendOn(player)
+            }) {
+                if (waiting.remove(id, token)) sendOn(player)
+            }
+            if (task == null) waiting.remove(id, token)
+        }
+    }
+
+    private fun check(player: Player) {
+        try {
+            eachSecond(player)
+        } catch (e: Exception) {
+            failures.warn(player.uniqueId.toString(), "spawnery: the check of ${player.name} each second failed; this is logged once per player", e)
         }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
-    fun onQuit(event: PlayerQuitEvent) = wayOut.forget(event.player.uniqueId)
+    fun onQuit(event: PlayerQuitEvent) {
+        wayOut.forget(event.player.uniqueId)
+        waiting.remove(event.player.uniqueId)
+    }
 
+    /** Any thread: Canvas disconnects a player kicked off their region through the connection. */
     private fun sendOn(player: Player) {
+        if (!player.isConnected) return
         val id = player.uniqueId
         val seated = seated(id)
         if (!wayOut.check(id, seated, !seated && somewhereToGo())) return

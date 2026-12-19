@@ -211,10 +211,13 @@ type Inputs struct {
 
 	// HoldsMatches: the server has a live match, an ordered one included, or
 	// hosts matches and has not reported them to this operator process while
-	// ReconnectGrace runs. Always false outside a group with spec.matches.
+	// ReconnectGrace or the first report interval of its agent's session runs.
+	// Always false outside a group with spec.matches.
 	HoldsMatches bool
 	// LiveMatch: the registry knows of a live match on this server, an ordered one included.
 	LiveMatch bool
+	// UnendedMatch: one of those live matches has no retirement end standing.
+	UnendedMatch bool
 }
 
 // Occupied reports whether the server must be treated as carrying players.
@@ -362,6 +365,15 @@ func Decide(current Phase, in Inputs) Decision {
 			return Decision{
 				Next: Terminating, DeletePod: true,
 				Reason: ReasonDrainTimeout, Message: "drain deadline reached with players online",
+			}
+		}
+		// The order on entry finds nothing while the host has not reported since a
+		// restart, and is taken back when its stream was down.
+		if in.RetirementRequested && in.MaxStaleReached && in.UnendedMatch {
+			return Decision{
+				Next: Draining, EndMatches: true,
+				Reason:  ReasonMaxStaleElapsed,
+				Message: "stale deadline reached, ending the matches it still holds",
 			}
 		}
 		return Decision{

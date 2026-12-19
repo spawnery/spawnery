@@ -2417,8 +2417,8 @@ spec:
               freeMatchPlaces:
                 description: |-
                   FreeMatchPlaces is how many more matches the group's servers could
-                  start now, the figure a removal must leave at spec.matches.spareMatches.
-                  It counts no place on a server that is not Ready or not registered,
+                  start now, the figure the removal of a current server must leave at
+                  spec.matches.spareMatches. It counts no place on a server that is not Ready or not registered,
                   whose pod is gone or whose agent has gone quiet, that is closed to
                   joins, that refused its last three start orders for heap, or that has
                   not reported its matches since the operator started; nor on one that

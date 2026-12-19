@@ -115,6 +115,31 @@ var matchStartRefusals = []string{
 	startRefusedNoServer, startRefusedAllRefused, startRefusedUnavailable,
 }
 
+// One per order a server did not take, whether or not another server then took
+// the match.
+var MatchOrdersRefused = prometheus.NewCounterVec(
+	prometheus.CounterOpts{
+		Name: "spawnery_match_orders_refused_total",
+		Help: "Match start orders a single server did not take, by reason: low_heap, shutting_down, no_host, " +
+			"no_answer, not_sent or other.",
+	},
+	[]string{"reason"},
+)
+
+const (
+	orderRefusedLowHeap      = "low_heap"
+	orderRefusedShuttingDown = "shutting_down"
+	orderRefusedNoHost       = "no_host"
+	orderRefusedNoAnswer     = "no_answer"
+	orderRefusedNotSent      = "not_sent"
+	orderRefusedOther        = "other"
+)
+
+var matchOrderRefusals = []string{
+	orderRefusedLowHeap, orderRefusedShuttingDown, orderRefusedNoHost, orderRefusedNoAnswer, orderRefusedNotSent,
+	orderRefusedOther,
+}
+
 // No pod or player label; reason is one of agent.VoiceReasons.
 var VoicePackets = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
@@ -133,7 +158,7 @@ func init() {
 	metrics.Registry.MustRegister(leaderonly.Wrap(
 		RequestsRefused,
 		OpenStreams, RejectedReports, OpenConnections, ExpectedAgents, ConnectionsRefused,
-		WorldRestores, VoicePackets, AnswersDropped, MatchStartsRefused,
+		WorldRestores, VoicePackets, AnswersDropped, MatchStartsRefused, MatchOrdersRefused,
 	))
 	// A labelled counter does not exist until incremented, and increase() over
 	// a series born mid-window has nothing to subtract from.
@@ -144,5 +169,8 @@ func init() {
 	}
 	for _, r := range matchStartRefusals {
 		MatchStartsRefused.WithLabelValues(r)
+	}
+	for _, r := range matchOrderRefusals {
+		MatchOrdersRefused.WithLabelValues(r)
 	}
 }

@@ -76,6 +76,7 @@ while IFS= read -r manifest; do
 		"$file"
 done < <("$here/hack/image-tag-pins-agree.sh" --list
 	printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml" \
-		"$here/test/e2e/manifests/matches.yaml")
+		"$here/test/e2e/manifests/matches.yaml" "$here/test/e2e/manifests/matches-luckperms.yaml" \
+		"$here/test/e2e/manifests/matches-canvas.yaml")
 
 echo "imageVersion $image -> $next"

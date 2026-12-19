@@ -351,12 +351,12 @@ once it accepts one.
 
 The group's status shows both sides. `status.matches` counts the live matches
 on its servers, ordered and outdated ones included. `status.freeMatchPlaces`
-is the free places a removal is weighed against: it counts only servers that
-have arrived, are `Ready`, registered and open, and are neither retiring,
-held, heap-exhausted nor unheard from since the operator started, so it leaves
-out the starting servers that `places` credits. Right after a scale-up it can
-sit below `spareMatches` while the group grows. Both fields are absent on a
-group without `spec.matches`.
+is the free places the removal of a current server is weighed against: it
+counts only servers that have arrived, are `Ready`, registered and open, and
+are neither retiring, held, heap-exhausted nor unheard from since the operator
+started, so it leaves out the starting servers that `places` credits. Right
+after a scale-up it can sit below `spareMatches` while the group grows. Both
+fields are absent on a group without `spec.matches`.
 
 A start goes to a server on the current spec first and falls back to an
 outdated one only when no current server has room, so during a rolling update
@@ -368,9 +368,39 @@ count as a shortfall, so the rollout can still retire an outdated server to
 make room. A shortage that remains when the outdated servers' places are
 counted is demand, and the group answers it like a shortage of slots.
 
+A server counts its `perServer` places whether or not a plugin on it hosts
+the group's games. A group whose game plugin is missing or failed to load
+therefore looks sized while every start of its games is refused. Counting no
+places there would grow it to `maxReplicas` instead, so the sizing stays, and
+the `GamesHosted` condition says it: `False` with reason `NoHost` names,
+sorted, every game no `Ready`, registered server of the group on the current
+spec hosts, among the servers that have reported their games, and a
+`GamesNotHosted` warning event comes as it turns `False`. It is `True` with
+reason `Hosted` once each game has a host, `Unknown` with reason
+`AwaitingReports` while no such server has reported, and absent on a group
+without `spec.matches`. A game the group lost to an older group shows under
+`GameConflict` instead.
+
+```bash
+kubectl get servergroup arena -n minecraft \
+  -o jsonpath='{.status.conditions[?(@.type=="GamesHosted")]}'
+```
+
+The `ServerCreated` event of a match group names the rules a new server was
+created for: `created server arena-x7k2 for spareMatches`, or `spareSlots`,
+`minReplicas`, `a ScaleBoost`, `the changeover` or `minAvailable`, several
+separated by commas. At the ceiling, `ScalingLimited` names each rule that is
+short with its own number, for example `2 more server(s) needed to cover
+spareMatches 2; maxReplicas 10 allows 0 now`.
+
 A server is removed for lack of demand only once it has had neither a player
 nor a match for `scaleDownStabilizationSeconds`, and only if the others still
-leave `spareMatches` places. A lowered `maxReplicas` likewise waits for a
+leave `spareMatches` places. For an outdated server those are the places
+that have arrived on servers of both specs, since starts fall back to outdated
+servers: a rolling update keeps the last outdated server with free places
+until its replacement is `Ready`, and at `maxReplicas` with every server
+outdated the cold start waits until a match ends and frees a place elsewhere.
+A lowered `maxReplicas` likewise waits for a
 server without a match, while a pin retires the occupied servers with the
 fewest matches first.
 
@@ -394,7 +424,12 @@ any retired server: when its players have left.
 `WhenEmpty` reads "empty" as "no match" in such a group. A server with a live
 match counts as occupied for the PodDisruptionBudget, so the eviction API
 leaves it alone. After an operator restart, a match host counts as holding
-matches until it has reported them or 45 seconds have passed.
+matches until it has reported them or 45 seconds have passed. A host whose
+agent connects later than that is held the same way until its match report
+or for one report interval (`--report-interval`, 5 seconds by default) after
+it connected: an agent sends its match report as a message of its own after
+its player report, so a retiring host is not judged empty on its players
+alone.
 
 ## Two things a boost is not
 

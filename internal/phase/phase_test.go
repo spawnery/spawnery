@@ -1285,6 +1285,55 @@ func TestARetiringServerWithAMatchAndNobodyOnIsNotDeleted(t *testing.T) {
 	}
 }
 
+func TestADrainingHostEndsAMatchWhoseEndWasNeverOrdered(t *testing.T) {
+	// A host the operator has not heard from since its restart holds matches
+	// the registry does not know yet: the order on entering Draining finds none.
+	in := retiringMatchHost()
+	in.Registered = false
+	in.LiveMatch = false
+	in.MaxStaleReached = true
+	in.PlayersStale = true
+	if got := decideWithoutMessage(Retiring, in); !got.EndMatches || got.Next != Draining {
+		t.Fatalf("entering: got %+v, want Draining with EndMatches", got)
+	}
+
+	in.LiveMatch = true
+	in.UnendedMatch = true
+	got := decideWithoutMessage(Draining, in)
+
+	if want := (Decision{Next: Draining, EndMatches: true, Reason: ReasonMaxStaleElapsed}); got != want {
+		t.Errorf("once its matches are reported: got %+v, want %+v", got, want)
+	}
+}
+
+func TestADrainingHostOrdersNoEndTwiceOrWithoutTheStaleDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*Inputs)
+	}{
+		{"every end is ordered", func(in *Inputs) { in.UnendedMatch = false }},
+		{"drained for a deletion, not retired", func(in *Inputs) {
+			in.RetirementRequested = false
+			in.MaxStaleReached = false
+			in.DeletionRequested = true
+		}},
+		{"retired, the deadline still ahead", func(in *Inputs) { in.MaxStaleReached = false }},
+	} {
+		in := retiringMatchHost()
+		in.Registered = false
+		in.MaxStaleReached = true
+		in.UnendedMatch = true
+		in.PlayersOnline = 3
+		tc.mutate(&in)
+
+		got := decideWithoutMessage(Draining, in)
+
+		if want := (Decision{Next: Draining, Reason: ReasonDeletionRequested}); got != want {
+			t.Errorf("%s: got %+v, want %+v", tc.name, got, want)
+		}
+	}
+}
+
 func TestMaxStaleInRetiringEndsTheMatches(t *testing.T) {
 	in := retiringMatchHost()
 	in.Registered = false

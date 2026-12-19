@@ -91,7 +91,9 @@ const (
 // cannot start writing into the fan-out the controllers own.
 type ProxyFleet interface {
 	Join(ctx context.Context, namespace, group, podUID string) (<-chan *agentpb.OperatorToProxy, func(), error)
-	Move(namespace, playerUUID, targetServer string)
+	// Move reports whether the move went out with its confirmation.
+	Move(namespace, playerUUID, targetServer string, confirmation *agentpb.MoveConfirmation) bool
+	SetConfirmsMoves(podUID string, confirms bool)
 	// SetInterest reports nothing: an agent speaking for a session that no
 	// longer exists is ordinary, not an error.
 	SetInterest(podUID string, wanted bool)
@@ -165,6 +167,7 @@ type Server struct {
 	executions  orders[*agentpb.ExecuteOutcome]
 	matchOrders orders[*agentpb.MatchOutcome]
 	seatOrders  orders[*agentpb.SeatOutcome]
+	ends        *endsInFlight
 	addr        atomic.Pointer[string]
 	serving     chan struct{}
 }
@@ -194,6 +197,7 @@ func New(opts Options) *Server {
 		sessions:    newSessions(),
 		requestRate: newRequestLimiter(opts.Clock),
 		pending:     newPendingMoves(opts.Clock, pendingMoveTTL(opts.ReportInterval, opts.ReconcileLag)),
+		ends:        newEndsInFlight(),
 		serving:     make(chan struct{}),
 	}
 }
@@ -311,6 +315,7 @@ func (s *Server) ServerSession(stream agentpb.AgentService_ServerSessionServer) 
 		return status.Errorf(codes.Unavailable, "join the server fanout: %v", err)
 	}
 	defer leaveFanout()
+	s.ends.reset(id.PodUID)
 
 	received, errs := recvPump(ctx, stream.Recv)
 	send := func(resp *agentpb.CloudResponse) error {
@@ -382,6 +387,7 @@ func (s *Server) sessionPrologue(streamCtx context.Context, role agent.Role, sen
 	leave := func() {
 		if s.sessions.leave(id.PodUID, gen) {
 			s.opts.Agents.Disconnect(id.PodUID)
+			s.ends.reset(id.PodUID)
 		}
 		logger.V(1).Info("session ended", "after", s.opts.Clock().Sub(openedAt))
 	}
@@ -576,6 +582,7 @@ func (s *Server) handleProxy(
 		s.opts.Agents.ReportReadTimeout(id.PodUID, id.Namespace,
 			time.Duration(m.Hello.GetReadTimeoutMillis())*time.Millisecond)
 		s.opts.Agents.ReportVoicePlugin(id.PodUID, m.Hello.GetVoicePluginLoaded())
+		s.opts.Proxies.SetConfirmsMoves(id.PodUID, m.Hello.GetConfirmsMoves())
 		s.opts.Agents.ReportServerVersion(id.PodUID, boundedServerVersion(m.Hello.GetServerVersion()))
 	case *agentpb.ProxyMessage_PlayerCount:
 		if err := s.opts.Agents.ReportPlayers(id.PodUID,

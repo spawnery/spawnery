@@ -23,6 +23,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -375,11 +376,26 @@ func kubectlExec(t *testing.T, namespace, pod, script string) (string, error) {
 // test outlives --agent-session-deadline.
 type proxySession struct {
 	stream grpc.BidiStreamingClient[agentpb.ProxyMessage, agentpb.OperatorToProxy]
-	close  func()
-	nextID uint64
+	// received is the one reader of stream; ended closes once it has stopped.
+	received <-chan receivedMessage
+	ended    <-chan struct{}
+	close    func()
+	nextID   uint64
+}
+
+type receivedMessage struct {
+	msg *agentpb.OperatorToProxy
+	err error
 }
 
 func openProxySession(t *testing.T, pod *corev1.Pod) *proxySession {
+	t.Helper()
+	return openProxySessionConfirming(t, pod, true)
+}
+
+// openProxySessionConfirming says confirmsMoves on its Hello; false is what an
+// agent older than the field sends.
+func openProxySessionConfirming(t *testing.T, pod *corev1.Pod, confirmsMoves bool) *proxySession {
 	t.Helper()
 
 	addr, stopForward := forwardAgentPort(t)
@@ -409,9 +425,44 @@ func openProxySession(t *testing.T, pod *corev1.Pod) *proxySession {
 		t.Fatalf("open a ProxySession as %s: %v", pod.Name, err)
 	}
 
+	received := make(chan receivedMessage)
+	ended := make(chan struct{})
+	stop := make(chan struct{})
+	go func() {
+		defer close(ended)
+		for {
+			msg, err := stream.Recv()
+			select {
+			case received <- receivedMessage{msg, err}:
+			case <-stop:
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
 	s := &proxySession{
-		stream: stream,
+		stream:   stream,
+		received: received,
+		ended:    ended,
+		// The operator ends the stream only after it has dropped the session.
+		// A session left behind in the pod's name, its Hello perhaps never
+		// delivered, takes the move confirmation away from every typed join
+		// in the namespace until the operator notices it is gone.
 		close: func() {
+			_ = stream.CloseSend()
+			timeout := time.After(10 * time.Second)
+			for done := false; !done; {
+				select {
+				case <-received:
+				case <-ended:
+					done = true
+				case <-timeout:
+					done = true
+				}
+			}
+			close(stop)
 			_ = conn.Close()
 			stopForward()
 		},
@@ -421,6 +472,13 @@ func openProxySession(t *testing.T, pod *corev1.Pod) *proxySession {
 	if _, err := s.recv(t, 30*time.Second); err != nil {
 		s.close()
 		t.Fatalf("the operator sent nothing on the session of %s: %v", pod.Name, err)
+	}
+	// A proxy holding no players, as the agent would say; one that does not confirm moves takes every confirmation away.
+	if err := s.stream.Send(&agentpb.ProxyMessage{
+		Message: &agentpb.ProxyMessage_Hello{Hello: &agentpb.Hello{Version: "e2e", ConfirmsMoves: confirmsMoves}},
+	}); err != nil {
+		s.close()
+		t.Fatalf("send the Hello of %s: %v", pod.Name, err)
 	}
 	return s
 }
@@ -529,21 +587,28 @@ func (s *proxySession) ask(t *testing.T, req *agentpb.CloudRequest) *agentpb.Clo
 // recv bounds one Recv, so a silent stream fails the request that stalled.
 func (s *proxySession) recv(t *testing.T, within time.Duration) (*agentpb.OperatorToProxy, error) {
 	t.Helper()
-	type received struct {
-		msg *agentpb.OperatorToProxy
-		err error
-	}
-	ch := make(chan received, 1)
-	go func() {
-		msg, err := s.stream.Recv()
-		ch <- received{msg, err}
-	}()
 	select {
-	case r := <-ch:
+	case r := <-s.received:
 		return r.msg, r.err
+	case <-s.ended:
+		return nil, errors.New("the stream has ended")
 	case <-time.After(within):
 		return nil, fmt.Errorf("nothing arrived within %s", within)
 	}
+}
+
+// discard drops whatever arrives until the stream ends, for a session the
+// test keeps open and reads nothing from.
+func (s *proxySession) discard() {
+	go func() {
+		for {
+			select {
+			case <-s.received:
+			case <-s.ended:
+				return
+			}
+		}
+	}()
 }
 
 type mintedToken struct {

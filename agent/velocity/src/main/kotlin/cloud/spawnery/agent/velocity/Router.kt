@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.velocity
 
+import cloud.spawnery.agent.NetworkMirror
 import com.velocitypowered.api.proxy.server.RegisteredServer
 
 /**
@@ -16,11 +17,14 @@ import com.velocitypowered.api.proxy.server.RegisteredServer
  *
  * A group [skip] names is never chosen from, whatever the try list says: a
  * match host takes only players the operator seated, and moves those by name.
+ * Nor is a server [closed] names, one whose door is closed to new players. A
+ * move to a named server does not come through here, so it still reaches both.
  */
 class Router(
     private val directory: ServerDirectory,
     private val fill: FillSource? = null,
     private val skip: (group: String) -> Boolean = { false },
+    private val closed: (server: String) -> Boolean = { false },
 ) {
     /**
      * @param excluding server names never returned, compared
@@ -36,9 +40,10 @@ class Router(
             if (skip(group)) continue
             val candidates = directory.inGroup(group)
                 .filter { candidate -> excluding.none { candidate.serverInfo.name.equals(it, ignoreCase = true) } }
+                .filter { candidate -> !closed(candidate.serverInfo.name) }
                 .filter { candidate -> mayJoin(candidate.serverInfo.name, group) }
-            // Emptiness after the exclusion and the join rule, so a group either
-            // one empties falls through to the next group.
+            // Emptiness after the exclusion, the door and the join rule, so a
+            // group any of them empties falls through to the next group.
             if (candidates.isEmpty()) continue
 
             if (fill != null && fill.fills(group)) return fill.choose(candidates)
@@ -47,5 +52,11 @@ class Router(
             return candidates.minWithOrNull(compareBy({ it.playersConnected.size }, { it.serverInfo.name }))
         }
         return null
+    }
+
+    companion object {
+        /** The proxy's own router, as the plugin builds it. */
+        fun over(directory: ServerDirectory, mirror: NetworkMirror, fill: FillSource? = null): Router =
+            Router(directory, fill, skip = mirror::hostsMatches, closed = mirror::doorClosed)
     }
 }

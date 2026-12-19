@@ -66,6 +66,7 @@ if [ "${#manifests[@]}" -eq 0 ]; then
     "$root/docs/plugin-api/index.md"
     "$root/agent/api/README.md"
     "$root/charts/spawnery/values.yaml"
+    "$root/hack/match-playground/network.yaml"
   )
 fi
 

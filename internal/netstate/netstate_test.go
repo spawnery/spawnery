@@ -20,6 +20,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -1019,5 +1020,126 @@ func TestAStateWithoutMatchGroupsHasNoGames(t *testing.T) {
 	}
 	if len(got.GetMatches()) != 0 {
 		t.Errorf("matches = %v, want none", got.GetMatches())
+	}
+}
+
+func proxyGroupFallingBackTo(ns, name string, groups ...string) *spawneryv1alpha1.ProxyGroup {
+	g := proxyGroupNamed(ns, name)
+	g.Spec.Routing.FallbackGroups = groups
+	return g
+}
+
+func fallbacksOf(state *agentpb.NetworkState) []string {
+	var out []string
+	for _, f := range state.GetProxyFallbacks() {
+		out = append(out, f.GetProxyGroup()+": "+strings.Join(f.GetGroups(), ","))
+	}
+	return out
+}
+
+func proxyPodOf(ns, group, name string, ready bool) *corev1.Pod {
+	pod := proxyPodIn(ns, name, ready, false)
+	pod.Labels = podspec.ProxyLabels("production", group)
+	return pod
+}
+
+func TestThePictureCarriesEachProxyGroupsFallbackList(t *testing.T) {
+	src, _ := source(t,
+		ephemeralGroup("ns", "lobby"),
+		onDemandGroup("ns", "limbo"),
+		proxyGroupFallingBackTo("ns", "gateway", "skyduel", "lobby", "hub"),
+		proxyGroupFallingBackTo("ns", "edge", "lobby", "limbo"),
+		proxyGroupFallingBackTo("ns", "listless"),
+		proxyGroupFallingBackTo("other", "elsewhere", "secret"),
+		proxyPodOf("ns", "gateway", "gateway-a", true),
+		proxyPodOf("ns", "edge", "edge-a", true),
+		proxyPodOf("ns", "listless", "listless-a", true),
+		proxyPodOf("other", "elsewhere", "elsewhere-a", true),
+	)
+
+	for _, audience := range []netstate.Audience{netstate.ForProxies, netstate.ForServers} {
+		got, err := src.Build(context.Background(), "ns", audience)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		want := []string{"edge: lobby,limbo", "gateway: skyduel,lobby,hub"}
+		if !slices.Equal(fallbacksOf(got), want) {
+			t.Errorf("audience %d: proxy fallbacks = %q, want %q", audience, fallbacksOf(got), want)
+		}
+	}
+}
+
+func TestOnlyAProxyGroupThatCanHoldAPlayerNamesItsFallbacks(t *testing.T) {
+	standby := proxyGroupFallingBackTo("ns", "standby", "hub")
+	standby.Spec.Replicas = 0
+	standby.Status.ReadyReplicas = 0
+	starting := proxyGroupFallingBackTo("ns", "starting", "hub")
+	starting.Status.ReadyReplicas = 0
+	deleted := proxyGroupFallingBackTo("ns", "deleted", "hub")
+	deletedPod := proxyPodOf("ns", "deleted", "deleted-a", true)
+	deletedPod.DeletionTimestamp = &metav1.Time{Time: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
+	deletedPod.Finalizers = []string{"spawnery.cloud/test"}
+	draining := proxyGroupFallingBackTo("ns", "draining", "hub")
+	draining.Spec.Replicas = 0
+	draining.Status.ReadyReplicas = 0
+	emptied := proxyGroupFallingBackTo("ns", "emptied", "hub")
+	emptied.Spec.Replicas = 0
+	emptied.Status.ReadyReplicas = 0
+	unreported := proxyGroupFallingBackTo("ns", "unreported", "hub")
+	unreported.Spec.Replicas = 0
+	unreported.Status.ReadyReplicas = 0
+	silent := proxyGroupFallingBackTo("ns", "silent", "hub")
+	silent.Status.ReadyReplicas = 0
+	src, reg := source(t,
+		ephemeralGroup("ns", "lobby"),
+		ephemeralGroup("ns", "hub"),
+		proxyGroupFallingBackTo("ns", "gateway", "lobby"),
+		proxyPodOf("ns", "gateway", "gateway-a", false),
+		proxyPodOf("ns", "gateway", "gateway-b", true),
+		standby,
+		starting,
+		proxyPodOf("ns", "starting", "starting-a", false),
+		deleted,
+		deletedPod,
+		draining,
+		proxyPodOf("ns", "draining", "draining-a", false),
+		emptied,
+		proxyPodOf("ns", "emptied", "emptied-a", false),
+		unreported,
+		proxyPodOf("ns", "unreported", "unreported-a", false),
+		silent,
+		proxyPodOf("ns", "silent", "silent-a", false),
+	)
+	reg.Connect("draining-a-uid", agent.RoleProxy)
+	if err := reg.ReportPlayers("draining-a-uid", 2, 100); err != nil {
+		t.Fatalf("ReportPlayers: %v", err)
+	}
+	reg.Connect("emptied-a-uid", agent.RoleProxy)
+	if err := reg.ReportPlayers("emptied-a-uid", 0, 100); err != nil {
+		t.Fatalf("ReportPlayers: %v", err)
+	}
+	reg.Connect("silent-a-uid", agent.RoleProxy)
+
+	got, err := src.Build(context.Background(), "ns", netstate.ForServers)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	// unreported is a draining proxy after an operator restart; starting is a
+	// group scaled up from zero whose proxy has not dialled in.
+	want := []string{"draining: hub", "gateway: lobby", "silent: hub", "starting: hub", "unreported: hub"}
+	if !slices.Equal(fallbacksOf(got), want) {
+		t.Errorf("proxy fallbacks = %q, want %q", fallbacksOf(got), want)
+	}
+}
+
+func TestANetworkWithoutProxiesFallsBackNowhere(t *testing.T) {
+	src, _ := source(t, ephemeralGroup("ns", "lobby"))
+
+	got, err := src.Build(context.Background(), "ns", netstate.ForServers)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if len(got.GetProxyFallbacks()) != 0 {
+		t.Errorf("proxy fallbacks = %v, want none", got.GetProxyFallbacks())
 	}
 }

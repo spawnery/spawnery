@@ -209,26 +209,47 @@ func (s Source) Build(ctx context.Context, namespace string, audience Audience) 
 		client.MatchingLabels{podspec.LabelRole: podspec.RoleProxy}); err != nil {
 		return nil, fmt.Errorf("list proxies in %s: %w", namespace, err)
 	}
+	// A draining proxy is not Ready, yet moves the players it still holds by
+	// its group's list. One with no fresh count may hold players: after an
+	// operator restart, or before a starting proxy has reported.
+	canHoldPlayers := map[string]bool{}
 	for i := range proxies.Items {
 		pod := &proxies.Items[i]
 		if !pod.DeletionTimestamp.IsZero() {
 			continue
+		}
+		report := s.Agents.Lookup(string(pod.UID))
+		players := report.Players
+		if podReady(pod) || players > 0 || report.PlayersStale {
+			canHoldPlayers[pod.Labels[podspec.LabelGroup]] = true
 		}
 		state.Proxies = append(state.Proxies, &agentpb.ProxyState{
 			Name:             pod.Name,
 			Group:            pod.Labels[podspec.LabelGroup],
 			Ready:            podReady(pod),
 			Draining:         pod.Annotations[podspec.AnnotationProxyDrainingSince] != "",
-			Players:          s.Agents.Lookup(string(pod.UID)).Players,
+			Players:          players,
 			Node:             pod.Spec.NodeName,
 			AcceptsTransfers: acceptsTransfers(pod),
 		})
+	}
+	for i := range proxyGroups.Items {
+		g := &proxyGroups.Items[i]
+		if len(g.Spec.Routing.FallbackGroups) > 0 && canHoldPlayers[g.Name] {
+			state.ProxyFallbacks = append(state.ProxyFallbacks, &agentpb.ProxyFallbacks{
+				ProxyGroup: g.Name,
+				Groups:     g.Spec.Routing.FallbackGroups,
+			})
+		}
 	}
 
 	sort.Slice(state.Groups, func(i, j int) bool { return state.Groups[i].Name < state.Groups[j].Name })
 	sort.Slice(state.Proxies, func(i, j int) bool { return state.Proxies[i].Name < state.Proxies[j].Name })
 	sort.Slice(state.Servers, func(i, j int) bool { return state.Servers[i].Name < state.Servers[j].Name })
 	sort.Slice(state.Players, func(i, j int) bool { return state.Players[i].Uuid < state.Players[j].Uuid })
+	sort.Slice(state.ProxyFallbacks, func(i, j int) bool {
+		return state.ProxyFallbacks[i].ProxyGroup < state.ProxyFallbacks[j].ProxyGroup
+	})
 	return state, nil
 }
 

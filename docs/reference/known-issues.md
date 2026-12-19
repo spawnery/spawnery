@@ -115,236 +115,157 @@ the source address, which is not measured here. What remains:
   own-node override) sends voice to the replica's own node and covers most
   of this.
 
-## A match group does not say which rule grew it, or that no plugin hosts its games
-
-`status.matches` and `status.freeMatchPlaces` show a group's matches and free
-places, but no condition says which rule grew a match group. A group that adds
-a server while it has free slots to spare is keeping `spareMatches`.
-`ScalingLimited` names `spareSlots` and `spareMatches` together in the
-messages that report a shortfall, so it does not tell the two apart either. A
-server whose plugin never calls `hostGame` still counts its `perServer` places
-as free, in the sizing and in `status.freeMatchPlaces`, so a group whose host
-plugin is missing or fails to load looks sized while every `startMatch` of its
-games answers `UNAVAILABLE`. Nothing on the group says so; the refusals show
-only in `spawnery_match_starts_refused_total{reason="no_server"}`.
-
-## A match's end reason is text at the end of a message
-
-`MatchEnded` carries why a match ended as the end of its message
-(`match skyduel-3 of skyduel ended: server lost`). The Kubernetes event also
-names it in its action (`EndMatchServerLost`), but `CloudEventInfo` has no
-field for it, so a plugin that acts on the reason parses the text after the
-last `: `.
-
 ## Match events show in chat at `verbose` only
 
 The agents' feed levels do not know `MatchStarted` and `MatchEnded`, so
 `/cloud events` shows them only at `verbose`, together with every other note
-of the operator. At that level the feed merges the events of one kind and one
-group that arrive within a second: two matches that end on one server in the
-same second show as one line with the first one's note, and matches ending on
-several servers as a count and the server names, without the reasons. A plugin
-subscribed to `events()` gets each one.
+of the operator. There each match prints a line of its own. A plugin
+subscribed to `events()` gets each one at any level.
 
-## `kubectl get events` does not list matches
+## An end the server did not answer in time can read `ended by request`
 
-Kubernetes keeps one event series per key, and the key of a match event is
-the `Server` with its resourceVersion, the type, the reason and the action,
-one of `StartMatch`, `EndMatchFinished`, `EndMatchRequested`,
-`EndMatchServerLost` and `EndMatchRetired`; the message is not in it. That
-makes one series per server, kind and end reason while the `Server`'s
-resourceVersion holds, and it moves whenever the `Server`'s status is
-written. A further event with the same key joins the series when it comes
-within six minutes of the last one, or up to twelve minutes, depending on
-when the recorder sweeps its cache. The series shows the first match's
-message and a count that is written at 2, then every 30 minutes and when the
-series ends. So the events say whether a server starts and ends matches and
-why they end, and on a busy match host they name only the first match.
-Measured on 2026-12-13 against client-go's fake clientset: two events on one
-object gave one Event with `series.count` 2; the minute figures are read in
-client-go v0.36.0's `tools/events/event_broadcaster.go`. The cloud event feed
-gets one event per match, and `spawnery_matches_ended_total` counts each.
-[Events](../guides/matches.md#events) has the reasons.
-
-## A start one server refused is not counted when another takes it
-
-`spawnery_match_starts_refused_total` counts a start request once, and only
-when the whole request is refused. A server that refuses order after order,
-for heap or because it is shutting down, while another server takes each
-match, leaves no trace in the metrics. The operator logs each refusal at debug
-level (`--zap-log-level=debug`) as "a server refused a match".
-
-## An end that never reached the server can read `ended by request`
-
-The operator marks a match as ended by request before it sends the end order.
-When the order cannot be sent, the server does not answer in time, or it
-refuses, the mark stays, and when the match later ends by itself, its
-`MatchEnded` says `ended by request` and the counter counts it under that
-reason. A later retirement does not replace the mark either. Read from the
-code and not seen happen.
-
-## `server lost` can be recorded twice for one match
-
-The orphan sweep forgets a pod that is gone and ends its matches as
-`server lost`. A match report of that pod which the operator was still
-admitting when the sweep ran puts the matches back, and the operator, finding
-the agent forgotten, ends them again: a second `MatchEnded` with
-`server lost`, counted twice. The window is the time between reading a report
-and storing it. Read from the code and not seen happen.
-
-## A match host can be judged on its player report before its match report
-
-The operator holds a match host as holding matches until it has reported them
-or 45 seconds have passed since the operator started. An agent sends its match
-report as a separate message right after its player report. A host whose agent
-reconnects later than those 45 seconds is therefore judged for a moment on its
-players alone. If it is retiring with nobody on it, two reconciles inside that
-gap could take it from `Retiring` to `Terminating` and end its matches with the
-pod. This is read from the code and has not been seen happen. Closing it needs
-the agent registry to know when a session began, so that a host can be held as
-unreported for one report interval of its new session.
+The operator marks a match as ended by request before it sends the end order,
+and takes the mark back when the order cannot be sent or the server refuses
+it. When the server does not answer within 2.5 seconds, the mark stays,
+because the server may still act on the order, and it has no expiry. If the
+match then ends by itself, its `MatchEnded` says `ended by request` and the
+counter counts it under that reason. A retirement after that does not replace
+the mark, since the reason marked first wins. Read from the code and not seen
+happen.
 
 ## Some seats outlive a connect because the operator cannot give them back
 
 The operator waits 2.5 seconds for a server to grant a seat and gives back one
 granted later, as it gives back a player's seats on other servers once they are
-seated. These cases are out of its reach:
+seated. A seat whose player has not logged in lapses after 30 seconds on its
+own, so most seats the operator cannot give back wait that long and no
+longer: after an operator restart between the seat and the move, when a
+server's stream is renewed while the operator waits and the release arrives
+before the seat, and when a server leaves the proxies' table between the seat
+and the move. The rest:
 
-- An operator that restarts between the seat and the move forgets the seat it
-  asked for, which then waits 300 seconds for a player who never comes.
-- A server whose stream is renewed while the operator waits may get the
-  release before the seat it gives back, and the late seat then waits 300
-  seconds. This is read from the code and has not been seen happen.
-- A server that leaves the proxies' table between the seat and the move,
-  because its `maxStaleSeconds` ran out, it is being deleted or it lost
-  readiness, fails the move at the proxy, and the seat waits 300 seconds too.
-- An agent older than the release ignores it. A late seat then waits 300
-  seconds as well, and a seat on another server whose player was seated
-  elsewhere stays for the game's `rejoinSeconds` after they leave.
+- An agent older than the release ignores it and keeps a seat for 300
+  seconds, and a seat on another server whose player was seated elsewhere
+  stays for the game's `rejoinSeconds` after they leave.
 - A late grant to a player who is already on that server switches them into
-  the match, with the replayed quit and join of a
-  [switch](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server),
-  and the host of the match they were in hears `onLeave`.
-  The caller was told `UNAVAILABLE`, or the operator went on to another match
-  and moved them there. The release does not take them out, because a seat
-  whose player is on the server ends only when they leave it, and then without
-  the rejoin time.
+  the match. The release takes the move back: before the switch has begun
+  without a trace, and once it has begun by a second switch back with the
+  replayed quit and join, `onLeave` and `onJoin`. When the old match has
+  ended or has no free seat by then, the player is left without a seat and
+  sent on through the way out. A release that comes once the switch has
+  changed the seat, its fourth step, does not take the player out, because a
+  seat whose player is on the server ends only when they leave it. The
+  caller was told
+  `UNAVAILABLE`, or the operator went on to another match and moved them
+  there.
+- The proxy holds a move behind an earlier connect of the same player that
+  has not finished, a configuration phase included. A first seat whose move is
+  held longer than 30 seconds has lapsed when the login arrives, and the seat
+  check turns the player away. A seat the player held before and is asked for
+  again keeps the five-minute bound. Read from the code and not seen happen.
 
 Until such a seat lapses it counts against `maxPlayers`, is listed in
 `MatchInfo.players()`, and lets the player through the
 [seat check](../plugin-api/what-a-plugin-can-do.md#the-seat-check), so a small
 match can read as full with nobody on it.
 
-## A player whose match ends can be disconnected although another group has room
+## The way out can misjudge where a proxy has room
 
-When a match ends, the agent kicks each of its players with
-`spawnery.match.ended` for the proxy to move them to its `fallbackGroups`. The
-agent decides whether there is somewhere to go from its picture of the whole
-network: a registered server with a free slot in any group without matches.
-Only the proxy knows its own fallback groups. If those are full while another
-group has room, the agent kicks once its 5 seconds of grace are over, and the
-proxy, with nowhere to send the player, disconnects them. A host that sends
-its players on itself in `onEnd` avoids this.
+When a match ends, the agent kicks each of its players for the proxy to move
+them to its `fallbackGroups`, and it waits up to 30 seconds for room where
+every proxy group with a proxy that is Ready, still holds players, or has
+not reported to the operator lately falls back to ([What the server keeps
+apart](../guides/matches.md#what-the-server-keeps-apart)). Its judgement and
+the proxy's differ in four ways:
 
-## Part of the match isolation is checked only by hand, and part not at all
+- A server the player's [join permission](../guides/join-permission.md)
+  turns away counts as room for the agent. If it is the only room, the proxy
+  disconnects the player.
+- While a proxy group rolls out a changed `fallbackGroups`, its old proxies
+  still use the old list and the picture names only the new one.
+- The agent does not know which proxy the player is on, so a player whose
+  proxy group has room can wait up to 30 seconds for another proxy group's
+  list to have room too.
+- A list that names only groups the server's picture leaves out, such as
+  on-demand groups, cannot be judged. With no list left, room in any group
+  without matches counts, and a proxy whose own list has none disconnects the
+  player.
+
+A host that sends its players on itself in `onEnd` avoids all four.
+
+## A player who is dead when their match ends stays on the death screen
+
+When a match ends, the agent sends each of its players to the holding world
+once, as a task on the player's region (`matchGone` in the Paper agent's
+`AgentPlugin`). A player who is dead then is not moved: during the death
+animation the server refuses the teleport, as seen for a switch in `make
+e2e-matches` on 2026-12-17, and after it the server drops a task that comes
+due while its player is out of the world until the respawn. The way out's
+check each second is dropped the same way, so the player is not kicked
+either and stays on the death screen until they respawn. Without a seat the
+agent's respawn rule does not apply, and the server puts them at their
+respawn point, or at the main world's spawn without one. A respawn point in
+the ended match's world, while it is still loaded, puts them back there until
+the world keeper's next unload attempt sends them to the holding world: once
+a second for the first 30 seconds of failed attempts, then every 30 seconds.
+Read from the code and not seen happen beyond the refused teleport.
+
+## An ended match's world stays loaded while a player of another match is in it
+
+When a match ends, the world keeper sends everybody in its worlds to the
+holding world, except a player whose present seat is in another live match
+on this server: that match's host is taken to be placing them
+(`placedElsewhere` in `MatchWorldKeeper`). The unload waits while anyone is
+inside, so while such a player stays, the world stays loaded and its folder
+stays on disk. That happens when the other match's host does not move them
+out of the old world after a switch, or when a teleport took them into the
+ended match's world while it was still live, which the teleport guard
+allows. The keeper tries again once a second, after 30 seconds logs that it
+could not unload the world with the players inside, and then tries every 30
+seconds until they leave. Read from the code and not seen happen.
+
+## Part of the match isolation has not run
 
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
-stand-in game plugin and a test client that neither moves, dies nor reads chat
-or the tab list. It shows a match's world created, kept from autosave,
-unloaded and deleted, the startup sweep, every login landing at the holding
-world's spawn, a player of an ended match reaching the lobby through the kick
-and the proxy's rescue,
-and a client switched between two matches of one server without a new login.
-It also starts, lists and ends a match through `/cloud match` on the proxy's
-console, follows `status.matches` and `status.freeMatchPlaces`, and sees the
-`MatchStarted` and `MatchEnded` events for an end by request and for a lost
-server. All six of its tests passed on 2026-12-13. `join` and `send` are not
-in the run.
+stand-in game plugin and test clients that read the tab list, the player
+entities they are shown and chat, and that speak, die, respawn and walk
+through portals. [What has run](../guides/matches.md#what-has-run) lists
+what its tests cover and when they passed. `make e2e-matches-canvas` runs
+most of them, and one of its own, with the match group on Canvas.
 
-The rest ran by hand on 2026-12-13 with two real clients, on the network
-`hack/matches-playground.sh` brings up: on Purpur, two matches on one server,
-who sees whom in the world and the tab list, chat and death messages staying
-inside a match, a respawn inside the match, a switch between the two matches
-as it was before it replayed quit and join, the kick after the end, and a host
-that connects its players to the lobby from `onEnd`; on Canvas, one match
-cycle with a nether portal, a death and the kick. No automated run repeats any
-of that, so a change to the listeners needs the same checks by hand.
+Never run anywhere: an unload refused because a player is still inside the
+world, two players of one match on different regions of one Canvas world,
+and mobs and vehicles through a match's portals.
 
-Never run anywhere: the end exit and the end platform (the platform ran only
-as a port in a test plugin), the teleport guard, the 30-second way out when
-no group has room, an unload refused because somebody is inside, and two
-players on different regions of a Canvas server.
-
-## The switch between two matches has run with no third-party plugin
+## The switch between two matches has run with LuckPerms only
 
 At a [switch between two matches on one
 server](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server)
 the agent replays `PlayerQuitEvent` and `PlayerJoinEvent` to the listeners of
-every plugin but its own. Unit tests cover the six steps and the choice of
-listeners, and `make e2e-matches` switches a client between two matches of one
-Purpur server and checks that the stand-in game plugin hears both replays. No
-other plugin has heard one. The ones likely to need `switchSkipPlugins` set up
-a player's state at login, which is not replayed, or tie it to the connection,
-and drop it at quit: permissions plugins, protocol libraries and version
-translators. What a given plugin does with the replay has to be tried on a
-group before players rely on it.
+every plugin but its own and those `switchSkipPlugins` names. The e2e runs
+switch clients with the stand-in game plugin, and `make
+e2e-matches-luckperms` with LuckPerms 5.5.96, which loses a player's
+permissions at the replay unless it is on the list (measured on 2026-12-17;
+[The switch and
+`switchSkipPlugins`](../guides/matches.md#the-switch-and-switchskipplugins)
+has the result). No other third-party plugin has heard a replay. Protocol
+libraries, version translators, and economy or stats plugins that save a
+player's data at quit and load it at join are the likely ones; what a given
+plugin does with the replay has to be tried on a group before players rely
+on it. An economy plugin with a database, keeping a balance through a switch
+and through a reconnect, is the case nobody has run.
 
-LuckPerms is one of them as far as its source reads; this was read and not
-run. Its quit handler removes what it injected into the player at login, so a
-switched player would be without any LuckPerms permission until they
-reconnect, unless `LuckPerms` is in `switchSkipPlugins`.
+## `/say` and a few other paths reach players of every match
 
-None of the following has been checked by hand since the switch replays quit
-and join. Each item says what a run should show, with two matches on one
-server of `hack/matches-playground.sh`, on Purpur unless it says otherwise:
-
-1. Two clients in one match, one of them switched to the other match: the one
-   who stays loses sight of the switched player and drops them from the tab
-   list once they reach the holding world, the switched player sees nobody
-   there and the new match's players in its arena, and their chat reaches the
-   old match until the seat changes.
-2. LuckPerms with a permission that a command needs: the command is refused
-   after a switch without the skip list and still works with `LuckPerms` on
-   it, the line logged at load names it only in the first case, and a
-   misspelt name draws the warning.
-3. A player who dies, is seated in the other match on the death screen and
-   respawns ten seconds later is switched after the respawn. With the new
-   match ended while they are dead and a respawn point inside the old match's
-   arena, they reach the holding world.
-4. A player who disconnects right after the connect and rejoins within the
-   new game's `rejoinSeconds` gets a real join into the new match with
-   `onJoin`, after a replayed and a real quit.
-5. An economy or stats plugin with a database keeps a balance changed in one
-   match through a switch and through a reconnect.
-6. On Canvas, where nothing of the switch has run: one switch with one
-   client completes the teleport to the holding world, runs steps 4 to 6 on
-   the player's region, and shows the new match's players within a second of
-   arriving in its arena.
-
-## `/me` and a few other paths reach players of every match
-
-`/me` sends to every player on the server and fires no chat event, so the
-agent cannot keep it inside a match. A group that hosts matches should deny
-`minecraft.command.me`. The same holds for `/say`, which needs operator
-rights, for `/teammsg` with a scoreboard team whose members play in several
-matches, and for chat plugins that cancel the chat event and send their own
-lines. [What players of different matches see and
+The agent keeps chat, `/me` and team messages typed by a player inside the
+sender's match. These still reach every player on the server: `/say`, `/me`
+from the console, a `/me` or team message run inside another command such as
+`execute as @s run me`, which all need operator rights, a `/me` reached
+through an alias in `commands.yml`, a `me` or `teammsg` command another
+plugin registers, and chat plugins that cancel the chat event and send their
+own lines. [What players of different matches see and
 hear](../plugin-api/what-a-plugin-can-do.md#what-players-of-different-matches-see-and-hear)
 lists every path.
-
-## Quit messages reach every match while a match host shuts down
-
-A server disables its plugins before it disconnects its players. While it
-stops, the agent no longer clears quit messages, so the players still
-connected see "X left the game" for players of every match. Read from the
-server's code (Purpur 26.3 build 2661), not seen in a run.
-
-## The holding world's spawn is read once
-
-The agent reads the main world's spawn when it is enabled, and every login
-lands there. A `/setworldspawn` while the server runs moves where vanilla
-spawns respawning players but not where the agent puts a login, for as long
-as that server runs.
 
 ## A player of another match can be visible for a tick
 
@@ -359,17 +280,20 @@ runs on the viewer's region.
 
 The agent hides and shows a player on the viewer's region. When two players
 stand on different regions, the call reaches the other player's entity
-tracker from the viewer's thread. Read from the bytecode of Canvas 26.3 build
-991 and not measured: two players of one match standing in two of its worlds
-at nearby x and z, for example the arena and its nether, could race on that
-tracker or leave a ghost body of one in the other's world. Nobody has run
-that case yet.
+tracker from the viewer's thread. Between two worlds the agent gives no show
+on Canvas, which [Canvas servers](../guides/canvas.md#match-worlds) explains,
+but it still hides across worlds, and it hides and shows between two regions
+of one world. Read from the bytecode of Canvas 26.3 build 991 and not
+measured: such a call could race on the other region's tracker.
 
-## On Canvas, a match world is written to disk before its folder is deleted
+## On Canvas, a match world's unload still writes some chunks
 
-Canvas's `unloadWorldAsync` saves the world's chunks although the agent asks
-it not to: a void world measured several MB of region files on 2026-12-12,
-written in the 0.4 to 1.7 s the unload takes, and deleted by the agent right
-after. Every match on a Canvas server pays those writes for each of its
-worlds. Whether a Canvas setting or another call avoids them was not
-investigated. See [Canvas servers](../guides/canvas.md#match-worlds).
+Canvas's `unloadWorldAsync` writes every chunk not marked saved, whatever the
+agent asks. The agent discards every level chunk the world holds and clears
+the unsaved flag of unfinished ones first, which leaves chunks marked unsaved
+again between the discard and the unload (probably by scheduled block or
+fluid ticks; not checked), entity and point-of-interest chunks, and chunks that unloaded on their own
+before the match ended: on 2026-12-17 a normal world with a player in it for
+10 seconds still wrote 0.6 to 0.7 MB, and one a player had left for an end
+world wrote 57 chunks (0.9 MB), deleted with the folder right after. See
+[Canvas servers](../guides/canvas.md#match-worlds).

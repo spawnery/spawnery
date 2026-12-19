@@ -732,6 +732,57 @@ func TestAJoiningProxyIsSentTheNetworkStateAfterItsFullSync(t *testing.T) {
 	}
 }
 
+// A proxy passes over a closed door when it drains, so the picture that shows
+// the door has to be in place before the drains, on a join and on a resync.
+func TestTheNetworkStateComesBeforeTheDrains(t *testing.T) {
+	start := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	lobby := registered("lobby-0", "10.0.0.1:25565")
+	lobby.Status.PodUID = "pod-lobby"
+	draining := registered("lobby-dddd", "10.0.0.4:25565")
+	draining.Status.Phase = "Draining"
+	draining.Status.Registered = false
+	reader := newReader(t, proxyGroup("lobby"), lobby, draining)
+	agents := agent.New(func() time.Time { return start }, 5*time.Second)
+	agents.Connect("pod-lobby", agent.RoleServer)
+	if _, err := agents.ReportAcceptJoins("pod-lobby", ns, false, false); err != nil {
+		t.Fatalf("ReportAcceptJoins: %v", err)
+	}
+	f := proxyreg.New(proxyreg.Options{Reader: reader, State: netstate.Source{Reader: reader, Agents: agents}})
+
+	outbox, leave, err := f.Join(context.Background(), ns, group, "proxy-a")
+	if err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	defer leave()
+
+	check := func(when string, msgs []*agentpb.OperatorToProxy) {
+		t.Helper()
+		stateAt, drainAt := -1, -1
+		for i, msg := range msgs {
+			if s := msg.GetNetworkState(); s != nil && stateAt < 0 {
+				stateAt = i
+				closed := false
+				for _, srv := range s.GetServers() {
+					closed = closed || srv.GetName() == "lobby-0" && srv.GetJoinsClosed()
+				}
+				if !closed {
+					t.Errorf("%s: the NetworkState shows %v, want lobby-0 with its door closed", when, s.GetServers())
+				}
+			}
+			if msg.GetDrainPlayers() != nil && drainAt < 0 {
+				drainAt = i
+			}
+		}
+		if stateAt < 0 || drainAt < 0 || stateAt > drainAt {
+			t.Errorf("%s: NetworkState at %d, first DrainPlayers at %d; want both, the NetworkState first",
+				when, stateAt, drainAt)
+		}
+	}
+	check("join", drain(t, outbox))
+	f.Resync(context.Background())
+	check("resync", drain(t, outbox))
+}
+
 func TestSendStateCarriesADoorToEveryProxyOfTheNamespace(t *testing.T) {
 	start := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 	lobby := registered("lobby-0", "10.0.0.1:25565")
@@ -951,6 +1002,125 @@ func proxyCloudEventsIn(ch <-chan *agentpb.OperatorToProxy) []*agentpb.CloudEven
 		case <-deadline:
 			return got
 		}
+	}
+}
+
+func proxyMovesIn(ch <-chan *agentpb.OperatorToProxy) []*agentpb.MovePlayer {
+	var got []*agentpb.MovePlayer
+	deadline := time.After(250 * time.Millisecond)
+	for {
+		select {
+		case msg := <-ch:
+			if m := msg.GetMovePlayer(); m != nil {
+				got = append(got, m)
+			}
+		case <-deadline:
+			return got
+		}
+	}
+}
+
+func joinProxy(t *testing.T, f *proxyreg.Fleet, namespace, podUID string) <-chan *agentpb.OperatorToProxy {
+	t.Helper()
+	outbox, leave, err := f.Join(context.Background(), namespace, group, podUID)
+	if err != nil {
+		t.Fatalf("Join %s: %v", podUID, err)
+	}
+	t.Cleanup(leave)
+	return outbox
+}
+
+func TestAMoveCarriesItsConfirmationWhenEveryProxyConfirms(t *testing.T) {
+	f := newFleet(t, proxyGroup("lobby"))
+	a := joinProxy(t, f, ns, "uid-a")
+	b := joinProxy(t, f, ns, "uid-b")
+	f.SetConfirmsMoves("uid-a", true)
+	f.SetConfirmsMoves("uid-b", true)
+
+	if !f.Move(ns, "player-1", "duels-a", &agentpb.MoveConfirmation{MatchName: "skyduel-1"}) {
+		t.Error("Move reported no confirmation with every proxy confirming")
+	}
+
+	for name, ch := range map[string]<-chan *agentpb.OperatorToProxy{"a": a, "b": b} {
+		moves := proxyMovesIn(ch)
+		if len(moves) != 1 || moves[0].GetTargetServer() != "duels-a" ||
+			moves[0].GetConfirmation().GetMatchName() != "skyduel-1" {
+			t.Errorf("proxy %s got %v, want one move to duels-a confirming skyduel-1", name, moves)
+		}
+	}
+}
+
+func TestAMoveGoesWithoutItsConfirmationWhenOneProxyCannotConfirm(t *testing.T) {
+	f := newFleet(t, proxyGroup("lobby"))
+	a := joinProxy(t, f, ns, "uid-a")
+	b := joinProxy(t, f, ns, "uid-old")
+	f.SetConfirmsMoves("uid-a", true)
+	other := joinProxy(t, f, "somewhere-else", "uid-other")
+
+	if f.Move(ns, "player-1", "duels-a", &agentpb.MoveConfirmation{MatchName: "skyduel-1"}) {
+		t.Error("Move reported a confirmation with a proxy that never said it confirms")
+	}
+
+	for name, ch := range map[string]<-chan *agentpb.OperatorToProxy{"a": a, "old": b} {
+		moves := proxyMovesIn(ch)
+		if len(moves) != 1 || moves[0].GetTargetServer() != "duels-a" || moves[0].GetConfirmation() != nil {
+			t.Errorf("proxy %s got %v, want one move to duels-a without a confirmation", name, moves)
+		}
+	}
+	if moves := proxyMovesIn(other); len(moves) != 0 {
+		t.Errorf("a move reached a proxy of another namespace: %v", moves)
+	}
+}
+
+func TestAMoveThatCutsASessionPromisesNoConfirmation(t *testing.T) {
+	f := newFleetWithOutboxSize(t, 1, proxyGroup("lobby"))
+	full := joinProxy(t, f, ns, "uid-full")
+	f.SetConfirmsMoves("uid-full", true)
+	for len(full) < cap(full) {
+		f.Move(ns, "player-0", "lobby-a", nil)
+	}
+
+	if f.Move(ns, "player-1", "duels-a", &agentpb.MoveConfirmation{MatchName: "skyduel-1"}) {
+		t.Error("Move reported a confirmation the session it cut will never send")
+	}
+}
+
+func TestAMoveWithoutAConfirmationReportsNone(t *testing.T) {
+	f := newFleet(t, proxyGroup("lobby"))
+	a := joinProxy(t, f, ns, "uid-a")
+	f.SetConfirmsMoves("uid-a", true)
+
+	if f.Move(ns, "player-1", "lobby-b", nil) {
+		t.Error("Move reported a confirmation nobody asked for")
+	}
+	if moves := proxyMovesIn(a); len(moves) != 1 || moves[0].GetConfirmation() != nil {
+		t.Errorf("got %v, want one move without a confirmation", moves)
+	}
+}
+
+func TestAMoveWithNoProxyConfirmsNothing(t *testing.T) {
+	f := newFleet(t, proxyGroup("lobby"))
+
+	if f.Move(ns, "player-1", "duels-a", &agentpb.MoveConfirmation{MatchName: "skyduel-1"}) {
+		t.Error("Move reported a confirmation with no proxy to send it")
+	}
+}
+
+func TestConfirmingMovesIsForgottenWithTheSession(t *testing.T) {
+	f := newFleet(t, proxyGroup("lobby"))
+	_, leave, err := f.Join(context.Background(), ns, group, "uid-a")
+	if err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	f.SetConfirmsMoves("uid-a", true)
+	leave()
+	renewed := joinProxy(t, f, ns, "uid-a")
+
+	if f.Move(ns, "player-1", "duels-a", &agentpb.MoveConfirmation{MatchName: "skyduel-1"}) {
+		t.Error("a session that has not said it confirms inherited its predecessor's word")
+	}
+	if moves := proxyMovesIn(renewed); len(moves) != 1 || moves[0].GetConfirmation() != nil {
+		t.Errorf("got %v, want one move without a confirmation", moves)
 	}
 }
 

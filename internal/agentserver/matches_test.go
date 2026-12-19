@@ -83,14 +83,17 @@ func TestPlacementBreaksTiesByNumberThenName(t *testing.T) {
 	}
 }
 
-func TestPlacementOffersAtMostThree(t *testing.T) {
+// The tries are counted where the orders go out: a server that fills up or
+// loses its stream before its turn costs none.
+func TestPlacementOrdersEveryCandidate(t *testing.T) {
 	var cands []placeCandidate
 	for i := range 5 {
 		cands = append(cands, placeCandidate{Name: fmt.Sprintf("duels-%d", i), Number: int32(i + 1)})
 	}
 
-	if got := names(placementOrder(cands)); !reflect.DeepEqual(got, []string{"duels-0", "duels-1", "duels-2"}) {
-		t.Errorf("order = %v, want the first three", got)
+	want := []string{"duels-0", "duels-1", "duels-2", "duels-3", "duels-4"}
+	if got := names(placementOrder(cands)); !reflect.DeepEqual(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
 	}
 }
 
@@ -109,7 +112,7 @@ func TestAnExhaustedServerIsAskedLast(t *testing.T) {
 		{Name: "duels-c", Number: 3, Matches: 2, HeapExhausted: true},
 		{Name: "duels-d", Number: 4, Matches: 2},
 	})
-	if want := []string{"duels-d", "duels-b", "duels-a"}; !reflect.DeepEqual(names(got), want) {
+	if want := []string{"duels-d", "duels-b", "duels-a", "duels-c"}; !reflect.DeepEqual(names(got), want) {
 		t.Errorf("order = %v, want %v: fullest first within the fresh and within the exhausted", names(got), want)
 	}
 }
@@ -567,6 +570,29 @@ func TestAStartWaitsForTheFleetToReportAfterARestart(t *testing.T) {
 	}
 }
 
+// A server on its way out may still run matches that count against maxMatches.
+func TestAStartWaitsForALeavingServerToReportAfterARestart(t *testing.T) {
+	for _, leaving := range []phase.Phase{phase.Retiring, phase.Draining} {
+		t.Run(string(leaving), func(t *testing.T) {
+			out := matchServer("duels-b", "pod-b", 2)
+			out.Status.Phase = string(leaving)
+			rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), out)
+			rig.agents = agent.New(rig.clock.Now, time.Second)
+			rig.s.opts.Agents, rig.s.opts.State.Agents = rig.agents, rig.agents
+			rig.agents.MarkServing()
+			rig.host("pod-a", "duels-a")
+			rig.answer(acceptStarts)
+
+			refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", nil), agentpb.RequestError_UNAVAILABLE, "moments ago")
+
+			rig.host("pod-b", "duels-b")
+			if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-a" {
+				t.Errorf("match = %v, want it on duels-a once duels-b has reported: a %s server takes none", got, leaving)
+			}
+		})
+	}
+}
+
 func TestARetiringOrClosedServerIsNoCandidate(t *testing.T) {
 	retiring := matchServer("duels-a", "pod-a", 1)
 	retiring.Spec.Retire = true
@@ -652,8 +678,8 @@ func TestAnOutdatedServerIsAskedAfterEveryCurrentOne(t *testing.T) {
 		{Name: "duels-d", Number: 4, Matches: 2, Outdated: true, HeapExhausted: true},
 		{Name: "duels-e", Number: 5, Matches: 0, Outdated: true},
 	})
-	if want := []string{"duels-c", "duels-b", "duels-a"}; !reflect.DeepEqual(names(got), want) {
-		t.Errorf("order = %v, want %v: current fresh, current exhausted, then the fullest outdated", names(got), want)
+	if want := []string{"duels-c", "duels-b", "duels-a", "duels-e", "duels-d"}; !reflect.DeepEqual(names(got), want) {
+		t.Errorf("order = %v, want %v: current fresh, current exhausted, then the outdated the same way", names(got), want)
 	}
 
 	got = placementOrder([]placeCandidate{
@@ -754,6 +780,59 @@ func TestAnUnansweredOrderIsNotCounted(t *testing.T) {
 	}
 	if rig.matches.HeapExhausted("pod-a") {
 		t.Errorf("duels-a is exhausted after %d unanswered orders, want only heap refusals counted", match.HeapRefusalLimit)
+	}
+}
+
+func fourDuelServers(t *testing.T) *startRig {
+	t.Helper()
+	rig := newStartRig(t, skyduelGroup(2),
+		matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2),
+		matchServer("duels-c", "pod-c", 3), matchServer("duels-d", "pod-d", 4))
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.host("pod-b", "duels-b", runningMatch(matchTwo, 2))
+	rig.host("pod-c", "duels-c", runningMatch(matchThree, 3))
+	rig.host("pod-d", "duels-d")
+	return rig
+}
+
+// Only an order that went out costs a wait, so only such an order uses a try.
+func TestThreeUnreachableServersDoNotHideAFourth(t *testing.T) {
+	rig := fourDuelServers(t)
+	for _, pod := range []string{"pod-a", "pod-b", "pod-c"} {
+		rig.fan.live[pod] = false
+	}
+	rig.answer(acceptStarts)
+
+	if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-d" {
+		t.Errorf("match = %v, want it on duels-d, the one server with a session", got)
+	}
+}
+
+func TestAStartSendsAtMostThreeOrders(t *testing.T) {
+	rig := fourDuelServers(t)
+	rig.answer(refuseStarts(agentpb.MatchOutcome_SHUTTING_DOWN))
+
+	refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", nil), agentpb.RequestError_UNAVAILABLE, "could take a match now")
+	if n := rig.ordersSent(); n != placeMaxTries {
+		t.Errorf("%d orders went out, want %d", n, placeMaxTries)
+	}
+}
+
+func TestServersFilledWhileAStartWaitsDoNotHideAFourth(t *testing.T) {
+	rig := fourDuelServers(t)
+	rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if podUID != "pod-a" {
+			return acceptStarts(podUID, msg)
+		}
+		if msg.GetStartMatch() != nil {
+			rig.host("pod-b", "duels-b", runningMatch(matchTwo, 2), runningMatch("44444444-4444-4444-8444-444444444444", 4))
+			rig.host("pod-c", "duels-c", runningMatch(matchThree, 3), runningMatch("55555555-5555-4555-8555-555555555555", 5))
+		}
+		return nil
+	})
+
+	if got := askStartMatch(rig.s, proxyCaller, "skyduel", nil).GetStartMatch().GetMatch(); got.GetServer() != "duels-d" {
+		t.Errorf("match = %v, want it on duels-d: duels-b and duels-c filled up while duels-a was asked", got)
 	}
 }
 
@@ -867,6 +946,73 @@ func TestEndingAMatchReachesItsServer(t *testing.T) {
 			sent := rig.sentTo("pod-a")
 			if len(sent) != 1 || sent[0].GetEndMatch().GetMatchId() != matchOne || sent[0].GetEndMatch().GetId() == 0 {
 				t.Errorf("orders = %v, want one EndMatch of %s under a non-zero order id", sent, matchOne)
+			}
+		})
+	}
+}
+
+// The server may yet take the match: its StartMatch can be on a stream the
+// EndMatch overtook.
+func TestAMatchItsServerDidNotKnowIsNotBroughtBackByAReport(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.agents.Connect("pod-a", agent.RoleServer)
+	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	rig.answer(func(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if end := msg.GetEndMatch(); end != nil && end.GetId() != 0 {
+			return &agentpb.MatchOutcome{Id: end.GetId(), Refusal: agentpb.MatchOutcome_UNKNOWN_MATCH}
+		}
+		return nil
+	})
+	if resp := askEndMatch(rig.s, serverCaller, matchOne); resp.GetEndMatch() == nil {
+		t.Fatalf("answer = %v, want the match ended", resp.GetResult())
+	}
+
+	sendReport(rig.s, matchCaller, reportedMatch(matchOne, "skyduel"))
+
+	if _, held := rig.matches.Find("ns", matchOne); held {
+		t.Error("the match is held again after a report carried it")
+	}
+	if got := endOrders(rig.sentTo("pod-a")); !slices.Equal(got, []string{matchOne, matchOne}) {
+		t.Errorf("ends ordered = %v, want the request's and one more for the report", got)
+	}
+}
+
+func TestTheMarkOfAnEndOrderStandsOnlyWhileTheServerMayAct(t *testing.T) {
+	for name, c := range map[string]struct {
+		live     bool
+		reply    *agentpb.MatchOutcome
+		inFlight bool
+		want     match.EndReason
+	}{
+		"not sent":                        {false, nil, false, match.EndFinished},
+		"refused":                         {true, &agentpb.MatchOutcome{Refusal: agentpb.MatchOutcome_SHUTTING_DOWN}, false, match.EndFinished},
+		"not answered":                    {true, nil, false, match.EndRequested},
+		"not sent, another request waits": {false, nil, true, match.EndRequested},
+		"refused, another request waits":  {true, &agentpb.MatchOutcome{Refusal: agentpb.MatchOutcome_NO_HOST}, true, match.EndRequested},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+			rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+			rig.fan.live["pod-a"] = c.live
+			rig.answer(func(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+				if c.reply == nil || msg.GetEndMatch() == nil {
+					return nil
+				}
+				return &agentpb.MatchOutcome{Id: msg.GetEndMatch().GetId(), Refusal: c.reply.GetRefusal()}
+			})
+			if c.inFlight {
+				rig.matches.Ending(matchOne, match.EndRequested)
+			}
+			events := observeMatches(rig.matches)
+
+			if resp := askEndMatch(rig.s, serverCaller, matchOne); resp.GetError() == nil {
+				t.Fatalf("answer = %v, want a refusal", resp.GetResult())
+			}
+			rig.host("pod-a", "duels-a")
+
+			want := []string{"ended skyduel-1 of duels: " + string(c.want)}
+			if got := events.seen(); !slices.Equal(got, want) {
+				t.Errorf("events = %q, want %q", got, want)
 			}
 		})
 	}

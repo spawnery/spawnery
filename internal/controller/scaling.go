@@ -129,6 +129,14 @@ type SizeDecision struct {
 	// Wanted is how many servers the spare-slot or the spare-match rule asked
 	// for, whichever is more, before the ceiling.
 	Wanted int32
+	// SlotsWanted and PlacesWanted are what the spare-slot and the spare-match
+	// rule each asked for, before the ceiling; PlacesWanted leaves out the
+	// places only a changeover asks for, as Limited does.
+	SlotsWanted  int32
+	PlacesWanted int32
+	// GrownBy names the rules this pass's creates answer, nil when it creates
+	// nothing.
+	GrownBy []GrowthRule
 	// Surplus is how many servers the ceiling asked to have removed, whether
 	// or not that many could be nominated.
 	Surplus int32
@@ -238,6 +246,28 @@ func placesWanted(in ScalingInputs, withOutdated bool) int32 {
 		return 0
 	}
 	return (in.SpareMatches - places + in.PerServer - 1) / in.PerServer
+}
+
+// slotsWanted is how many servers count toward the size, and how many more the
+// spare-slot rule asks for.
+func slotsWanted(in ScalingInputs) (alive, wanted int32) {
+	alive = in.PendingCreates
+	capacity := in.capacity()
+	provisional := in.PendingCreates * capacity
+	for _, v := range in.Views {
+		if in.PendingDeletes[v.Name] {
+			continue
+		}
+		if v.countsTowardSize() {
+			alive++
+		}
+		provisional += provisionalCapacity(v, capacity)
+	}
+	if capacity > 0 && provisional < in.SpareSlots {
+		gap := in.SpareSlots - provisional
+		wanted = (gap + capacity - 1) / capacity
+	}
+	return alive, wanted
 }
 
 // countsPlaces is placesWanted's switch for arrived places: a waiting group
@@ -504,13 +534,64 @@ func shedSurplus(in ScalingInputs, surplus int32) (del, retire []string) {
 	return nil, retire
 }
 
+// GrowthRule is one rule a group grows for.
+type GrowthRule string
+
+const (
+	GrowForSlots        GrowthRule = "spareSlots"
+	GrowForMatches      GrowthRule = "spareMatches"
+	GrowForMinReplicas  GrowthRule = "minReplicas"
+	GrowForBoost        GrowthRule = "a ScaleBoost"
+	GrowForChangeover   GrowthRule = "the changeover"
+	GrowForMinAvailable GrowthRule = "minAvailable"
+)
+
 // DecideSize is the group's sizing rule plus condemnation, which rides
 // alongside: a node drain answers to none of decideSize's branches, so none
-// may decline or bound it.
+// may decline or bound it. It also says what each rule asked for, which
+// decides nothing.
 func DecideSize(in ScalingInputs) SizeDecision {
 	decision := decideSize(in)
 	decision.Condemn = condemned(in)
+	alive, slots := slotsWanted(in)
+	decision.SlotsWanted = slots
+	if in.PerServer > 0 {
+		decision.PlacesWanted = placesWanted(in, true)
+	}
+	if decision.Create > 0 {
+		decision.GrownBy = growthRules(in, decision, alive)
+	}
 	return decision
+}
+
+// growthRules names the rules that asked for a pass's creates. The changeover
+// is named for the places only it asks for, and for the cold start when
+// nothing else asked: it adds a server only then.
+func growthRules(in ScalingInputs, d SizeDecision, alive int32) []GrowthRule {
+	if d.FloorHeld {
+		return []GrowthRule{GrowForMinAvailable}
+	}
+	var rules []GrowthRule
+	if d.SlotsWanted > 0 {
+		rules = append(rules, GrowForSlots)
+	}
+	if d.PlacesWanted > 0 {
+		rules = append(rules, GrowForMatches)
+	}
+	if in.floor() > alive {
+		if !in.Pinned && in.MinReplicas > alive {
+			rules = append(rules, GrowForMinReplicas)
+		}
+		if in.Pinned || in.Boost > 0 {
+			rules = append(rules, GrowForBoost)
+		}
+	}
+	onlyChangeoverPlaces := in.PerServer > 0 && d.PlacesWanted == 0 && placesWanted(in, false) > 0
+	onlyColdStart := len(rules) == 0 && coldStart(in)
+	if !in.ChangeoverRefused && (onlyChangeoverPlaces || onlyColdStart) {
+		rules = append(rules, GrowForChangeover)
+	}
+	return rules
 }
 
 // condemned names every server whose node is departing and whose removal has
@@ -529,24 +610,7 @@ func condemned(in ScalingInputs) []string {
 // ceiling, then demand, so a group short of capacity never also shrinks in the
 // same pass.
 func decideSize(in ScalingInputs) SizeDecision {
-	alive := in.PendingCreates
-	capacity := in.capacity()
-	provisional := in.PendingCreates * capacity
-	for _, v := range in.Views {
-		if in.PendingDeletes[v.Name] {
-			continue
-		}
-		if v.countsTowardSize() {
-			alive++
-		}
-		provisional += provisionalCapacity(v, capacity)
-	}
-
-	var wanted int32
-	if capacity > 0 && provisional < in.SpareSlots {
-		gap := in.SpareSlots - provisional
-		wanted = (gap + capacity - 1) / capacity
-	}
+	alive, wanted := slotsWanted(in)
 	need := wanted
 	if in.PerServer > 0 {
 		need = max(need, placesWanted(in, true))
@@ -644,6 +708,12 @@ func decideSize(in ScalingInputs) SizeDecision {
 		pool := deletable(in)
 		free := readyFree(pool)
 		places := readyMatchPlaces(in)
+		var arrivedPlaces int32
+		if in.PerServer > 0 {
+			for _, v := range pool {
+				arrivedPlaces += readyPlaces(v, in.PerServer)
+			}
+		}
 		// During a changeover only stale servers are demand candidates; otherwise,
 		// while maxUnavailable is spent, the demand rule would delete the cold
 		// start's own replacement (youngest first) and coldStart would rebuild it.
@@ -679,8 +749,13 @@ func decideSize(in ScalingInputs) SizeDecision {
 				if v.holdsMatches() || (v.MatchHost && v.WasRegistered && v.MatchlessFor < in.Stabilization) {
 					continue
 				}
-				if in.countsPlaces(v) && places-readyPlaces(v, in.PerServer) < in.SpareMatches {
-					continue
+				// Starts fall back to outdated hosts, so their places stand until
+				// current ones have arrived, though the growth rule no longer counts them.
+				if in.PerServer > 0 {
+					p := readyPlaces(v, in.PerServer)
+					if arrivedPlaces-p < in.SpareMatches || (in.countsPlaces(v) && places-p < in.SpareMatches) {
+						continue
+					}
 				}
 				// Each candidate on its own, so an infeasible head of the list does
 				// not hide a feasible tail.

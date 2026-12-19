@@ -181,11 +181,7 @@ class AgentPlugin @Inject constructor(
 
         val directory = ServerDirectory(VelocityRegistry(proxy), ::warn)
         val players = VelocityPlayers(proxy)
-        val router = Router(
-            directory,
-            FillSource(mirror, SentTally(System::nanoTime, mirror::appliedAtNanos)),
-            skip = mirror::hostsMatches,
-        )
+        val router = Router.over(directory, mirror, FillSource(mirror, SentTally(System::nanoTime, mirror::appliedAtNanos)))
         this.directory = directory
         this.router = router
         this.fallbackGroups = env.fallbackGroups
@@ -230,7 +226,10 @@ class AgentPlugin @Inject constructor(
         // under no plugin.
         val proxyCommands = ProxyCommands<CommandSource>(connector) { source -> (source as? Player)?.username ?: "console" }
         val command = BrigadierCommand(
-            cloudCommand(api, VelocitySource, feedLevels, mirror::feedFormat, proxyCommands, mirror::games).build(),
+            cloudCommand(
+                api, VelocitySource, feedLevels, mirror::feedFormat, proxyCommands, mirror::games, join = connector::join,
+                serverOf = { id -> proxy.getPlayer(id).flatMap { it.currentServer }.map { it.serverInfo.name }.orElse(null) },
+            ).build(),
         )
         proxy.commandManager.register(
             proxy.commandManager.metaBuilder(command).plugin(this).build(),
@@ -440,7 +439,7 @@ class AgentPlugin @Inject constructor(
             if (router != null) {
                 logger.warn(
                     "spawnery: no server '${event.player.username}' may join in $fallbackGroups " +
-                        "(empty, closed to them by a join permission, or hosting matches, which takes a seat); " +
+                        "(empty, door closed, closed to them by a join permission, or hosting matches, which takes a seat); " +
                         "letting the proxy refuse the connection",
                 )
             }
@@ -455,7 +454,6 @@ class AgentPlugin @Inject constructor(
      */
     @Subscribe
     fun onKickedFromServer(event: KickedFromServerEvent) {
-        role?.kicked(VelocityPlayer(event.player), event.kickedDuringServerConnect())
         val target = rescue?.target(
             player = event.player.uniqueId,
             from = event.server.serverInfo.name,
@@ -465,11 +463,16 @@ class AgentPlugin @Inject constructor(
         event.result = KickedFromServerEvent.RedirectPlayer.create(target)
     }
 
+    /** Last, so it sees the result every other handler settled on; see [ProxyRole.kicked]. */
+    @Subscribe(priority = Short.MIN_VALUE)
+    fun onKickSettled(event: KickedFromServerEvent): EventTask? =
+        role?.kicked(VelocityPlayer(event.player), event.kickedDuringServerConnect(), event.result)
+
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
         rescue?.forget(event.player.uniqueId)
         voice?.forget(event.player.uniqueId)
-        role?.forgetMove(event.player.uniqueId)
+        role?.forgetMove(VelocityPlayer(event.player))
     }
 
     /** Last, so every other plugin's listener can still ask leavingByTransfer. */
