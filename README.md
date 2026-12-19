@@ -96,16 +96,25 @@ What that cluster has not done is carry a real player: TCP 25565 does not
 reach it from outside, so the joins above were all driven against local `kind`
 clusters. The API is `v1alpha1` and is not stable.
 
-The backend image is [Purpur](https://purpurmc.org) as of v0.2.15:
-`ghcr.io/spawnery/purpur`, a fork of Paper running the same agent, the same
-entrypoint and the same Java runtime. Spawnery stopped publishing `ghcr.io/spawnery/paper`
-with 0.23.0. Tags published before stay on the registry, and a `ServerGroup`
-that names one keeps running it until its `spec.image` is edited; the [release
+A group names its server software, such as `type: purpur` and
+`version: "26.3"`, and runs the operator's runtime images,
+`ghcr.io/spawnery/server` and `ghcr.io/spawnery/proxy`. The operator downloads
+each build once into a store inside the cluster, so a new upstream build
+reaches a group without a spawnery release. The
+[guide](https://docs.spawnery.cloud/guides/server-software/) lists the types
+and the versions that are tested. A cluster without internet access names a
+single-build image in `spec.image` instead, `ghcr.io/spawnery/purpur`,
+`ghcr.io/spawnery/canvas` or `ghcr.io/spawnery/velocity`, each with one
+upstream build inside. Those are still published.
+
+Spawnery stopped publishing `ghcr.io/spawnery/paper` with 0.23.0. Tags
+published before stay on the registry, and a `ServerGroup` that names one
+keeps running it until its `spec.image` is edited; the [release
 notes](docs/archive/release-notes.md#0215-purpur-is-the-backend-image-and-paper-is-deprecated)
 carry what moving costs.
 
-`ghcr.io/spawnery/canvas` runs a group on [Canvas](https://canvasmc.io), a Folia
-fork whose worlds tick on several threads; the
+`type: canvas` runs a group on [Canvas](https://canvasmc.io), a Folia fork
+whose worlds tick on several threads; the
 [guide](https://docs.spawnery.cloud/guides/canvas/) lists what changes.
 
 Whatever is open right now is in

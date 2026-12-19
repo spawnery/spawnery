@@ -16,7 +16,9 @@ spec:
   networkRef:
     name: production
   type: OnDemand
-  image: ghcr.io/spawnery/purpur:26.3-0.41.0
+  software:
+    type: purpur
+    version: "26.3"
   maxPlayers: 10
   maxInstances: 200
   storage:
@@ -119,7 +121,7 @@ which is the form the node agent sends. Requests use path-style addressing.
 
 The API refuses `ObjectStore` without `type: OnDemand` or `type: Persistent`,
 and without `keep`. `keep` is exactly what is synced, so list every level
-directory and every plugin directory that holds state. Paper 26.3, which the example's image runs, keeps
+directory and every plugin directory that holds state. Paper 26.3, which the example runs, keeps
 all dimensions of a world inside its level directory
 (`world/dimensions/minecraft/the_nether` and `.../the_end`) and moves the
 `world_nether` and `world_the_end` directories of older versions in there at
@@ -135,8 +137,9 @@ snapshot of a running member fails with `spec.storage.keep does not keep
 the prune as it would be on a claim. The snapshot at a stop still saves what
 `keep` matches. Add the path to `keep`, or to `replace` if the sources ship it.
 
-The group's image needs to be one of spawnery's game images, 0.24.3 or later,
-as in the `purpur:26.3-0.41.0` of the example. Its Paper bootstrapper is what
+The group's image needs to be one of spawnery's own, 0.24.3 or later: the
+runtime image a `software` group runs by default, as in the example, or a
+single-build game image. Its Paper bootstrapper is what
 holds the server back until the world is on disk. An older image, or a custom
 one without the agent, starts the server on a half-downloaded world, which the
 server can then corrupt. Before 0.24.3 the entrypoint also ran chmod over the

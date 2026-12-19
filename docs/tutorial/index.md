@@ -148,7 +148,9 @@ spec:
   networkRef:
     name: tutorial
   type: Ephemeral
-  image: ghcr.io/spawnery/purpur:26.3-0.41.0
+  software:
+    type: purpur
+    version: "26.3"
   maxPlayers: 20
   scaling:
     minReplicas: 1
@@ -164,7 +166,9 @@ spec:
   networkRef:
     name: tutorial
   replicas: 1
-  image: ghcr.io/spawnery/velocity:4.3.2-SNAPSHOT-0.41.0
+  software:
+    type: velocity
+    version: 4.3.2-SNAPSHOT
   # Velocity does not need a backend's heap; overriding the Network's
   # defaults keeps the proxy off the 2Gi a Paper server needs.
   resources:
@@ -200,6 +204,13 @@ in front of it. The manifest creates its own namespace, so save it as
 ```bash
 kubectl apply -f network.yaml
 ```
+
+Both groups name their `software` instead of an image. The operator has each
+build downloaded once into the depot, a store the chart installs with a
+volume claim of its own, and every pod copies the build from there. So the
+cluster needs HTTPS out to the upstream download servers, and a default
+StorageClass, which `kind` brings. [Server software](../guides/server-software.md)
+lists the hosts and what a cluster without internet access does instead.
 
 ## 4. Watch it come up
 
