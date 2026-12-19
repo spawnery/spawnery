@@ -162,9 +162,13 @@ class CloudCommandTest {
 
     private var now = 0L
 
+    private var serverOf: (UUID) -> String? = { null }
+
     private fun tree(api: SpawneryApi): CommandDispatcher<Int> =
         CommandDispatcher<Int>().also {
-            it.register(cloudCommand(api, adapter, levels, { format }, games = games, clock = { now }, join = connector::join))
+            it.register(
+                cloudCommand(api, adapter, levels, { format }, games = games, clock = { now }, join = connector::join, serverOf = serverOf),
+            )
         }
 
     private fun run(command: String, api: SpawneryApi = api()): Int = tree(api).execute(command, 0)
@@ -1588,6 +1592,47 @@ class CloudCommandTest {
 
         val line = plain(sent.single())
         assertTrue(line.endsWith("you are seated in skyduel-1, already on duels-a"), line)
+    }
+
+    @Test
+    fun `match join says a player is already there when the running side has them on the match's server, whatever the picture shows`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        sourcePlayer = ALEX
+        serverOf = { if (it == ALEX) "duels-a" else null }
+
+        run("cloud match join skyduel-1", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        val line = plain(sent.single())
+        assertTrue(line.endsWith("you are seated in skyduel-1, already on duels-a"), line)
+    }
+
+    @Test
+    fun `match join says a player is on the way when the running side has them elsewhere, though the picture shows the match's server`() {
+        permissions = setOf(PERMISSION_MATCH_JOIN)
+        sourcePlayer = STEVE
+        serverOf = { if (it == STEVE) "lobby-a" else null }
+
+        run("cloud match join skyduel-1", matchApi())
+        answer { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+
+        val line = plain(sent.single())
+        assertTrue(line.endsWith("you are seated in skyduel-1, on the way to duels-a"), line)
+    }
+
+    @Test
+    fun `match send takes a player's server from the running side when it sees them, and from the picture when not`() {
+        permissions = setOf(PERMISSION_MATCH_MANAGE)
+        serverOf = { if (it == ALEX) "duels-a" else null }
+
+        run("cloud match send skyduel-1 Alex Steve", matchApi())
+        for (request in requested.toList()) {
+            answerTo(request) { setConnect(PbConnectResult.newBuilder().setOrdered(true).setTarget("duels-a").setMatch(SKYDUEL_1)) }
+        }
+
+        val lines = sent.map(::plain)
+        assertTrue(lines.any { it.endsWith("Alex is seated in skyduel-1, already on duels-a") }, "$lines")
+        assertTrue(lines.any { it.endsWith("Steve is seated in skyduel-1, already on duels-a") }, "$lines")
     }
 
     @Test

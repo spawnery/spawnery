@@ -319,6 +319,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                                 cloudCommand(
                                     api, PaperSource, feedLevels, mirror::feedFormat,
                                     games = mirror::games, join = connector::join,
+                                    serverOf = { id -> self.name().takeIf { server.getPlayer(id) != null } },
                                 ).build(),
                                 "Spawnery cloud commands",
                             )

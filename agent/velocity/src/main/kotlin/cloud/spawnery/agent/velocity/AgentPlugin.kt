@@ -228,6 +228,7 @@ class AgentPlugin @Inject constructor(
         val command = BrigadierCommand(
             cloudCommand(
                 api, VelocitySource, feedLevels, mirror::feedFormat, proxyCommands, mirror::games, join = connector::join,
+                serverOf = { id -> proxy.getPlayer(id).flatMap { it.currentServer }.map { it.serverInfo.name }.orElse(null) },
             ).build(),
         )
         proxy.commandManager.register(

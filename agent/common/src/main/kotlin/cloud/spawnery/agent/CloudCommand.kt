@@ -69,6 +69,12 @@ fun <S> cloudCommand(
     join: (UUID, Target) -> CompletionStage<Joined> = { player, to ->
         api.connect(player, to).toCompletableFuture().mapped { Joined(it, confirming = false) }
     },
+    /**
+     * The server a player stands on as the side running the command knows it
+     * first-hand, or null for a player it cannot see, whose server is then
+     * taken from the network picture.
+     */
+    serverOf: (UUID) -> String? = { null },
 ): LiteralArgumentBuilder<S> {
     val root = LiteralArgumentBuilder.literal<S>("cloud")
         // Any branch's permission opens the root; the branches gate themselves.
@@ -240,7 +246,7 @@ fun <S> cloudCommand(
                 ),
         )
 
-        .then(matchBranch(api, adapter, format, games, JoinLimiter(clock), join))
+        .then(matchBranch(api, adapter, format, games, JoinLimiter(clock), join, serverOf))
         .then(eventsBranch(adapter, format, levels))
 
     if (proxy != null) {
@@ -265,6 +271,7 @@ private fun <S> matchBranch(
     games: () -> List<String>,
     joins: JoinLimiter,
     join: (UUID, Target) -> CompletionStage<Joined>,
+    serverOf: (UUID) -> String?,
 ): LiteralArgumentBuilder<S> {
     val matchNames = suggesting<S> { api.matches().map(MatchInfo::name) }
     return LiteralArgumentBuilder.literal<S>("match")
@@ -310,7 +317,10 @@ private fun <S> matchBranch(
                     RequiredArgumentBuilder.argument<S, String>("target", StringArgumentType.word())
                         .suggests(suggesting { api.matches().map(MatchInfo::name) + games() })
                         .executes { ctx ->
-                            joinMatch(api, adapter, format, ctx.source, games, joins, join, StringArgumentType.getString(ctx, "target"))
+                            joinMatch(
+                                api, adapter, format, ctx.source, games, joins, join, serverOf,
+                                StringArgumentType.getString(ctx, "target"),
+                            )
                         },
                 ),
         )
@@ -325,7 +335,7 @@ private fun <S> matchBranch(
                                 .suggests(suggestingLastWord { api.players().map(CloudPlayer::name) })
                                 .executes { ctx ->
                                     sendToMatch(
-                                        api, adapter, format, ctx.source,
+                                        api, adapter, format, ctx.source, serverOf,
                                         StringArgumentType.getString(ctx, "match"),
                                         StringArgumentType.getString(ctx, "players"),
                                     )
@@ -388,6 +398,7 @@ private fun <S> joinMatch(
     games: () -> List<String>,
     joins: JoinLimiter,
     join: (UUID, Target) -> CompletionStage<Joined>,
+    serverOf: (UUID) -> String?,
     word: String,
 ): Int {
     val player = adapter.playerId(source)
@@ -410,7 +421,7 @@ private fun <S> joinMatch(
         return 0
     }
     val target = if (match != null) Target.match(match.id()) else Target.game(word)
-    val at = api.players().firstOrNull { it.id() == player }?.server()?.orElse(null)
+    val at = serverOf(player) ?: api.players().firstOrNull { it.id() == player }?.server()?.orElse(null)
     join(player, target).whenComplete { joined, failure ->
         joins.answered(player)
         if (failure != null) {
@@ -448,6 +459,7 @@ private fun <S> sendToMatch(
     adapter: SourceAdapter<S>,
     format: () -> String,
     source: S,
+    serverOf: (UUID) -> String?,
     word: String,
     names: String,
 ): Int {
@@ -466,6 +478,7 @@ private fun <S> sendToMatch(
             continue
         }
         asked++
+        val at = serverOf(player.id()) ?: player.server().orElse(null)
         api.connect(player.id(), Target.match(match.id())).whenComplete { result, failure ->
             if (failure != null) {
                 replyFail(adapter, format, source,
@@ -473,7 +486,7 @@ private fun <S> sendToMatch(
             } else {
                 replyOk(adapter, format, source,
                     Style.name(player.name()) + Style.good(" is seated in ") + Style.name(match.name()) +
-                        whereabouts(result, player.server().orElse(null)))
+                        whereabouts(result, at))
             }
         }
     }
@@ -489,10 +502,12 @@ private fun <S> sendToMatch(
 
 /**
  * Ordered is not arrived: the proxy does not wait for the connection to finish.
- * [at] is where the network picture showed the player when the command ran.
- * The operator orders the move to a match's server even for a player on it,
- * and the proxy leaves that move undone, so only the picture can tell them
- * apart; it is up to a report interval old.
+ * [at] is where the player stood when the command ran. The operator orders
+ * the move to a match's server even for a player on it, and the proxy leaves
+ * that move undone, so only [at] can tell them apart. The network picture
+ * reaches a server only with the operator's next push, so for a player who
+ * just arrived it still names the server they left; [at] comes from the
+ * picture only for a player the running side cannot see.
  */
 private fun whereabouts(result: ConnectResult, at: String?): String =
     when {
