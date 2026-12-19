@@ -406,7 +406,7 @@ page.
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
 stand-in game plugin and test clients that read their tab list, the players
 they are shown and their chat, and that speak, die, respawn and walk through
-portals. Nineteen of its tests passed on 2026-12-18. They start, list and
+portals. All twenty-four of its tests passed on 2026-12-19. They start, list and
 end matches over a proxy's agent session and through `/cloud match` on the
 proxy's console, follow `status.matches`, `status.freeMatchPlaces` and
 `GamesHosted`, see the `MatchStarted` and `MatchEnded` events for an end by
@@ -422,15 +422,15 @@ turns away and the lapse of its seat, a connect to a group whose doors are
 closed, an advancement message, a dead player's switch taken back, the
 plugin API's match events, ends by `maxSeconds` and by the game with
 `maxMatches`, and the way out held to its bound by another proxy group's
-fallback list. Five tests added since have not run yet: `/cloud match send`
-with more than eight names and a name typed twice, `/cloud match join` typed
-into the proxy's console, tab completion of match and game names, a login
-that a join permission turns away and a drain, both passing over a lobby
-server whose door is closed, and a typed join while a proxy that does not
-confirm moves is connected. `make e2e-matches-canvas` runs eleven of the
-nineteen, and one of its own, with the match group on Canvas, and all twelve
-passed on 2026-12-18. `make e2e-matches-luckperms` runs the switch with
-LuckPerms, above. [Part of the match
+fallback list. The rest cover `/cloud match send` with more than eight
+names and a name typed twice, `/cloud match join` typed into the proxy's
+console, tab completion of match and game names, a login that a join
+permission turns away and a drain, both passing over a lobby server whose
+door is closed, and a typed join while a proxy that does not confirm moves
+is connected. `make e2e-matches-canvas` runs eleven of the twenty-four, and
+one of its own, with the match group on Canvas, and all twelve passed on
+2026-12-19. `make e2e-matches-luckperms` runs the switch with LuckPerms,
+above, and passed on 2026-12-19. [Part of the match
 isolation](../reference/known-issues.md#part-of-the-match-isolation-has-not-run)
 lists what has never run anywhere.
 
