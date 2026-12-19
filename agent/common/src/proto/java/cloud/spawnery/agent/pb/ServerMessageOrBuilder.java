@@ -130,5 +130,20 @@ public interface ServerMessageOrBuilder extends
    */
   cloud.spawnery.agent.pb.MatchOutcomeOrBuilder getMatchOutcomeOrBuilder();
 
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+   * @return Whether the seatOutcome field is set.
+   */
+  boolean hasSeatOutcome();
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+   * @return The seatOutcome.
+   */
+  cloud.spawnery.agent.pb.SeatOutcome getSeatOutcome();
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+   */
+  cloud.spawnery.agent.pb.SeatOutcomeOrBuilder getSeatOutcomeOrBuilder();
+
   cloud.spawnery.agent.pb.ServerMessage.MessageCase getMessageCase();
 }

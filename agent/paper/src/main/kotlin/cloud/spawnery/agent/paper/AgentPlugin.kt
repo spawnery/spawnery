@@ -79,8 +79,17 @@ class AgentPlugin : JavaPlugin(), Listener {
         clockMillis = ::monotonicMillis,
         freeHeapBytes = { heapNow().let { (used, max) -> max - used } },
         onGlobal = { server.globalRegionScheduler.execute(this, it) },
+        // Paper's PlayerList keeps players by UUID in a plain HashMap (read in
+        // the bytecode of Paper 26.3 build 271), so getPlayer is not safe off
+        // the main thread, and this order arrives on a gRPC thread.
+        onPlayer = { player, task ->
+            server.globalRegionScheduler.execute(this) {
+                server.getPlayer(player)?.scheduler?.run(this, { task.run() }, null)
+            }
+        },
         changed = { matchMessages.report() },
         warn = { message, error -> logger.log(Level.WARNING, message, error) },
+        acceptsJoins = connector::acceptsJoins,
     )
     private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
 
@@ -89,6 +98,8 @@ class AgentPlugin : JavaPlugin(), Listener {
         startMatch = matchMessages::start,
         endMatch = matchMessages::end,
         reportMatches = matchMessages::report,
+        seatPlayer = matchMessages::seat,
+        releaseSeat = matchHosts::release,
     )
 
     // Not around the session loop, readiness or the player count: without
@@ -248,6 +259,10 @@ class AgentPlugin : JavaPlugin(), Listener {
                 }
                 features.guard("LuckPerms contexts") {
                     LuckPermsContexts.registerIfPresent(self, logger::info, logger::warning)
+                }
+                if (matchHosts.listsGames) {
+                    server.pluginManager.registerEvents(SeatDoorListener(matchHosts, logger::info), this)
+                    logger.info("spawnery: this server hosts matches; a login without a seat is refused")
                 }
 
                 scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->

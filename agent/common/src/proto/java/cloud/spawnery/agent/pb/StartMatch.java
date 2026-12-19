@@ -129,6 +129,24 @@ private static final long serialVersionUID = 0L;
     return minFreeHeapBytes_;
   }
 
+  public static final int REJOIN_SECONDS_FIELD_NUMBER = 5;
+  private int rejoinSeconds_ = 0;
+  /**
+   * <pre>
+   * How long a seat of this match outlives its player's disconnect. Until then
+   * it still counts against max_players and a new login of theirs is admitted.
+   * 0, which is also what an operator older than this field sends: the seat
+   * ends with the disconnect. An agent older than this field holds no seats.
+   * </pre>
+   *
+   * <code>int32 rejoin_seconds = 5;</code>
+   * @return The rejoinSeconds.
+   */
+  @java.lang.Override
+  public int getRejoinSeconds() {
+    return rejoinSeconds_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -155,6 +173,9 @@ private static final long serialVersionUID = 0L;
     if (minFreeHeapBytes_ != 0L) {
       output.writeInt64(4, minFreeHeapBytes_);
     }
+    if (rejoinSeconds_ != 0) {
+      output.writeInt32(5, rejoinSeconds_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -174,6 +195,10 @@ private static final long serialVersionUID = 0L;
     if (minFreeHeapBytes_ != 0L) {
       size += com.google.protobuf.CodedOutputStream
         .computeInt64Size(4, minFreeHeapBytes_);
+    }
+    if (rejoinSeconds_ != 0) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeInt32Size(5, rejoinSeconds_);
     }
     return size;
   }
@@ -210,6 +235,8 @@ private static final long serialVersionUID = 0L;
         != other.getMaxSeconds()) return false;
     if (getMinFreeHeapBytes()
         != other.getMinFreeHeapBytes()) return false;
+    if (getRejoinSeconds()
+        != other.getRejoinSeconds()) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -233,6 +260,8 @@ private static final long serialVersionUID = 0L;
     hash = (37 * hash) + MIN_FREE_HEAP_BYTES_FIELD_NUMBER;
     hash = (53 * hash) + com.google.protobuf.Internal.hashLong(
         getMinFreeHeapBytes());
+    hash = (37 * hash) + REJOIN_SECONDS_FIELD_NUMBER;
+    hash = (53 * hash) + getRejoinSeconds();
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -384,6 +413,7 @@ private static final long serialVersionUID = 0L;
       }
       maxSeconds_ = 0;
       minFreeHeapBytes_ = 0L;
+      rejoinSeconds_ = 0;
       return this;
     }
 
@@ -433,6 +463,9 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000008) != 0)) {
         result.minFreeHeapBytes_ = minFreeHeapBytes_;
       }
+      if (((from_bitField0_ & 0x00000010) != 0)) {
+        result.rejoinSeconds_ = rejoinSeconds_;
+      }
       result.bitField0_ |= to_bitField0_;
     }
 
@@ -459,6 +492,9 @@ private static final long serialVersionUID = 0L;
       }
       if (other.getMinFreeHeapBytes() != 0L) {
         setMinFreeHeapBytes(other.getMinFreeHeapBytes());
+      }
+      if (other.getRejoinSeconds() != 0) {
+        setRejoinSeconds(other.getRejoinSeconds());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -508,6 +544,11 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000008;
               break;
             } // case 32
+            case 40: {
+              rejoinSeconds_ = input.readInt32();
+              bitField0_ |= 0x00000010;
+              break;
+            } // case 40
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -783,6 +824,59 @@ private static final long serialVersionUID = 0L;
     public Builder clearMinFreeHeapBytes() {
       bitField0_ = (bitField0_ & ~0x00000008);
       minFreeHeapBytes_ = 0L;
+      onChanged();
+      return this;
+    }
+
+    private int rejoinSeconds_ ;
+    /**
+     * <pre>
+     * How long a seat of this match outlives its player's disconnect. Until then
+     * it still counts against max_players and a new login of theirs is admitted.
+     * 0, which is also what an operator older than this field sends: the seat
+     * ends with the disconnect. An agent older than this field holds no seats.
+     * </pre>
+     *
+     * <code>int32 rejoin_seconds = 5;</code>
+     * @return The rejoinSeconds.
+     */
+    @java.lang.Override
+    public int getRejoinSeconds() {
+      return rejoinSeconds_;
+    }
+    /**
+     * <pre>
+     * How long a seat of this match outlives its player's disconnect. Until then
+     * it still counts against max_players and a new login of theirs is admitted.
+     * 0, which is also what an operator older than this field sends: the seat
+     * ends with the disconnect. An agent older than this field holds no seats.
+     * </pre>
+     *
+     * <code>int32 rejoin_seconds = 5;</code>
+     * @param value The rejoinSeconds to set.
+     * @return This builder for chaining.
+     */
+    public Builder setRejoinSeconds(int value) {
+
+      rejoinSeconds_ = value;
+      bitField0_ |= 0x00000010;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * How long a seat of this match outlives its player's disconnect. Until then
+     * it still counts against max_players and a new login of theirs is admitted.
+     * 0, which is also what an operator older than this field sends: the seat
+     * ends with the disconnect. An agent older than this field holds no seats.
+     * </pre>
+     *
+     * <code>int32 rejoin_seconds = 5;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearRejoinSeconds() {
+      bitField0_ = (bitField0_ & ~0x00000010);
+      rejoinSeconds_ = 0;
       onChanged();
       return this;
     }

@@ -57,4 +57,17 @@ public interface StartMatchOrBuilder extends
    * @return The minFreeHeapBytes.
    */
   long getMinFreeHeapBytes();
+
+  /**
+   * <pre>
+   * How long a seat of this match outlives its player's disconnect. Until then
+   * it still counts against max_players and a new login of theirs is admitted.
+   * 0, which is also what an operator older than this field sends: the seat
+   * ends with the disconnect. An agent older than this field holds no seats.
+   * </pre>
+   *
+   * <code>int32 rejoin_seconds = 5;</code>
+   * @return The rejoinSeconds.
+   */
+  int getRejoinSeconds();
 }

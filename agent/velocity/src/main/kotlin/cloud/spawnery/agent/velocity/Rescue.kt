@@ -55,7 +55,8 @@ class Rescue(
             // Logged every time: the player is about to be disconnected.
             log(
                 "spawnery: nothing left in $toGroups to catch '$player' after '$from' " +
-                    "dropped them (already tried $chain); the proxy disconnects them",
+                    "dropped them (already tried $chain; the rest is empty, closed to them by a join " +
+                    "permission, or hosting matches, which takes a seat); the proxy disconnects them",
                 null,
             )
         }

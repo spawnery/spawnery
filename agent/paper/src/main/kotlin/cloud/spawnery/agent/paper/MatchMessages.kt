@@ -2,6 +2,7 @@ package cloud.spawnery.agent.paper
 
 import cloud.spawnery.agent.pb.EndMatch
 import cloud.spawnery.agent.pb.MatchOutcome
+import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.ServerMessage
 import cloud.spawnery.agent.pb.StartMatch
 
@@ -27,13 +28,17 @@ class MatchMessages(
         if (order.id == 0L) report() else answer(outcome)
     }
 
+    fun seat(order: SeatPlayer) = answer(ServerMessage.newBuilder().setSeatOutcome(hosts.seat(order)).build())
+
     fun report() {
         synchronized(lock) { sendReport() }
     }
 
-    private fun answer(outcome: MatchOutcome) {
+    private fun answer(outcome: MatchOutcome) = answer(ServerMessage.newBuilder().setMatchOutcome(outcome).build())
+
+    private fun answer(outcome: ServerMessage) {
         synchronized(lock) {
-            send(ServerMessage.newBuilder().setMatchOutcome(outcome).build())
+            send(outcome)
             sendReport()
         }
     }

@@ -36,9 +36,10 @@ import java.util.UUID;
  * @param server the name of the server that runs it, as
  *     {@link SpawneryApi#server} takes it.
  * @param state see {@link State}.
- * @param players the players seated in the match. Nothing seats a player yet,
- *     so this is empty; send a player to {@link #server()} with
- *     {@link Target#server}.
+ * @param players every player holding a seat in the match, including one who
+ *     was granted a seat and has not arrived and one who disconnected inside
+ *     the game's rejoin time. {@link Match#players()} names those on the server
+ *     now. Send a player into the match with {@link Target#match}.
  * @param maxPlayers the seats of one match of this game.
  * @param attributes what the match was started with. Immutable.
  */
@@ -70,8 +71,9 @@ public record MatchInfo(
         OPEN,
         /**
          * Set by the host plugin with {@link Match#running()}: the round has
-         * begun. Do not offer it to new players; a spectator or a returning
-         * player can still be sent to it. Nothing enforces either.
+         * begun. {@link Target#game} no longer picks it, and
+         * {@link Target#match} still joins it, for a spectator or a returning
+         * player. Which of the two somebody is, the host plugin decides.
          */
         RUNNING,
         /**

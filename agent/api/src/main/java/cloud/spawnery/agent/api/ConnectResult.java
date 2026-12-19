@@ -27,11 +27,24 @@ import java.util.Objects;
  * the player; to know they arrived, read {@link SpawneryApi#player} a moment
  * later.
  *
+ * <p>Later releases may add components to this record, so read it through its
+ * accessors rather than with a record pattern, which names every component.
+ *
  * @param alreadyThere the one case where nothing was ordered and nothing is
- *     wrong: the player was on {@code target} when the request arrived.
+ *     wrong: the player was on {@code target} when the request arrived. For a
+ *     {@link Target.Match} or a {@link Target.Game} they are seated all the
+ *     same.
+ * @param match the id of the match the player was seated in; empty for a
+ *     server or group target.
  */
-public record ConnectResult(boolean ordered, boolean alreadyThere, String target) {
+public record ConnectResult(boolean ordered, boolean alreadyThere, String target, String match) {
     public ConnectResult {
         Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(match, "match");
+    }
+
+    /** A result that names no match. */
+    public ConnectResult(boolean ordered, boolean alreadyThere, String target) {
+        this(ordered, alreadyThere, target, "");
     }
 }

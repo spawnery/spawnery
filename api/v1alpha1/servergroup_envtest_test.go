@@ -1289,6 +1289,61 @@ func TestMatchesBounds(t *testing.T) {
 	}
 }
 
+func TestRejoinSecondsDefaultsToSixty(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	g := matchesGroup(ns, "rejoin-default")
+	g.Spec.Matches.Games[1].RejoinSeconds = ptr.To[int32](0)
+	if err := c.Create(ctx, g); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	var got spawneryv1alpha1.ServerGroup
+	if err := c.Get(ctx, client.ObjectKeyFromObject(g), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	for i, want := range []int32{60, 0} {
+		game := got.Spec.Matches.Games[i]
+		if stored := ptr.Deref(game.RejoinSeconds, -1); stored != want {
+			t.Fatalf("%s: rejoinSeconds = %d, want %d", game.Name, stored, want)
+		}
+		if window := game.RejoinWindowSeconds(); window != want {
+			t.Fatalf("%s: rejoin window = %d, want %d", game.Name, window, want)
+		}
+	}
+	if window := (&spawneryv1alpha1.GameSpec{}).RejoinWindowSeconds(); window != 60 {
+		t.Fatalf("rejoin window without rejoinSeconds = %d, want 60", window)
+	}
+}
+
+func TestRejoinSecondsIsBounded(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	for name, tc := range map[string]struct {
+		seconds int32
+		ok      bool
+	}{
+		"negative": {-1, false},
+		"hour":     {3600, true},
+		"too-long": {3601, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := matchesGroup(ns, "rejoin-"+name)
+			g.Spec.Matches.Games[0].RejoinSeconds = ptr.To(tc.seconds)
+			err := c.Create(ctx, g)
+			if tc.ok && err != nil {
+				t.Fatalf("create = %v, want %d accepted", err, tc.seconds)
+			}
+			const field = "spec.matches.games[0].rejoinSeconds:"
+			if !tc.ok && (err == nil || !strings.Contains(err.Error(), field)) {
+				t.Fatalf("create = %v, want a refusal of %d", err, tc.seconds)
+			}
+		})
+	}
+}
+
 func TestOnlyAnEphemeralGroupWithMatchesHostsThem(t *testing.T) {
 	g := &spawneryv1alpha1.ServerGroup{Spec: spawneryv1alpha1.ServerGroupSpec{Type: spawneryv1alpha1.ServerGroupEphemeral}}
 	if g.HostsMatches() {

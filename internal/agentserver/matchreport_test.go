@@ -37,6 +37,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/testenv"
 )
 
@@ -194,6 +195,34 @@ func TestAMalformedMatchReportIsDiscarded(t *testing.T) {
 		"a malformed match of a foreign game": {
 			one(func(m *agentpb.ReportedMatch) { m.Game, m.Number = "tower", 0 }), "number",
 		},
+		"a player that is not a UUID": {
+			one(func(m *agentpb.ReportedMatch) { m.Players = []string{"steve"} }), "player that is not a UUID",
+		},
+		"more players than the match seats": {
+			one(func(m *agentpb.ReportedMatch) { m.MaxPlayers, m.Players = 1, playerIDs(2) }),
+			"2 players for max_players 1",
+		},
+		"a player twice in one match": {
+			one(func(m *agentpb.ReportedMatch) { m.Players = []string{playerOne, playerOne} }), "player twice",
+		},
+		"a player in two matches": {
+			&agentpb.MatchReport{Matches: []*agentpb.ReportedMatch{
+				seatedMatch(matchOne, "skyduel", playerOne),
+				seatedMatch(matchTwo, "skyduel", strings.ToUpper(playerOne)),
+			}},
+			"player twice",
+		},
+		"more seats than a server may report": {
+			&agentpb.MatchReport{Matches: []*agentpb.ReportedMatch{
+				seatedMatch(matchOne, "skyduel", playerIDs(MaxSeatsPerServer)...),
+				seatedMatch(matchTwo, "skyduel", playerOne),
+			}},
+			"4097 seats",
+		},
+		"a malformed seat of a foreign game": {
+			one(func(m *agentpb.ReportedMatch) { m.Game, m.Players = "tower", []string{"steve"} }),
+			"player that is not a UUID",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, foreign, err := matchReportFrom(c.report, group, owned)
@@ -220,12 +249,31 @@ func attributesOfBytes(n int) map[string]string {
 	return out
 }
 
+const playerOne = "abcdef00-0000-4000-8000-00000000000a"
+
+func playerIDs(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("10000000-0000-4000-8000-%012d", i)
+	}
+	return out
+}
+
+func seatedMatch(id, game string, players ...string) *agentpb.ReportedMatch {
+	m := reportedMatch(id, game)
+	m.MaxPlayers, m.Players = MaxSeatsPerServer, players
+	return m
+}
+
 // Every match here is one a start would have been accepted with, so the
 // operator may well have placed all of them on one server.
 func TestAServerFullOfTheLargestAcceptedMatchesIsHeard(t *testing.T) {
 	matches := numberedMatches(maxMatchesPerServer)
-	for _, m := range matches {
+	players := playerIDs(MaxSeatsPerServer)
+	perMatch := MaxSeatsPerServer / maxMatchesPerServer
+	for i, m := range matches {
 		m.Attributes = attributesOfBytes(matchMaxAttributeBytes)
+		m.MaxPlayers, m.Players = int32(perMatch), players[i*perMatch:(i+1)*perMatch]
 	}
 	rep := &agentpb.MatchReport{Games: []string{"skyduel"}, Matches: matches}
 
@@ -239,6 +287,30 @@ func TestAServerFullOfTheLargestAcceptedMatchesIsHeard(t *testing.T) {
 	}
 	if size := proto.Size(rep); size > MaxMessageBytes {
 		t.Errorf("the report is %d bytes on the wire, the operator takes %d", size, MaxMessageBytes)
+	}
+}
+
+func TestAReportsPlayersReachThePicture(t *testing.T) {
+	s, _, registry, _ := matchFixtureWith(t,
+		matchHost("duels", 4, "skyduel"), readyServer("duels-a", "duels", "pod-a"))
+	s.opts.State.Agents = s.opts.Agents
+	s.opts.State.Matches = registry
+	later := "ffffff00-0000-4000-8000-00000000000f"
+
+	sendReport(s, matchCaller, seatedMatch(matchOne, "skyduel", later, strings.ToUpper(playerOne)))
+
+	for _, audience := range []netstate.Audience{netstate.ForProxies, netstate.ForServers} {
+		state, err := s.opts.State.Build(context.Background(), "ns", audience)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		matches := state.GetMatches()
+		if len(matches) != 1 {
+			t.Fatalf("audience %d: matches = %v, want the reported one", audience, matches)
+		}
+		if got := matches[0].GetPlayers(); !reflect.DeepEqual(got, []string{playerOne, later}) {
+			t.Errorf("audience %d: players = %v, want them in lower case and sorted", audience, got)
+		}
 	}
 }
 
@@ -516,6 +588,38 @@ func TestADiscardedMatchReportIsCountedAndChangesNothing(t *testing.T) {
 	}
 	if held := registry.Matches("ns"); len(held) != 1 || held[0].ID != matchOne {
 		t.Errorf("matches = %+v, want the earlier report to stand", held)
+	}
+}
+
+func TestAMatchCannotReportMoreSeatsThanItWasGiven(t *testing.T) {
+	s, registry, _ := matchFixture(t)
+	ordered, err := registry.Reserve("ns", "pod-a", "duels-a", "skyduel", nil, 4, match.Limits{})
+	if err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+	registry.Confirm(ordered.ID)
+	grown := reportedMatch(ordered.ID, "skyduel")
+	grown.MaxPlayers = 4096
+	rejected := RejectedReports.WithLabelValues(string(agent.RoleServer))
+	before := testutil.ToFloat64(rejected)
+
+	sendReport(s, matchCaller, grown)
+
+	if got := testutil.ToFloat64(rejected) - before; got != 1 {
+		t.Errorf("rejected reports rose by %v, want 1 for a match reporting 4096 seats it was given 4 of", got)
+	}
+	if held, _ := registry.Find("ns", ordered.ID); held.MaxPlayers != 4 {
+		t.Errorf("max players = %d, want the 4 it was given", held.MaxPlayers)
+	}
+
+	honest := reportedMatch(ordered.ID, "skyduel")
+	honest.MaxPlayers = 4
+	sendReport(s, matchCaller, honest, reportedMatch(matchTwo, "skyduel"))
+	if got := testutil.ToFloat64(rejected) - before; got != 1 {
+		t.Errorf("rejected reports rose by %v, want an honest report and a match first heard of taken", got)
+	}
+	if n := len(registry.Matches("ns")); n != 2 {
+		t.Errorf("matches = %d, want both held", n)
 	}
 }
 

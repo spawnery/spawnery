@@ -90,6 +90,11 @@ class RecordCompatibilityTest {
     }
 
     @Test
+    void theThreeArgumentConnectResultStillBuildsAndNamesNoMatch() {
+        assertEquals("", new ConnectResult(true, false, "lobby-a").match());
+    }
+
+    @Test
     void thePreUnschedulableConstructorStillBuildsAndReadsAsPlaceable() {
         ServerInfo server = new ServerInfo("lobby-a", "lobby", ServerPhase.READY, 1, 20, true, "", Map.of(), "", 0, false, "node-1", 20,
                 ServerResources.NONE);

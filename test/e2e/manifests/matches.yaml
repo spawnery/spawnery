@@ -1,7 +1,8 @@
 # The manifest of the matches run. The duels group names the real Purpur image,
 # because a match is only placed on a server whose agent reports a plugin
-# hosting its game; hack/e2e-matches.sh builds that image, loads it into the
-# node and checks that this file names what it loaded.
+# hosting its game, and lobby and gateway name real images because a client
+# logs in through them; hack/e2e-matches.sh builds those images, loads them
+# into the node and checks that this file names what it loaded.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -35,11 +36,12 @@ spec:
         memory: 2Gi
 ---
 # Only its pod is needed: the test authenticates as it, which grpcauth allows
-# for a pod whose container never started (see ondemand.yaml).
+# for a pod whose container never started (see ondemand.yaml). A session in
+# the name of gateway's running pod would displace that proxy's own.
 apiVersion: spawnery.cloud/v1alpha1
 kind: ProxyGroup
 metadata:
-  name: gateway
+  name: caller
   namespace: minecraft
 spec:
   networkRef:
@@ -54,8 +56,36 @@ spec:
     fallbackGroups:
       - lobby
 ---
-# Named by the proxy's fallback list and nothing else, and kept at zero
-# servers: its image does not resolve.
+# The proxy a client logs in through, on the NodePort that
+# docs/tutorial/kind-config.yaml maps to the host. duels comes first in its
+# fallback list on purpose: a proxy passes over a group that hosts matches.
+apiVersion: spawnery.cloud/v1alpha1
+kind: ProxyGroup
+metadata:
+  name: gateway
+  namespace: minecraft
+spec:
+  networkRef:
+    name: production
+  replicas: 1
+  image: ghcr.io/spawnery/velocity:4.2.0-0.38.0
+  resources:
+    requests:
+      cpu: 100m
+      memory: 1Gi
+    limits:
+      memory: 1Gi
+  expose:
+    type: NodePort
+    nodePort:
+      port: 30001
+  routing:
+    fallbackGroups:
+      - duels
+      - lobby
+  config:
+    onlineMode: false
+---
 apiVersion: spawnery.cloud/v1alpha1
 kind: ServerGroup
 metadata:
@@ -65,10 +95,10 @@ spec:
   networkRef:
     name: production
   type: Ephemeral
-  image: ghcr.io/spawnery/paper:e2e-no-such-tag
+  image: ghcr.io/spawnery/purpur:26.3-0.38.0
   maxPlayers: 20
   scaling:
-    minReplicas: 0
+    minReplicas: 1
     maxReplicas: 1
     spareSlots: 0
 ---
@@ -131,3 +161,4 @@ spec:
     games:
       - name: skyduel
         maxPlayers: 4
+        rejoinSeconds: 5

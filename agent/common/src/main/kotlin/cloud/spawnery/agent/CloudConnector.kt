@@ -54,6 +54,8 @@ class CloudConnector(
             when (to) {
                 is Target.Server -> request.setServer(to.name())
                 is Target.Group -> request.setGroup(to.name())
+                is Target.Match -> request.setMatch(to.id())
+                is Target.Game -> request.setGame(to.name())
             }
             sendRequest(CloudRequest.newBuilder().setId(id).setConnect(request).build())
         }
@@ -261,6 +263,9 @@ class CloudConnector(
         private var latest: M? = null
         private var carried: Pair<M, CompletableFuture<Void>>? = null
 
+        val said: M?
+            @Synchronized get() = latest
+
         @Synchronized
         fun say(message: M): CompletionStage<Void> {
             // Remembered before sending: a failed send is still this server's intent.
@@ -310,6 +315,9 @@ class CloudConnector(
     fun acceptJoins(accept: Boolean): CompletionStage<Void> =
         door.say(AcceptJoinsRequest.newBuilder().setAccept(accept).build())
 
+    /** The door as this server last set it, whether or not the operator has heard it yet. */
+    fun acceptsJoins(): Boolean = door.said?.accept ?: true
+
     /**
      * A closed door and an ended round in one message: the operator ends the
      * round from the same field it deregisters on. See [SpawneryApi.endRound].
@@ -337,6 +345,7 @@ class CloudConnector(
                     response.connect.ordered,
                     response.connect.alreadyThere,
                     response.connect.target,
+                    response.connect.match,
                 ),
             )
             response.hasRetire() -> requests.complete(response.id, null)

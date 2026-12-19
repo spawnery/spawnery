@@ -349,13 +349,16 @@ jobs:
           | commit | \`${GITHUB_SHA}\` |
           | last updated | $(date -u '+%Y-%m-%dT%H:%M:%SZ') |
 
-          This job builds and loads the real Purpur image, gives two servers
-          the stand-in game plugin (\`hack/match-standin\`) from a volume, and
-          drives \`test/e2e/matches_test.go\`'s \`TestMatchesStartAndEnd\`:
-          start and end matches over a real proxy agent session, check which
-          server each one lands on and which name it gets, and delete one
-          server's pod. It is the only thing in this repository that runs a
-          match on a real game server.
+          This job builds and loads the real Purpur and Velocity images, gives
+          two servers the stand-in game plugin (\`hack/match-standin\`) from a
+          volume, and drives two tests in \`test/e2e/matches_test.go\`.
+          \`TestMatchesStartAndEnd\` starts and ends matches over a real proxy
+          agent session, checks which server each one lands on and which name
+          it gets, and deletes one server's pod. \`TestMatchesSeatAndDoor\` logs
+          a client in through the real proxy, has the operator seat it in a
+          match and move it there past the server's seat check, and follows
+          its seat through a disconnect. It is the only thing in this
+          repository that runs a match on a real game server.
 
           Opened automatically by \`.github/workflows/nightly.yml\`.
           EOF

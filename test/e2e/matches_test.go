@@ -22,6 +22,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +34,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/phase"
+	"github.com/spawnery/spawnery/internal/podspec"
 )
 
 const (
@@ -40,12 +43,18 @@ const (
 	// plugin that hosts the game.
 	matchesGate = "SPAWNERY_E2E_MATCHES"
 
-	matchesManifest   = "test/e2e/manifests/matches.yaml"
-	matchesGroup      = "duels"
-	matchesProxyGroup = "gateway"
-	matchesGame       = "skyduel"
+	matchesManifest     = "test/e2e/manifests/matches.yaml"
+	matchesGroup        = "duels"
+	matchesLobbyGroup   = "lobby"
+	matchesProxyGroup   = "caller"
+	matchesGatewayGroup = "gateway"
+	matchesGame         = "skyduel"
+
+	// skyduel's rejoinSeconds in matches.yaml.
+	matchesRejoin = 5 * time.Second
 
 	matchOpenWithin = 10 * time.Second
+	seatedWithin    = 30 * time.Second
 	// A lost server's matches leave the picture when its Server object goes or
 	// the orphan sweep forgets its pod, within a minute; the rest is the
 	// replacement server's start, as in waitReady.
@@ -139,6 +148,167 @@ func TestMatchesStartAndEnd(t *testing.T) {
 	if resp.GetError().GetReason() != agentpb.RequestError_NOT_FOUND {
 		t.Fatalf("a start of tower, which no group hosts, was answered %v, want NOT_FOUND", resp)
 	}
+}
+
+// TestMatchesSeatAndDoor logs a client in through a real proxy, has the
+// operator seat it in a match by game, and follows it onto the match's server,
+// through that server's door, and off again.
+func TestMatchesSeatAndDoor(t *testing.T) {
+	if os.Getenv(matchesGate) != "1" {
+		t.Skipf("set %s=1 to run the matches path; hack/e2e-matches.sh does, "+
+			"hack/e2e.sh does not -- its images never resolve and this needs a real one",
+			matchesGate)
+	}
+	joinPath, err := exec.LookPath("spawnery-join")
+	if err != nil {
+		t.Fatalf("spawnery-join not on PATH (%v); the dev shell carries it, run this through nix develop", err)
+	}
+
+	applyManifest(t, matchesManifest)
+	caller := aProxyPodOf(t, testNamespace, matchesProxyGroup)
+	twoReadyServers(t)
+	eventually(t, 6*time.Minute, "a Ready server in group "+matchesLobbyGroup, func() (bool, string) {
+		return len(readyServersOf(t, matchesLobbyGroup)) > 0, "none yet"
+	})
+	gatewayPods := func() ([]corev1.Pod, error) {
+		var list corev1.PodList
+		err := k8s.List(ctx, &list, client.InNamespace(testNamespace),
+			client.MatchingLabels{podspec.LabelGroup: matchesGatewayGroup, podspec.LabelRole: podspec.RoleProxy})
+		return list.Items, err
+	}
+	eventually(t, 3*time.Minute, "a Ready pod of proxy group "+matchesGatewayGroup, func() (bool, string) {
+		pods, err := gatewayPods()
+		if err != nil {
+			return false, err.Error()
+		}
+		for i := range pods {
+			if podReady(&pods[i]) {
+				return true, ""
+			}
+		}
+		return false, fmt.Sprintf("%d pod(s), none Ready", len(pods))
+	})
+	// The fullest open match takes a connect by game, so one left over from
+	// another test would take the player instead of this test's.
+	endEveryMatch(t, caller)
+
+	const username = "seated"
+	player := startHeldJoin(t, joinPath, username, 5*time.Minute)
+	defer player.stop()
+	gateway, landed := whereIs(t, player, gatewayPods)
+	if group := groupOfServer(t, landed); group != matchesLobbyGroup {
+		t.Fatalf("%s's login landed on %s of group %s, want group %s: the proxy passes over "+
+			"%s, first in its fallbackGroups, because it hosts matches", username, landed, group,
+			matchesLobbyGroup, matchesGroup)
+	}
+	for _, srv := range readyServersOf(t, matchesGroup) {
+		if refused := doorRefusals(t, srv, username); len(refused) > 0 {
+			t.Fatalf("%s reached the door of %s on its way in, which the proxy should never have "+
+				"tried: %s", username, srv, strings.Join(refused, " | "))
+		}
+	}
+
+	var uuid string
+	eventually(t, 30*time.Second, username+" in the roster on "+landed, func() (bool, string) {
+		p := rosterEntry(networkPicture(t, caller), username)
+		if p == nil {
+			return false, "not listed"
+		}
+		uuid = p.GetUuid()
+		return p.GetServer() == landed, "on " + p.GetServer()
+	})
+
+	m := startMatch(t, caller)
+	waitOpen(t, caller, m)
+	if log, err := serverLog(t, m.GetServer()); err != nil || !strings.Contains(log,
+		"a login without a seat is refused") {
+		t.Fatalf("%s, which runs %s, never said it refuses a login without a seat (read error: %v), "+
+			"so nothing here would tell a seat from an open door", m.GetServer(), m.GetName(), err)
+	}
+
+	resp := askToConnect(t, caller, &agentpb.ConnectRequest{
+		PlayerUuid: uuid,
+		Target:     &agentpb.ConnectRequest_Game{Game: matchesGame},
+	})
+	got := resp.GetConnect()
+	if !got.GetOrdered() || got.GetMatch() != m.GetId() || got.GetTarget() != m.GetServer() {
+		t.Fatalf("connect(%s, game %s) was answered %v, want ordered into %s (%s) on %s",
+			username, matchesGame, resp, m.GetName(), m.GetId(), m.GetServer())
+	}
+
+	joined := fmt.Sprintf("onJoin match=%s player=%s", m.GetId(), uuid)
+	eventually(t, seatedWithin, username+" seated in "+m.GetName()+" and on "+m.GetServer(), func() (bool, string) {
+		picture := networkPicture(t, caller)
+		var on string
+		if p := rosterEntry(picture, username); p != nil {
+			on = p.GetServer()
+		}
+		var seats []string
+		if listed := matchByID(picture, m.GetId()); listed != nil {
+			seats = listed.GetPlayers()
+		}
+		connected := lastServerConnection(testNamespace, gateway, username)
+		log, err := serverLog(t, m.GetServer())
+		heard := err == nil && strings.Contains(log, joined)
+		if on == m.GetServer() && slices.Contains(seats, uuid) && connected == m.GetServer() && heard {
+			return true, ""
+		}
+		return false, fmt.Sprintf("roster: on %q; seats of %s: %v; the proxy last connected them to %q; "+
+			"onJoin logged: %t; door refusals on %s: %v",
+			on, m.GetName(), seats, connected, heard, m.GetServer(), doorRefusals(t, m.GetServer(), username))
+	})
+
+	for _, refused := range []struct {
+		what   string
+		target *agentpb.ConnectRequest
+	}{
+		{"group " + matchesGroup, &agentpb.ConnectRequest{
+			PlayerUuid: uuid, Target: &agentpb.ConnectRequest_Group{Group: matchesGroup}}},
+		{"server " + m.GetServer() + " by name", &agentpb.ConnectRequest{
+			PlayerUuid: uuid, Target: &agentpb.ConnectRequest_Server{Server: m.GetServer()}}},
+	} {
+		resp := askToConnect(t, caller, refused.target)
+		if resp.GetError().GetReason() != agentpb.RequestError_REFUSED {
+			t.Fatalf("connect(%s, %s) was answered %v, want REFUSED: a match host is joined by "+
+				"match or by game, never by its own or its group's name", username, refused.what, resp)
+		}
+	}
+
+	player.stop()
+	quit := time.Now()
+	left := fmt.Sprintf("onLeave match=%s player=%s", m.GetId(), uuid)
+	eventually(t, 30*time.Second, "the stand-in's onLeave for "+username, func() (bool, string) {
+		log, err := serverLog(t, m.GetServer())
+		if err != nil {
+			return false, err.Error()
+		}
+		return strings.Contains(log, left), "not logged"
+	})
+	listed := matchByID(networkPicture(t, caller), m.GetId())
+	if looked := time.Since(quit); looked >= matchesRejoin {
+		t.Fatalf("the first look at %s after %s's onLeave came %s after the client went, past "+
+			"skyduel's rejoinSeconds of %s, so it cannot show the seat outliving the quit",
+			m.GetName(), username, looked.Round(100*time.Millisecond), matchesRejoin)
+	}
+	if listed == nil || !slices.Contains(listed.GetPlayers(), uuid) {
+		t.Fatalf("%s no longer lists %s right after onLeave (listed: %v): a seat outlives a quit "+
+			"by the game's rejoinSeconds of %s", m.GetName(), username, listed, matchesRejoin)
+	}
+	eventually(t, matchesRejoin+30*time.Second, m.GetName()+" to stop listing "+username, func() (bool, string) {
+		listed := matchByID(networkPicture(t, caller), m.GetId())
+		if listed == nil {
+			t.Fatalf("%s left the picture while %s's seat was in its rejoin time", m.GetName(), username)
+		}
+		if slices.Contains(listed.GetPlayers(), uuid) {
+			return false, "still listed"
+		}
+		if since := time.Since(quit); since < matchesRejoin {
+			t.Fatalf("%s stopped listing %s %s after the client went, inside skyduel's rejoinSeconds "+
+				"of %s: a seat outlives a quit by the game's rejoin time",
+				m.GetName(), username, since.Round(100*time.Millisecond), matchesRejoin)
+		}
+		return true, ""
+	})
 }
 
 func twoReadyServers(t *testing.T) {
@@ -285,6 +455,70 @@ func networkPicture(t *testing.T, proxy *corev1.Pod) *agentpb.NetworkState {
 			return state
 		}
 	}
+}
+
+func endEveryMatch(t *testing.T, caller *corev1.Pod) {
+	t.Helper()
+	for _, m := range networkPicture(t, caller).GetMatches() {
+		endMatch(t, caller, m.GetId())
+	}
+	eventually(t, 30*time.Second, "every match to leave the picture", func() (bool, string) {
+		left := networkPicture(t, caller).GetMatches()
+		return len(left) == 0, fmt.Sprintf("%d still listed", len(left))
+	})
+}
+
+func askToConnect(t *testing.T, caller *corev1.Pod, req *agentpb.ConnectRequest) *agentpb.CloudResponse {
+	t.Helper()
+	s := openProxySession(t, caller)
+	defer s.close()
+	return s.ask(t, &agentpb.CloudRequest{
+		Request: &agentpb.CloudRequest_Connect{Connect: req},
+	})
+}
+
+func rosterEntry(picture *agentpb.NetworkState, name string) *agentpb.RosterEntry {
+	for _, p := range picture.GetPlayers() {
+		if p.GetName() == name {
+			return p
+		}
+	}
+	return nil
+}
+
+func readyServersOf(t *testing.T, group string) []string {
+	t.Helper()
+	var names []string
+	for _, srv := range serversInGroup(t, group) {
+		if srv.Status.Phase == string(phase.Ready) {
+			names = append(names, srv.Name)
+		}
+	}
+	return names
+}
+
+func groupOfServer(t *testing.T, server string) string {
+	t.Helper()
+	var srv spawneryv1alpha1.Server
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: server}, &srv); err != nil {
+		t.Fatalf("get server %s: %v", server, err)
+	}
+	return srv.Spec.GroupRef.Name
+}
+
+func serverLog(t *testing.T, server string) (string, error) {
+	t.Helper()
+	var srv spawneryv1alpha1.Server
+	if err := k8s.Get(ctx, client.ObjectKey{Namespace: testNamespace, Name: server}, &srv); err != nil {
+		return "", err
+	}
+	return readPodLog(testNamespace, srv.Status.PodName, &corev1.PodLogOptions{Container: podspec.ContainerName})
+}
+
+func doorRefusals(t *testing.T, server, username string) []string {
+	t.Helper()
+	log, _ := serverLog(t, server)
+	return linesContaining(log, "refused '"+username+"': no seat in a match")
 }
 
 func deleteServerPod(t *testing.T, server string) {

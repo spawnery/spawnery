@@ -43,4 +43,26 @@ public interface ConnectResultOrBuilder extends
    */
   com.google.protobuf.ByteString
       getTargetBytes();
+
+  /**
+   * <pre>
+   * The id of the match the player was seated in. Empty for a server or group
+   * target, and from an operator older than this field.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The match.
+   */
+  java.lang.String getMatch();
+  /**
+   * <pre>
+   * The id of the match the player was seated in. Empty for a server or group
+   * target, and from an operator older than this field.
+   * </pre>
+   *
+   * <code>string match = 4;</code>
+   * @return The bytes for match.
+   */
+  com.google.protobuf.ByteString
+      getMatchBytes();
 }

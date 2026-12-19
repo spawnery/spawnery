@@ -718,7 +718,7 @@ func TestTutorialTransferOnDrain(t *testing.T) {
 					if p.Name == playerPod {
 						continue
 					}
-					if server := lastServerConnection(p.Name, player.username); server != "" {
+					if server := lastServerConnection(p.Namespace, p.Name, player.username); server != "" {
 						arrivedPod, arrivedServer = p.Name, server
 						t.Logf("+%s %s arrived on %s behind %s", time.Since(rolled).Round(time.Second), player.username, arrivedPod, arrivedServer)
 					}
@@ -1617,7 +1617,7 @@ func whereIs(t *testing.T, j *heldJoin, pods func() ([]corev1.Pod, error)) (stri
 			continue
 		}
 		for _, p := range list {
-			if server := lastServerConnection(p.Name, j.username); server != "" {
+			if server := lastServerConnection(p.Namespace, p.Name, j.username); server != "" {
 				return p.Name, server
 			}
 		}
@@ -1626,8 +1626,8 @@ func whereIs(t *testing.T, j *heldJoin, pods func() ([]corev1.Pod, error)) (stri
 	return "", ""
 }
 
-func lastServerConnection(pod, username string) string {
-	log, err := readPodLog(tutorialNamespace, pod, &corev1.PodLogOptions{Container: podspec.ProxyContainerName})
+func lastServerConnection(namespace, pod, username string) string {
+	log, err := readPodLog(namespace, pod, &corev1.PodLogOptions{Container: podspec.ProxyContainerName})
 	if err != nil {
 		return ""
 	}

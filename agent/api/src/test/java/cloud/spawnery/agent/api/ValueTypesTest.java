@@ -139,6 +139,14 @@ class ValueTypesTest {
     }
 
     @Test
+    void aMatchOrGameTargetCarriesWhatItNamesAndRefusesNull() {
+        assertEquals(new Target.Match("5b0c"), Target.match("5b0c"));
+        assertEquals(new Target.Game("skyduel"), Target.game("skyduel"));
+        assertThrows(NullPointerException.class, () -> Target.match(null));
+        assertThrows(NullPointerException.class, () -> Target.game(null));
+    }
+
+    @Test
     void startOptionsCarryOnlyWhatWasSet() {
         ServerResources resources = StartOptions.builder().memoryLimit("7Gi").build().resources();
         assertEquals(Optional.of("7Gi"), resources.memoryLimit());

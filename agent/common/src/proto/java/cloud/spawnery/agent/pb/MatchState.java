@@ -443,8 +443,9 @@ private static final long serialVersionUID = 0L;
       com.google.protobuf.LazyStringArrayList.emptyList();
   /**
    * <pre>
-   * The players seated in the match, by UUID. Always empty for now: nothing
-   * seats a player yet.
+   * The players seated in the match, by UUID, sorted: every seat, as
+   * ReportedMatch.players has them, so a player listed here need not be on the
+   * server. Empty from an operator older than seats.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -456,8 +457,9 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * The players seated in the match, by UUID. Always empty for now: nothing
-   * seats a player yet.
+   * The players seated in the match, by UUID, sorted: every seat, as
+   * ReportedMatch.players has them, so a player listed here need not be on the
+   * server. Empty from an operator older than seats.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -468,8 +470,9 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * The players seated in the match, by UUID. Always empty for now: nothing
-   * seats a player yet.
+   * The players seated in the match, by UUID, sorted: every seat, as
+   * ReportedMatch.players has them, so a player listed here need not be on the
+   * server. Empty from an operator older than seats.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -481,8 +484,9 @@ private static final long serialVersionUID = 0L;
   }
   /**
    * <pre>
-   * The players seated in the match, by UUID. Always empty for now: nothing
-   * seats a player yet.
+   * The players seated in the match, by UUID, sorted: every seat, as
+   * ReportedMatch.players has them, so a player listed here need not be on the
+   * server. Empty from an operator older than seats.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -1567,8 +1571,9 @@ java.lang.String defaultValue) {
     }
     /**
      * <pre>
-     * The players seated in the match, by UUID. Always empty for now: nothing
-     * seats a player yet.
+     * The players seated in the match, by UUID, sorted: every seat, as
+     * ReportedMatch.players has them, so a player listed here need not be on the
+     * server. Empty from an operator older than seats.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1581,8 +1586,9 @@ java.lang.String defaultValue) {
     }
     /**
      * <pre>
-     * The players seated in the match, by UUID. Always empty for now: nothing
-     * seats a player yet.
+     * The players seated in the match, by UUID, sorted: every seat, as
+     * ReportedMatch.players has them, so a player listed here need not be on the
+     * server. Empty from an operator older than seats.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1593,8 +1599,9 @@ java.lang.String defaultValue) {
     }
     /**
      * <pre>
-     * The players seated in the match, by UUID. Always empty for now: nothing
-     * seats a player yet.
+     * The players seated in the match, by UUID, sorted: every seat, as
+     * ReportedMatch.players has them, so a player listed here need not be on the
+     * server. Empty from an operator older than seats.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1606,8 +1613,9 @@ java.lang.String defaultValue) {
     }
     /**
      * <pre>
-     * The players seated in the match, by UUID. Always empty for now: nothing
-     * seats a player yet.
+     * The players seated in the match, by UUID, sorted: every seat, as
+     * ReportedMatch.players has them, so a player listed here need not be on the
+     * server. Empty from an operator older than seats.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1620,8 +1628,9 @@ java.lang.String defaultValue) {
     }
     /**
      * <pre>
-     * The players seated in the match, by UUID. Always empty for now: nothing
-     * seats a player yet.
+     * The players seated in the match, by UUID, sorted: every seat, as
+     * ReportedMatch.players has them, so a player listed here need not be on the
+     * server. Empty from an operator older than seats.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1640,8 +1649,9 @@ java.lang.String defaultValue) {
     }
     /**
      * <pre>
-     * The players seated in the match, by UUID. Always empty for now: nothing
-     * seats a player yet.
+     * The players seated in the match, by UUID, sorted: every seat, as
+     * ReportedMatch.players has them, so a player listed here need not be on the
+     * server. Empty from an operator older than seats.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1659,8 +1669,9 @@ java.lang.String defaultValue) {
     }
     /**
      * <pre>
-     * The players seated in the match, by UUID. Always empty for now: nothing
-     * seats a player yet.
+     * The players seated in the match, by UUID, sorted: every seat, as
+     * ReportedMatch.players has them, so a player listed here need not be on the
+     * server. Empty from an operator older than seats.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1678,8 +1689,9 @@ java.lang.String defaultValue) {
     }
     /**
      * <pre>
-     * The players seated in the match, by UUID. Always empty for now: nothing
-     * seats a player yet.
+     * The players seated in the match, by UUID, sorted: every seat, as
+     * ReportedMatch.players has them, so a player listed here need not be on the
+     * server. Empty from an operator older than seats.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1694,8 +1706,9 @@ java.lang.String defaultValue) {
     }
     /**
      * <pre>
-     * The players seated in the match, by UUID. Always empty for now: nothing
-     * seats a player yet.
+     * The players seated in the match, by UUID, sorted: every seat, as
+     * ReportedMatch.players has them, so a player listed here need not be on the
+     * server. Empty from an operator older than seats.
      * </pre>
      *
      * <code>repeated string players = 7;</code>

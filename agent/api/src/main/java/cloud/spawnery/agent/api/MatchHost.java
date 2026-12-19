@@ -16,12 +16,15 @@ limitations under the License.
 
 package cloud.spawnery.agent.api;
 
+import java.util.UUID;
+
 /**
  * What a plugin implements to run the matches of a game on its server; register
  * it with {@link SpawneryApi#hostGame}.
  *
- * <p>Both methods run on the global region. Hand work that belongs to another
- * region, or that blocks, to the platform's scheduler.
+ * <p>{@link #onStart} and {@link #onEnd} run on the global region,
+ * {@link #onJoin} and {@link #onLeave} on the player's. Hand work that belongs
+ * to another region, or that blocks, to the platform's scheduler.
  */
 public interface MatchHost {
     /**
@@ -42,8 +45,46 @@ public interface MatchHost {
      * {@link #onStart}, for example because the operator gave up on it, gets
      * neither method.
      *
+     * <p>No {@link #onLeave} comes for the players still in the match when it
+     * ends. They stay on the server without a seat, so a host that wants them
+     * elsewhere sends them there before it ends the match. On a server with
+     * regions, an {@link #onJoin} that is already running on the player's
+     * region when the match ends can still overlap or follow this method.
+     *
      * @param match the match {@link #onStart} was given; its state is
      *     {@link MatchInfo.State#ENDED}.
      */
     void onEnd(Match match);
+
+    /**
+     * A player seated in the match is on this server. For one who arrives from
+     * elsewhere it follows the platform's join of them, and it comes again for
+     * one who disconnects and returns inside the game's rejoin time
+     * ({@code rejoinSeconds} in the group's {@code spec.matches}).
+     *
+     * <p>A player who is given a seat in this match while on the server changes
+     * seats in place: the host of the match they were in, if any, gets
+     * {@link #onLeave}, then this one gets {@code onJoin}. No other plugin is
+     * told, and the platform raises no quit or join.
+     *
+     * @param match the match they are seated in.
+     * @param player their UUID.
+     */
+    default void onJoin(Match match, UUID player) {}
+
+    /**
+     * A player of the match is quitting the server, or has been seated in
+     * another match on it. On a quit it comes before quit listeners at a
+     * higher priority. Their seat then stays for the game's rejoin time; it
+     * goes with the quit where that is 0, or where the operator gave the seat
+     * back meanwhile, as it does once the player is seated in a match on
+     * another server.
+     *
+     * <p>It does not come for the players still in a match that ends; see
+     * {@link #onEnd}.
+     *
+     * @param match the match they are leaving.
+     * @param player their UUID.
+     */
+    default void onLeave(Match match, UUID player) {}
 }

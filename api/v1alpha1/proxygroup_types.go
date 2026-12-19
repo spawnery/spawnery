@@ -125,7 +125,9 @@ type ExposeSpec struct {
 
 // RoutingSpec configures where players land.
 type RoutingSpec struct {
-	// FallbackGroups is the ordered try-list on join and on drain.
+	// FallbackGroups is the ordered try-list on join and on drain. A listed
+	// group that sets spec.matches is passed over, because its servers take
+	// only players with a seat in a match.
 	// +kubebuilder:validation:MinItems=1
 	FallbackGroups []string `json:"fallbackGroups"`
 }

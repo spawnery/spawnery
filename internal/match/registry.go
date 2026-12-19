@@ -52,6 +52,8 @@ type Match struct {
 	State                     State
 	Attributes                map[string]string
 	MaxPlayers                int32
+	// Players are the UUIDs holding a seat, on the server or not.
+	Players []string
 }
 
 // Name is <game>-<number>, unique among the matches of a namespace as long as
@@ -62,6 +64,7 @@ func (m Match) Name() string {
 
 func (m Match) clone() Match {
 	m.Attributes = maps.Clone(m.Attributes)
+	m.Players = slices.Clone(m.Players)
 	return m
 }
 
@@ -214,7 +217,7 @@ func (r *Registry) Report(
 		r.matches[m.ID] = record{Match: m.clone(), pending: held.pending}
 	}
 	changed = !maps.EqualFunc(matchesBefore, r.podMatches(podUID), Match.equals) ||
-		!slices.Equal(gameSet(gamesBefore), gameSet(rep.Games))
+		!slices.Equal(sortedSet(gamesBefore), sortedSet(rep.Games))
 	return toEnd, heldElsewhere, changed
 }
 
@@ -231,11 +234,12 @@ func (r *Registry) podMatches(podUID string) map[string]Match {
 func (m Match) equals(o Match) bool {
 	return m.ID == o.ID && m.Game == o.Game && m.Number == o.Number &&
 		m.Namespace == o.Namespace && m.Server == o.Server && m.PodUID == o.PodUID &&
-		m.State == o.State && m.MaxPlayers == o.MaxPlayers && maps.Equal(m.Attributes, o.Attributes)
+		m.State == o.State && m.MaxPlayers == o.MaxPlayers && maps.Equal(m.Attributes, o.Attributes) &&
+		slices.Equal(sortedSet(m.Players), sortedSet(o.Players))
 }
 
-func gameSet(games []string) []string {
-	return slices.Compact(slices.Sorted(slices.Values(games)))
+func sortedSet(values []string) []string {
+	return slices.Compact(slices.Sorted(slices.Values(values)))
 }
 
 // Forget drops everything about a pod that is gone.

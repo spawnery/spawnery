@@ -16,12 +16,18 @@ limitations under the License.
 
 package cloud.spawnery.agent.api;
 
+import java.util.List;
+import java.util.UUID;
+
 /**
  * A match this server runs, as handed to its {@link MatchHost}.
  *
  * <p>A handle and not a value: it stays good for the life of the match, and its
  * calls act on this server without asking the operator, which learns of them
  * from the server's next report.
+ *
+ * <p>The agent implements this interface; a plugin does not, and later
+ * releases may add methods to it.
  */
 public interface Match {
     /** The match as this server holds it now. */
@@ -43,7 +49,15 @@ public interface Match {
 
     /**
      * Ends the match; {@link MatchHost#onEnd} follows. Ending a match that has
-     * already ended does nothing.
+     * already ended does nothing. The players in it stay on the server without
+     * a seat, so send them where they belong first.
      */
     void end();
+
+    /**
+     * The players seated in this match who are on this server now, as of this
+     * call; empty once the match has ended. The list is unmodifiable.
+     * {@link MatchInfo#players()} also holds those who are seated and not here.
+     */
+    List<UUID> players();
 }

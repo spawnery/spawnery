@@ -37,6 +37,8 @@ private static final long serialVersionUID = 0L;
     id_ = "";
     game_ = "";
     state_ = 0;
+    players_ =
+        com.google.protobuf.LazyStringArrayList.emptyList();
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -298,6 +300,83 @@ java.lang.String defaultValue) {
     return maxPlayers_;
   }
 
+  public static final int PLAYERS_FIELD_NUMBER = 7;
+  @SuppressWarnings("serial")
+  private com.google.protobuf.LazyStringArrayList players_ =
+      com.google.protobuf.LazyStringArrayList.emptyList();
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+   * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+   * a StartMatch, and from an agent older than this field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID,
+   * a match lists more than max_players, a player appears twice, or the
+   * matches list more than 4096 players together.
+   * </pre>
+   *
+   * <code>repeated string players = 7;</code>
+   * @return A list containing the players.
+   */
+  public com.google.protobuf.ProtocolStringList
+      getPlayersList() {
+    return players_;
+  }
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+   * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+   * a StartMatch, and from an agent older than this field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID,
+   * a match lists more than max_players, a player appears twice, or the
+   * matches list more than 4096 players together.
+   * </pre>
+   *
+   * <code>repeated string players = 7;</code>
+   * @return The count of players.
+   */
+  public int getPlayersCount() {
+    return players_.size();
+  }
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+   * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+   * a StartMatch, and from an agent older than this field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID,
+   * a match lists more than max_players, a player appears twice, or the
+   * matches list more than 4096 players together.
+   * </pre>
+   *
+   * <code>repeated string players = 7;</code>
+   * @param index The index of the element to return.
+   * @return The players at the given index.
+   */
+  public java.lang.String getPlayers(int index) {
+    return players_.get(index);
+  }
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+   * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+   * a StartMatch, and from an agent older than this field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID,
+   * a match lists more than max_players, a player appears twice, or the
+   * matches list more than 4096 players together.
+   * </pre>
+   *
+   * <code>repeated string players = 7;</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the players at the given index.
+   */
+  public com.google.protobuf.ByteString
+      getPlayersBytes(int index) {
+    return players_.getByteString(index);
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -333,6 +412,9 @@ java.lang.String defaultValue) {
     if (maxPlayers_ != 0) {
       output.writeInt32(6, maxPlayers_);
     }
+    for (int i = 0; i < players_.size(); i++) {
+      com.google.protobuf.GeneratedMessage.writeString(output, 7, players_.getRaw(i));
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -364,6 +446,14 @@ java.lang.String defaultValue) {
     if (maxPlayers_ != 0) {
       size += com.google.protobuf.CodedOutputStream
         .computeInt32Size(6, maxPlayers_);
+    }
+    {
+      int dataSize = 0;
+      for (int i = 0; i < players_.size(); i++) {
+        dataSize += computeStringSizeNoTag(players_.getRaw(i));
+      }
+      size += dataSize;
+      size += 1 * getPlayersList().size();
     }
     return size;
   }
@@ -400,6 +490,8 @@ java.lang.String defaultValue) {
         other.internalGetAttributes())) return false;
     if (getMaxPlayers()
         != other.getMaxPlayers()) return false;
+    if (!getPlayersList()
+        .equals(other.getPlayersList())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -425,6 +517,10 @@ java.lang.String defaultValue) {
     }
     hash = (37 * hash) + MAX_PLAYERS_FIELD_NUMBER;
     hash = (53 * hash) + getMaxPlayers();
+    if (getPlayersCount() > 0) {
+      hash = (37 * hash) + PLAYERS_FIELD_NUMBER;
+      hash = (53 * hash) + getPlayersList().hashCode();
+    }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -590,6 +686,8 @@ java.lang.String defaultValue) {
       state_ = 0;
       internalGetMutableAttributes().clear();
       maxPlayers_ = 0;
+      players_ =
+          com.google.protobuf.LazyStringArrayList.emptyList();
       return this;
     }
 
@@ -642,6 +740,10 @@ java.lang.String defaultValue) {
       if (((from_bitField0_ & 0x00000020) != 0)) {
         result.maxPlayers_ = maxPlayers_;
       }
+      if (((from_bitField0_ & 0x00000040) != 0)) {
+        players_.makeImmutable();
+        result.players_ = players_;
+      }
     }
 
     @java.lang.Override
@@ -677,6 +779,16 @@ java.lang.String defaultValue) {
       bitField0_ |= 0x00000010;
       if (other.getMaxPlayers() != 0) {
         setMaxPlayers(other.getMaxPlayers());
+      }
+      if (!other.players_.isEmpty()) {
+        if (players_.isEmpty()) {
+          players_ = other.players_;
+          bitField0_ |= 0x00000040;
+        } else {
+          ensurePlayersIsMutable();
+          players_.addAll(other.players_);
+        }
+        onChanged();
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -738,6 +850,11 @@ java.lang.String defaultValue) {
               bitField0_ |= 0x00000020;
               break;
             } // case 48
+            case 58: {
+              ensurePlayersIsMutable();
+              players_.add(input.readStringRequireUtf8());
+              break;
+            } // case 58
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1210,6 +1327,207 @@ java.lang.String defaultValue) {
     public Builder clearMaxPlayers() {
       bitField0_ = (bitField0_ & ~0x00000020);
       maxPlayers_ = 0;
+      onChanged();
+      return this;
+    }
+
+    private com.google.protobuf.LazyStringArrayList players_ =
+        com.google.protobuf.LazyStringArrayList.emptyList();
+    private void ensurePlayersIsMutable() {
+      if (!players_.isModifiable()) {
+        players_ = new com.google.protobuf.LazyStringArrayList(players_);
+      }
+      bitField0_ |= 0x00000040;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+     * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+     * a StartMatch, and from an agent older than this field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID,
+     * a match lists more than max_players, a player appears twice, or the
+     * matches list more than 4096 players together.
+     * </pre>
+     *
+     * <code>repeated string players = 7;</code>
+     * @return A list containing the players.
+     */
+    public com.google.protobuf.ProtocolStringList
+        getPlayersList() {
+      players_.makeImmutable();
+      return players_;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+     * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+     * a StartMatch, and from an agent older than this field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID,
+     * a match lists more than max_players, a player appears twice, or the
+     * matches list more than 4096 players together.
+     * </pre>
+     *
+     * <code>repeated string players = 7;</code>
+     * @return The count of players.
+     */
+    public int getPlayersCount() {
+      return players_.size();
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+     * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+     * a StartMatch, and from an agent older than this field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID,
+     * a match lists more than max_players, a player appears twice, or the
+     * matches list more than 4096 players together.
+     * </pre>
+     *
+     * <code>repeated string players = 7;</code>
+     * @param index The index of the element to return.
+     * @return The players at the given index.
+     */
+    public java.lang.String getPlayers(int index) {
+      return players_.get(index);
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+     * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+     * a StartMatch, and from an agent older than this field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID,
+     * a match lists more than max_players, a player appears twice, or the
+     * matches list more than 4096 players together.
+     * </pre>
+     *
+     * <code>repeated string players = 7;</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the players at the given index.
+     */
+    public com.google.protobuf.ByteString
+        getPlayersBytes(int index) {
+      return players_.getByteString(index);
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+     * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+     * a StartMatch, and from an agent older than this field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID,
+     * a match lists more than max_players, a player appears twice, or the
+     * matches list more than 4096 players together.
+     * </pre>
+     *
+     * <code>repeated string players = 7;</code>
+     * @param index The index to set the value at.
+     * @param value The players to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPlayers(
+        int index, java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      ensurePlayersIsMutable();
+      players_.set(index, value);
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+     * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+     * a StartMatch, and from an agent older than this field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID,
+     * a match lists more than max_players, a player appears twice, or the
+     * matches list more than 4096 players together.
+     * </pre>
+     *
+     * <code>repeated string players = 7;</code>
+     * @param value The players to add.
+     * @return This builder for chaining.
+     */
+    public Builder addPlayers(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      ensurePlayersIsMutable();
+      players_.add(value);
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+     * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+     * a StartMatch, and from an agent older than this field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID,
+     * a match lists more than max_players, a player appears twice, or the
+     * matches list more than 4096 players together.
+     * </pre>
+     *
+     * <code>repeated string players = 7;</code>
+     * @param values The players to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllPlayers(
+        java.lang.Iterable<java.lang.String> values) {
+      ensurePlayersIsMutable();
+      com.google.protobuf.AbstractMessageLite.Builder.addAll(
+          values, players_);
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+     * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+     * a StartMatch, and from an agent older than this field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID,
+     * a match lists more than max_players, a player appears twice, or the
+     * matches list more than 4096 players together.
+     * </pre>
+     *
+     * <code>repeated string players = 7;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPlayers() {
+      players_ =
+        com.google.protobuf.LazyStringArrayList.emptyList();
+      bitField0_ = (bitField0_ & ~0x00000040);;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of everyone who holds a seat: granted and
+     * not yet arrived, present, and disconnected inside the rejoin time. Empty in
+     * a StartMatch, and from an agent older than this field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID,
+     * a match lists more than max_players, a player appears twice, or the
+     * matches list more than 4096 players together.
+     * </pre>
+     *
+     * <code>repeated string players = 7;</code>
+     * @param value The bytes of the players to add.
+     * @return This builder for chaining.
+     */
+    public Builder addPlayersBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      ensurePlayersIsMutable();
+      players_.add(value);
+      bitField0_ |= 0x00000040;
       onChanged();
       return this;
     }

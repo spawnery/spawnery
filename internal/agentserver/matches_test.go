@@ -286,6 +286,36 @@ func TestAStartIsPlacedAndAnsweredAsStarting(t *testing.T) {
 	}
 }
 
+func TestAStartCarriesTheGamesRejoinTime(t *testing.T) {
+	for name, c := range map[string]struct {
+		set  *int32
+		want int32
+	}{
+		"unset":    {nil, 60},
+		"zero":     {ptr.To(int32(0)), 0},
+		"its own":  {ptr.To(int32(7)), 7},
+		"the most": {ptr.To(int32(3600)), 3600},
+	} {
+		t.Run(name, func(t *testing.T) {
+			group := skyduelGroup(2)
+			group.Spec.Matches.Games[0].RejoinSeconds = c.set
+			rig := newStartRig(t, group, matchServer("duels-a", "pod-a", 1))
+			rig.host("pod-a", "duels-a")
+			rig.answer(acceptStarts)
+
+			askStartMatch(rig.s, proxyCaller, "skyduel", nil)
+
+			sent := rig.sentTo("pod-a")
+			if len(sent) != 1 || sent[0].GetStartMatch() == nil {
+				t.Fatalf("orders = %v, want one StartMatch", sent)
+			}
+			if got := sent[0].GetStartMatch().GetRejoinSeconds(); got != c.want {
+				t.Errorf("rejoin_seconds = %d, want %d", got, c.want)
+			}
+		})
+	}
+}
+
 func TestARefusingServerHandsTheStartToTheNext(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
 	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))

@@ -62,6 +62,7 @@ private static final long serialVersionUID = 0L;
     EXECUTE_OUTCOME(6),
     MATCH_REPORT(7),
     MATCH_OUTCOME(8),
+    SEAT_OUTCOME(9),
     MESSAGE_NOT_SET(0);
     private final int value;
     private MessageCase(int value) {
@@ -87,6 +88,7 @@ private static final long serialVersionUID = 0L;
         case 6: return EXECUTE_OUTCOME;
         case 7: return MATCH_REPORT;
         case 8: return MATCH_OUTCOME;
+        case 9: return SEAT_OUTCOME;
         case 0: return MESSAGE_NOT_SET;
         default: return null;
       }
@@ -350,6 +352,37 @@ private static final long serialVersionUID = 0L;
     return cloud.spawnery.agent.pb.MatchOutcome.getDefaultInstance();
   }
 
+  public static final int SEAT_OUTCOME_FIELD_NUMBER = 9;
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+   * @return Whether the seatOutcome field is set.
+   */
+  @java.lang.Override
+  public boolean hasSeatOutcome() {
+    return messageCase_ == 9;
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+   * @return The seatOutcome.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.SeatOutcome getSeatOutcome() {
+    if (messageCase_ == 9) {
+       return (cloud.spawnery.agent.pb.SeatOutcome) message_;
+    }
+    return cloud.spawnery.agent.pb.SeatOutcome.getDefaultInstance();
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.SeatOutcomeOrBuilder getSeatOutcomeOrBuilder() {
+    if (messageCase_ == 9) {
+       return (cloud.spawnery.agent.pb.SeatOutcome) message_;
+    }
+    return cloud.spawnery.agent.pb.SeatOutcome.getDefaultInstance();
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -388,6 +421,9 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 8) {
       output.writeMessage(8, (cloud.spawnery.agent.pb.MatchOutcome) message_);
     }
+    if (messageCase_ == 9) {
+      output.writeMessage(9, (cloud.spawnery.agent.pb.SeatOutcome) message_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -423,6 +459,10 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 8) {
       size += com.google.protobuf.CodedOutputStream
         .computeMessageSize(8, (cloud.spawnery.agent.pb.MatchOutcome) message_);
+    }
+    if (messageCase_ == 9) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(9, (cloud.spawnery.agent.pb.SeatOutcome) message_);
     }
     return size;
   }
@@ -482,6 +522,10 @@ private static final long serialVersionUID = 0L;
         if (!getMatchOutcome()
             .equals(other.getMatchOutcome())) return false;
         break;
+      case 9:
+        if (!getSeatOutcome()
+            .equals(other.getSeatOutcome())) return false;
+        break;
       case 0:
       default:
     }
@@ -528,6 +572,10 @@ private static final long serialVersionUID = 0L;
       case 8:
         hash = (37 * hash) + MATCH_OUTCOME_FIELD_NUMBER;
         hash = (53 * hash) + getMatchOutcome().hashCode();
+        break;
+      case 9:
+        hash = (37 * hash) + SEAT_OUTCOME_FIELD_NUMBER;
+        hash = (53 * hash) + getSeatOutcome().hashCode();
         break;
       case 0:
       default:
@@ -687,6 +735,9 @@ private static final long serialVersionUID = 0L;
       if (matchOutcomeBuilder_ != null) {
         matchOutcomeBuilder_.clear();
       }
+      if (seatOutcomeBuilder_ != null) {
+        seatOutcomeBuilder_.clear();
+      }
       messageCase_ = 0;
       message_ = null;
       return this;
@@ -760,6 +811,10 @@ private static final long serialVersionUID = 0L;
           matchOutcomeBuilder_ != null) {
         result.message_ = matchOutcomeBuilder_.build();
       }
+      if (messageCase_ == 9 &&
+          seatOutcomeBuilder_ != null) {
+        result.message_ = seatOutcomeBuilder_.build();
+      }
     }
 
     @java.lang.Override
@@ -805,6 +860,10 @@ private static final long serialVersionUID = 0L;
         }
         case MATCH_OUTCOME: {
           mergeMatchOutcome(other.getMatchOutcome());
+          break;
+        }
+        case SEAT_OUTCOME: {
+          mergeSeatOutcome(other.getSeatOutcome());
           break;
         }
         case MESSAGE_NOT_SET: {
@@ -893,6 +952,13 @@ private static final long serialVersionUID = 0L;
               messageCase_ = 8;
               break;
             } // case 66
+            case 74: {
+              input.readMessage(
+                  internalGetSeatOutcomeFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              messageCase_ = 9;
+              break;
+            } // case 74
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2059,6 +2125,148 @@ private static final long serialVersionUID = 0L;
       messageCase_ = 8;
       onChanged();
       return matchOutcomeBuilder_;
+    }
+
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.SeatOutcome, cloud.spawnery.agent.pb.SeatOutcome.Builder, cloud.spawnery.agent.pb.SeatOutcomeOrBuilder> seatOutcomeBuilder_;
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+     * @return Whether the seatOutcome field is set.
+     */
+    @java.lang.Override
+    public boolean hasSeatOutcome() {
+      return messageCase_ == 9;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+     * @return The seatOutcome.
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.SeatOutcome getSeatOutcome() {
+      if (seatOutcomeBuilder_ == null) {
+        if (messageCase_ == 9) {
+          return (cloud.spawnery.agent.pb.SeatOutcome) message_;
+        }
+        return cloud.spawnery.agent.pb.SeatOutcome.getDefaultInstance();
+      } else {
+        if (messageCase_ == 9) {
+          return seatOutcomeBuilder_.getMessage();
+        }
+        return cloud.spawnery.agent.pb.SeatOutcome.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+     */
+    public Builder setSeatOutcome(cloud.spawnery.agent.pb.SeatOutcome value) {
+      if (seatOutcomeBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        message_ = value;
+        onChanged();
+      } else {
+        seatOutcomeBuilder_.setMessage(value);
+      }
+      messageCase_ = 9;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+     */
+    public Builder setSeatOutcome(
+        cloud.spawnery.agent.pb.SeatOutcome.Builder builderForValue) {
+      if (seatOutcomeBuilder_ == null) {
+        message_ = builderForValue.build();
+        onChanged();
+      } else {
+        seatOutcomeBuilder_.setMessage(builderForValue.build());
+      }
+      messageCase_ = 9;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+     */
+    public Builder mergeSeatOutcome(cloud.spawnery.agent.pb.SeatOutcome value) {
+      if (seatOutcomeBuilder_ == null) {
+        if (messageCase_ == 9 &&
+            message_ != cloud.spawnery.agent.pb.SeatOutcome.getDefaultInstance()) {
+          message_ = cloud.spawnery.agent.pb.SeatOutcome.newBuilder((cloud.spawnery.agent.pb.SeatOutcome) message_)
+              .mergeFrom(value).buildPartial();
+        } else {
+          message_ = value;
+        }
+        onChanged();
+      } else {
+        if (messageCase_ == 9) {
+          seatOutcomeBuilder_.mergeFrom(value);
+        } else {
+          seatOutcomeBuilder_.setMessage(value);
+        }
+      }
+      messageCase_ = 9;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+     */
+    public Builder clearSeatOutcome() {
+      if (seatOutcomeBuilder_ == null) {
+        if (messageCase_ == 9) {
+          messageCase_ = 0;
+          message_ = null;
+          onChanged();
+        }
+      } else {
+        if (messageCase_ == 9) {
+          messageCase_ = 0;
+          message_ = null;
+        }
+        seatOutcomeBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+     */
+    public cloud.spawnery.agent.pb.SeatOutcome.Builder getSeatOutcomeBuilder() {
+      return internalGetSeatOutcomeFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.SeatOutcomeOrBuilder getSeatOutcomeOrBuilder() {
+      if ((messageCase_ == 9) && (seatOutcomeBuilder_ != null)) {
+        return seatOutcomeBuilder_.getMessageOrBuilder();
+      } else {
+        if (messageCase_ == 9) {
+          return (cloud.spawnery.agent.pb.SeatOutcome) message_;
+        }
+        return cloud.spawnery.agent.pb.SeatOutcome.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.SeatOutcome seat_outcome = 9;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.SeatOutcome, cloud.spawnery.agent.pb.SeatOutcome.Builder, cloud.spawnery.agent.pb.SeatOutcomeOrBuilder> 
+        internalGetSeatOutcomeFieldBuilder() {
+      if (seatOutcomeBuilder_ == null) {
+        if (!(messageCase_ == 9)) {
+          message_ = cloud.spawnery.agent.pb.SeatOutcome.getDefaultInstance();
+        }
+        seatOutcomeBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.SeatOutcome, cloud.spawnery.agent.pb.SeatOutcome.Builder, cloud.spawnery.agent.pb.SeatOutcomeOrBuilder>(
+                (cloud.spawnery.agent.pb.SeatOutcome) message_,
+                getParentForChildren(),
+                isClean());
+        message_ = null;
+      }
+      messageCase_ = 9;
+      onChanged();
+      return seatOutcomeBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.ServerMessage)

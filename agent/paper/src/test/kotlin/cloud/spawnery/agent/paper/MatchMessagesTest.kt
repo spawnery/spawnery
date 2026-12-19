@@ -6,6 +6,7 @@ import cloud.spawnery.agent.pb.EndMatch
 import cloud.spawnery.agent.pb.MatchOutcome
 import cloud.spawnery.agent.pb.MatchState
 import cloud.spawnery.agent.pb.ReportedMatch
+import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.ServerMessage
 import cloud.spawnery.agent.pb.StartMatch
 import org.junit.jupiter.api.AfterEach
@@ -36,6 +37,7 @@ class MatchMessagesTest {
         clockMillis = { 0L },
         freeHeapBytes = { Long.MAX_VALUE },
         onGlobal = global::execute,
+        onPlayer = { _, task -> task.run() },
         changed = { messages.report() },
         warn = { message, error -> warnings += "$message: $error" },
     )
@@ -92,6 +94,34 @@ class MatchMessagesTest {
     }
 
     @Test
+    fun `a seat's outcome precedes a report that lists the player`() {
+        hosts.host(
+            "skyduel",
+            object : MatchHost {
+                override fun onStart(match: Match) = match.open()
+                override fun onEnd(match: Match) = Unit
+            },
+        )
+        messages.start(start(11, SKYDUEL_1))
+        global.submit {}.get(5, TimeUnit.SECONDS)
+        sent.clear()
+
+        messages.seat(SeatPlayer.newBuilder().setId(21).setMatchId(SKYDUEL_1).setPlayerUuid(ALICE).build())
+
+        val all = snapshot()
+        val answered = all.indexOfFirst { it.hasSeatOutcome() }
+        assertTrue(answered >= 0, "no outcome in $all")
+        assertTrue(all[answered].seatOutcome.ok, "outcome: ${all[answered].seatOutcome}")
+        assertEquals(21L, all[answered].seatOutcome.id)
+        val after = all.drop(answered + 1)
+        assertTrue(after.isNotEmpty(), "nothing followed the outcome")
+        assertTrue(
+            after.all { message -> message.hasMatchReport() && message.matchReport.matchesList.single().playersList == listOf(ALICE) },
+            "after the outcome: $after",
+        )
+    }
+
+    @Test
     fun `an end with id 0 is reported and not answered`() {
         hosts.host("skyduel", QuietHost)
         messages.start(start(11, SKYDUEL_1))
@@ -112,7 +142,7 @@ class MatchMessagesTest {
 
     @Test
     fun `a server whose group lists no game sends no report`() {
-        val bare = MatchHosts(emptySet(), "arena-3", { 0L }, { Long.MAX_VALUE }, global::execute, {}, { _, _ -> })
+        val bare = MatchHosts(emptySet(), "arena-3", { 0L }, { Long.MAX_VALUE }, global::execute, { _, task -> task.run() }, {}, { _, _ -> })
         val quiet = MatchMessages(bare) { sent += it }
 
         quiet.report()
@@ -211,5 +241,6 @@ class MatchMessagesTest {
 
     private companion object {
         const val SKYDUEL_1 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e01"
+        const val ALICE = "5c1f9a7e-0000-4000-8000-00000000a11c"
     }
 }

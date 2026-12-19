@@ -38,8 +38,8 @@ import java.util.concurrent.CompletionStage;
  * and announcements arrive with the operator's 30 second resync, and a
  * backend's mirror is refreshed by that resync and by such a change of
  * matches. Each stage-returning method says
- * how it can fail; {@link #holdReadiness} and {@link #hostGame} are local and
- * throw on a proxy.
+ * how it can fail; {@link #holdReadiness}, {@link #hostGame} and
+ * {@link #matchOf} are local and throw on a proxy.
  *
  * <p><b>Consume this interface; do not implement it.</b> New methods break
  * implementors but no caller. The agent supplies the implementation; a plugin
@@ -131,6 +131,45 @@ public interface SpawneryApi {
      * decides which server: {@code Spread} (the default) takes the one with the
      * most free playable seats, {@code Fill} the fullest one still below its
      * playable slots.
+     *
+     * <p><b>A {@link Target.Match} or a {@link Target.Game} seats the player
+     * before it moves them.</b> The match's server grants the seat, then the
+     * move is ordered, and the stage completes with both done, which is not the
+     * player's arrival. {@link ConnectResult#match()} says which match. A
+     * player already on that server is not moved: they change seats where they
+     * are, see {@link MatchHost#onJoin}. A match is joined by id while it is
+     * open or running; for a game the operator picks among the open matches,
+     * see {@link Target#game}. A seat the player holds in a match on another
+     * server ends once they are seated: at once if they are away from it, at
+     * their quit if they are still there.
+     *
+     * <p>A refusal fails the stage with an {@link IllegalStateException} of the
+     * shape {@link #startServer} describes. For matches the reasons are:
+     * <ul>
+     *   <li>{@code NOT_FOUND} for a player who is not on this network, a match
+     *       the operator does not know or whose server no longer runs it, a
+     *       game no group of this network lists, and from an operator older
+     *       than these two targets.</li>
+     *   <li>{@code REFUSED} for a match, named by id, that is still starting,
+     *       in the operator's picture or on its server, or is full, and for
+     *       one whose server has closed its door with {@link #acceptJoins};
+     *       also for a {@link Target.Server} or {@link Target.Group} naming a
+     *       server that hosts matches or its group.</li>
+     *   <li>{@code UNAVAILABLE}, for a match named by id, when its server is
+     *       not on the network just now or a new pod has replaced the one
+     *       that ran it, has no agent connected, does not answer within 2.5
+     *       seconds, is shutting down, or refuses for a reason the operator
+     *       does not know, and when its server is retiring or being replaced
+     *       and the player is not on it already.</li>
+     *   <li>{@code UNAVAILABLE}, for a game, when no match meets the
+     *       conditions {@link Target#game} names, when none of the matches
+     *       asked could seat the player, and in the first 45 seconds after an
+     *       operator restart while a server of the game's group has not yet
+     *       reported its matches. Starting a match is your decision, see
+     *       {@link #startMatch}.</li>
+     *   <li>{@code UNAVAILABLE} for either when the operator cannot read the
+     *       network just now or runs no matches.</li>
+     * </ul>
      *
      * <p>The operator does not know permissions. A player sent to a group
      * whose join permission refuses them is still answered {@code ordered},
@@ -459,9 +498,8 @@ public interface SpawneryApi {
      * once the next picture arrives. Right after the stage completes, that
      * lookup may still be empty.
      *
-     * <p>Nothing moves a player into a match. Send them to
-     * {@link MatchInfo#server()} with {@link #connect} and
-     * {@link Target#server}.
+     * <p>Starting a match moves nobody. Once it is open, send players into it
+     * with {@link #connect} and {@link Target#match}.
      *
      * <p>When the operator answers no, the stage fails with an
      * {@link IllegalStateException} of the shape {@link #startServer}
@@ -509,7 +547,8 @@ public interface SpawneryApi {
 
     /**
      * Registers this server as a host of a game: from now on the operator may
-     * place matches of it here, and {@code host} is told of each.
+     * place matches of it here, and {@code host} is told of each and of who
+     * joins and leaves it.
      *
      * <p>Local, with no stage to wait for; the operator learns of it from the
      * server's next report. Closing the returned handle stops this server from
@@ -530,7 +569,19 @@ public interface SpawneryApi {
      * @throws IllegalStateException if the game is already hosted on this
      *     server
      */
-    AutoCloseable hostGame(String game, MatchHost host);
+    GameHosting hostGame(String game, MatchHost host);
+
+    /**
+     * The match this player is in on this server. Empty for a player without a
+     * seat here, and for one who holds a seat and is not on the server.
+     *
+     * <p>Local, with no stage to wait for. Servers only.
+     *
+     * @param player their UUID.
+     * @return the same kind of handle {@link MatchHost#onStart} is given.
+     * @throws UnsupportedOperationException on a proxy
+     */
+    Optional<Match> matchOf(UUID player);
 
     /**
      * Opens or closes this server's own door.
@@ -548,7 +599,8 @@ public interface SpawneryApi {
      * A closed server is still {@link ServerPhase#READY} — the phase is the
      * operator's account of a server's lifecycle, and shutting a door is not a
      * lifecycle event. The server also stays in the proxies' table, so a
-     * spectator sent there by name still arrives. What changes is who is sent
+     * spectator sent there by name still arrives (unless it hosts matches,
+     * where {@link Target} allows no name). What changes is who is sent
      * there unasked: the closed server's empty seats stop counting as
      * capacity, so the next player looking for a game is placed somewhere
      * else. To leave the table as well, say the round is over —
