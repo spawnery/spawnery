@@ -35,6 +35,7 @@ import (
 	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/openmatches"
+	"github.com/spawnery/spawnery/internal/phase"
 )
 
 const (
@@ -240,14 +241,16 @@ func (k *Keeper) look(ctx context.Context, namespace string) {
 		var rounds []openmatches.Round
 		for _, m := range matches {
 			if m.Game == name {
-				rounds = append(rounds, roundOf(state, leaving, m))
+				rounds = append(rounds, s.roundOf(state, leaving, m))
 			}
 		}
+		free, currentFree := freePlaces(s.placeCandidates(state, leaving, group, game), group.Spec.Matches.PerServer)
 		g := openmatches.Game{
 			OpenMatches:     int(game.WaitingMatches()),
 			MaxMatches:      int(ptr.Deref(game.MaxMatches, 0)),
 			Live:            len(rounds),
-			FreePlaces:      freePlaces(s.placeCandidates(state, leaving, group, game), group.Spec.Matches.PerServer),
+			FreePlaces:      free,
+			CurrentFree:     currentFree,
 			AwaitingReports: s.awaitingReports(state, group.Name),
 		}
 
@@ -259,7 +262,7 @@ func (k *Keeper) look(ctx context.Context, namespace string) {
 				k.ending[id] = true
 				resend = append(resend, id)
 			}
-			rounds[i].Ending = k.ending[id]
+			rounds[i].Ending = k.ending[id] || s.opts.Matches.EndStanding(id)
 		}
 		d, st := openmatches.Decide(g, rounds, k.states[key], now)
 		k.states[key] = st
@@ -304,7 +307,8 @@ func podsOf(matches []match.Match) []string {
 	return pods
 }
 
-func roundOf(state *agentpb.NetworkState, leaving map[string]bool, m match.Match) openmatches.Round {
+func (s *Server) roundOf(state *agentpb.NetworkState, leaving map[string]bool, m match.Match) openmatches.Round {
+	srv := serverOf(state, m)
 	return openmatches.Round{
 		ID:         m.ID,
 		Number:     m.Number,
@@ -313,7 +317,11 @@ func roundOf(state *agentpb.NetworkState, leaving map[string]bool, m match.Match
 		MaxPlayers: int(m.MaxPlayers),
 		Marked:     m.Attributes[openmatches.Marker] == openmatches.MarkerValue,
 		Joinable:   joinable(state, leaving, m),
-		Since:      m.Since,
+		Leaving: leaving[m.Server] ||
+			slices.Contains([]phase.Phase{phase.Retiring, phase.Draining}, phase.Phase(srv.GetPhase())),
+		Outdated: srv.GetStale(),
+		Pending:  s.opts.Matches.Pending(m.ID),
+		Since:    m.Since,
 	}
 }
 
@@ -353,7 +361,7 @@ func (k *Keeper) endSurplus(ctx context.Context, logger logr.Logger, namespace, 
 		k.betweenChecks()
 	}
 	m, ok := s.opts.Matches.Find(namespace, id)
-	if held || !ok || !k.stillWaiting(ctx, m) {
+	if held || !ok || !k.stillEndable(ctx, m) {
 		s.opts.Matches.Unmark(id, match.EndSurplus)
 		return
 	}
@@ -380,14 +388,14 @@ func (k *Keeper) resendSurplus(ctx context.Context, logger logr.Logger, namespac
 func (k *Keeper) orderSurplusEnd(ctx context.Context, logger logr.Logger, m match.Match) {
 	switch result, _ := k.s.orderEnd(ctx, logger, m, match.EndSurplus); result {
 	case ended, endUnknown:
-		logger.Info("ended a round beyond openMatches", "server", m.Server, "match", m.Name())
+		logger.Info("ended a kept round as surplus", "server", m.Server, "match", m.Name())
 	default:
-		logger.V(1).Info("could not end a round beyond openMatches", "server", m.Server, "match", m.Name(),
+		logger.V(1).Info("could not end a kept round as surplus", "server", m.Server, "match", m.Name(),
 			"result", result)
 	}
 }
 
-func (k *Keeper) stillWaiting(ctx context.Context, m match.Match) bool {
+func (k *Keeper) stillEndable(ctx context.Context, m match.Match) bool {
 	if len(m.Players) > 0 {
 		return false
 	}
@@ -399,7 +407,7 @@ func (k *Keeper) stillWaiting(ctx context.Context, m match.Match) bool {
 	if err != nil {
 		return false
 	}
-	return roundOf(state, leaving, m).Waiting()
+	return k.s.roundOf(state, leaving, m).Endable()
 }
 
 func keptOutcome(result placeResult) openmatches.Outcome {
@@ -417,10 +425,12 @@ func keptOutcome(result placeResult) openmatches.Outcome {
 	}
 }
 
-func freePlaces(cands []placeCandidate, perServer int32) int {
-	n := 0
+func freePlaces(cands []placeCandidate, perServer int32) (all, current int) {
 	for _, c := range cands {
-		n += int(perServer) - c.Matches
+		all += int(perServer) - c.Matches
+		if !c.Outdated {
+			current += int(perServer) - c.Matches
+		}
 	}
-	return n
+	return all, current
 }

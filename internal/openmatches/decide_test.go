@@ -49,6 +49,22 @@ func notJoinable(r Round) Round {
 	return r
 }
 
+func leaving(r Round) Round {
+	r.Leaving = true
+	r.Joinable = false
+	return r
+}
+
+func outdated(r Round) Round {
+	r.Outdated = true
+	return r
+}
+
+func pending(r Round) Round {
+	r.Pending = true
+	return r
+}
+
 func at(r Round, since time.Time) Round {
 	r.Since = since
 	return r
@@ -332,25 +348,135 @@ func TestDecide(t *testing.T) {
 			wantSt: State{SeenOpen: []string{"a", "c"}},
 		},
 		{
-			name:   "an ending round still counts as waiting: no start",
+			name:   "a round with an end standing does not wait: start the next",
 			g:      games(1),
 			rounds: []Round{ending(rnd("a", 1, match.Open, 0, true))},
-			want:   Decision{Waiting: 1, Again: Tick},
-			wantSt: State{SeenOpen: []string{"a"}},
+			want:   Decision{Start: true, Again: Tick},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "an unmarked round with an end standing does not wait either",
+			g:      games(1),
+			rounds: []Round{ending(rnd("a", 1, match.Open, 2, false))},
+			want:   Decision{Start: true, Again: Tick},
+			wantSt: State{InFlight: true, BelowSince: t0},
 		},
 		{
 			name:   "an ending round is not picked again, and the ends in flight are not counted twice",
 			g:      games(1),
 			rounds: []Round{rnd("a", 1, match.Open, 0, true), rnd("b", 2, match.Open, 0, true), ending(rnd("c", 3, match.Open, 0, true))},
-			want:   Decision{Waiting: 3, Surplus: []string{"b"}, Again: Tick},
+			want:   Decision{Waiting: 2, Surplus: []string{"b"}, Again: Tick},
 			wantSt: State{SeenOpen: []string{"a", "b", "c"}},
 		},
 		{
-			name:   "enough ends in flight: nothing more is ended",
+			name:   "enough ends in flight: nothing more is ended and nothing starts",
 			g:      games(1),
-			rounds: []Round{rnd("a", 1, match.Open, 0, true), ending(rnd("b", 2, match.Open, 0, true))},
-			want:   Decision{Waiting: 2, Again: Tick},
+			rounds: []Round{rnd("a", 1, match.Open, 0, true), ending(rnd("b", 2, match.Open, 0, true)), ending(rnd("c", 3, match.Open, 0, true))},
+			want:   Decision{Waiting: 1, Again: Tick},
+			wantSt: State{SeenOpen: []string{"a", "b", "c"}},
+		},
+		{
+			name:   "leaving: an empty kept open round is ended whatever the count",
+			g:      games(1),
+			rounds: []Round{leaving(rnd("a", 1, match.Open, 0, true))},
+			want:   Decision{Start: true, Surplus: []string{"a"}, Again: Tick},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "leaving: an empty kept starting round is ended beside a round that waits",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Open, 0, true), leaving(rnd("b", 2, match.Starting, 0, true))},
+			want:   Decision{Waiting: 1, Surplus: []string{"b"}, Again: Tick},
+			wantSt: State{SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "leaving: the leaving rounds come before the surplus of the count",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Open, 0, true), rnd("b", 2, match.Open, 0, true), leaving(rnd("c", 3, match.Open, 0, true))},
+			want:   Decision{Waiting: 2, Surplus: []string{"c", "b"}, Again: Tick},
+			wantSt: State{SeenOpen: []string{"a", "b", "c"}},
+		},
+		{
+			name:   "leaving: a joinable flag does not make a leaving round wait",
+			g:      games(1),
+			rounds: []Round{func() Round { r := leaving(rnd("a", 1, match.Open, 0, true)); r.Joinable = true; return r }()},
+			want:   Decision{Start: true, Surplus: []string{"a"}, Again: Tick},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a"}},
+		},
+		{
+			name: "leaving: a seated, unmarked, running or full round is never ended",
+			g:    games(1),
+			rounds: []Round{
+				leaving(rnd("a", 1, match.Open, 1, true)),
+				leaving(rnd("b", 2, match.Open, 0, false)),
+				leaving(rnd("c", 3, match.Running, 0, true)),
+				leaving(rnd("d", 4, match.Open, 12, true)),
+			},
+			want:   Decision{Start: true, Again: Tick},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a", "c", "d"}},
+		},
+		{
+			name:   "leaving: a round already ending is not picked again",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Open, 0, true), ending(leaving(rnd("b", 2, match.Open, 0, true)))},
+			want:   Decision{Waiting: 1, Again: Tick},
 			wantSt: State{SeenOpen: []string{"a", "b"}},
+		},
+		{
+			name:   "leaving: nothing is ended while reports are awaited",
+			g:      Game{OpenMatches: 1, AwaitingReports: true},
+			rounds: []Round{leaving(rnd("a", 1, match.Open, 0, true))},
+			want:   Decision{Again: Tick},
+			wantSt: State{SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "leaving: a round whose start is in flight is not ended yet",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Open, 0, true), pending(leaving(rnd("b", 2, match.Starting, 0, true)))},
+			want:   Decision{Waiting: 1, Again: Tick},
+			wantSt: State{SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "surplus: a round whose start is in flight is passed over, and no older round ends in its stead",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Open, 0, true), pending(rnd("b", 2, match.Starting, 0, true))},
+			want:   Decision{Waiting: 2, Again: Tick},
+			wantSt: State{SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "outdated: an empty kept round does not wait while a current server has a place",
+			g:      Game{OpenMatches: 1, FreePlaces: 2, CurrentFree: 1},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},
+			want:   Decision{Start: true, Again: Tick},
+			wantSt: State{InFlight: true, BelowSince: t0, FreePlaces: 2, SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "outdated: an empty kept round waits when no current server has a place",
+			g:      Game{OpenMatches: 1, FreePlaces: 1},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},
+			want:   Decision{Waiting: 1, Again: Tick},
+			wantSt: State{FreePlaces: 1, SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "outdated: once a current round waits, the outdated one is the surplus, though older",
+			g:      Game{OpenMatches: 1, FreePlaces: 2, CurrentFree: 1},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true)), rnd("b", 2, match.Open, 0, true)},
+			want:   Decision{Waiting: 1, Surplus: []string{"a"}, Again: Tick},
+			wantSt: State{FreePlaces: 2, SeenOpen: []string{"a", "b"}},
+		},
+		{
+			name:   "outdated: the outdated round goes first also when no current place is left",
+			g:      games(1),
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true)), rnd("b", 2, match.Starting, 0, true)},
+			want:   Decision{Waiting: 2, Surplus: []string{"a"}, Again: Tick},
+			wantSt: State{SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "outdated: a seated or unmarked round waits as before",
+			g:      Game{OpenMatches: 2, FreePlaces: 1, CurrentFree: 1},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 3, true)), outdated(rnd("b", 2, match.Open, 0, false))},
+			want:   Decision{Waiting: 2, Again: Tick},
+			wantSt: State{FreePlaces: 1, SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "at the target again: below-since is cleared",
@@ -397,11 +523,43 @@ func TestDecide(t *testing.T) {
 			wantSt: State{BelowSince: t0.Add(-ShortAfter - time.Second), Host: Backoff{Step: time.Minute, Until: t0.Add(6 * time.Second)}},
 		},
 		{
-			name:   "short: a host backoff that has run out no longer names it",
+			name:   "short: a host backoff that has run out still names it until a marked round opens",
 			g:      games(1),
 			st:     State{BelowSince: t0.Add(-ShortAfter - time.Second), Host: Backoff{Step: time.Minute, Until: t0.Add(-time.Second)}, InFlight: true},
-			want:   Decision{Short: WhyNoFreePlace, Again: Tick},
+			want:   Decision{Short: WhyHostNotOpening, Again: Tick},
 			wantSt: State{BelowSince: t0.Add(-ShortAfter - time.Second), Host: Backoff{Step: time.Minute, Until: t0.Add(-time.Second)}, InFlight: true},
+		},
+		{
+			name:   "short: a marked starting round does not clear below-since while the host has not opened",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Starting, 0, true)},
+			st:     State{BelowSince: t0.Add(-ShortAfter - time.Second), Host: Backoff{Step: time.Minute, Until: t0.Add(-time.Second)}},
+			want:   Decision{Waiting: 1, Short: WhyHostNotOpening, Again: Tick},
+			wantSt: State{BelowSince: t0.Add(-ShortAfter - time.Second), Host: Backoff{Step: time.Minute, Until: t0.Add(-time.Second)}},
+		},
+		{
+			name:   "short: with the host stepped, a marked starting round starts the below clock",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Starting, 0, true)},
+			st:     State{Host: Backoff{Step: time.Minute, Until: t0.Add(-time.Second)}},
+			want:   Decision{Waiting: 1, Again: Tick},
+			wantSt: State{BelowSince: t0, Host: Backoff{Step: time.Minute, Until: t0.Add(-time.Second)}},
+		},
+		{
+			name:   "short: with the host stepped, an unmarked starting round still clears below-since",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Starting, 0, false)},
+			st:     State{BelowSince: t0.Add(-ShortAfter - time.Second), Host: Backoff{Step: time.Minute, Until: t0.Add(-time.Second)}},
+			want:   Decision{Waiting: 1, Again: Tick},
+			wantSt: State{Host: Backoff{Step: time.Minute, Until: t0.Add(-time.Second)}},
+		},
+		{
+			name:   "short: a marked round seen open clears the host and the below clock",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Open, 0, true)},
+			st:     State{BelowSince: t0.Add(-ShortAfter - time.Second), Host: Backoff{Step: time.Minute, Until: t0.Add(-time.Second)}},
+			want:   Decision{Waiting: 1, Again: Tick},
+			wantSt: State{SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "again is the nearest backoff end",
@@ -478,6 +636,8 @@ func TestWaiting(t *testing.T) {
 		{"starting, not joinable", notJoinable(rnd("a", 1, match.Starting, 0, true)), false},
 		{"open, not joinable", notJoinable(rnd("a", 1, match.Open, 0, true)), false},
 		{"ending", ending(rnd("a", 1, match.Open, 0, true)), true},
+		{"open on a leaving server", leaving(rnd("a", 1, match.Open, 0, true)), false},
+		{"open on an outdated server", outdated(rnd("a", 1, match.Open, 0, true)), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.r.Waiting(); got != tc.want {

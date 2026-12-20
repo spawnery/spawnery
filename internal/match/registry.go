@@ -416,6 +416,15 @@ func (r *Registry) EndStanding(id string) bool {
 	return len(r.matches[id].marks) > 0
 }
 
+// Pending says whether the match was ordered here and its server has not yet
+// taken it.
+func (r *Registry) Pending(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.matches[id].pending
+}
+
 // Marked returns the ids of the pod's matches with an end order of that reason
 // standing, sorted by name, then id.
 func (r *Registry) Marked(podUID string, reason EndReason) []string {

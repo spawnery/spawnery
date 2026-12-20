@@ -56,8 +56,11 @@ type Round struct {
 	MaxPlayers int // the match's own MaxPlayers, as Target.game reads it
 	Marked     bool
 	Joinable   bool // its server is one Target.game could send a player to
+	Leaving    bool // its server is retiring, being deleted or draining
+	Outdated   bool // its server does not carry its group's desired spec
+	Pending    bool // its start is in flight: its server has not taken it yet
 	Since      time.Time
-	Ending     bool // a surplus end of it is in flight
+	Ending     bool // an end of it stands or is in flight
 }
 
 type Game struct {
@@ -65,6 +68,7 @@ type Game struct {
 	MaxMatches      int // 0: no ceiling
 	Live            int // live matches of the game in the namespace, ordered ones included
 	FreePlaces      int // places left on the servers a start could be placed on
+	CurrentFree     int // the part of FreePlaces on servers that are not outdated
 	AwaitingReports bool
 }
 
@@ -84,7 +88,7 @@ type State struct {
 
 type Decision struct {
 	Start   bool
-	Surplus []string // round ids, newest first
+	Surplus []string // round ids: those on leaving servers, then outdated, then newest first
 	Waiting int
 	Short   Why           // non-empty only once below OpenMatches for over ShortAfter
 	Again   time.Duration // when to look again, at most Tick
@@ -107,11 +111,19 @@ const (
 )
 
 func (r Round) Waiting() bool {
-	return r.Joinable && (r.State == match.Starting || (r.State == match.Open && r.Seats < r.MaxPlayers))
+	return r.Joinable && !r.Leaving &&
+		(r.State == match.Starting || (r.State == match.Open && r.Seats < r.MaxPlayers))
+}
+
+// Endable says whether the round may be ended as surplus: an empty marked round
+// that waits, or that would wait but for its server leaving.
+func (r Round) Endable() bool {
+	return r.Marked && r.Seats == 0 &&
+		(r.Waiting() || r.Leaving && (r.State == match.Starting || r.State == match.Open))
 }
 
 func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
-	waiting, endsInFlight := 0, 0
+	waiting, all, hostless := 0, 0, 0
 	var seen []string
 	for _, r := range rounds {
 		if r.Marked && (r.State == match.Open || r.State == match.Running) {
@@ -120,11 +132,17 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 			}
 			seen = append(seen, r.ID)
 		}
-		if r.Waiting() {
-			waiting++
-			if r.Ending {
-				endsInFlight++
-			}
+		if !r.Waiting() || r.Ending {
+			continue
+		}
+		all++
+		// A current server can take its place, so the roll need not wait on it.
+		if g.CurrentFree > 0 && r.Outdated && r.Marked && r.Seats == 0 {
+			continue
+		}
+		waiting++
+		if r.Marked && r.State == match.Starting {
+			hostless++
 		}
 	}
 	slices.Sort(seen)
@@ -142,7 +160,13 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 		return d, st
 	}
 
-	if waiting < g.OpenMatches {
+	// While the host has not opened a round since its last backoff, a round of
+	// ours still starting does not make the game any less short.
+	below := waiting
+	if st.Host.Step > 0 {
+		below -= hostless
+	}
+	if below < g.OpenMatches {
 		if st.BelowSince.IsZero() {
 			st.BelowSince = now
 		}
@@ -158,13 +182,11 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 		st.InFlight = true
 	}
 
-	if over := waiting - endsInFlight - g.OpenMatches; over > 0 {
-		d.Surplus = surplus(rounds, over)
-	}
+	d.Surplus = surplus(rounds, all-g.OpenMatches)
 
 	if !st.BelowSince.IsZero() && now.Sub(st.BelowSince) > ShortAfter {
 		switch {
-		case now.Before(st.Host.Until):
+		case st.Host.Step > 0:
 			d.Short = WhyHostNotOpening
 		case g.MaxMatches > 0 && g.Live >= g.MaxMatches:
 			d.Short = WhyMaxMatches
@@ -177,27 +199,42 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 	return d, st
 }
 
-func surplus(rounds []Round, n int) []string {
-	var cands []Round
+// surplus picks every endable round on a leaving server, then over of the
+// others: outdated first, then newest first. A pick whose start is still in
+// flight is left for a later look rather than replaced by an older round.
+func surplus(rounds []Round, over int) []string {
+	var leaving, cands []Round
 	for _, r := range rounds {
-		if r.Waiting() && r.Marked && r.Seats == 0 && !r.Ending {
+		switch {
+		case r.Ending || !r.Endable():
+		case r.Leaving:
+			leaving = append(leaving, r)
+		default:
 			cands = append(cands, r)
 		}
 	}
-	slices.SortFunc(cands, func(a, b Round) int {
+	newest := func(a, b Round) int {
 		return cmp.Or(b.Since.Compare(a.Since), cmp.Compare(b.Number, a.Number), cmp.Compare(a.ID, b.ID))
+	}
+	slices.SortFunc(leaving, newest)
+	slices.SortFunc(cands, func(a, b Round) int {
+		return cmp.Or(cmp.Compare(outdatedFirst(a), outdatedFirst(b)), newest(a, b))
 	})
-	if len(cands) > n {
-		cands = cands[:n]
-	}
-	ids := make([]string, len(cands))
-	for i, r := range cands {
-		ids[i] = r.ID
-	}
-	if len(ids) == 0 {
-		return nil
+	cands = cands[:min(len(cands), max(over, 0))]
+	var ids []string
+	for _, r := range slices.Concat(leaving, cands) {
+		if !r.Pending {
+			ids = append(ids, r.ID)
+		}
 	}
 	return ids
+}
+
+func outdatedFirst(r Round) int {
+	if r.Outdated {
+		return 0
+	}
+	return 1
 }
 
 func again(st State, now time.Time) time.Duration {

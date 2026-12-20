@@ -1275,6 +1275,32 @@ func TestEndStandingSeesAnyMark(t *testing.T) {
 	}
 }
 
+func TestPendingLastsUntilTheServerTakesTheMatch(t *testing.T) {
+	r, _ := newTestRegistry()
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+	if !r.Pending(m.ID) {
+		t.Error("Pending = false for an ordered match")
+	}
+	seen := m
+	seen.State = Open
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{seen}})
+	if !r.Pending(m.ID) {
+		t.Error("Pending = false once reported, before the order was answered")
+	}
+	r.Confirm(m.ID)
+	if r.Pending(m.ID) {
+		t.Error("Pending = true after Confirm")
+	}
+	reported := reported("m2", "skyduel", 2)
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{seen, reported}})
+	if r.Pending("m2") {
+		t.Error("Pending = true for a match only reported")
+	}
+	if r.Pending("no-such-match") {
+		t.Error("Pending = true for a match the registry does not hold")
+	}
+}
+
 func TestObserversHearEveryCallInOrder(t *testing.T) {
 	var heard []string
 	first, second := &recorder{}, &recorder{}

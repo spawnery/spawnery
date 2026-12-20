@@ -376,6 +376,147 @@ func TestAnOutdatedServersRoundCountsAsWaiting(t *testing.T) {
 	wantStarts(t, rig, 0, "a player is sent to an outdated server's open round too")
 }
 
+func leaveDuelsA(t *testing.T, rig *startRig, how string) {
+	t.Helper()
+	c := rig.s.opts.State.Reader.(client.Client)
+	var a spawneryv1alpha1.Server
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "ns", Name: "duels-a"}, &a); err != nil {
+		t.Fatalf("get duels-a: %v", err)
+	}
+	var err error
+	switch how {
+	case "retiring":
+		a.Spec.Retire = true
+		err = c.Update(context.Background(), &a)
+	case "draining":
+		a.Status.Phase = string(phase.Draining)
+		err = c.Status().Update(context.Background(), &a)
+	}
+	if err != nil {
+		t.Fatalf("%s duels-a: %v", how, err)
+	}
+}
+
+func TestAnEmptyKeptRoundOnALeavingServerEnds(t *testing.T) {
+	for _, how := range []string{"retiring", "draining"} {
+		t.Run(how, func(t *testing.T) {
+			rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+			rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))
+			rig.host("pod-b", "duels-b")
+			rig.answer(answerOrders)
+			k := keepOn(rig)
+			heard := &heardEnds{}
+			rig.matches.Observe(match.Observers{heard, k})
+
+			keepLook(k)
+			wantStarts(t, rig, 0, "duels-a's empty round waits")
+
+			leaveDuelsA(t, rig, how)
+			keepLook(k)
+
+			if starts := rig.startsSent(); len(starts) != 1 || len(rig.sentTo("pod-b")) != 1 {
+				t.Errorf("orders to duels-b = %v, want one StartMatch there", rig.sentTo("pod-b"))
+			}
+			wantEnds(t, rig, "nobody can join the round on a leaving server, and the roll waits on it", matchOne)
+			if got := heard.heard(); !reflect.DeepEqual(got, []match.EndReason{match.EndSurplus}) {
+				t.Errorf("ends heard = %v, want surplus once", got)
+			}
+		})
+	}
+}
+
+func TestASeatedRoundOnALeavingServerIsNotEnded(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 1))
+	rig.host("pod-b", "duels-b")
+	rig.answer(answerOrders)
+	k := keepOn(rig)
+
+	keepLook(k)
+	leaveDuelsA(t, rig, "retiring")
+	keepLook(k)
+
+	wantStarts(t, rig, 1, "the seated round on the retiring server waits for nobody new")
+	wantEnds(t, rig, "a round with a seat is never ended for this")
+}
+
+func TestAnEmptyKeptRoundMovesOffAnOutdatedServer(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1),
+		outdatedMatchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.agents.SetDesiredServerHash("ns", "duels", "new")
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))
+	rig.host("pod-b", "duels-b")
+	rig.answer(answerOrders)
+	k := keepOn(rig)
+	heard := &heardEnds{}
+	rig.matches.Observe(match.Observers{heard, k})
+
+	keepLook(k)
+	if starts := rig.startsSent(); len(starts) != 1 || len(rig.sentTo("pod-b")) != 1 {
+		t.Fatalf("orders to duels-b = %v, want one StartMatch on the current server", rig.sentTo("pod-b"))
+	}
+	wantEnds(t, rig, "the old round waits until its replacement does")
+
+	rig.clock.advance(time.Second)
+	keepLook(k)
+
+	wantStarts(t, rig, 1, "the replacement waits")
+	wantEnds(t, rig, "the outdated round goes, not its newer replacement", matchOne)
+	if got := heard.heard(); !reflect.DeepEqual(got, []match.EndReason{match.EndSurplus}) {
+		t.Errorf("ends heard = %v, want surplus once", got)
+	}
+	if got := rig.matches.Matches("ns"); len(got) != 1 || got[0].Server != "duels-b" {
+		t.Errorf("matches = %+v, want the one round on duels-b", got)
+	}
+}
+
+func TestAnOutdatedRoundStaysWhenNoCurrentServerHasAPlace(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1),
+		outdatedMatchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.agents.SetDesiredServerHash("ns", "duels", "new")
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))
+	var full []match.Match
+	for i, id := range []string{matchTwo, matchThree, "44444444-4444-4444-8444-444444444444", "55555555-5555-4555-8555-555555555555"} {
+		full = append(full, match.Match{ID: id, Game: "skyduel", Number: int32(i + 2), State: match.Running, MaxPlayers: 12})
+	}
+	rig.host("pod-b", "duels-b", full...)
+	rig.answer(answerOrders)
+
+	keepLook(keepOn(rig))
+
+	if n := rig.ordersSent(); n != 0 {
+		t.Errorf("%d orders went out, want none: the current server is full, so the outdated round still waits", n)
+	}
+}
+
+func TestARoundWhoseStartIsInFlightIsNotSurplus(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))
+	rig.clock.advance(time.Second)
+	if _, err := rig.matches.Reserve("ns", "pod-a", "duels-a", "duels", "skyduel", keptOpen, 12, match.Limits{}); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+	rig.answer(answerOrders)
+
+	keepLook(keepOn(rig))
+
+	if n := rig.ordersSent(); n != 0 {
+		t.Errorf("%d orders went out, want none: the newest round is still being started", n)
+	}
+}
+
+func TestARoundWithAnEndStandingIsNotWaiting(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))
+	rig.matches.Ending(matchOne, match.EndRequested)
+	rig.answer(answerOrders)
+
+	keepLook(keepOn(rig))
+
+	wantStarts(t, rig, 1, "the round its plugin asked to end takes no player")
+	wantEnds(t, rig, "the round already being ended is not ended again")
+}
+
 func TestAReportWakesTheKeeper(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a")
@@ -699,18 +840,18 @@ func TestASurplusEndThatDidNotLandIsSentAgain(t *testing.T) {
 			rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Running, 0), keptMatch(matchTwo, 2, match.Open, 0))
 			keepLook(k)
 			wantEnds(t, rig, "the surplus mark on skyduel-2 still stands", append(c.first, matchTwo)...)
-			wantStarts(t, rig, 0, "skyduel-2 is still being ended, so it counts as waiting")
+			wantStarts(t, rig, 1, "skyduel-2 is being ended, so it takes no player and does not wait")
 
 			rig.answer(answerOrders)
 			keepLook(k)
 			wantEnds(t, rig, "the end is sent again, and answered this time", append(c.first, matchTwo, matchTwo)...)
-			wantStarts(t, rig, 0, "the look that ended skyduel-2 started nothing")
+			wantStarts(t, rig, 1, "the replacement waits")
 			if got := heard.heard(); !reflect.DeepEqual(got, []match.EndReason{match.EndSurplus}) {
 				t.Errorf("ends heard = %v, want surplus once", got)
 			}
 
 			keepLook(k)
-			wantStarts(t, rig, 1, "with skyduel-2 gone, nothing waits")
+			wantStarts(t, rig, 1, "with skyduel-2 gone, the replacement still waits")
 		})
 	}
 }
