@@ -88,6 +88,7 @@ type State struct {
 
 type Decision struct {
 	Start   bool
+	Move    bool     // the start only replaces outdated rounds: current servers only
 	Surplus []string // round ids: those on leaving servers, then outdated, then newest first
 	Waiting int
 	Short   Why           // non-empty only once below OpenMatches for over ShortAfter
@@ -136,14 +137,14 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 			continue
 		}
 		all++
+		if r.Marked && r.State == match.Starting {
+			hostless++
+		}
 		// A current server can take its place, so the roll need not wait on it.
 		if g.CurrentFree > 0 && r.Outdated && r.Marked && r.Seats == 0 {
 			continue
 		}
 		waiting++
-		if r.Marked && r.State == match.Starting {
-			hostless++
-		}
 	}
 	slices.Sort(seen)
 	st.SeenOpen = seen
@@ -155,14 +156,14 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 		st.FreePlaces = g.FreePlaces
 	}
 
-	d := Decision{Waiting: waiting, Again: again(st, now)}
+	d := Decision{Waiting: all, Again: again(st, now)}
 	if g.AwaitingReports {
 		return d, st
 	}
 
 	// While the host has not opened a round since its last backoff, a round of
 	// ours still starting does not make the game any less short.
-	below := waiting
+	below := all
 	if st.Host.Step > 0 {
 		below -= hostless
 	}
@@ -179,6 +180,7 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 		(g.MaxMatches == 0 || g.Live < g.MaxMatches) &&
 		!now.Before(st.Place.Until) && !now.Before(st.Host.Until) {
 		d.Start = true
+		d.Move = all >= g.OpenMatches
 		st.InFlight = true
 	}
 

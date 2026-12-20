@@ -167,7 +167,7 @@ func (s *Server) answerStartMatch(
 		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
 	}
 
-	m, result := s.placeMatch(ctx, logger, id.Namespace, group, game, req.GetAttributes())
+	m, result := s.placeMatch(ctx, logger, id.Namespace, group, game, req.GetAttributes(), false)
 	switch result {
 	case placed:
 		return &agentpb.CloudResponse{
@@ -229,6 +229,7 @@ func (s *Server) placeMatch(
 	group *spawneryv1alpha1.ServerGroup,
 	game *spawneryv1alpha1.GameSpec,
 	attributes map[string]string,
+	currentOnly bool,
 ) (match.Match, placeResult) {
 	state, err := s.opts.State.Build(ctx, namespace, netstate.ForProxies)
 	if err != nil {
@@ -253,6 +254,9 @@ func (s *Server) placeMatch(
 	}
 
 	cands := s.placeCandidates(state, leaving, group, game)
+	if currentOnly {
+		cands = slices.DeleteFunc(cands, func(c placeCandidate) bool { return c.Outdated })
+	}
 	if len(cands) == 0 {
 		return match.Match{}, placeNoServer
 	}

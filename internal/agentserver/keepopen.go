@@ -341,7 +341,7 @@ func (k *Keeper) look(ctx context.Context, namespace string) {
 		}
 		if d.Start {
 			k.busy.Add(1)
-			go k.start(ctx, logger, key, group, game)
+			go k.start(ctx, logger, key, group, game, d.Move)
 		}
 		for _, id := range d.Surplus {
 			k.busy.Add(1)
@@ -388,10 +388,11 @@ func (k *Keeper) start(
 	key keptGame,
 	group *spawneryv1alpha1.ServerGroup,
 	game *spawneryv1alpha1.GameSpec,
+	move bool,
 ) {
 	defer k.busy.Done()
 	_, result := k.s.placeMatch(ctx, logger, key.namespace, group, game,
-		map[string]string{openmatches.Marker: openmatches.MarkerValue})
+		map[string]string{openmatches.Marker: openmatches.MarkerValue}, move)
 	if result == placed {
 		MatchesKeptOpen.WithLabelValues(key.namespace, key.game).Inc()
 	}

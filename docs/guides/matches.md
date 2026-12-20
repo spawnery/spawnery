@@ -142,12 +142,14 @@ not arrived count as taken, as they do for `Target.game`. A `RUNNING` round, a
 full `OPEN` round and a round whose end is ordered do not wait. A `STARTING`
 round counts even though nobody can join it before its host opens it.
 
-One exception keeps a rolling update from waiting on an empty round: a round
-the operator started that has no seat does not count on an outdated server
-while a current server of the group has a free match place. The operator then
-starts a replacement, placement puts it on the current server, and
-[Surplus](#surplus) ends the outdated round once the replacement waits. With
-no free place on a current server, the outdated round counts as before.
+One exception keeps a rolling update from waiting on an empty round. When a
+round the operator started has no seat and sits on an outdated server, and a
+current server of the group has a free match place, the operator starts a
+replacement on a current server, and [Surplus](#surplus) ends the outdated
+round once the replacement waits. The replacement goes to current servers
+only. If none takes it, the operator waits as for any failed start and leaves
+the outdated round in place. The outdated round keeps taking players meanwhile,
+so `status.games` counts it and the game is not short for it.
 
 Rounds a plugin started count in the same way. A plugin that keeps its own
 open round gets no second one from the operator while that round waits, and

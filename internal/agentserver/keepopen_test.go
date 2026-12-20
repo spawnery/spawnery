@@ -489,6 +489,39 @@ func TestAnOutdatedRoundStaysWhenNoCurrentServerHasAPlace(t *testing.T) {
 	}
 }
 
+func TestAMoveOffAnOutdatedServerGoesToCurrentServersOnly(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1),
+		outdatedMatchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.agents.SetDesiredServerHash("ns", "duels", "new")
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))
+	rig.host("pod-b", "duels-b")
+	rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		start := msg.GetStartMatch()
+		if start != nil && podUID == "pod-b" {
+			return &agentpb.MatchOutcome{Id: start.GetId(), Refusal: agentpb.MatchOutcome_NO_HOST}
+		}
+		return answerOrders(podUID, msg)
+	})
+	k := keepOn(rig)
+
+	keepLook(k)
+	keepLook(k)
+
+	if starts := rig.startsSent(); len(starts) != 1 || len(rig.sentTo("pod-b")) != 1 {
+		t.Errorf("StartMatch orders %d, to duels-b %v; want the one to duels-b", len(starts), rig.sentTo("pod-b"))
+	}
+	if sent := rig.sentTo("pod-a"); len(sent) != 0 {
+		t.Errorf("orders to the outdated duels-a = %v, want none: a move lands on a current server or nowhere", sent)
+	}
+	wantEnds(t, rig, "nothing was placed for the move, so nothing is surplus")
+	k.mu.Lock()
+	st := k.states[keptGame{"ns", "skyduel"}]
+	k.mu.Unlock()
+	if st.Place.Step != 10*time.Second || st.LastFailure != openmatches.WhyAllRefused {
+		t.Errorf("state = %+v, want the placement backoff at its first 10 s step after the refusal", st)
+	}
+}
+
 func TestARoundWhoseStartIsInFlightIsNotSurplus(t *testing.T) {
 	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))

@@ -447,7 +447,22 @@ func TestDecide(t *testing.T) {
 			name:   "outdated: an empty kept round does not wait while a current server has a place",
 			g:      Game{OpenMatches: 1, FreePlaces: 2, CurrentFree: 1},
 			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},
-			want:   Decision{Start: true, Again: Tick},
+			want:   Decision{Start: true, Move: true, Waiting: 1, Again: Tick},
+			wantSt: State{InFlight: true, FreePlaces: 2, SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "outdated: a move that cannot be placed leaves the game not short, for the round still waits",
+			g:      Game{OpenMatches: 1, FreePlaces: 2, CurrentFree: 1},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},
+			st:     State{Place: Backoff{Step: 10 * time.Second, Until: t0.Add(5 * time.Second)}, LastFailure: WhyAllRefused, BelowSince: t0.Add(-5 * time.Minute), FreePlaces: 2},
+			want:   Decision{Waiting: 1, Again: 5 * time.Second},
+			wantSt: State{Place: Backoff{Step: 10 * time.Second, Until: t0.Add(5 * time.Second)}, LastFailure: WhyAllRefused, FreePlaces: 2, SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "outdated: a start for a real shortfall is no move, though an outdated round stopped counting",
+			g:      Game{OpenMatches: 2, FreePlaces: 2, CurrentFree: 1},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},
+			want:   Decision{Start: true, Waiting: 1, Again: Tick},
 			wantSt: State{InFlight: true, BelowSince: t0, FreePlaces: 2, SeenOpen: []string{"a"}},
 		},
 		{
@@ -461,7 +476,7 @@ func TestDecide(t *testing.T) {
 			name:   "outdated: once a current round waits, the outdated one is the surplus, though older",
 			g:      Game{OpenMatches: 1, FreePlaces: 2, CurrentFree: 1},
 			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true)), rnd("b", 2, match.Open, 0, true)},
-			want:   Decision{Waiting: 1, Surplus: []string{"a"}, Again: Tick},
+			want:   Decision{Waiting: 2, Surplus: []string{"a"}, Again: Tick},
 			wantSt: State{FreePlaces: 2, SeenOpen: []string{"a", "b"}},
 		},
 		{

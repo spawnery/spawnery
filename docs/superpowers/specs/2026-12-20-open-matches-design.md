@@ -110,11 +110,15 @@ seat) are amended so that a roll is never held up by such a round:
 - On a retiring, deleted or draining server it does not count, as above, and
   §5.3 ends it whatever the waiting count is. Without that it would hold its
   server until `maxSeconds`, or forever with `maxSeconds: 0`.
-- On an outdated server it does not count while a current server of the
-  group has a free match place. The operator then starts a replacement, which
-  placement puts on the current server, and §5.3 ends the outdated round once
-  the replacement waits. With no free place on a current server the outdated
-  round counts as before, so the game is not left short during a changeover.
+- On an outdated server it does not count towards starting while a current
+  server of the group has a free match place. The operator then starts a
+  replacement, which it places on current servers only, and §5.3 ends the
+  outdated round once the replacement waits. If no current server takes the
+  replacement (no place, refused, unanswered), the placement wait of §5.1
+  applies and nothing lands on an outdated server, so nothing is ended. With
+  no free place on a current server the outdated round counts as before. The
+  round still waits for players meanwhile, so it counts in the status and the
+  game is not short for it.
 
 A round with a seat, a round without the marker, and a `RUNNING` round are
 never ended for either case.
