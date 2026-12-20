@@ -474,41 +474,80 @@ func (s *Server) answerEndMatch(
 		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no match with that id is on this network")
 	}
 
-	s.opts.Matches.Ending(m.ID, match.EndRequested)
+	switch result, outcome := s.endMatch(ctx, logger, m, match.EndRequested); result {
+	case endNotSent:
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			"that match's server has no agent connected, so nothing can reach it")
+	case endNoAnswer:
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			fmt.Sprintf("that match's server did not answer within %s", s.matchOrderWait()))
+	case ended, endUnknown:
+		return &agentpb.CloudResponse{
+			Id:     reqID,
+			Result: &agentpb.CloudResponse_EndMatch{EndMatch: &agentpb.EndMatchResult{}},
+		}
+	default:
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			fmt.Sprintf("that match's server did not end it (%s): %s",
+				outcome.GetRefusal(), clip(outcome.GetMessage(), matchOutcomeMaxMessage)))
+	}
+}
+
+type endResult int
+
+const (
+	ended endResult = iota
+	endUnknown
+	endNotSent
+	endNoAnswer
+	endRefused
+)
+
+func (s *Server) endMatch(
+	ctx context.Context,
+	logger logr.Logger,
+	m match.Match,
+	reason match.EndReason,
+) (endResult, *agentpb.MatchOutcome) {
+	s.opts.Matches.Ending(m.ID, reason)
+	return s.orderEnd(ctx, logger, m, reason)
+}
+
+// orderEnd is endMatch for a match already marked for reason.
+func (s *Server) orderEnd(
+	ctx context.Context,
+	logger logr.Logger,
+	m match.Match,
+	reason match.EndReason,
+) (endResult, *agentpb.MatchOutcome) {
 	orderID, answer, forget := s.matchOrders.open(m.PodUID)
 	if !s.opts.Servers.Send(m.PodUID, &agentpb.OperatorToServer{
 		Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{Id: orderID, MatchId: m.ID}},
 	}) {
 		forget()
-		s.opts.Matches.Unmark(m.ID, match.EndRequested)
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-			"that match's server has no agent connected, so nothing can reach it")
+		s.opts.Matches.Unmark(m.ID, reason)
+		return endNotSent, nil
 	}
-	wait := s.matchOrderWait()
-	outcome, answered := await(ctx, wait, answer, forget)
+	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
 	switch {
 	case !answered:
 		// The server may still act on the order, so its mark stands.
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-			fmt.Sprintf("that match's server did not answer within %s", wait))
+		return endNoAnswer, nil
 	case outcome.GetOk(), outcome.GetRefusal() == agentpb.MatchOutcome_UNKNOWN_MATCH:
+		result := ended
 		if outcome.GetOk() {
 			s.opts.Matches.Release(m.ID)
 		} else {
 			// Its StartMatch may still reach the server on a stream the EndMatch
 			// overtook.
 			s.opts.Matches.Revoke(m.ID)
+			result = endUnknown
 		}
-		s.matchesChanged(id.Namespace)
-		logger.V(1).Info("ended a match", "server", m.Server, "match", m.Name())
-		return &agentpb.CloudResponse{
-			Id:     reqID,
-			Result: &agentpb.CloudResponse_EndMatch{EndMatch: &agentpb.EndMatchResult{}},
-		}
+		s.matchesChanged(m.Namespace)
+		logger.V(1).Info("ended a match", "server", m.Server, "match", m.Name(), "reason", string(reason))
+		return result, outcome
 	default:
-		s.opts.Matches.Unmark(m.ID, match.EndRequested)
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-			fmt.Sprintf("that match's server did not end it (%s): %s",
-				outcome.GetRefusal(), clip(outcome.GetMessage(), matchOutcomeMaxMessage)))
+		s.opts.Matches.Unmark(m.ID, reason)
+		return endRefused, outcome
 	}
 }

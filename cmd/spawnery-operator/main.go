@@ -549,12 +549,6 @@ func main() {
 	}
 
 	cloudEvents := cloudevent.Fanout{Backends: servers, Proxies: proxies}
-	matches.Observe(matchevents.Observer{
-		Reader:   mgr.GetClient(),
-		Recorder: mgr.GetEventRecorder("matches"),
-		Sink:     cloudEvents,
-		Log:      ctrl.Log.WithName("matchevents"),
-	})
 
 	statePush := statepush.New(statepush.Options{Proxies: proxies, Servers: servers})
 	if err := mgr.Add(statePush); err != nil {
@@ -650,6 +644,15 @@ func main() {
 		RenewAfter:     renewAfter,
 		HardDeadline:   hardDeadline,
 		Clock:          time.Now,
+	})
+	matches.Observe(match.Observers{
+		matchevents.Observer{
+			Reader:   mgr.GetClient(),
+			Recorder: mgr.GetEventRecorder("matches"),
+			Sink:     cloudEvents,
+			Log:      ctrl.Log.WithName("matchevents"),
+		},
+		agentServer.Keeper(),
 	})
 	if err := mgr.Add(agentServer); err != nil {
 		setupLog.Error(err, "unable to add the agent endpoint")

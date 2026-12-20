@@ -4257,8 +4257,8 @@ type CloudEvent struct {
 	// Whether this is the ordinary case or the one somebody should look at.
 	Warning bool `protobuf:"varint,5,opt,name=warning,proto3" json:"warning,omitempty"`
 	// Why a match ended, for MatchEnded: finished, ended by request, server
-	// lost or retired. Empty for every other kind, and from an operator older
-	// than this field.
+	// lost, retired or surplus. Empty for every other kind, and from an
+	// operator older than this field.
 	Reason string `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
 	// The id of the match, for MatchStarted and MatchEnded. Empty for every
 	// other kind, and from an operator older than this field.

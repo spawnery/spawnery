@@ -20,12 +20,15 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/go-logr/logr"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -35,6 +38,7 @@ import (
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/openmatches"
+	"github.com/spawnery/spawnery/internal/phase"
 )
 
 var keptOpen = map[string]string{"spawnery.cloud/kept-open": "true"}
@@ -440,5 +444,388 @@ func TestSeenCountsTheWaitingRounds(t *testing.T) {
 	}
 	if _, ok := k.Seen("ns", "towers"); ok {
 		t.Error("Seen holds a game nobody lists")
+	}
+}
+
+func answerOrders(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+	if start := msg.GetStartMatch(); start != nil {
+		return &agentpb.MatchOutcome{Id: start.GetId(), Ok: true}
+	}
+	if end := msg.GetEndMatch(); end != nil {
+		return &agentpb.MatchOutcome{Id: end.GetId(), Ok: true}
+	}
+	return nil
+}
+
+func (r *startRig) endsSent() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, sent := range r.orders {
+		for _, msg := range sent {
+			if end := msg.GetEndMatch(); end != nil {
+				out = append(out, end.GetMatchId())
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func wantEnds(t *testing.T, rig *startRig, why string, ids ...string) {
+	t.Helper()
+	sort.Strings(ids)
+	if got := rig.endsSent(); !reflect.DeepEqual(got, ids) && (len(got) != 0 || len(ids) != 0) {
+		t.Errorf("EndMatch orders for %v, want for %v: %s", got, ids, why)
+	}
+}
+
+type heardEnds struct {
+	mu      sync.Mutex
+	reasons []match.EndReason
+}
+
+func (h *heardEnds) MatchStarted(match.Match) {}
+
+func (h *heardEnds) MatchEnded(_ match.Match, reason match.EndReason) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reasons = append(h.reasons, reason)
+}
+
+func (h *heardEnds) heard() []match.EndReason {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.reasons)
+}
+
+type keptEvent struct{ kind, name, eventtype, reason, action, note string }
+
+type keptEvents struct {
+	mu  sync.Mutex
+	got []keptEvent
+}
+
+func (r *keptEvents) Eventf(regarding, _ runtime.Object, eventtype, reason, action, note string, args ...interface{}) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e := keptEvent{eventtype: eventtype, reason: reason, action: action, note: fmt.Sprintf(note, args...)}
+	if g, ok := regarding.(*spawneryv1alpha1.ServerGroup); ok {
+		e.kind, e.name = "ServerGroup", g.Name
+	}
+	r.got = append(r.got, e)
+}
+
+func (r *keptEvents) take() []keptEvent {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	got := r.got
+	r.got = nil
+	return got
+}
+
+func keptGroup(openMatches int32) *spawneryv1alpha1.ServerGroup {
+	group := skyduelGroup(4)
+	group.Spec.Matches.Games[0].OpenMatches = ptr.To(openMatches)
+	return group
+}
+
+func TestLoweringOpenMatchesEndsTheEmptyMarkedRounds(t *testing.T) {
+	rig := newStartRig(t, keptGroup(0), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchTwo, 2, match.Starting, 0))
+	rig.answer(answerOrders)
+	k := keepOn(rig)
+	heard := &heardEnds{}
+	rig.matches.Observe(match.Observers{heard, k})
+
+	keepLook(k)
+
+	wantEnds(t, rig, "openMatches 0 leaves no marked empty round waiting", matchOne, matchTwo)
+	wantStarts(t, rig, 0, "the game has more rounds waiting than it wants")
+	if got := heard.heard(); !reflect.DeepEqual(got, []match.EndReason{match.EndSurplus, match.EndSurplus}) {
+		t.Errorf("ends heard = %v, want surplus twice", got)
+	}
+	if got := rig.matches.Matches("ns"); len(got) != 0 {
+		t.Errorf("matches = %+v, want none once the ends are answered", got)
+	}
+}
+
+func TestASurplusEndsTheNewestFirst(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+	oldest := keptMatch(matchThree, 3, match.Open, 0)
+	middle := keptMatch(matchTwo, 2, match.Open, 0)
+	newest := keptMatch(matchOne, 1, match.Open, 0)
+	rig.host("pod-a", "duels-a", oldest)
+	rig.clock.advance(time.Second)
+	rig.host("pod-a", "duels-a", oldest, middle)
+	rig.clock.advance(time.Second)
+	rig.host("pod-a", "duels-a", oldest, middle, newest)
+	rig.answer(answerOrders)
+
+	keepLook(keepOn(rig))
+
+	wantEnds(t, rig, "the round the registry held first is the one kept, whatever its number", matchOne, matchTwo)
+	if got := rig.matches.Matches("ns"); len(got) != 1 || got[0].ID != matchThree {
+		t.Errorf("matches = %+v, want only skyduel-3, the oldest", got)
+	}
+}
+
+func TestASeatedOrUnmarkedRoundIsNeverSurplus(t *testing.T) {
+	rig := newStartRig(t, keptGroup(0), matchServer("duels-a", "pod-a", 1))
+	pluginsOwn := match.Match{ID: matchTwo, Game: "skyduel", Number: 2, State: match.Open, MaxPlayers: 12}
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 1), pluginsOwn)
+	rig.answer(answerOrders)
+
+	keepLook(keepOn(rig))
+
+	if n := rig.ordersSent(); n != 0 {
+		t.Errorf("%d orders went out, want none: one round has a seat, the other is the plugin's own", n)
+	}
+}
+
+func TestARoundSeatedBeforeItsEndIsKept(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+	rig.answer(answerOrders)
+	k := keepOn(rig)
+	endNow := func(id string) {
+		k.busy.Add(1)
+		k.endSurplus(context.Background(), logr.Discard(), "ns", id)
+	}
+
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchTwo, 2, match.Open, 0))
+	endNow(matchTwo)
+	wantEnds(t, rig, "an empty skyduel-2 decided surplus is ended", matchTwo)
+
+	// Decided surplus while empty; a player took a seat before its end went out.
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchThree, 3, match.Open, 1))
+	endNow(matchThree)
+
+	wantEnds(t, rig, "skyduel-3 has a seat now", matchTwo)
+	if rig.matches.EndStanding(matchThree) {
+		t.Error("the surplus mark on skyduel-3 stands, want it taken back")
+	}
+
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchThree, 3, match.Running, 0))
+	endNow(matchThree)
+	wantEnds(t, rig, "skyduel-3 runs now, so it waits for nobody", matchTwo)
+}
+
+func TestARoundSeatedWhileItsSeatIsInFlightIsKept(t *testing.T) {
+	rig := newSeatRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+	rig.agents.Connect("pod-a", agent.RoleServer)
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchTwo, 2, match.Open, 0))
+	rig.online(t, "lobby-a")
+	asked := make(chan *agentpb.SeatPlayer, 1)
+	rig.seat(func(podUID string, order *agentpb.SeatPlayer) (string, *agentpb.SeatOutcome) {
+		asked <- order
+		return podUID, nil
+	})
+	k := keepOn(rig.startRig)
+	endNow := func() {
+		k.busy.Add(1)
+		k.endSurplus(context.Background(), logr.Discard(), "ns", matchTwo)
+	}
+
+	answered := make(chan *agentpb.CloudResponse, 1)
+	go func() { answered <- askSeat(rig.s, proxyCaller, byMatch(matchTwo)) }()
+	order := <-asked
+	endNow()
+	wantEnds(t, rig.startRig, "a seat order for skyduel-2 is out and unanswered")
+
+	rig.s.handle(context.Background(), logr.Discard(),
+		grpcauth.Identity{Namespace: "ns", PodUID: "pod-a", Role: agent.RoleServer},
+		&agentpb.ServerMessage{Message: &agentpb.ServerMessage_SeatOutcome{
+			SeatOutcome: &agentpb.SeatOutcome{Id: order.GetId(), Ok: true},
+		}}, nil)
+	if got := (<-answered).GetConnect(); got.GetMatch() != matchTwo {
+		t.Fatalf("answer = %v, want alice seated in skyduel-2", got)
+	}
+	endNow()
+	wantEnds(t, rig.startRig, "the seat in skyduel-2 is granted and no report lists it yet")
+
+	caller := grpcauth.Identity{Namespace: "ns", PodName: "duels-a", PodUID: "pod-a", Group: "duels", Role: agent.RoleServer}
+	reportedRound := func(id string, number int32, players ...string) *agentpb.ReportedMatch {
+		return &agentpb.ReportedMatch{
+			Id: id, Game: "skyduel", Number: number, State: agentpb.MatchState_OPEN, MaxPlayers: 12,
+			Attributes: keptOpen, Players: players,
+		}
+	}
+	sendReport(rig.s, caller, reportedRound(matchOne, 1), reportedRound(matchTwo, 2, seatedAlice))
+	sendReport(rig.s, caller, reportedRound(matchOne, 1), reportedRound(matchTwo, 2))
+	endNow()
+	wantEnds(t, rig.startRig, "alice left skyduel-2 again, and a report says so", matchTwo)
+}
+
+func TestTargetGamePassesOverARoundBeingEnded(t *testing.T) {
+	rig := newSeatRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a",
+		keptMatch(matchOne, 1, match.Open, 2), keptMatch(matchTwo, 2, match.Open, 0))
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+	rig.matches.Ending(matchOne, match.EndSurplus)
+
+	resp := askSeat(rig.s, proxyCaller, byGame("skyduel"))
+
+	if got := resp.GetConnect(); got.GetMatch() != matchTwo {
+		t.Errorf("answer = %v, want alice seated in skyduel-2", resp.GetResult())
+	}
+	for _, order := range rig.seatOrders() {
+		if order.GetMatchId() == matchOne {
+			t.Errorf("a seat was asked in skyduel-1, whose end stands")
+		}
+	}
+
+	refusedWith(t, askSeat(rig.s, proxyCaller, byMatch(matchOne)), agentpb.RequestError_REFUSED, "being ended")
+}
+
+func TestALateReportAfterTheGraceEndsTheSurplus(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.agents = agent.New(rig.clock.Now, time.Second)
+	rig.s.opts.Agents, rig.s.opts.State.Agents = rig.agents, rig.agents
+	rig.agents.MarkServing()
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchTwo, 2, match.Open, 0))
+	rig.answer(answerOrders)
+	k := keepOn(rig)
+
+	keepLook(k)
+	wantEnds(t, rig, "duels-b has not reported since the restart")
+
+	rig.clock.advance(phase.ReconnectGrace)
+	rig.host("pod-b", "duels-b", keptMatch(matchThree, 3, match.Open, 0))
+	keepLook(k)
+
+	wantEnds(t, rig, "three rounds wait for one wanted, the newest go", matchThree, matchTwo)
+	wantStarts(t, rig, 0, "one round still waits")
+}
+
+func notOpened(name, wait string) keptEvent {
+	return keptEvent{"ServerGroup", "duels", "Warning", "MatchNotOpened", "KeepOpen",
+		"match " + name + " was still starting when its server ended it; " +
+			"the operator starts the next round of skyduel in " + wait}
+}
+
+func keptRound(t *testing.T, rig *startRig) match.Match {
+	t.Helper()
+	got := rig.matches.Matches("ns")
+	if len(got) != 1 {
+		t.Fatalf("matches = %+v, want the one round the keeper started", got)
+	}
+	return got[0]
+}
+
+func TestAMarkedRoundEndedStillStartingBacksTheGameOff(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(answerOrders)
+	rec := &keptEvents{}
+	rig.s.opts.Recorder = rec
+	k := keepOn(rig)
+	rig.matches.Observe(k)
+
+	keepLook(k)
+	wantStarts(t, rig, 1, "the first round")
+	rig.host("pod-a", "duels-a")
+
+	rig.clock.advance(30 * time.Second)
+	keepLook(k)
+	wantStarts(t, rig, 1, "30 s after a round ended before it opened")
+	if got := rec.take(); !reflect.DeepEqual(got, []keptEvent{notOpened("skyduel-1", "1m0s")}) {
+		t.Errorf("events = %+v, want the one Warning for the end", got)
+	}
+
+	rig.clock.advance(30 * time.Second)
+	keepLook(k)
+	wantStarts(t, rig, 2, "a minute after the round ended before it opened")
+	rig.host("pod-a", "duels-a")
+
+	rig.clock.advance(2*time.Minute - time.Second)
+	keepLook(k)
+	wantStarts(t, rig, 2, "the second round that never opened doubles the wait to 2 min")
+	if got := rec.take(); !reflect.DeepEqual(got, []keptEvent{notOpened("skyduel-1", "2m0s")}) {
+		t.Errorf("events = %+v, want the one Warning for the second end", got)
+	}
+
+	rig.clock.advance(time.Second)
+	keepLook(k)
+	wantStarts(t, rig, 3, "2 min after the second end")
+}
+
+func TestAnOpenedMarkedRoundResetsTheHostBackoff(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(answerOrders)
+	rec := &keptEvents{}
+	rig.s.opts.Recorder = rec
+	k := keepOn(rig)
+	rig.matches.Observe(k)
+
+	keepLook(k)
+	rig.host("pod-a", "duels-a")
+	rig.clock.advance(time.Minute)
+	keepLook(k)
+	wantStarts(t, rig, 2, "a minute after the first round ended before it opened")
+
+	opened := keptRound(t, rig)
+	opened.State = match.Open
+	rig.host("pod-a", "duels-a", opened)
+	keepLook(k)
+	opened.State = match.Running
+	rig.host("pod-a", "duels-a", opened)
+	keepLook(k)
+	wantStarts(t, rig, 3, "the opened round runs, so the next starts at once")
+	rec.take()
+
+	rig.host("pod-a", "duels-a", opened)
+	rig.clock.advance(time.Minute - time.Second)
+	keepLook(k)
+	wantStarts(t, rig, 3, "the next round ended before it opened")
+	if got := rec.take(); len(got) != 1 || got[0] != notOpened("skyduel-2", "1m0s") {
+		t.Errorf("events = %+v, want one Warning that waits 1 min again", got)
+	}
+	rig.clock.advance(time.Second)
+	keepLook(k)
+	wantStarts(t, rig, 4, "a round that opened reset the wait to 1 min")
+}
+
+func TestOnlyAFinishedStartingRoundBacksOff(t *testing.T) {
+	unmarked := keptMatch(matchOne, 1, match.Starting, 0)
+	unmarked.Attributes = nil
+	for name, c := range map[string]struct {
+		m       match.Match
+		reason  match.EndReason
+		backoff bool
+	}{
+		"finished while starting": {keptMatch(matchOne, 1, match.Starting, 0), match.EndFinished, true},
+		"surplus":                 {keptMatch(matchOne, 1, match.Starting, 0), match.EndSurplus, false},
+		"by request":              {keptMatch(matchOne, 1, match.Starting, 0), match.EndRequested, false},
+		"retired":                 {keptMatch(matchOne, 1, match.Starting, 0), match.EndRetired, false},
+		"server lost":             {keptMatch(matchOne, 1, match.Starting, 0), match.EndServerLost, false},
+		"finished once open":      {keptMatch(matchOne, 1, match.Open, 0), match.EndFinished, false},
+		"finished unmarked":       {unmarked, match.EndFinished, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+			rig.host("pod-a", "duels-a")
+			rig.answer(answerOrders)
+			rec := &keptEvents{}
+			rig.s.opts.Recorder = rec
+			k := keepOn(rig)
+			c.m.Namespace, c.m.Server, c.m.Group = "ns", "duels-a", "duels"
+
+			k.MatchEnded(c.m, c.reason)
+			keepLook(k)
+
+			if c.backoff {
+				wantStarts(t, rig, 0, "the game is backed off")
+				if got := rec.take(); len(got) != 1 {
+					t.Errorf("events = %+v, want one Warning", got)
+				}
+				return
+			}
+			wantStarts(t, rig, 1, "nothing backs the game off")
+			if got := rec.take(); len(got) != 0 {
+				t.Errorf("events = %+v, want none", got)
+			}
+		})
 	}
 }

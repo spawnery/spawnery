@@ -49,6 +49,7 @@ var endActions = map[match.EndReason]string{
 	match.EndRequested:  "EndMatchRequested",
 	match.EndServerLost: "EndMatchServerLost",
 	match.EndRetired:    "EndMatchRetired",
+	match.EndSurplus:    "EndMatchSurplus",
 }
 
 func endAction(reason match.EndReason) string {

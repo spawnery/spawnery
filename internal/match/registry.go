@@ -52,6 +52,7 @@ const (
 	EndRequested  EndReason = "ended by request"
 	EndServerLost EndReason = "server lost"
 	EndRetired    EndReason = "retired"
+	EndSurplus    EndReason = "surplus"
 )
 
 // Observer hears of every match the registry confirms or loses. Calls come
@@ -60,6 +61,21 @@ const (
 type Observer interface {
 	MatchStarted(m Match)
 	MatchEnded(m Match, reason EndReason)
+}
+
+// Observers hands each call to every element in order.
+type Observers []Observer
+
+func (o Observers) MatchStarted(m Match) {
+	for _, each := range o {
+		each.MatchStarted(m)
+	}
+}
+
+func (o Observers) MatchEnded(m Match, reason EndReason) {
+	for _, each := range o {
+		each.MatchEnded(m, reason)
+	}
 }
 
 // Match is one game round on one server.
@@ -73,6 +89,9 @@ type Match struct {
 	MaxPlayers                int32
 	// Players are the UUIDs holding a seat, on the server or not.
 	Players []string
+	// Since is when this registry first held the match: its Reserve, or the
+	// report that brought it.
+	Since time.Time
 }
 
 // Name is <game>-<number>, unique among the matches of a namespace as long as
@@ -325,6 +344,7 @@ func (r *Registry) Reserve(
 		State:      Starting,
 		Attributes: maps.Clone(attributes),
 		MaxPlayers: maxPlayers,
+		Since:      r.now(),
 	}
 	r.matches[m.ID] = record{Match: m, pending: true}
 	r.settleIdle(podUID)
@@ -386,6 +406,14 @@ func (r *Registry) Unmark(id string, reason EndReason) {
 		rec.marks = slices.Delete(rec.marks, i, i+1)
 	}
 	r.matches[id] = rec
+}
+
+// EndStanding says whether an end order of any reason stands for the match.
+func (r *Registry) EndStanding(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return len(r.matches[id].marks) > 0
 }
 
 // Marked returns the ids of the pod's matches with an end order of that reason
@@ -492,6 +520,10 @@ func (r *Registry) Report(
 		if before, ok := confirmed[m.ID]; ok {
 			held = before
 			delete(confirmed, m.ID)
+		}
+		m.Since = held.Since
+		if m.Since.IsZero() {
+			m.Since = r.now()
 		}
 		held.Match = m.clone()
 		r.matches[m.ID] = held

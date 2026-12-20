@@ -18,46 +18,59 @@ package agentserver
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/go-logr/logr"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
+	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/openmatches"
 )
 
+const (
+	reasonMatchNotOpened = "MatchNotOpened"
+	actionKeepOpen       = "KeepOpen"
+)
+
 type keptGame struct{ namespace, game string }
 
-// Keeper starts rounds of each game until openMatches of them wait for players.
+// Keeper starts rounds of each game until openMatches of them wait for players,
+// and ends the marked empty rounds beyond that.
 type Keeper struct {
 	s *Server
 
-	mu     sync.Mutex
-	states map[keptGame]openmatches.State
-	seen   map[keptGame]openmatches.Seen
-	dirty  map[string]bool
-	again  time.Duration
+	mu        sync.Mutex
+	states    map[keptGame]openmatches.State
+	seen      map[keptGame]openmatches.Seen
+	dirty     map[string]bool
+	again     time.Duration
+	ending    map[string]bool       // ids of the rounds whose surplus end is in flight
+	notOpened map[keptGame][]string // notes of the Warning events the next look records
 
-	wake   chan struct{}
-	starts sync.WaitGroup
+	wake chan struct{}
+	busy sync.WaitGroup
 }
 
 func newKeeper(s *Server) *Keeper {
 	return &Keeper{
-		s:      s,
-		states: map[keptGame]openmatches.State{},
-		seen:   map[keptGame]openmatches.Seen{},
-		dirty:  map[string]bool{},
-		again:  openmatches.Tick,
-		wake:   make(chan struct{}, 1),
+		s:         s,
+		states:    map[keptGame]openmatches.State{},
+		seen:      map[keptGame]openmatches.Seen{},
+		dirty:     map[string]bool{},
+		again:     openmatches.Tick,
+		ending:    map[string]bool{},
+		notOpened: map[keptGame][]string{},
+		wake:      make(chan struct{}, 1),
 	}
 }
 
@@ -67,7 +80,7 @@ func (k *Keeper) NeedLeaderElection() bool { return true }
 
 func (k *Keeper) Start(ctx context.Context) error {
 	ctx = log.IntoContext(ctx, log.FromContext(ctx).WithName("keepopen"))
-	defer k.starts.Wait()
+	defer k.busy.Wait()
 	next := time.Now()
 	for {
 		timer := time.NewTimer(time.Until(next))
@@ -97,6 +110,27 @@ func (k *Keeper) Seen(namespace, game string) (openmatches.Seen, bool) {
 	return seen, ok
 }
 
+func (k *Keeper) MatchStarted(match.Match) {}
+
+// MatchEnded backs a game off when a round the operator started leaves before
+// its host opened it; no other end says anything about the host.
+func (k *Keeper) MatchEnded(m match.Match, reason match.EndReason) {
+	k.s.seats.gone(m.ID)
+	if reason != match.EndFinished || m.State != match.Starting ||
+		m.Attributes[openmatches.Marker] != openmatches.MarkerValue {
+		return
+	}
+	key := keptGame{m.Namespace, m.Game}
+	k.mu.Lock()
+	st := openmatches.NotOpened(k.states[key], k.s.opts.Clock())
+	k.states[key] = st
+	k.notOpened[key] = append(k.notOpened[key], fmt.Sprintf(
+		"match %s was still starting when its server ended it; the operator starts the next round of %s in %s",
+		m.Name(), m.Game, st.Host.Step))
+	k.mu.Unlock()
+	k.poke(m.Namespace)
+}
+
 func (k *Keeper) poke(namespace string) {
 	k.mu.Lock()
 	k.dirty[namespace] = true
@@ -107,7 +141,7 @@ func (k *Keeper) poke(namespace string) {
 	}
 }
 
-func (k *Keeper) wait() { k.starts.Wait() }
+func (k *Keeper) wait() { k.busy.Wait() }
 
 func (k *Keeper) takeDirty() []string {
 	k.mu.Lock()
@@ -155,6 +189,7 @@ func (k *Keeper) lookEverywhere(ctx context.Context) {
 			delete(k.seen, key)
 		}
 	}
+	maps.DeleteFunc(k.notOpened, func(key keptGame, _ []string) bool { return !owned[key] })
 	k.mu.Unlock()
 
 	slices.Sort(namespaces)
@@ -196,18 +231,9 @@ func (k *Keeper) look(ctx context.Context, namespace string) {
 		key := keptGame{namespace, name}
 		var rounds []openmatches.Round
 		for _, m := range matches {
-			if m.Game != name {
-				continue
+			if m.Game == name {
+				rounds = append(rounds, roundOf(state, leaving, m))
 			}
-			rounds = append(rounds, openmatches.Round{
-				ID:         m.ID,
-				Number:     m.Number,
-				State:      m.State,
-				Seats:      len(m.Players),
-				MaxPlayers: int(m.MaxPlayers),
-				Marked:     m.Attributes[openmatches.Marker] == openmatches.MarkerValue,
-				Joinable:   joinable(state, leaving, m),
-			})
 		}
 		g := openmatches.Game{
 			OpenMatches:     int(game.WaitingMatches()),
@@ -218,18 +244,48 @@ func (k *Keeper) look(ctx context.Context, namespace string) {
 		}
 
 		k.mu.Lock()
+		for i := range rounds {
+			rounds[i].Ending = k.ending[rounds[i].ID]
+		}
 		d, st := openmatches.Decide(g, rounds, k.states[key], now)
 		k.states[key] = st
 		k.seen[key] = openmatches.Seen{
 			Group: group.Name, OpenMatches: game.WaitingMatches(), Waiting: int32(d.Waiting), Short: d.Short,
 		}
 		k.again = min(k.again, d.Again)
+		notes := k.notOpened[key]
+		delete(k.notOpened, key)
+		for _, id := range d.Surplus {
+			k.ending[id] = true
+		}
 		k.mu.Unlock()
 
+		if s.opts.Recorder != nil {
+			for _, note := range notes {
+				s.opts.Recorder.Eventf(group, nil, corev1.EventTypeWarning, reasonMatchNotOpened, actionKeepOpen, "%s", note)
+			}
+		}
 		if d.Start {
-			k.starts.Add(1)
+			k.busy.Add(1)
 			go k.start(ctx, logger, key, group, game)
 		}
+		for _, id := range d.Surplus {
+			k.busy.Add(1)
+			go k.endSurplus(ctx, logger, namespace, id)
+		}
+	}
+}
+
+func roundOf(state *agentpb.NetworkState, leaving map[string]bool, m match.Match) openmatches.Round {
+	return openmatches.Round{
+		ID:         m.ID,
+		Number:     m.Number,
+		State:      m.State,
+		Seats:      len(m.Players),
+		MaxPlayers: int(m.MaxPlayers),
+		Marked:     m.Attributes[openmatches.Marker] == openmatches.MarkerValue,
+		Joinable:   joinable(state, leaving, m),
+		Since:      m.Since,
 	}
 }
 
@@ -240,13 +296,53 @@ func (k *Keeper) start(
 	group *spawneryv1alpha1.ServerGroup,
 	game *spawneryv1alpha1.GameSpec,
 ) {
-	defer k.starts.Done()
+	defer k.busy.Done()
 	_, result := k.s.placeMatch(ctx, logger, key.namespace, group, game,
 		map[string]string{openmatches.Marker: openmatches.MarkerValue})
 	k.mu.Lock()
 	k.states[key] = openmatches.Answered(k.states[key], keptOutcome(result), k.s.opts.Clock())
 	k.mu.Unlock()
 	k.poke(key.namespace)
+}
+
+// endSurplus marks the round before it looks at it again, so a seat asked
+// after the look either keeps the round or is not asked: see seatsAsked.
+func (k *Keeper) endSurplus(ctx context.Context, logger logr.Logger, namespace, id string) {
+	defer k.busy.Done()
+	defer func() {
+		k.mu.Lock()
+		delete(k.ending, id)
+		k.mu.Unlock()
+	}()
+	s := k.s
+	s.opts.Matches.Ending(id, match.EndSurplus)
+	m, ok := s.opts.Matches.Find(namespace, id)
+	if !ok || s.seats.held(id) || !k.stillWaiting(ctx, m) {
+		s.opts.Matches.Unmark(id, match.EndSurplus)
+		return
+	}
+	switch result, _ := s.orderEnd(ctx, logger, m, match.EndSurplus); result {
+	case ended, endUnknown:
+		logger.Info("ended a round beyond openMatches", "server", m.Server, "match", m.Name())
+	default:
+		logger.V(1).Info("could not end a round beyond openMatches", "server", m.Server, "match", m.Name(),
+			"result", result)
+	}
+}
+
+func (k *Keeper) stillWaiting(ctx context.Context, m match.Match) bool {
+	if len(m.Players) > 0 {
+		return false
+	}
+	state, err := k.s.opts.State.Build(ctx, m.Namespace, netstate.ForProxies)
+	if err != nil {
+		return false
+	}
+	leaving, err := k.s.leavingServers(ctx, m.Namespace)
+	if err != nil {
+		return false
+	}
+	return roundOf(state, leaving, m).Waiting()
 }
 
 func keptOutcome(result placeResult) openmatches.Outcome {

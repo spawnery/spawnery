@@ -135,8 +135,8 @@ func expectPublished(t *testing.T, out *sink, want ...published) {
 
 // Before m.Run, since the tests create the series themselves.
 func TestMain(m *testing.M) {
-	if n := testutil.CollectAndCount(Ended); n != 4 {
-		fmt.Fprintf(os.Stderr, "%d end reason series at init, want the four end reasons\n", n)
+	if n := testutil.CollectAndCount(Ended); n != 5 {
+		fmt.Fprintf(os.Stderr, "%d end reason series at init, want the five end reasons\n", n)
 		os.Exit(1)
 	}
 	code := m.Run()
@@ -168,6 +168,7 @@ func TestEveryEndIsNormalWithAnActionForItsReason(t *testing.T) {
 		match.EndRequested:   "EndMatchRequested",
 		match.EndServerLost:  "EndMatchServerLost",
 		match.EndRetired:     "EndMatchRetired",
+		match.EndSurplus:     "EndMatchSurplus",
 		match.EndReason("x"): "EndMatch",
 	} {
 		t.Run(string(reason), func(t *testing.T) {
@@ -288,7 +289,9 @@ func TestTheCloudEventOfAStartNamesItsMatch(t *testing.T) {
 }
 
 func TestTheCloudEventOfAnEndCarriesItsReasonAndItsMatch(t *testing.T) {
-	for _, reason := range []match.EndReason{match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired} {
+	for _, reason := range []match.EndReason{
+		match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired, match.EndSurplus,
+	} {
 		t.Run(string(reason), func(t *testing.T) {
 			o, _, out := fixture(t, duelsGroup(), duelsServer())
 

@@ -1225,3 +1225,97 @@ func TestTheGroupTravelsWithTheMatch(t *testing.T) {
 		t.Errorf("the observer saw the groups %v, want %v", o.groups, want)
 	}
 }
+
+func TestSinceIsWhenTheRegistryFirstHeldIt(t *testing.T) {
+	r, clock := newTestRegistry()
+	t0 := clock.now
+	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
+	clock.Advance(time.Minute)
+	r.Confirm(m.ID)
+	seen := m
+	seen.State, seen.Since = Open, time.Time{}
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{seen}})
+
+	if got, _ := r.Find(ns, m.ID); !got.Since.Equal(t0) {
+		t.Errorf("Since = %v, want the reservation's %v", got.Since, t0)
+	}
+
+	clock.Advance(time.Minute)
+	t2 := clock.now
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{seen, reported("m2", "skyduel", 2)}})
+	if got, _ := r.Find(ns, "m2"); !got.Since.Equal(t2) {
+		t.Errorf("Since of an adopted match = %v, want its first report's %v", got.Since, t2)
+	}
+	clock.Advance(time.Minute)
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{seen, reported("m2", "skyduel", 2)}})
+	if got, _ := r.Find(ns, "m2"); !got.Since.Equal(t2) {
+		t.Errorf("Since after a second report = %v, want still %v", got.Since, t2)
+	}
+}
+
+func TestEndStandingSeesAnyMark(t *testing.T) {
+	r, _ := newTestRegistry()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+
+	if r.EndStanding(m.ID) {
+		t.Error("EndStanding = true before any mark")
+	}
+	for _, reason := range []EndReason{EndRequested, EndRetired, EndSurplus} {
+		r.Ending(m.ID, reason)
+		if !r.EndStanding(m.ID) {
+			t.Errorf("EndStanding = false with a %s mark", reason)
+		}
+		r.Unmark(m.ID, reason)
+		if r.EndStanding(m.ID) {
+			t.Errorf("EndStanding = true after the %s mark was taken back", reason)
+		}
+	}
+	if r.EndStanding("no-such-match") {
+		t.Error("EndStanding = true for a match the registry does not hold")
+	}
+}
+
+func TestObserversHearEveryCallInOrder(t *testing.T) {
+	var heard []string
+	first, second := &recorder{}, &recorder{}
+	o := Observers{orderOf{first, "first", &heard}, orderOf{second, "second", &heard}}
+
+	m := Match{ID: "m1", Game: "skyduel", Number: 1}
+	o.MatchStarted(m)
+	o.MatchEnded(m, EndSurplus)
+
+	want := []string{"first", "second", "first", "second"}
+	if !slices.Equal(heard, want) {
+		t.Errorf("order = %v, want %v", heard, want)
+	}
+	for _, r := range []*recorder{first, second} {
+		expectEvents(t, r, "both calls", "started skyduel-1", "ended skyduel-1: surplus")
+	}
+}
+
+type orderOf struct {
+	*recorder
+	name  string
+	heard *[]string
+}
+
+func (o orderOf) MatchStarted(m Match) {
+	*o.heard = append(*o.heard, o.name)
+	o.recorder.MatchStarted(m)
+}
+
+func (o orderOf) MatchEnded(m Match, reason EndReason) {
+	*o.heard = append(*o.heard, o.name)
+	o.recorder.MatchEnded(m, reason)
+}
+
+func TestASurplusMarkEndsAsSurplus(t *testing.T) {
+	r, o := observed()
+	m := confirmed(t, r, "uid-a", "arena-a", "skyduel")
+	o.take()
+
+	r.Ending(m.ID, EndSurplus)
+	r.Report(ns, "uid-a", "arena-a", "arena", Report{})
+
+	expectEvents(t, o, "the report without it", "ended skyduel-1: surplus")
+}
