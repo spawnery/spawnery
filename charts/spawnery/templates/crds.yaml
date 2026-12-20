@@ -4081,11 +4081,15 @@ spec:
                           default: 1
                           description: |-
                             OpenMatches is how many matches of this game the operator keeps waiting
-                            for players. When fewer wait, it starts one with the game's startMatch,
-                            so players arriving find a match to join. 0 leaves starting matches to
-                            the host plugin. Lowering it ends only empty matches the operator
-                            started itself, never one with a player seated or one the plugin
-                            started.
+                            for players. When fewer wait, it starts one the way startMatch does, so
+                            players arriving find a match to join. 0 leaves starting matches to
+                            whichever plugin calls startMatch. A network whose plugin starts its own
+                            matches sets 0: otherwise every round costs an extra start and end, and
+                            under maxMatches the operator's match takes the slot the plugin's
+                            startMatch needs. Matches beyond this number, after a lowered value, an
+                            operator restart or a late report, are ended only when they are empty
+                            and the operator started them itself, never one with a player seated or
+                            one a plugin started.
                           format: int32
                           maximum: 16
                           minimum: 0
