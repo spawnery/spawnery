@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -34,6 +35,7 @@ import (
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
+	"github.com/spawnery/spawnery/internal/openmatches"
 	"github.com/spawnery/spawnery/internal/phase"
 )
 
@@ -161,6 +163,9 @@ func (s *Server) answerStartMatch(
 	if message, ok := matchAttributesRefusal(req.GetAttributes()); !ok {
 		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
 	}
+	if message, ok := reservedAttributeRefusal(req.GetAttributes()); !ok {
+		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
+	}
 
 	m, result := s.placeMatch(ctx, logger, id.Namespace, group, game, req.GetAttributes())
 	switch result {
@@ -187,6 +192,23 @@ func (s *Server) answerStartMatch(
 		return refused(startRefusedAllRefused, agentpb.RequestError_UNAVAILABLE,
 			"no server of that game's group could take a match now; the same request may work in a moment")
 	}
+}
+
+// reservedAttributeRefusal is for starts only: every report of a round the
+// operator kept open carries the marker.
+func reservedAttributeRefusal(attributes map[string]string) (string, bool) {
+	var reserved []string
+	for key := range attributes {
+		if strings.HasPrefix(key, openmatches.ReservedPrefix) {
+			reserved = append(reserved, key)
+		}
+	}
+	if len(reserved) == 0 {
+		return "", true
+	}
+	slices.Sort(reserved)
+	return fmt.Sprintf("the attribute %q is reserved: names starting with %q belong to the operator",
+		reserved[0], openmatches.ReservedPrefix), false
 }
 
 type placeResult int

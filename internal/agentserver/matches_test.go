@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
@@ -38,6 +39,7 @@ import (
 	"github.com/spawnery/spawnery/internal/controller"
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/openmatches"
 	"github.com/spawnery/spawnery/internal/phase"
 )
 
@@ -527,6 +529,42 @@ func TestAStartsAttributesAreBoundedInAll(t *testing.T) {
 	resp := askStartMatch(rig.s, proxyCaller, "skyduel", attributesOfBytes(matchMaxAttributeBytes))
 	if resp.GetStartMatch().GetMatch() == nil {
 		t.Errorf("answer = %v, want a start at exactly the bound placed", resp.GetResult())
+	}
+}
+
+func TestAStartNamingAReservedKeyIsRefused(t *testing.T) {
+	refusedStarts := MatchStartsRefused.WithLabelValues(startRefusedBadAttributes)
+	for _, key := range []string{openmatches.Marker, openmatches.ReservedPrefix + "x"} {
+		t.Run(key, func(t *testing.T) {
+			rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+			rig.host("pod-a", "duels-a")
+			rig.answer(acceptStarts)
+			before := testutil.ToFloat64(refusedStarts)
+
+			refusedWith(t, askStartMatch(rig.s, proxyCaller, "skyduel", map[string]string{key: "true"}),
+				agentpb.RequestError_REFUSED, key)
+			if n := rig.ordersSent(); n != 0 {
+				t.Errorf("%d orders went out, want none", n)
+			}
+			if got := testutil.ToFloat64(refusedStarts) - before; got != 1 {
+				t.Errorf("bad_attributes refusals rose by %v, want 1", got)
+			}
+		})
+	}
+}
+
+func TestAStartWithAKeyThatOnlyLooksAlikeIsPlaced(t *testing.T) {
+	for _, key := range []string{"spawnery.cloudy/x", "x/spawnery.cloud/", "Spawnery.cloud/x"} {
+		t.Run(key, func(t *testing.T) {
+			rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+			rig.host("pod-a", "duels-a")
+			rig.answer(acceptStarts)
+
+			resp := askStartMatch(rig.s, proxyCaller, "skyduel", map[string]string{key: "v"})
+			if resp.GetStartMatch().GetMatch() == nil {
+				t.Errorf("answer = %v, want the start placed", resp.GetResult())
+			}
+		})
 	}
 }
 

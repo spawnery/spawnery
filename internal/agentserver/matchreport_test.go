@@ -40,6 +40,7 @@ import (
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
+	"github.com/spawnery/spawnery/internal/openmatches"
 	"github.com/spawnery/spawnery/internal/testenv"
 )
 
@@ -552,6 +553,22 @@ func TestAMatchReportIsStoredUnderTheCallersPod(t *testing.T) {
 	}
 	if !registry.Hosts("pod-a", "skyduel") {
 		t.Error("the pod does not host the game it listed")
+	}
+	if len(orders.orders) != 0 {
+		t.Errorf("orders = %v, want none", orders.orders)
+	}
+}
+
+func TestAReportCarryingTheMarkerIsStored(t *testing.T) {
+	s, registry, orders := matchFixture(t)
+	marked := reportedMatch(matchOne, "skyduel")
+	marked.Attributes = map[string]string{openmatches.Marker: openmatches.MarkerValue}
+
+	sendReport(s, matchCaller, marked)
+
+	held := registry.Matches("ns")
+	if len(held) != 1 || held[0].Attributes[openmatches.Marker] != openmatches.MarkerValue {
+		t.Errorf("matches = %+v, want %s stored with its marker", held, matchOne)
 	}
 	if len(orders.orders) != 0 {
 		t.Errorf("orders = %v, want none", orders.orders)

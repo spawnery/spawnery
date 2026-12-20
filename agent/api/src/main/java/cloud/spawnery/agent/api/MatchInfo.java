@@ -41,7 +41,9 @@ import java.util.UUID;
  *     the game's rejoin time. {@link Match#players()} names those on the server
  *     now. Send a player into the match with {@link Target#match}.
  * @param maxPlayers the seats of one match of this game.
- * @param attributes what the match was started with. Immutable.
+ * @param attributes what the match was started with. Immutable. A match the
+ *     operator started to keep one waiting also carries
+ *     {@code spawnery.cloud/kept-open} with the value {@code true}.
  */
 public record MatchInfo(
         String id,
