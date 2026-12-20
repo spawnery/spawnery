@@ -368,9 +368,9 @@ func (r *Registry) Confirm(id string) {
 }
 
 // Ending marks a match whose end is about to be ordered, so whichever way it
-// leaves the registry ends it for that reason. Each call stands for one order,
-// counted per reason; with orders of several reasons standing, the one marked
-// first wins.
+// leaves the registry ends it for that reason. Marks count per call and
+// reason, however often a call's order is sent; with several reasons
+// standing, the one marked first wins.
 func (r *Registry) Ending(id string, reason EndReason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -387,9 +387,9 @@ func (r *Registry) Ending(id string, reason EndReason) {
 	r.matches[id] = rec
 }
 
-// Unmark takes back one Ending of that reason, for an order the server cannot
-// act on: it was not sent, or the server refused it. A reason goes with its
-// last order.
+// Unmark takes back one Ending of that reason, for an end no longer ordered:
+// one not sent or refused, or a round kept after all. A reason goes with its
+// last mark.
 func (r *Registry) Unmark(id string, reason EndReason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
