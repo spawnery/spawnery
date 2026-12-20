@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # The matches run: two real Purpur servers carrying a stand-in game plugin
 # (hack/match-standin) that hosts skyduel and opens every match it is given.
+# First, with skyduel's openMatches at 1, the operator starts a match of it on
+# its own, starts the next once the stand-in sets that one running and again
+# once a player fills the next, and ends the empty one as surplus when
+# openMatches is back at 0; the manifest keeps it at 0 for every other test.
 # Matches are started and ended over a real agent session and read back from
 # the network picture that session receives; a client logs in through a real
 # Velocity proxy, is seated in a match and moved there; the group is sized by
@@ -65,7 +69,7 @@ RUNTIME="${KIND_EXPERIMENTAL_PROVIDER:-docker}"
 # manifest that names its image, and the tests that run on it.
 MATCHES_SERVER="${MATCHES_SERVER:-purpur}"
 MATCHES_MANIFEST="${MATCHES_MANIFEST:-test/e2e/manifests/matches.yaml}"
-MATCHES_TESTS="${MATCHES_TESTS:-TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch|TestMatchesCloudMatchTypedByPlayers|TestMatchesTypedJoinWhoseMoveFails|TestMatchesSwitchTakenBackWhileDead|TestMatchesPluginEventsNameEachMatch|TestMatchesEndsByTheGameAndTheClock|TestMatchesWayOutWaitsForEveryProxyGroup|TestMatchesConnectToAGroupPassesClosedDoors|TestMatchesSendTakesEightNamesAtATime|TestMatchesJoinTypedIntoTheProxyConsole|TestMatchesTabCompletesMatchAndGameNames|TestMatchesProxyPassesClosedDoorsAtARuleAndADrain|TestMatchesTypedJoinBesideAProxyThatDoesNotConfirm}"
+MATCHES_TESTS="${MATCHES_TESTS:-TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch|TestMatchesCloudMatchTypedByPlayers|TestMatchesTypedJoinWhoseMoveFails|TestMatchesSwitchTakenBackWhileDead|TestMatchesPluginEventsNameEachMatch|TestMatchesEndsByTheGameAndTheClock|TestMatchesWayOutWaitsForEveryProxyGroup|TestMatchesConnectToAGroupPassesClosedDoors|TestMatchesSendTakesEightNamesAtATime|TestMatchesJoinTypedIntoTheProxyConsole|TestMatchesTabCompletesMatchAndGameNames|TestMatchesProxyPassesClosedDoorsAtARuleAndADrain|TestMatchesTypedJoinBesideAProxyThatDoesNotConfirm|TestMatchesKeptOpen}"
 # hack/e2e-matches-luckperms.sh sets this: a directory on this host whose
 # content goes, with the stand-in, into EXTRA_PLUGIN_DIR on the node.
 MATCHES_EXTRA_PLUGINS="${MATCHES_EXTRA_PLUGINS:-}"

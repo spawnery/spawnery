@@ -238,3 +238,5 @@ spec:
       - name: skyduel
         maxPlayers: 4
         rejoinSeconds: 15
+        # The tests count matches exactly.
+        openMatches: 0
