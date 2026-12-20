@@ -166,8 +166,9 @@ type MatchesSpec struct {
 	// group's servers. Adding, removing, renaming or reordering games
 	// restarts the group's servers through a rolling update, because the
 	// operator passes the names to the pods as SPAWNERY_GAMES; a change to
-	// maxPlayers, maxMatches, maxSeconds or rejoinSeconds restarts nothing and
-	// applies to matches started afterwards.
+	// maxPlayers, maxMatches, maxSeconds, rejoinSeconds or openMatches restarts
+	// nothing. The first four apply to matches started afterwards, openMatches
+	// at the operator's next look.
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MinItems=1
@@ -233,6 +234,18 @@ type GameSpec struct {
 	// +kubebuilder:validation:Maximum=3600
 	// +optional
 	RejoinSeconds *int32 `json:"rejoinSeconds,omitempty"`
+
+	// OpenMatches is how many matches of this game the operator keeps waiting
+	// for players. When fewer wait, it starts one with the game's startMatch,
+	// so players arriving find a match to join. 0 leaves starting matches to
+	// the host plugin. Lowering it ends only empty matches the operator
+	// started itself, never one with a player seated or one the plugin
+	// started.
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=16
+	// +optional
+	OpenMatches *int32 `json:"openMatches,omitempty"`
 }
 
 // SpareMatchPlaces is SpareMatches with its default applied.
@@ -257,6 +270,14 @@ func (g *GameSpec) RejoinWindowSeconds() int32 {
 		return 60
 	}
 	return *g.RejoinSeconds
+}
+
+// WaitingMatches is OpenMatches with its default applied.
+func (g *GameSpec) WaitingMatches() int32 {
+	if g.OpenMatches == nil {
+		return 1
+	}
+	return *g.OpenMatches
 }
 
 // UpdateStrategy is how a changeover replaces stale servers. A persistent

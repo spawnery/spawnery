@@ -451,8 +451,9 @@ spec:
                       group's servers. Adding, removing, renaming or reordering games
                       restarts the group's servers through a rolling update, because the
                       operator passes the names to the pods as SPAWNERY_GAMES; a change to
-                      maxPlayers, maxMatches, maxSeconds or rejoinSeconds restarts nothing and
-                      applies to matches started afterwards.
+                      maxPlayers, maxMatches, maxSeconds, rejoinSeconds or openMatches restarts
+                      nothing. The first four apply to matches started afterwards, openMatches
+                      at the operator's next look.
                     items:
                       description: GameSpec describes one game a group hosts matches
                         of.
@@ -490,6 +491,19 @@ spec:
                           maxLength: 40
                           pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
                           type: string
+                        openMatches:
+                          default: 1
+                          description: |-
+                            OpenMatches is how many matches of this game the operator keeps waiting
+                            for players. When fewer wait, it starts one with the game's startMatch,
+                            so players arriving find a match to join. 0 leaves starting matches to
+                            the host plugin. Lowering it ends only empty matches the operator
+                            started itself, never one with a player seated or one the plugin
+                            started.
+                          format: int32
+                          maximum: 16
+                          minimum: 0
+                          type: integer
                         rejoinSeconds:
                           default: 60
                           description: |-

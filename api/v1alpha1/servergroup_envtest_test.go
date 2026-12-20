@@ -1380,6 +1380,65 @@ func TestRejoinSecondsIsBounded(t *testing.T) {
 	}
 }
 
+func TestOpenMatchesDefaultsToOne(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	g := matchesGroup(ns, "open-default")
+	g.Spec.Matches.Games[1].OpenMatches = ptr.To[int32](0)
+	if err := c.Create(ctx, g); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	var got spawneryv1alpha1.ServerGroup
+	if err := c.Get(ctx, client.ObjectKeyFromObject(g), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	for i, want := range []int32{1, 0} {
+		game := got.Spec.Matches.Games[i]
+		if stored := ptr.Deref(game.OpenMatches, -1); stored != want {
+			t.Fatalf("%s: openMatches = %d, want %d", game.Name, stored, want)
+		}
+	}
+}
+
+func TestOpenMatchesIsBounded(t *testing.T) {
+	c, ctx := testenv.Client(t)
+	ns := testenv.Namespace(t, ctx, c)
+
+	for name, tc := range map[string]struct {
+		open int32
+		ok   bool
+	}{
+		"negative": {-1, false},
+		"zero":     {0, true},
+		"sixteen":  {16, true},
+		"too-many": {17, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := matchesGroup(ns, "open-"+name)
+			g.Spec.Matches.Games[0].OpenMatches = ptr.To(tc.open)
+			err := c.Create(ctx, g)
+			if tc.ok && err != nil {
+				t.Fatalf("create = %v, want %d accepted", err, tc.open)
+			}
+			const field = "spec.matches.games[0].openMatches:"
+			if !tc.ok && (err == nil || !strings.Contains(err.Error(), field)) {
+				t.Fatalf("create = %v, want a refusal of %d", err, tc.open)
+			}
+		})
+	}
+}
+
+func TestWaitingMatchesAppliesTheDefault(t *testing.T) {
+	if got := (&spawneryv1alpha1.GameSpec{}).WaitingMatches(); got != 1 {
+		t.Fatalf("WaitingMatches without openMatches = %d, want 1", got)
+	}
+	if got := (&spawneryv1alpha1.GameSpec{OpenMatches: ptr.To[int32](0)}).WaitingMatches(); got != 0 {
+		t.Fatalf("WaitingMatches with openMatches 0 = %d, want 0", got)
+	}
+}
+
 func TestSpareMatchesDefaultsToOne(t *testing.T) {
 	c, ctx := testenv.Client(t)
 	ns := testenv.Namespace(t, ctx, c)
