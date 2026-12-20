@@ -100,15 +100,6 @@ const (
 	nextStateTransfer = 3
 )
 
-// announceUnsupported is the protocol version announced when asking a server
-// which version it speaks, deliberately one no server supports: Velocity
-// answers a status request with the asker's own version whenever it supports
-// it, while an unsupported one gets the proxy's own maximum.
-//
-// This relies on the proxy's newest version matching the backend's. When it
-// does not, the backend refuses with "Outdated client!".
-const announceUnsupported = -1
-
 // maxPacketLen bounds a compressed packet's frame: the frame length is attacker
 // controlled.
 const maxPacketLen = 2 << 20
@@ -181,11 +172,11 @@ func JoinWith(ctx context.Context, host string, port int, username string, opts 
 		return nil, fmt.Errorf("%q is not a valid Minecraft username: 1 to 16 characters of A-Z, a-z, 0-9 or _", username)
 	}
 
-	announce := int32(announceUnsupported)
-	if opts.FollowTransfers {
-		announce = playProtocol
-	}
-	status, err := slp.PingVersion(ctx, host, port, announce)
+	// Velocity answers a status request with the version asked for whenever it
+	// speaks it, and otherwise with its own newest; a backend always answers
+	// with its own. So a proxy that also speaks later versions is held to the
+	// one this client is written for.
+	status, err := slp.PingVersion(ctx, host, port, playProtocol)
 	if err != nil {
 		return nil, fmt.Errorf("ask for the protocol version: %w", err)
 	}

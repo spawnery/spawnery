@@ -59,8 +59,8 @@ func Ping(ctx context.Context, host string, port int) (*Status, error) {
 }
 
 // PingVersion is Ping announcing protocol. Velocity echoes back an announced
-// version it supports, so a client that logs in afterwards has to announce one
-// no server supports to learn the proxy's own; see internal/mcjoin.
+// version it supports and answers any other with its own newest; see
+// internal/mcjoin.
 func PingVersion(ctx context.Context, host string, port int, protocol int32) (*Status, error) {
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
