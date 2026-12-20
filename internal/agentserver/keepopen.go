@@ -62,6 +62,45 @@ type Keeper struct {
 	busy sync.WaitGroup
 
 	betweenChecks func() // tests land a seat between endSurplus's two looks at the round
+	looking       func(namespace string)
+}
+
+// lookGap spaces the looks at one namespace as a report, a start, an end and
+// an answer each poke it, often within milliseconds of each other.
+const lookGap = 500 * time.Millisecond
+
+// lookGate holds a poke back until lookGap has passed since the namespace's
+// last look; the pokes that meet there make one look.
+type lookGate struct {
+	last map[string]time.Time
+	owed map[string]bool
+}
+
+func newLookGate() *lookGate {
+	return &lookGate{last: map[string]time.Time{}, owed: map[string]bool{}}
+}
+
+func (g *lookGate) poke(namespace string) { g.owed[namespace] = true }
+
+func (g *lookGate) looked(namespace string, at time.Time) {
+	g.last[namespace] = at
+	delete(g.owed, namespace)
+}
+
+// due returns the owed namespaces whose gap is over, sorted, and when the
+// first of the others comes due, zero for none.
+func (g *lookGate) due(now time.Time) (ready []string, next time.Time) {
+	for namespace := range g.owed {
+		at := g.last[namespace].Add(lookGap)
+		switch {
+		case !now.Before(at):
+			ready = append(ready, namespace)
+		case next.IsZero() || at.Before(next):
+			next = at
+		}
+	}
+	slices.Sort(ready)
+	return ready, next
 }
 
 func newKeeper(s *Server) *Keeper {
@@ -84,9 +123,14 @@ func (k *Keeper) NeedLeaderElection() bool { return true }
 func (k *Keeper) Start(ctx context.Context) error {
 	ctx = log.IntoContext(ctx, log.FromContext(ctx).WithName("keepopen"))
 	defer k.busy.Wait()
+	gate := newLookGate()
 	next := time.Now()
 	for {
-		timer := time.NewTimer(time.Until(next))
+		wakeAt := next
+		if _, owed := gate.due(time.Now()); !owed.IsZero() && owed.Before(wakeAt) {
+			wakeAt = owed
+		}
+		timer := time.NewTimer(time.Until(wakeAt))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -94,11 +138,20 @@ func (k *Keeper) Start(ctx context.Context) error {
 		case <-k.wake:
 			timer.Stop()
 			for _, namespace := range k.takeDirty() {
-				k.look(ctx, namespace)
+				gate.poke(namespace)
 			}
 		case <-timer.C:
-			k.lookEverywhere(ctx)
-			next = time.Now().Add(openmatches.Tick)
+		}
+		if now := time.Now(); !now.Before(next) {
+			for _, namespace := range k.lookEverywhere(ctx) {
+				gate.looked(namespace, now)
+			}
+			next = now.Add(openmatches.Tick)
+		}
+		ready, _ := gate.due(time.Now())
+		for _, namespace := range ready {
+			gate.looked(namespace, time.Now())
+			k.look(ctx, namespace)
 		}
 		if soon := time.Now().Add(k.takeAgain()); soon.Before(next) {
 			next = soon
@@ -162,11 +215,11 @@ func (k *Keeper) takeAgain() time.Duration {
 	return again
 }
 
-func (k *Keeper) lookEverywhere(ctx context.Context) {
+func (k *Keeper) lookEverywhere(ctx context.Context) []string {
 	var groups spawneryv1alpha1.ServerGroupList
 	if err := k.s.opts.State.Reader.List(ctx, &groups); err != nil {
 		log.FromContext(ctx).V(1).Info("could not list server groups to keep rounds waiting", "reason", err.Error())
-		return
+		return nil
 	}
 	byNamespace := map[string][]spawneryv1alpha1.ServerGroup{}
 	for _, g := range groups.Items {
@@ -199,9 +252,13 @@ func (k *Keeper) lookEverywhere(ctx context.Context) {
 	for _, namespace := range namespaces {
 		k.look(ctx, namespace)
 	}
+	return namespaces
 }
 
 func (k *Keeper) look(ctx context.Context, namespace string) {
+	if k.looking != nil {
+		k.looking(namespace)
+	}
 	s := k.s
 	if s.opts.Matches == nil {
 		return

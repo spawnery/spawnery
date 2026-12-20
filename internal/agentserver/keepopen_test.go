@@ -551,6 +551,73 @@ func TestAReportWakesTheKeeper(t *testing.T) {
 	}
 }
 
+func TestLooksAtANamespaceAreSpacedAndPokesMeet(t *testing.T) {
+	g := newLookGate()
+	t0 := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+
+	g.poke("ns")
+	if ready, _ := g.due(t0); !reflect.DeepEqual(ready, []string{"ns"}) {
+		t.Fatalf("due = %v, want ns: it was never looked at", ready)
+	}
+	g.looked("ns", t0)
+	if ready, next := g.due(t0); ready != nil || !next.IsZero() {
+		t.Fatalf("due = %v, %v after the look, want nothing owed", ready, next)
+	}
+
+	for range 3 {
+		g.poke("ns")
+	}
+	g.poke("other")
+	ready, next := g.due(t0.Add(100 * time.Millisecond))
+	if !reflect.DeepEqual(ready, []string{"other"}) || !next.Equal(t0.Add(lookGap)) {
+		t.Fatalf("due = %v, next %v; want other now and ns at %v", ready, next, t0.Add(lookGap))
+	}
+	g.looked("other", t0.Add(100*time.Millisecond))
+	if ready, _ := g.due(t0.Add(lookGap - time.Nanosecond)); ready != nil {
+		t.Fatalf("due = %v a moment before the gap ends, want nothing", ready)
+	}
+	if ready, _ := g.due(t0.Add(lookGap)); !reflect.DeepEqual(ready, []string{"ns"}) {
+		t.Fatalf("due = %v when the gap ends, want ns once for its three pokes", ready)
+	}
+}
+
+func TestTheKeeperSpacesItsLooksAtANamespace(t *testing.T) {
+	rig := newStartRig(t, keptGroup(0), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	k := keepOn(rig)
+	var mu sync.Mutex
+	var looks []time.Time
+	k.looking = func(namespace string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if namespace == "ns" {
+			looks = append(looks, time.Now())
+		}
+	}
+	runKeeper(t, k)
+
+	for end := time.Now().Add(1200 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		k.poke("ns")
+	}
+	after := eventually(t, 2*time.Second, func() []time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(looks) >= 3 {
+			return slices.Clone(looks)
+		}
+		return nil
+	})
+
+	if len(after) < 3 {
+		t.Fatalf("%d looks, want at least 3: the start, and the pokes met in later ones", len(after))
+	}
+	for i := 1; i < len(after); i++ {
+		if gap := after[i].Sub(after[i-1]); gap < lookGap-50*time.Millisecond {
+			t.Errorf("look %d came %v after the one before, want about %v at least", i+1, gap, lookGap)
+		}
+	}
+}
+
 func eventually[T any](t *testing.T, within time.Duration, probe func() []T) []T {
 	t.Helper()
 	deadline := time.Now().Add(within)
