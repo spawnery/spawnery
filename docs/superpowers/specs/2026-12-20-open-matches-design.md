@@ -72,9 +72,14 @@ starting to `startMatch`, as in 0.41.0.
 The default is 1: a match group with no plugin that starts matches has no
 round to join, which makes 0 a poor default. Release notes must say that a
 group created on 0.41.x starts holding one waiting round per game after the
-upgrade. A network whose plugin already starts rounds is affected little:
-its own open rounds count, so the operator only adds one when the plugin's
-rounds are all running or full.
+upgrade. A network whose plugin already starts rounds sets `openMatches: 0`,
+or drops its own start logic. Its own open rounds do count, but the operator
+sees a round go `RUNNING` or full within milliseconds and starts the next one
+at once; a plugin starting its next round on the same signal comes right
+after, so both are placed and the kept one ends as surplus: one wasted start
+and end, with its world load, per round. With `maxMatches` the kept round also
+takes a slot, so the plugin's own `startMatch` is refused at the ceiling, with
+`maxMatches: 1` practically always.
 
 Editing `openMatches` restarts no pod, like the other per-game fields
 (`maxPlayers`, `maxMatches`, `maxSeconds`, `rejoinSeconds`). Lowering it, or
@@ -96,6 +101,23 @@ during a changeover), and either
   `maxPlayers`, which it took from the game when it started.
 
 A `RUNNING` match and an `OPEN` match without a free seat do not count.
+Neither does a match with an end order standing, whatever its reason:
+`Target.game` passes over it, so it takes no player.
+
+Two cases of an empty round the operator started (one with the marker and no
+seat) are amended so that a roll is never held up by such a round:
+
+- On a retiring, deleted or draining server it does not count, as above, and
+  §5.3 ends it whatever the waiting count is. Without that it would hold its
+  server until `maxSeconds`, or forever with `maxSeconds: 0`.
+- On an outdated server it does not count while a current server of the
+  group has a free match place. The operator then starts a replacement, which
+  placement puts on the current server, and §5.3 ends the outdated round once
+  the replacement waits. With no free place on a current server the outdated
+  round counts as before, so the game is not left short during a changeover.
+
+A round with a seat, a round without the marker, and a `RUNNING` round are
+never ended for either case.
 
 ### 4.1 The marker
 
@@ -122,8 +144,10 @@ waiting rounds.
 It looks again whenever the registry changes for that namespace (a report, a
 start, an end; the existing matches-changed notification, which today goes
 only to the state push and must reach this loop too) and on a periodic tick
-as a safety net, every 10 s (builder's call within 5 to 30 s). It runs only
-on the leader, like the agent server.
+as a safety net, every 10 s (builder's call within 5 to 30 s). Looks at one
+namespace are at least 500 ms apart: changes inside that gap are taken
+together in one look at its end, as the state push already throttles the same
+notification. It runs only on the leader, like the agent server.
 
 At most one start per game is in flight at a time; the next comparison
 happens after it is answered, refused, or timed out. This keeps a burst of
@@ -150,16 +174,32 @@ Without more, a host plugin that never opens would get a fresh round about
 once a minute. So when a round carrying the marker leaves the registry while
 still `STARTING`, the operator backs off that game: 1 min, doubling up to
 15 min, reset as soon as one of its rounds reaches `OPEN`. Each such end is
-an event (§7).
+an event (§7). Until that reset the condition keeps naming the host, also
+while the next round is `STARTING` and so counts as waiting.
 
 ### 5.3 Surplus
 
 When a game has more waiting rounds than `openMatches` (after a late report
 following the restart grace, a leader change, or a lowered `openMatches`),
 the operator ends the surplus among the rounds that carry the marker and have
-no seat, newest first, with a new end reason `surplus`. It never ends a round
-with a seat, or one without the marker; if those alone exceed `openMatches`,
-the game stays above it until they fill or start.
+no seat, with a new end reason `surplus`: rounds on outdated servers first,
+then newest first. It never ends a round with a seat, or one without the
+marker; if those alone exceed `openMatches`, the game stays above it until
+they fill or start.
+
+An empty marked round on a retiring, deleted or draining server (§4) is ended
+the same way and for the same reason, whatever the waiting count, as long as
+it is `STARTING` or `OPEN`.
+
+A round whose start order is still unanswered is never picked. If it would
+have been, the operator leaves the pick for a later look and ends no older
+round in its place.
+
+In normal operation `surplus` ends also come from a plugin that starts its
+own rounds as well (§3), from a nearly full round whose last seat frees when
+a held seat's rejoin window runs out after the next round was started, and
+from a server whose door or registration flaps. In each of these the round
+ended is one the operator has only just started.
 
 ## 6. Sizing
 
