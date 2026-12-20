@@ -224,6 +224,12 @@ func (k *Keeper) look(ctx context.Context, namespace string) {
 		return
 	}
 	matches := s.opts.Matches.Matches(namespace)
+	surplusMarked := map[string]bool{}
+	for _, pod := range podsOf(matches) {
+		for _, id := range s.opts.Matches.Marked(pod, match.EndSurplus) {
+			surplusMarked[id] = true
+		}
+	}
 	now := s.opts.Clock()
 
 	for _, name := range slices.Sorted(maps.Keys(owners)) {
@@ -244,8 +250,14 @@ func (k *Keeper) look(ctx context.Context, namespace string) {
 		}
 
 		k.mu.Lock()
+		var resend []string
 		for i := range rounds {
-			rounds[i].Ending = k.ending[rounds[i].ID]
+			id := rounds[i].ID
+			if surplusMarked[id] && !k.ending[id] {
+				k.ending[id] = true
+				resend = append(resend, id)
+			}
+			rounds[i].Ending = k.ending[id]
 		}
 		d, st := openmatches.Decide(g, rounds, k.states[key], now)
 		k.states[key] = st
@@ -273,7 +285,21 @@ func (k *Keeper) look(ctx context.Context, namespace string) {
 			k.busy.Add(1)
 			go k.endSurplus(ctx, logger, namespace, id)
 		}
+		for _, id := range resend {
+			k.busy.Add(1)
+			go k.resendSurplus(ctx, logger, namespace, id)
+		}
 	}
+}
+
+func podsOf(matches []match.Match) []string {
+	var pods []string
+	for _, m := range matches {
+		if !slices.Contains(pods, m.PodUID) {
+			pods = append(pods, m.PodUID)
+		}
+	}
+	return pods
 }
 
 func roundOf(state *agentpb.NetworkState, leaving map[string]bool, m match.Match) openmatches.Round {
@@ -321,7 +347,25 @@ func (k *Keeper) endSurplus(ctx context.Context, logger logr.Logger, namespace, 
 		s.opts.Matches.Unmark(id, match.EndSurplus)
 		return
 	}
-	switch result, _ := s.orderEnd(ctx, logger, m, match.EndSurplus); result {
+	k.orderSurplusEnd(ctx, logger, m)
+}
+
+// resendSurplus orders again the end of a round whose surplus mark outlived
+// an unanswered order; no seat is asked while the mark stands.
+func (k *Keeper) resendSurplus(ctx context.Context, logger logr.Logger, namespace, id string) {
+	defer k.busy.Done()
+	defer func() {
+		k.mu.Lock()
+		delete(k.ending, id)
+		k.mu.Unlock()
+	}()
+	if m, ok := k.s.opts.Matches.Find(namespace, id); ok {
+		k.orderSurplusEnd(ctx, logger, m)
+	}
+}
+
+func (k *Keeper) orderSurplusEnd(ctx context.Context, logger logr.Logger, m match.Match) {
+	switch result, _ := k.s.orderEnd(ctx, logger, m, match.EndSurplus); result {
 	case ended, endUnknown:
 		logger.Info("ended a round beyond openMatches", "server", m.Server, "match", m.Name())
 	default:

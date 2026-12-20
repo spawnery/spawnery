@@ -656,6 +656,35 @@ func TestARoundSeatedWhileItsSeatIsInFlightIsKept(t *testing.T) {
 	wantEnds(t, rig.startRig, "alice left skyduel-2 again, and a report says so", matchTwo)
 }
 
+func TestASurplusEndThatDidNotLandIsSentAgain(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchTwo, 2, match.Open, 0))
+	rig.answer(acceptStarts)
+	k := keepOn(rig)
+	heard := &heardEnds{}
+	rig.matches.Observe(match.Observers{heard, k})
+
+	keepLook(k)
+	wantEnds(t, rig, "skyduel-2 is surplus; its end goes unanswered", matchTwo)
+
+	// skyduel-1 runs now, so skyduel-2 alone is no longer beyond openMatches.
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Running, 0), keptMatch(matchTwo, 2, match.Open, 0))
+	keepLook(k)
+	wantEnds(t, rig, "the surplus mark on skyduel-2 still stands", matchTwo, matchTwo)
+	wantStarts(t, rig, 0, "skyduel-2 is still being ended, so it counts as waiting")
+
+	rig.answer(answerOrders)
+	keepLook(k)
+	wantEnds(t, rig, "the end is sent again, and answered this time", matchTwo, matchTwo, matchTwo)
+	wantStarts(t, rig, 0, "the look that ended skyduel-2 started nothing")
+	if got := heard.heard(); !reflect.DeepEqual(got, []match.EndReason{match.EndSurplus}) {
+		t.Errorf("ends heard = %v, want surplus once", got)
+	}
+
+	keepLook(k)
+	wantStarts(t, rig, 1, "with skyduel-2 gone, nothing waits")
+}
+
 func TestTargetGamePassesOverARoundBeingEnded(t *testing.T) {
 	rig := newSeatRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a",
