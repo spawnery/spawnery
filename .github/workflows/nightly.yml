@@ -117,7 +117,7 @@ jobs:
             --comment "Closed by the nightly run that passed: ${RUN_URL}"
           echo "::notice::closed ${GITHUB_REPOSITORY}#${existing}"
 
-  # The tutorial path with real game images, too heavy for every push.
+  # The tutorial path with real server builds, too heavy for every push.
   # nightly-tutorial-red deliberately gates no release: a broken tutorial is
   # fixed in the docs, not by holding a tag.
   tutorial-e2e:
@@ -166,13 +166,15 @@ jobs:
           | commit | \`${GITHUB_SHA}\` |
           | last updated | $(date -u '+%Y-%m-%dT%H:%M:%SZ') |
 
-          This job builds and loads the real Purpur and Velocity images and
-          drives \`test/e2e/tutorial_test.go\`'s \`TestTutorialPath\`: apply
+          This job installs the chart with the generic server and proxy
+          images, lets the cluster prepare real Purpur and Velocity builds in
+          its depot, and drives \`test/e2e/tutorial_test.go\`'s
+          \`TestTutorialPath\`: apply
           \`docs/tutorial/network.yaml\`, wait for a Ready backend and an
           addressable proxy, join with \`cmd/spawnery-join --hold\`, and check
           the proxy's \`status.connectedPlayers\`. It is the only thing in this
           repository that drives that join, so a regression here is invisible
-          to \`ci.yml\`'s e2e job, which builds only \`.#operator-image\`.
+          to \`ci.yml\`'s e2e job, which joins no player.
 
           Opened automatically by \`.github/workflows/nightly.yml\`.
           EOF
@@ -742,15 +744,17 @@ jobs:
           | commit | \`${GITHUB_SHA}\` |
           | last updated | $(date -u '+%Y-%m-%dT%H:%M:%SZ') |
 
-          This job builds and loads the real Canvas and Velocity images and
-          drives \`test/e2e/tutorial_test.go\`'s \`TestTutorialPath\` with the
-          tutorial's game image swapped for \`.#canvas-image\`: apply
+          This job installs the chart with the generic server and proxy
+          images, lets the cluster prepare real Canvas and Velocity builds in
+          its depot, and drives \`test/e2e/tutorial_test.go\`'s
+          \`TestTutorialPath\` with the lobby's \`software.type\` swapped for
+          \`canvas\`: apply
           \`docs/tutorial/network.yaml\`, wait for a Ready backend and an
           addressable proxy, join with \`cmd/spawnery-join --hold\`, and check
           the proxy's \`status.connectedPlayers\`. It is the only thing in this
           repository that joins a player to a Canvas server, so a regression
-          here is invisible to \`ci.yml\`'s e2e job, which builds only
-          \`.#operator-image\`. If \`Nightly: the tutorial's path failed\` is
+          here is invisible to \`ci.yml\`'s e2e job, which joins no player.
+          If \`Nightly: the tutorial's path failed\` is
           open as well, the cause is probably not Canvas.
 
           Opened automatically by \`.github/workflows/nightly.yml\`.

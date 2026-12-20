@@ -20,7 +20,9 @@ spec:
   networkRef:
     name: production
   replicas: 2
-  image: ghcr.io/spawnery/velocity:4.3.2-SNAPSHOT-0.41.0
+  software:
+    type: velocity
+    version: 4.3.2-SNAPSHOT
   expose:
     type: LoadBalancer
     loadBalancer: {}

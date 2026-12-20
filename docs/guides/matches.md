@@ -24,7 +24,9 @@ spec:
   networkRef:
     name: production
   type: Ephemeral
-  image: ghcr.io/spawnery/purpur:26.3-0.41.0
+  software:
+    type: purpur
+    version: "26.3"
   maxPlayers: 32
   scaling:
     minReplicas: 1
@@ -63,8 +65,8 @@ groups list it, the older keeps it and the younger shows the `GameConflict`
 condition. Every field is in the
 [custom resource reference](../reference/crds.md#servergroup).
 
-The servers also need the plugin that runs the games, in the image or from
-[a volume](plugins-from-a-volume.md). Until it calls `hostGame` for a game, the
+The servers also need the plugin that runs the games, from
+[a volume](plugins-from-a-volume.md) or in an image of your own. Until it calls `hostGame` for a game, the
 server is given no match of it. While no `Ready`, registered server of the
 group hosts a game it lists, the group's `GamesHosted` condition is `False`
 and names that game, which is how a plugin that is missing or failed to load

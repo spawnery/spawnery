@@ -26,6 +26,17 @@ helm install spawnery charts/spawnery --namespace spawnery-system --create-names
 `Namespace` object of its own, so without the flag `helm install` refuses
 immediately with `namespaces "spawnery-system" not found`.
 
+### What the cluster needs
+
+The examples in these docs name a group's `software` rather than an image.
+The operator has each build downloaded once into the depot, which the chart
+always installs with a PersistentVolumeClaim of its own. The cluster therefore
+needs a default StorageClass, or `depot.storageClassName`, or the claim stays
+`Pending`. The operator and the preparation Jobs also need HTTPS out to the
+upstream download servers. [Server software](../guides/server-software.md#internet-access)
+names the hosts, the proxy settings, and what a cluster without internet
+access runs instead.
+
 ### Choosing a game namespace
 
 A game namespace is one trust domain. Anyone who may create a pod in it has
@@ -92,7 +103,10 @@ Every key is in [Chart values](../reference/chart-values.md), generated from
 `charts/spawnery/values.schema.json` by `make manifests`, so it cannot drift.
 
 One thing that page does not carry: `imagePullSecrets` is deliberately not a
-value, because all three images are public.
+value, because the images the chart pulls are public: the operator and depot
+images, the server and proxy images under `images` and, with
+`worldSync.enabled`, the world sync node agent and the CSI node driver
+registrar from registry.k8s.io.
 
 ## The `/cloud` permissions
 

@@ -36,9 +36,9 @@ says() {
 run "the tree agrees" 0 "$check"
 
 run  "a release moved imageVersion" 1 "$check" --image-version 9.9.9
-says "it names the tutorial manifest" "docs/tutorial/network.yaml pins" \
+says "it names the match playground" "hack/match-playground/network.yaml pins" \
   "$check" --image-version 9.9.9
-says "it names the sample" "config/samples/network.yaml pins" \
+says "it names the plugin API page" "docs/plugin-api/index.md pins" \
   "$check" --image-version 9.9.9
 
 cat > "$tmp/stale.yaml" <<'EOF'
@@ -116,6 +116,17 @@ run  "a manifest naming no image" 1 \
   "$check" --manifest "$tmp/no-image.yaml"
 says "and says why" "would pass vacuously" \
   "$check" --manifest "$tmp/no-image.yaml"
+
+cat > "$tmp/software.yaml" <<'EOF'
+spec:
+  software:
+    type: purpur
+    version: "26.3"
+EOF
+run  "a file moved to spec.software beside one that agrees" 1 \
+  "$check" --image-version 0.2.34 --manifest "$tmp/generic.yaml" --manifest "$tmp/software.yaml"
+says "it names the file that pins nothing" "software.yaml names no ghcr.io/spawnery/" \
+  "$check" --image-version 0.2.34 --manifest "$tmp/generic.yaml" --manifest "$tmp/software.yaml"
 
 run "a manifest that does not exist" 1 "$check" --manifest "$tmp/absent.yaml"
 run "a flake.nix that does not exist" 1 "$check" --flake "$tmp/absent.nix"

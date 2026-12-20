@@ -700,21 +700,33 @@ func TestJoinSendsTheProtocolVersionItWasGiven(t *testing.T) {
 	}
 }
 
-func TestJoinAsksForTheVersionWithoutAnnouncingOneAServerSupports(t *testing.T) {
+func TestJoinAsksForTheVersionAnnouncingThePlayProtocol(t *testing.T) {
 	f := &fake{protocol: 776}
 	if _, err := joinAgainst(t, f, "spawnery_probe", 10*time.Second); err != nil {
 		t.Fatalf("Join: %v", err)
 	}
-	// -1 written out rather than compared against announceUnsupported, so
-	// changing the constant fails this.
-	if got := f.sawStatusHandshake().protocol; got != -1 {
-		t.Errorf("the status handshake announced protocol %d, want -1, which no server supports", got)
+	if got := f.sawStatusHandshake().protocol; got != 777 {
+		t.Errorf("the status handshake announced protocol %d, want 777", got)
 	}
 	if got := f.sawStatusHandshake().nextState; got != 1 {
 		t.Errorf("the status handshake asked for next state %d, want 1", got)
 	}
 	if got := f.sawHandshake().protocol; got != 776 {
 		t.Errorf("the login handshake announced protocol %d, want the 776 the status document reported", got)
+	}
+}
+
+func TestJoinLogsInThroughAProxyWhoseNewestVersionIsLater(t *testing.T) {
+	f := &fake{protocol: 778, alsoSpeaks: 777}
+	result, err := joinAgainst(t, f, "spawnery_probe", 10*time.Second)
+	if err != nil {
+		t.Fatalf("Join through a proxy speaking 777 and 778: %v", err)
+	}
+	if got := f.sawHandshake().protocol; got != 777 {
+		t.Errorf("the login handshake announced protocol %d, want 777, whose login this client speaks", got)
+	}
+	if result.Protocol != 777 {
+		t.Errorf("Protocol = %d, want 777", result.Protocol)
 	}
 }
 

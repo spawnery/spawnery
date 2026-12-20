@@ -396,7 +396,7 @@ publish-chart-test:
 e2e: manifests
 	hack/e2e.sh
 
-# Loads the real Purpur and Velocity images; nightly.yml runs it.
+# Real Purpur and Velocity builds through the depot; nightly.yml runs it.
 .PHONY: e2e-tutorial
 e2e-tutorial: manifests
 	hack/e2e-tutorial.sh

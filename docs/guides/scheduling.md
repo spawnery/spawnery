@@ -38,7 +38,9 @@ spec:
   networkRef:
     name: production
   type: Ephemeral
-  image: ghcr.io/spawnery/purpur:26.3-0.41.0
+  software:
+    type: purpur
+    version: "26.3"
   maxPlayers: 50
   scaling:
     minReplicas: 1

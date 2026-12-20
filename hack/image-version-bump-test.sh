@@ -35,7 +35,6 @@ tree() {
 		printf '%s\n' "$here/test/e2e/manifests/ondemand.yaml" "$here/test/e2e/manifests/worldsync.yaml" \
 			"$here/test/e2e/manifests/matches.yaml" "$here/test/e2e/manifests/matches-luckperms.yaml" \
 			"$here/test/e2e/manifests/matches-canvas.yaml")
-	printf 'image: ghcr.io/spawnery/canvas:26.3-%s\n' "$1" >>"$tmp/tree/docs/tutorial/network.yaml"
 }
 
 image_of() { sed -n 's/^[[:space:]]*imageVersion = "\([^"]*\)";/\1/p' "$tmp/tree/flake.nix"; }
@@ -55,20 +54,21 @@ tags=$'v0.25.1\nv0.26.0\nv0.26.1\nv0.9.0'
 tree 0.26.1 0.26.0 0.26.0
 expect "a released imageVersion takes the patch after the highest tag" 0.26.2 "$tags"
 
-if grep -rqE 'purpur:26\.3-0\.26\.2' "$tmp/tree/docs/tutorial/network.yaml" &&
+if grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/hack/match-playground/network.yaml" &&
+	grep -qF 'canvas:26.3-0.26.2' "$tmp/tree/hack/match-playground/network.yaml" &&
+	grep -qF 'velocity:4.3.2-SNAPSHOT-0.26.2' "$tmp/tree/hack/match-playground/network.yaml" &&
 	grep -qF 'spawnery-api:0.26.2' "$tmp/tree/agent/api/README.md" &&
 	grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/worldsync.yaml" &&
 	grep -qF 'velocity:e2e-no-such-tag' "$tmp/tree/test/e2e/manifests/worldsync.yaml" &&
 	grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/matches.yaml" &&
 	grep -qF 'purpur:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/matches-luckperms.yaml" &&
 	grep -qF 'canvas:26.3-0.26.2' "$tmp/tree/test/e2e/manifests/matches-canvas.yaml" &&
-	grep -qF 'canvas:26.3-0.26.2' "$tmp/tree/docs/tutorial/network.yaml" &&
 	grep -qF 'server: ghcr.io/spawnery/server:0.26.2' "$tmp/tree/charts/spawnery/values.yaml" &&
 	grep -qF 'proxy: ghcr.io/spawnery/proxy:0.26.2' "$tmp/tree/charts/spawnery/values.yaml" &&
-	! grep -rqE '(purpur|canvas|velocity):[^[:space:]]*-0\.26\.1|spawnery-api:0\.26\.1|(server|proxy):0\.26\.1' "$tmp/tree/docs" "$tmp/tree/config" "$tmp/tree/agent" "$tmp/tree/test" "$tmp/tree/charts"; then
+	! grep -rqE '(purpur|canvas|velocity):[^[:space:]]*-0\.26\.1|spawnery-api:0\.26\.1|(server|proxy):0\.26\.1' "$tmp/tree/docs" "$tmp/tree/hack" "$tmp/tree/agent" "$tmp/tree/test" "$tmp/tree/charts"; then
 	ok "the image tags and the api coordinate move with it"
 else
-	bad "the image tags and the api coordinate move with it" "$(grep -rnE '0\.26\.[12]' "$tmp/tree/docs" "$tmp/tree/config" "$tmp/tree/agent" | head)"
+	bad "the image tags and the api coordinate move with it" "$(grep -rnE '0\.26\.[12]' "$tmp/tree/docs" "$tmp/tree/hack" "$tmp/tree/agent" | head)"
 fi
 
 tree 0.26.1 0.27.0 0.26.0

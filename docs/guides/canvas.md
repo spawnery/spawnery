@@ -1,12 +1,21 @@
 # Canvas servers
 
 [Canvas](https://canvasmc.io) is a fork of Folia: one Minecraft server whose
-worlds are cut into regions that tick on several threads. Spawnery publishes
-it as `ghcr.io/spawnery/canvas`, beside the Purpur image. A group uses it by
-naming the image. The pod contract, the agent, the join permission and world
-sync are the same as on Purpur. What follows was measured on the development
-VM on 2026-10-26 and 2026-10-27 with Canvas 26.3 build 991, or read from
-Canvas's committed defaults and source.
+worlds are cut into regions that tick on several threads. A group runs it
+with `software` and `type: canvas`, like any other
+[server software](server-software.md), or from the single-build image
+`ghcr.io/spawnery/canvas`. The pod contract, the agent, the join permission
+and world sync are the same as on Purpur. What follows was measured on the
+development VM on 2026-10-26 and 2026-10-27 with Canvas 26.3 build 991, or
+read from Canvas's committed defaults and source.
+
+Either way a group can set Canvas's own keys under
+[Configuration](#configuration): the operator gives a `canvas` software group
+the config flavor that the image sets for itself. The single-build image is
+for a cluster that cannot download builds, since the jar ships inside it; see
+[Internet access](server-software.md#internet-access). The example names the
+image; with `software`, the group sets `type: canvas` and `version: "26.3"` in
+its place:
 
 ```yaml
 apiVersion: spawnery.cloud/v1alpha1
