@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -42,6 +43,19 @@ func keepOn(rig *startRig) *Keeper {
 	rig.s.opts.Clock = rig.clock.Now
 	rig.s.keeper = newKeeper(rig.s)
 	return rig.s.keeper
+}
+
+func runKeeper(t *testing.T, k *Keeper) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan error, 1)
+	go func() { stopped <- k.Start(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-stopped; err != nil {
+			t.Errorf("Start = %v, want nil on shutdown", err)
+		}
+	})
 }
 
 func keepLook(k *Keeper) {
@@ -137,7 +151,8 @@ func TestAFullOpenRoundBringsTheNext(t *testing.T) {
 
 func TestAPluginsOwnOpenRoundCounts(t *testing.T) {
 	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
-	rig.host("pod-a", "duels-a", runningMatch(matchOne, 1))
+	pluginsOwn := match.Match{ID: matchOne, Game: "skyduel", Number: 1, State: match.Open, MaxPlayers: 12}
+	rig.host("pod-a", "duels-a", pluginsOwn)
 	rig.answer(acceptStarts)
 
 	keepLook(keepOn(rig))
@@ -185,6 +200,39 @@ func TestARefusedStartBacksTheGameOff(t *testing.T) {
 	rig.clock.advance(time.Second)
 	keepLook(k)
 	wantStarts(t, rig, 6, "20 s after the second refusal the game is tried again")
+}
+
+// The running keeper looks while its own start is in flight, so the place it
+// reserved is missing from that look.
+func TestARefusedStartBacksTheGameOffWhileTheKeeperRuns(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.host("pod-a", "duels-a")
+	rig.host("pod-b", "duels-b")
+	rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if start := msg.GetStartMatch(); start != nil {
+			go func() {
+				time.Sleep(20 * time.Millisecond)
+				rig.s.handle(context.Background(), logr.Discard(),
+					grpcauth.Identity{Namespace: "ns", PodUID: podUID, Role: agent.RoleServer},
+					&agentpb.ServerMessage{Message: &agentpb.ServerMessage_MatchOutcome{MatchOutcome: &agentpb.MatchOutcome{
+						Id: start.GetId(), Refusal: agentpb.MatchOutcome_NO_HOST,
+					}}}, nil)
+			}()
+		}
+		return nil
+	})
+	runKeeper(t, keepOn(rig))
+
+	if eventually(t, 2*time.Second, func() []*agentpb.StartMatch {
+		if got := rig.startsSent(); len(got) >= 2 {
+			return got
+		}
+		return nil
+	}) == nil {
+		t.Fatalf("%d StartMatch orders, want the first round of 2", len(rig.startsSent()))
+	}
+	time.Sleep(time.Second)
+	wantStarts(t, rig, 2, "the clock stands still, so the refused game stays backed off")
 }
 
 func TestAFreedPlaceEndsTheBackoff(t *testing.T) {
@@ -328,16 +376,7 @@ func TestAReportWakesTheKeeper(t *testing.T) {
 	rig.host("pod-a", "duels-a")
 	rig.agents.Connect("pod-a", agent.RoleServer)
 	rig.answer(acceptStarts)
-	k := keepOn(rig)
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan error, 1)
-	go func() { stopped <- k.Start(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		if err := <-stopped; err != nil {
-			t.Errorf("Start = %v, want nil on shutdown", err)
-		}
-	})
+	runKeeper(t, keepOn(rig))
 
 	first := eventually(t, 2*time.Second, func() []match.Match {
 		if got := rig.matches.Matches("ns"); len(got) == 1 {

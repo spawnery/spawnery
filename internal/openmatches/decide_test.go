@@ -187,6 +187,20 @@ func TestDecide(t *testing.T) {
 			wantSt: State{FreePlaces: 1, Place: Backoff{Step: 40 * time.Second, Until: t0.Add(30 * time.Second)}, BelowSince: t0},
 		},
 		{
+			name:   "the place a start in flight took does not lower the mark",
+			g:      Game{OpenMatches: 1, FreePlaces: 1},
+			st:     State{InFlight: true, FreePlaces: 2},
+			want:   Decision{Again: Tick},
+			wantSt: State{InFlight: true, FreePlaces: 2, BelowSince: t0},
+		},
+		{
+			name:   "a place freed while a start is in flight raises the mark",
+			g:      Game{OpenMatches: 1, FreePlaces: 3},
+			st:     State{InFlight: true, FreePlaces: 2, Place: Backoff{Step: 40 * time.Second, Until: t0}},
+			want:   Decision{Again: Tick},
+			wantSt: State{InFlight: true, FreePlaces: 3, BelowSince: t0},
+		},
+		{
 			name:   "host backoff holds",
 			g:      games(1),
 			st:     State{Host: Backoff{Step: time.Minute, Until: t0.Add(8 * time.Second)}},

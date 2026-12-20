@@ -132,7 +132,10 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 	if g.FreePlaces > st.FreePlaces {
 		st.Place = Backoff{}
 	}
-	st.FreePlaces = g.FreePlaces
+	// The start in flight holds a place of its own until it is answered.
+	if !st.InFlight || g.FreePlaces > st.FreePlaces {
+		st.FreePlaces = g.FreePlaces
+	}
 
 	d := Decision{Waiting: waiting, Again: again(st, now)}
 	if g.AwaitingReports {
