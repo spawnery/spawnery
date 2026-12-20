@@ -103,7 +103,10 @@ Every key is in [Chart values](../reference/chart-values.md), generated from
 `charts/spawnery/values.schema.json` by `make manifests`, so it cannot drift.
 
 One thing that page does not carry: `imagePullSecrets` is deliberately not a
-value, because all three images are public.
+value, because the images the chart pulls are public: the operator and depot
+images, the server and proxy images under `images` and, with
+`worldSync.enabled`, the world sync node agent and the CSI node driver
+registrar from registry.k8s.io.
 
 ## The `/cloud` permissions
 
