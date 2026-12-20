@@ -78,7 +78,7 @@ func TestMatchesKeptOpen(t *testing.T) {
 			g.OpenMatches = ptr.To[int32](0)
 			g.MaxPlayers = 4
 		})
-		endEveryMatch(t, caller)
+		endEveryKeptRound(t, caller)
 	})
 
 	var first *agentpb.MatchState
@@ -98,6 +98,7 @@ func TestMatchesKeptOpen(t *testing.T) {
 		t.Fatalf("%s has %d seats, want the 1 of the patched maxPlayers", first.GetName(), first.GetMaxPlayers())
 	}
 	waitSkyduelStatus(t, 1, 1, true)
+	roundsHold(t, caller, 1, 1)
 	matchEvent(t, since, consoleWithin, "MatchStarted", "StartMatch", first.GetName(),
 		fmt.Sprintf("match %s of %s started to keep a round waiting", first.GetName(), matchesGame),
 		"Server/"+first.GetServer())
@@ -130,7 +131,7 @@ func TestMatchesKeptOpen(t *testing.T) {
 
 	const username = "keptopen"
 	before := connectionCounts(t, username)
-	player := startHeldJoin(t, joinPath, username, 5*time.Minute)
+	player := startHeldJoin(t, joinPath, username, 10*time.Minute)
 	defer player.stop()
 	gateway, uuid := onALobbyServer(t, caller, player, before)
 	seatByGame(t, caller, second, gateway, username, uuid, 1)
@@ -171,7 +172,6 @@ func TestMatchesKeptOpen(t *testing.T) {
 	waitSkyduelStatus(t, 0, 0, false)
 }
 
-// patchSkyduel edits skyduel's entry in duels' games.
 func patchSkyduel(t *testing.T, edit func(*spawneryv1alpha1.GameSpec)) {
 	t.Helper()
 	patchMatchGroup(t, func(spec *spawneryv1alpha1.ServerGroupSpec) {
@@ -290,4 +290,29 @@ func skyduelStatus(t *testing.T) (*spawneryv1alpha1.GameStatus, string) {
 		}
 	}
 	return nil, fmt.Sprintf("status.games %+v lists no %s", g.Status.Games, matchesGame)
+}
+
+// endEveryKeptRound ends every listed match until none is listed for
+// keptOpenHold, so a surplus end landing first or a start the keeper made
+// with the old spec leaves nothing behind.
+func endEveryKeptRound(t *testing.T, caller *corev1.Pod) {
+	t.Helper()
+	eventuallyStable(t, 30*time.Second+keptOpenHold, keptOpenHold, "no match listed", func() (bool, string) {
+		listed := networkPicture(t, caller).GetMatches()
+		var refused []string
+		for _, m := range listed {
+			s := openProxySession(t, caller)
+			resp := s.ask(t, &agentpb.CloudRequest{
+				Request: &agentpb.CloudRequest_EndMatch{EndMatch: &agentpb.EndMatchRequest{MatchId: m.GetId()}},
+			})
+			s.close()
+			if resp.GetEndMatch() == nil && resp.GetError().GetReason() != agentpb.RequestError_NOT_FOUND {
+				refused = append(refused, fmt.Sprintf("%s: %v", m.GetName(), resp.GetError()))
+			}
+		}
+		if len(listed) > 0 {
+			return false, fmt.Sprintf("%d listed; refused ends: %v", len(listed), refused)
+		}
+		return true, ""
+	})
 }
