@@ -172,12 +172,12 @@ is also what separates a round the operator may end from one it may not.
 ### When it looks
 
 The operator looks at each game every 10 seconds, and again when the match
-picture of its namespace changes. Looks at one namespace are at least half a
-second apart; changes in between are taken together in the next look. It has
-at most one start per game under way,
-and only the leader looks. After an operator restart it starts nothing and ends
-nothing for a group until the group's servers have reported their matches, 45
-seconds at most.
+picture of its namespace changes. The looks a change sets off are at least half
+a second apart per namespace, and changes in between are taken together in the
+next one; the 10-second look covers every namespace regardless. It has at most
+one start per game under way, and only the leader looks. After an operator
+restart it starts nothing and ends nothing for a group until the group's
+servers have reported their matches, 45 seconds at most.
 
 Two waits keep it from pressing on a game that cannot take a round:
 

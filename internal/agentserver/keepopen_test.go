@@ -657,10 +657,16 @@ func TestLooksAtANamespaceAreSpacedAndPokesMeet(t *testing.T) {
 	}
 	g.poke("other")
 	ready, next := g.due(t0.Add(100 * time.Millisecond))
-	if !reflect.DeepEqual(ready, []string{"other"}) || !next.Equal(t0.Add(lookGap)) {
-		t.Fatalf("due = %v, next %v; want other now and ns at %v", ready, next, t0.Add(lookGap))
+	if !reflect.DeepEqual(ready, []string{"other"}) || !next.Equal(t0.Add(100*time.Millisecond)) {
+		t.Fatalf("due = %v, next %v; want other, due now", ready, next)
 	}
 	g.looked("other", t0.Add(100*time.Millisecond))
+	if _, next := g.due(t0.Add(100 * time.Millisecond)); !next.Equal(t0.Add(lookGap)) {
+		t.Fatalf("next = %v, want ns at %v", next, t0.Add(lookGap))
+	}
+	if _, next := g.due(t0.Add(lookGap + time.Millisecond)); !next.Equal(t0.Add(lookGap + time.Millisecond)) {
+		t.Fatalf("next = %v once ns is due, want now so the loop does not sleep past it", next)
+	}
 	if ready, _ := g.due(t0.Add(lookGap - time.Nanosecond)); ready != nil {
 		t.Fatalf("due = %v a moment before the gap ends, want nothing", ready)
 	}

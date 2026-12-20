@@ -153,10 +153,11 @@ waiting rounds. The one exception is a round moved off an outdated server
 It looks again whenever the registry changes for that namespace (a report, a
 start, an end; the existing matches-changed notification, which today goes
 only to the state push and must reach this loop too) and on a periodic tick
-as a safety net, every 10 s (builder's call within 5 to 30 s). Looks at one
-namespace are at least 500 ms apart: changes inside that gap are taken
-together in one look at its end, as the state push already throttles the same
-notification. It runs only on the leader, like the agent server.
+as a safety net, every 10 s (builder's call within 5 to 30 s). The looks a
+change sets off are at least 500 ms apart per namespace: changes inside that
+gap are taken together in one look at its end, as the state push already
+throttles the same notification. The 10 s tick looks at every namespace
+regardless. It runs only on the leader, like the agent server.
 
 At most one start per game is in flight at a time; the next comparison
 happens after it is answered, refused, or timed out. This keeps a burst of

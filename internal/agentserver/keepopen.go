@@ -88,14 +88,15 @@ func (g *lookGate) looked(namespace string, at time.Time) {
 }
 
 // due returns the owed namespaces whose gap is over, sorted, and when the
-// first of the others comes due, zero for none.
+// next owed look is due: now if any is ready, zero for none owed.
 func (g *lookGate) due(now time.Time) (ready []string, next time.Time) {
 	for namespace := range g.owed {
 		at := g.last[namespace].Add(lookGap)
-		switch {
-		case !now.Before(at):
+		if !now.Before(at) {
+			at = now
 			ready = append(ready, namespace)
-		case next.IsZero() || at.Before(next):
+		}
+		if next.IsZero() || at.Before(next) {
 			next = at
 		}
 	}
