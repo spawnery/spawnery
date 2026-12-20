@@ -5,8 +5,9 @@
 # GAME=canvas runs the lobby on Canvas instead of Purpur.
 #
 # Not part of `make e2e`: the tutorial's tests take real servers through
-# rolls, drains and changeovers, far longer than that run may take. Runs
-# nightly instead (.github/workflows/nightly.yml).
+# rolls, drains and changeovers. Their go test ran 1119 s for Purpur and for
+# Canvas alike, measured on the development VM on 2026-12-20. Runs nightly
+# instead (.github/workflows/nightly.yml).
 set -euo pipefail
 
 CLUSTER="${CLUSTER:-spawnery-e2e-tutorial}"
