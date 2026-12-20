@@ -9,13 +9,13 @@ and world sync are the same as on Purpur. What follows was measured on the
 development VM on 2026-10-26 and 2026-10-27 with Canvas 26.3 build 991, or
 read from Canvas's committed defaults and source.
 
-For now, a group that sets Canvas's own configuration keys, or Folia's, needs
-the single-build image. Only that image tells the renderer that the server is
-Canvas. On the generic server image a `canvas` or `folia` group is rendered as
-Paper, the renderer refuses an overlay carrying the keys under
-[Configuration](#configuration), and the server does not start. A group that
-leaves those keys alone runs on either. The example sets them, so it names the
-image:
+Either way a group can set Canvas's own keys under
+[Configuration](#configuration): the operator gives a `canvas` software group
+the config flavor that the image sets for itself. The single-build image is
+for a cluster that cannot download builds, since the jar ships inside it; see
+[Internet access](server-software.md#internet-access). The example names the
+image; with `software`, the group sets `type: canvas` and `version: "26.3"` in
+its place:
 
 ```yaml
 apiVersion: spawnery.cloud/v1alpha1
