@@ -6,7 +6,9 @@ A group offers matches by listing games in `spec.matches`. A plugin on its
 servers runs the game, and anything that can reach the plugin API, or a
 moderator with `/cloud match`, starts matches and sends players into them.
 The operator places each match on a server, keeps the group large enough for
-the next ones, and records when each starts and ends.
+the next ones, and records when each starts and ends. It can also keep rounds
+of a game waiting for players on its own, as [Rounds kept
+waiting](#rounds-kept-waiting) says.
 
 This page is for whoever runs the network. What a game plugin has to do is in
 [Running matches](../plugin-api/what-a-plugin-can-do.md#running-matches).
@@ -55,6 +57,7 @@ each game's `maxPlayers`. A match of `skyduel` ends after 20 minutes at the
 latest, one of `tower` after the default hour, and no more than 20 matches of
 `tower` run at once. A server refuses a new match while its free heap is
 below `minFreeHeap`. `maxStaleSeconds` is there for rolling updates, below.
+Neither game sets `openMatches`, so each keeps one round waiting for players.
 
 `spec.matches` is for ephemeral groups only, and it cannot be combined with
 `playableSlots` or `enforcePlayableSlots`, because a match's seats are its
@@ -83,6 +86,139 @@ the rules each new server was created for, and `ScalingLimited` names each
 rule the ceiling holds short. [A group that hosts
 matches](scaling-and-boosts.md#a-group-that-hosts-matches) has the arithmetic,
 the condition's states and the rules for pins and `maxReplicas`.
+
+## Rounds kept waiting
+
+A player can only be sent into a round that exists. With `openMatches` the
+operator keeps that many rounds of a game waiting for players, and no plugin
+has to call `startMatch` for it:
+
+```yaml
+spec:
+  matches:
+    perServer: 3
+    spareMatches: 1
+    games:
+      - name: skyduel
+        maxPlayers: 12
+        maxSeconds: 6000
+        openMatches: 1
+```
+
+`openMatches` is set per game and takes 0 to 16. It defaults to 1, and 0
+leaves starting to the plugin. Editing it restarts no pod. When fewer rounds
+wait than it asks for, the operator starts one the way it starts a
+`startMatch`: the same servers in the same order, the same `perServer` and
+`maxMatches` limits, the same events, and the host plugin gets the round
+through `onStart` like any other. It never goes past `maxMatches`; a game at
+that ceiling simply has fewer rounds waiting.
+
+Because the default is 1, a group that lists games and has no plugin starting
+rounds now holds one waiting round per game. A group that existed before the
+field did starts holding them after the upgrade, and `openMatches: 0` on each
+game keeps the old behaviour.
+
+The operator does not start a round for a connect that finds none, and it does
+not decide who plays with whom. A burst of players larger than `openMatches`
+waits for the next round, as before.
+
+### What counts as waiting
+
+A round waits when its server is one `Target.game` could send a player to, and
+the round is either `STARTING` or `OPEN` with a free seat. Such a server is
+registered with the proxies, has its door open, and is neither retiring nor
+being deleted; an outdated server counts. Seats held for players who have not
+arrived count as taken, as they do for `Target.game`. A `RUNNING` round and a
+full `OPEN` round do not wait. A `STARTING` round counts even though nobody can
+join it before its host opens it.
+
+Rounds a plugin started count in the same way. A plugin that keeps its own
+open round gets no second one from the operator while that round waits, and
+the operator never ends it.
+
+### The marker
+
+A round the operator starts carries the attribute `spawnery.cloud/kept-open`
+with the value `true`. It comes back in every report of the round, so the
+operator still knows its rounds after a restart, and the host plugin can read
+it from `MatchInfo.attributes()` to tell such a round from one it asked for.
+Attribute names starting with `spawnery.cloud/` are reserved: `startMatch`
+refuses one as invalid, and the refusal counts as `bad_attributes`. The marker
+is also what separates a round the operator may end from one it may not.
+
+### When it looks
+
+The operator looks at each game every 10 seconds, and again when the match
+picture of its namespace changes. It has at most one start per game under way,
+and only the leader looks. After an operator restart it starts nothing and ends
+nothing for a group until the group's servers have reported their matches, 45
+seconds at most.
+
+Two waits keep it from pressing on a game that cannot take a round:
+
+- When no server can take a round, because none has a free place or every try
+  was refused or unanswered, the operator waits 10 seconds before it tries the
+  game again, then 20, doubling up to 2 minutes. The wait ends when a start
+  succeeds, and when the group has more free places than at the last look, for
+  instance because a match ended or a new server reported.
+- The agent ends a round that is still `STARTING` 60 seconds after its order.
+  When a round the operator started ends that way, the operator waits 1 minute
+  before it starts the game's next one, then 2, doubling up to 15 minutes. The
+  wait goes back to 1 minute when a round it started is first seen `OPEN` or
+  `RUNNING`. Each such end is a `MatchNotOpened` event. Without this wait, a
+  host plugin that never calls `open()` would be handed a fresh round every
+  minute.
+
+### Surplus
+
+A game can hold more waiting rounds than `openMatches`: a server reports late
+after the restart grace, the leader changes, or `openMatches` goes down. The
+operator then ends the surplus, newest first, among the rounds that carry the
+marker and have no seat. The end reason is `surplus`. It never ends a round
+without the marker, a `RUNNING` round, or a round with a player seated. A round
+whose seat is still being granted when the operator decides counts as seated,
+and stays. If the rounds it may not end already exceed `openMatches`, the game
+stays above it until they fill or begin. So lowering `openMatches`, or setting
+it to 0, ends the empty, marked, waiting rounds and nothing else.
+
+An empty waiting round is not ended for being idle. It lives until the game's
+`maxSeconds`, like any round, and the operator then starts the next.
+
+A round whose end is ordered takes no player: a connect by match id is refused
+while an end of that match stands, whatever its reason, and a connect by game
+passes over it. When a surplus end does not land, because the order was not
+sent, not answered or refused, the round stays marked as ending, and the
+operator sends its end order again at each look until the round is gone or its
+server is lost.
+
+### Sizing with waiting rounds
+
+A waiting round takes a match place like any other, and `spareMatches` free
+places are kept on top of it. Take `perServer: 3`, `openMatches: 1`,
+`spareMatches: 1` and two running rounds. Two running and one waiting take 3 of
+3 places, so none is free, which is fewer than `spareMatches`, and the group
+grows to a second server. The next waiting round can go there once the current
+one starts. With `spareMatches: 0` the group stays at one server. When the
+waiting round starts, the operator's next start finds no place and fails, and
+no round waits until a match ends or the group grows for another reason,
+`minReplicas` or its slots. The group's `MatchesWaiting` condition names
+`NoFreePlace` after a minute. So `spareMatches: 1` costs a second server with
+room, and `spareMatches: 0` leaves gaps in which no round waits.
+
+An idle network keeps, for each game with `openMatches: 1`, one empty round
+with its worlds, and the servers `spareMatches` and `minReplicas` ask for.
+
+### What the host plugin does
+
+Nothing changes for it. The round arrives through `onStart` like any other,
+with the marker among its attributes. The plugin calls `open()` once it can
+take players and `running()` when the round begins. The operator starts the
+next round when the waiting one begins or fills. A plugin that never calls
+`running()` keeps its round waiting until it is full, and the next one comes
+only then. A network that wants the next round when this one is full, and not
+when it starts, keeps the round joinable to the end.
+[Running matches](../plugin-api/what-a-plugin-can-do.md#running-matches) has
+the plugin's side.
 
 ## Rolling and retiring
 
@@ -247,8 +383,8 @@ page. Ordered matches are included.
 
 ## The group's status
 
-A group with `spec.matches` carries two status fields; a group without it
-carries neither:
+A group with `spec.matches` carries three status fields; a group without it
+carries none of them:
 
 ```bash
 kubectl -n minecraft get servergroup arena \
@@ -276,6 +412,38 @@ with free places therefore stays until its replacement is `Ready`. At
 `maxReplicas`, with every server outdated and every free place on the one
 idle server, the update waits until a match ends somewhere and frees a place.
 
+`status.games` lists the games of `spec.matches.games` in their order, each
+with its `name`, its `openMatches` with the default applied, and how many
+rounds are `waiting` now:
+
+```bash
+kubectl -n minecraft get servergroup arena -o jsonpath='{.status.games}'
+```
+
+`waiting` is 0 for a game the operator has not looked at yet, and for one that
+an older group of the namespace owns. The group's reconcile writes the list
+every 5 seconds from the operator's view in memory, so it trails a change by a
+few seconds.
+
+The condition `MatchesWaiting` is `True` with reason `AsAsked` until a game
+has been short of its `openMatches` for over 60 seconds. It then turns
+`False`, which shows about 60 to 75 seconds after the shortfall began. The
+reason says why the game is short:
+
+| Reason | Why |
+|---|---|
+| `NoFreePlace` | no server has a free match place; a game that no server hosts lands here too, and `GamesHosted` names that cause |
+| `MaxMatchesReached` | the game has its `maxMatches` live matches |
+| `AllRefused` | every server asked refused the start or did not answer |
+| `HostNotOpening` | a round the operator started ended before its plugin opened it, and the next start waits |
+
+The message names each short game, such as `skyduel has 0 of 1 waiting: no
+server has a free match place`; with several short games the reason is the
+first one's in list order. The condition is absent on a group where no game has
+`openMatches` above 0. A group whose only kept game belongs to an older group
+shows `True` with `AsAsked`, because it keeps nothing; its `GameConflict`
+condition says why.
+
 ## Events
 
 Every match the operator placed gets a `MatchStarted` event when its server
@@ -292,7 +460,10 @@ match skyduel-3 of skyduel ended: finished
 kubectl -n minecraft get events --field-selector reason=MatchEnded
 ```
 
-The message of `MatchEnded` ends in one of four reasons, and each reason has
+A round the operator started to keep one waiting says so in its start event:
+`match skyduel-3 of skyduel started to keep a round waiting`.
+
+The message of `MatchEnded` ends in one of five reasons, and each reason has
 an event action of its own. `MatchStarted` has the action `StartMatch`.
 
 | Reason | Action | Given when |
@@ -301,6 +472,13 @@ an event action of its own. `MatchStarted` has the action `StartMatch`.
 | `ended by request` | `EndMatchRequested` | an end ordered through `endMatch` or `/cloud match end` was done, or the server no longer knew the match. An order that could not be sent or that the server refused leaves no trace; [one it did not answer in time](../reference/known-issues.md#an-end-the-server-did-not-answer-in-time-can-read-ended-by-request) can leave this reason on an end the game made |
 | `server lost` | `EndMatchServerLost` | the server's pod is gone while the match was live. The orphan sweep notices that, and it takes a pod being deleted as live until it is gone, so the event comes up to the pod's termination grace plus one sweep interval (`--orphan-interval`, a minute by default) after the pod was deleted. This reason wins over any end that was ordered |
 | `retired` | `EndMatchRetired` | a retired server's `spec.update.maxStaleSeconds` ran out while it held the match, and the operator ended its matches before the drain |
+| `surplus` | `EndMatchSurplus` | the operator ended a waiting round it had started, because the game had more waiting rounds than `openMatches`; [Surplus](#surplus) says which rounds it may end |
+
+A round the operator started that ends while still starting also gets a
+`MatchNotOpened` event, a Warning with the action `KeepOpen`, recorded on the
+`ServerGroup`. It reads `match skyduel-3 was still starting when its server
+ended it; the operator starts the next round of skyduel in 1m0s`, and the
+match's own `MatchEnded` says `finished`.
 
 A server that shuts down in order, a deleted pod with a termination grace,
 may report its matches ended before it is gone, and they then read
@@ -343,14 +521,17 @@ server that dies shows at lower levels through its own `PodLost` warning.
 | `spawnery_matches{namespace,network,group,game,state}` | gauge | live matches, read at scrape time; `state` is `starting`, `open` or `running`, and an ordered match counts as `starting` |
 | `spawnery_match_starts_refused_total{reason}` | counter | match starts the operator refused, one per request |
 | `spawnery_match_orders_refused_total{reason}` | counter | start orders a single server did not take, one per order, whether or not another server then took the match |
-| `spawnery_matches_ended_total{reason}` | counter | matches that ended, by the four reasons above |
+| `spawnery_matches_ended_total{reason}` | counter | matches that ended, by the five reasons above |
+| `spawnery_matches_kept_open_total{namespace,game}` | counter | rounds the operator started to keep `openMatches` of a game waiting, one per start a server took; a `startMatch` of a plugin does not count |
 
 No label names a match, a match id or a player. A group with no live match
 has no `spawnery_matches` series, so sum it `or vector(0)` where a panel needs
 a number. The counters are kept by the leader and start from zero in a new
 leader. Every reason is present at 0 from the start, so a network without
-matches gains seventeen series that read 0: four end reasons, seven refusal
-reasons and six order refusal reasons.
+matches gains eighteen series that read 0: five end reasons, seven refusal
+reasons and six order refusal reasons. `spawnery_matches_kept_open_total` is
+not among them: its series for a namespace and game appears at that game's
+first increment.
 
 A start is refused for one of seven reasons:
 
@@ -380,8 +561,21 @@ server that did not take its order counts once in
 | `not_sent` | the order could not be sent, since the server has no agent connected |
 | `other` | any other refusal |
 
+The operator's own starts do not count in
+`spawnery_match_starts_refused_total`; a server that refuses one counts in
+`spawnery_match_orders_refused_total`, as for any start.
+
 None of these has an alert in the chart. Rules worth writing:
 
+- `MatchesWaiting` `False` on a group, or `MatchNotOpened` events: players have
+  no round to join. The reason names the cause; `HostNotOpening` means the
+  game plugin never calls `open()` on the rounds it is given.
+- `spawnery_matches_ended_total{reason="surplus"}` rising without an edit of
+  `openMatches`: rounds appear beyond what was asked after a restart or a
+  leader change. A few after an operator restart need no page.
+- An alert on `increase(spawnery_matches_kept_open_total[…])` misses the first
+  round of each game, because the series does not exist until then; the
+  condition is the better signal for a game that has not started yet.
 - Starts refused for `no_server` or `all_refused` over several minutes: players
   are waiting for rounds that do not come. Look at `status.freeMatchPlaces`,
   `maxReplicas` and whether the game plugin loaded. A server whose plugin
@@ -433,6 +627,11 @@ one of its own, with the match group on Canvas, and all twelve passed on
 above, and passed on 2026-12-19. [Part of the match
 isolation](../reference/known-issues.md#part-of-the-match-isolation-has-not-run)
 lists what has never run anywhere.
+
+The keeper's decision has unit tests, and the operator side has tests against
+fake server sessions. `make e2e-matches` also lists `TestMatchesKeptOpen`,
+which follows a round through start, running, full and surplus; it has not run
+on a cluster yet, so the twenty-four tests above do not include it.
 
 The metrics are not in the runs; they have unit tests and have not yet run on
 a cluster.

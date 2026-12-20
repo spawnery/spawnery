@@ -347,7 +347,10 @@ server that is still starting. It credits nothing for a server whose door is
 closed, whose counts are stale or whose spec is outdated, or for one that
 refused three start orders in a row for lack of heap (`minFreeHeap`). A
 heap-exhausted server is still asked for a match, but last, and counts again
-once it accepts one.
+once it accepts one. A round the operator keeps waiting for a game takes a
+place like any other, so with `openMatches: 1` the group keeps `spareMatches`
+places free on top of it; [Rounds kept
+waiting](matches.md#sizing-with-waiting-rounds) has an example.
 
 The group's status shows both sides. `status.matches` counts the live matches
 on its servers, ordered and outdated ones included. `status.freeMatchPlaces`
