@@ -89,9 +89,9 @@ the condition's states and the rules for pins and `maxReplicas`.
 
 ## Rounds kept waiting
 
-A player can only be sent into a round that exists. With `openMatches` the
-operator keeps that many rounds of a game waiting for players, and no plugin
-has to call `startMatch` for it:
+`openMatches` makes the operator keep that many rounds of a game waiting for
+players, so a connect finds one to join and no plugin has to call
+`startMatch` for it:
 
 ```yaml
 spec:
@@ -143,7 +143,7 @@ with the value `true`. It comes back in every report of the round, so the
 operator still knows its rounds after a restart, and the host plugin can read
 it from `MatchInfo.attributes()` to tell such a round from one it asked for.
 Attribute names starting with `spawnery.cloud/` are reserved: `startMatch`
-refuses one as invalid, and the refusal counts as `bad_attributes`. The marker
+refuses it with `REFUSED`, and the refusal counts as `bad_attributes`. The marker
 is also what separates a round the operator may end from one it may not.
 
 ### When it looks
@@ -197,21 +197,20 @@ A waiting round takes a match place like any other, and `spareMatches` free
 places are kept on top of it. Take `perServer: 3`, `openMatches: 1`,
 `spareMatches: 1` and two running rounds. Two running and one waiting take 3 of
 3 places, so none is free, which is fewer than `spareMatches`, and the group
-grows to a second server. The next waiting round can go there once the current
-one starts. With `spareMatches: 0` the group stays at one server. When the
-waiting round starts, the operator's next start finds no place and fails, and
-no round waits until a match ends or the group grows for another reason,
-`minReplicas` or its slots. The group's `MatchesWaiting` condition names
-`NoFreePlace` after a minute. So `spareMatches: 1` costs a second server with
-room, and `spareMatches: 0` leaves gaps in which no round waits.
+grows to a second server that stands ready. The next waiting round can go there
+once the current one starts. With `spareMatches: 0` the group stays at one
+server, and gaps follow: when the waiting round starts, the operator's next
+start finds no place and fails, and no round waits until a match ends or the
+group grows for another reason, `minReplicas` or its slots. The group's
+`MatchesWaiting` condition names `NoFreePlace` after a minute.
 
 An idle network keeps, for each game with `openMatches: 1`, one empty round
 with its worlds, and the servers `spareMatches` and `minReplicas` ask for.
 
 ### What the host plugin does
 
-Nothing changes for it. The round arrives through `onStart` like any other,
-with the marker among its attributes. The plugin calls `open()` once it can
+The round arrives through `onStart` like any other, with the marker among its
+attributes. The plugin calls `open()` once it can
 take players and `running()` when the round begins. The operator starts the
 next round when the waiting one begins or fills. A plugin that never calls
 `running()` keeps its round waiting until it is full, and the next one comes
@@ -630,8 +629,7 @@ lists what has never run anywhere.
 
 The keeper's decision has unit tests, and the operator side has tests against
 fake server sessions. `make e2e-matches` also lists `TestMatchesKeptOpen`,
-which follows a round through start, running, full and surplus; it has not run
-on a cluster yet, so the twenty-four tests above do not include it.
+which follows a round through start, running, full and surplus.
 
 The metrics are not in the runs; they have unit tests and have not yet run on
 a cluster.
