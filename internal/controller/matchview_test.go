@@ -414,9 +414,9 @@ func TestMatchesWaitingFollowsTheKeepersShortReason(t *testing.T) {
 				"tower has 0 of 1 waiting: the game is at its maxMatches",
 		},
 		{
-			name: "every try refused",
+			name: "every try refused, with a keeper that still has the old openMatches",
 			view: fakeOpenMatches{
-				"tower": {Group: "duels", OpenMatches: 1, Short: openmatches.WhyAllRefused},
+				"tower": {Group: "duels", OpenMatches: 2, Short: openmatches.WhyAllRefused},
 			},
 			status:  metav1.ConditionFalse,
 			reason:  spawneryv1alpha1.ReasonAllRefused,

@@ -197,7 +197,6 @@ func seenBy(group *spawneryv1alpha1.ServerGroup, view OpenMatchesView, game stri
 	return seen, ok && seen.Group == group.Name
 }
 
-// gameStatuses is status.games, nil for a group without spec.matches.
 func gameStatuses(group *spawneryv1alpha1.ServerGroup, view OpenMatchesView) []spawneryv1alpha1.GameStatus {
 	if !group.HostsMatches() {
 		return nil
@@ -245,7 +244,7 @@ func matchesWaiting(group *spawneryv1alpha1.ServerGroup, view OpenMatchesView) *
 			reason = string(seen.Short)
 		}
 		notes = append(notes, fmt.Sprintf("%s has %d of %d waiting: %s",
-			game.Name, seen.Waiting, seen.OpenMatches, shortReasons[seen.Short]))
+			game.Name, seen.Waiting, game.WaitingMatches(), shortReasons[seen.Short]))
 	}
 	switch {
 	case !kept:
@@ -267,8 +266,6 @@ func matchesWaiting(group *spawneryv1alpha1.ServerGroup, view OpenMatchesView) *
 	}
 }
 
-// reportOpenMatches sets status.games and MatchesWaiting from the keeper's
-// view.
 func (r *ServerGroupReconciler) reportOpenMatches(group *spawneryv1alpha1.ServerGroup) {
 	group.Status.Games = gameStatuses(group, r.OpenMatches)
 	if condition := matchesWaiting(group, r.OpenMatches); condition != nil {

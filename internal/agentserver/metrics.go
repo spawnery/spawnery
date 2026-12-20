@@ -140,7 +140,7 @@ var matchOrderRefusals = []string{
 	orderRefusedOther,
 }
 
-// One per round the keeper started; a startMatch of a plugin does not count.
+// A startMatch of a plugin does not count.
 var MatchesKeptOpen = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
 		Name: "spawnery_matches_kept_open_total",

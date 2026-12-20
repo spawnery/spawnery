@@ -112,7 +112,6 @@ type ServerGroupReconciler struct {
 	// Matches may be nil.
 	Matches *match.Registry
 
-	// OpenMatches is Options.OpenMatches.
 	OpenMatches OpenMatchesView
 
 	Software *SoftwareResolver
