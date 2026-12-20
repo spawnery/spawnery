@@ -656,33 +656,107 @@ func TestARoundSeatedWhileItsSeatIsInFlightIsKept(t *testing.T) {
 	wantEnds(t, rig.startRig, "alice left skyduel-2 again, and a report says so", matchTwo)
 }
 
+func refuseEnds(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+	if end := msg.GetEndMatch(); end != nil {
+		return &agentpb.MatchOutcome{Id: end.GetId(), Refusal: agentpb.MatchOutcome_SHUTTING_DOWN}
+	}
+	return nil
+}
+
 func TestASurplusEndThatDidNotLandIsSentAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		live  bool
+		reply func(string, *agentpb.OperatorToServer) *agentpb.MatchOutcome
+		first []string
+	}{
+		"unanswered":  {live: true, reply: acceptStarts, first: []string{matchTwo}},
+		"refused":     {live: true, reply: refuseEnds, first: []string{matchTwo}},
+		"stream gone": {live: false, reply: acceptStarts},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+			rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchTwo, 2, match.Open, 0))
+			rig.answer(c.reply)
+			rig.fan.mu.Lock()
+			rig.fan.live["pod-a"] = c.live
+			rig.fan.mu.Unlock()
+			k := keepOn(rig)
+			heard := &heardEnds{}
+			rig.matches.Observe(match.Observers{heard, k})
+
+			keepLook(k)
+			wantEnds(t, rig, "skyduel-2 is surplus; its end does not land", c.first...)
+			if !rig.matches.EndStanding(matchTwo) {
+				t.Fatal("the surplus mark on skyduel-2 is gone after an end that did not land")
+			}
+
+			rig.fan.mu.Lock()
+			rig.fan.live["pod-a"] = true
+			rig.fan.mu.Unlock()
+			rig.answer(acceptStarts)
+			// skyduel-1 runs now, so skyduel-2 alone is no longer beyond openMatches.
+			rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Running, 0), keptMatch(matchTwo, 2, match.Open, 0))
+			keepLook(k)
+			wantEnds(t, rig, "the surplus mark on skyduel-2 still stands", append(c.first, matchTwo)...)
+			wantStarts(t, rig, 0, "skyduel-2 is still being ended, so it counts as waiting")
+
+			rig.answer(answerOrders)
+			keepLook(k)
+			wantEnds(t, rig, "the end is sent again, and answered this time", append(c.first, matchTwo, matchTwo)...)
+			wantStarts(t, rig, 0, "the look that ended skyduel-2 started nothing")
+			if got := heard.heard(); !reflect.DeepEqual(got, []match.EndReason{match.EndSurplus}) {
+				t.Errorf("ends heard = %v, want surplus once", got)
+			}
+
+			keepLook(k)
+			wantStarts(t, rig, 1, "with skyduel-2 gone, nothing waits")
+		})
+	}
+}
+
+func TestASeatGrantedWhileTheSurplusEndLooksIsKept(t *testing.T) {
 	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchTwo, 2, match.Open, 0))
-	rig.answer(acceptStarts)
-	k := keepOn(rig)
-	heard := &heardEnds{}
-	rig.matches.Observe(match.Observers{heard, k})
-
-	keepLook(k)
-	wantEnds(t, rig, "skyduel-2 is surplus; its end goes unanswered", matchTwo)
-
-	// skyduel-1 runs now, so skyduel-2 alone is no longer beyond openMatches.
-	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Running, 0), keptMatch(matchTwo, 2, match.Open, 0))
-	keepLook(k)
-	wantEnds(t, rig, "the surplus mark on skyduel-2 still stands", matchTwo, matchTwo)
-	wantStarts(t, rig, 0, "skyduel-2 is still being ended, so it counts as waiting")
-
 	rig.answer(answerOrders)
-	keepLook(k)
-	wantEnds(t, rig, "the end is sent again, and answered this time", matchTwo, matchTwo, matchTwo)
-	wantStarts(t, rig, 0, "the look that ended skyduel-2 started nothing")
-	if got := heard.heard(); !reflect.DeepEqual(got, []match.EndReason{match.EndSurplus}) {
-		t.Errorf("ends heard = %v, want surplus once", got)
+	k := keepOn(rig)
+	if !rig.s.seats.ask(matchTwo, rig.matches.EndStanding) {
+		t.Fatal("a seat in skyduel-2 was not asked before any end stood")
+	}
+	// The grant and the report the agent sends right behind it land between
+	// the keeper's two looks at skyduel-2.
+	k.betweenChecks = func() {
+		rig.s.seats.answered("pod-a", matchTwo, true)
+		rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchTwo, 2, match.Open, 1))
+		rig.s.seats.reported("pod-a")
 	}
 
-	keepLook(k)
-	wantStarts(t, rig, 1, "with skyduel-2 gone, nothing waits")
+	k.busy.Add(1)
+	k.endSurplus(context.Background(), logr.Discard(), "ns", matchTwo)
+
+	wantEnds(t, rig, "skyduel-2 seated a player while its end was being decided")
+	if rig.matches.EndStanding(matchTwo) {
+		t.Error("the surplus mark on skyduel-2 stands, want it taken back")
+	}
+}
+
+func TestAReSendForARoundKeptSinceTheLookSendsNothing(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0), keptMatch(matchTwo, 2, match.Open, 1))
+	rig.answer(answerOrders)
+	k := keepOn(rig)
+	// The look read skyduel-2's surplus mark; an earlier end then found the
+	// seat, took the mark back and left k.ending before this look claimed it.
+	k.mu.Lock()
+	k.ending[matchTwo] = true
+	k.mu.Unlock()
+
+	k.busy.Add(1)
+	k.resendSurplus(context.Background(), logr.Discard(), "ns", matchTwo)
+
+	wantEnds(t, rig, "skyduel-2 has no surplus mark any more")
+	if _, ok := rig.matches.Find("ns", matchTwo); !ok {
+		t.Error("skyduel-2 left the registry, want it kept")
+	}
 }
 
 func TestTargetGamePassesOverARoundBeingEnded(t *testing.T) {

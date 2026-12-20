@@ -510,10 +510,16 @@ func (s *Server) endMatch(
 	reason match.EndReason,
 ) (endResult, *agentpb.MatchOutcome) {
 	s.opts.Matches.Ending(m.ID, reason)
-	return s.orderEnd(ctx, logger, m, reason)
+	result, outcome := s.orderEnd(ctx, logger, m, reason)
+	// After no answer the server may still act on the order, so its mark stands.
+	if result == endNotSent || result == endRefused {
+		s.opts.Matches.Unmark(m.ID, reason)
+	}
+	return result, outcome
 }
 
-// orderEnd is endMatch for a match already marked for reason.
+// orderEnd orders the end of a match already marked for reason and leaves
+// taking the mark back to its caller.
 func (s *Server) orderEnd(
 	ctx context.Context,
 	logger logr.Logger,
@@ -525,13 +531,11 @@ func (s *Server) orderEnd(
 		Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{Id: orderID, MatchId: m.ID}},
 	}) {
 		forget()
-		s.opts.Matches.Unmark(m.ID, reason)
 		return endNotSent, nil
 	}
 	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
 	switch {
 	case !answered:
-		// The server may still act on the order, so its mark stands.
 		return endNoAnswer, nil
 	case outcome.GetOk(), outcome.GetRefusal() == agentpb.MatchOutcome_UNKNOWN_MATCH:
 		result := ended
@@ -547,7 +551,6 @@ func (s *Server) orderEnd(
 		logger.V(1).Info("ended a match", "server", m.Server, "match", m.Name(), "reason", string(reason))
 		return result, outcome
 	default:
-		s.opts.Matches.Unmark(m.ID, reason)
 		return endRefused, outcome
 	}
 }

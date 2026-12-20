@@ -59,6 +59,8 @@ type Keeper struct {
 
 	wake chan struct{}
 	busy sync.WaitGroup
+
+	betweenChecks func() // tests land a seat between endSurplus's two looks at the round
 }
 
 func newKeeper(s *Server) *Keeper {
@@ -342,8 +344,13 @@ func (k *Keeper) endSurplus(ctx context.Context, logger logr.Logger, namespace, 
 	}()
 	s := k.s
 	s.opts.Matches.Ending(id, match.EndSurplus)
+	// held before Find: a grant's report is stored before it clears held.
+	held := s.seats.held(id)
+	if k.betweenChecks != nil {
+		k.betweenChecks()
+	}
 	m, ok := s.opts.Matches.Find(namespace, id)
-	if !ok || s.seats.held(id) || !k.stillWaiting(ctx, m) {
+	if held || !ok || !k.stillWaiting(ctx, m) {
 		s.opts.Matches.Unmark(id, match.EndSurplus)
 		return
 	}
@@ -351,7 +358,7 @@ func (k *Keeper) endSurplus(ctx context.Context, logger logr.Logger, namespace, 
 }
 
 // resendSurplus orders again the end of a round whose surplus mark outlived
-// an unanswered order; no seat is asked while the mark stands.
+// an order that did not land; no seat is asked while the mark stands.
 func (k *Keeper) resendSurplus(ctx context.Context, logger logr.Logger, namespace, id string) {
 	defer k.busy.Done()
 	defer func() {
@@ -359,9 +366,12 @@ func (k *Keeper) resendSurplus(ctx context.Context, logger logr.Logger, namespac
 		delete(k.ending, id)
 		k.mu.Unlock()
 	}()
-	if m, ok := k.s.opts.Matches.Find(namespace, id); ok {
-		k.orderSurplusEnd(ctx, logger, m)
+	// An end in flight may have kept the round after the look read its mark.
+	m, ok := k.s.opts.Matches.Find(namespace, id)
+	if !ok || !slices.Contains(k.s.opts.Matches.Marked(m.PodUID, match.EndSurplus), id) {
+		return
 	}
+	k.orderSurplusEnd(ctx, logger, m)
 }
 
 func (k *Keeper) orderSurplusEnd(ctx context.Context, logger logr.Logger, m match.Match) {
