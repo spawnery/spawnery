@@ -58,6 +58,25 @@ whose api-version is newer than the server. A version before 1.21 is therefore
 refused, with `SoftwareReady=False` and reason `VersionUnsupported`, before
 anything is downloaded.
 
+## Canvas and Folia configuration
+
+For `canvas` and `folia` the operator sets `SPAWNERY_CONFIG_FLAVOR=canvas` on
+the pod, so `spec.configOverlay` is checked against Canvas's keys rather than
+Paper's and may carry a `threaded-regions` section; see
+[Canvas servers](canvas.md#configuration). Paper and Purpur pods get no such
+variable and render for Paper.
+
+Folia adds `threaded-regions` (`threads`, `grid-exponent`, `scheduler`) to
+Paper's `paper-global.yml` and nothing to its world defaults, as read from
+Folia's source for 26.3 on 2026-12-20, and Canvas declares all of it. Canvas
+declares more than Folia reads, though: three keys of
+`paper-world-defaults.yml` (`chunks.min-chunk-unload-count`,
+`chunks.min-chunk-unload-fraction` and
+`entities.behavior.inactive-mob-goal-selector-throttle-rate`) are Canvas's
+own, and so is the scheduler `AFFINITY`. A `folia` group's overlay is not
+refused for them. Folia's schedulers are `EDF`, its default, and
+`WORK_STEALING`.
+
 ## `latest`
 
 The operator resolves `latest` when the group is created and asks upstream
