@@ -90,6 +90,12 @@ type Decision struct {
 	Again   time.Duration // when to look again, at most Tick
 }
 
+type Seen struct {
+	Group                string
+	OpenMatches, Waiting int32
+	Short                Why
+}
+
 type Outcome int
 
 const (

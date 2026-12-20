@@ -102,6 +102,9 @@ func (s *Server) matchesChanged(namespace string) {
 	if s.opts.MatchesChanged != nil {
 		s.opts.MatchesChanged(namespace)
 	}
+	if s.keeper != nil {
+		s.keeper.poke(namespace)
+	}
 }
 
 func await[T any](ctx context.Context, wait time.Duration, answer <-chan T, forget func()) (T, bool) {

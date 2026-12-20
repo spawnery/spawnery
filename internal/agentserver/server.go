@@ -168,6 +168,7 @@ type Server struct {
 	matchOrders orders[*agentpb.MatchOutcome]
 	seatOrders  orders[*agentpb.SeatOutcome]
 	ends        *endsInFlight
+	keeper      *Keeper
 	addr        atomic.Pointer[string]
 	serving     chan struct{}
 }
@@ -192,7 +193,7 @@ func New(opts Options) *Server {
 	if opts.Writer == nil {
 		panic("agentserver: no cluster writer")
 	}
-	return &Server{
+	s := &Server{
 		opts:        opts,
 		sessions:    newSessions(),
 		requestRate: newRequestLimiter(opts.Clock),
@@ -200,6 +201,8 @@ func New(opts Options) *Server {
 		ends:        newEndsInFlight(),
 		serving:     make(chan struct{}),
 	}
+	s.keeper = newKeeper(s)
+	return s
 }
 
 // Addr is empty until Start has bound the listener.

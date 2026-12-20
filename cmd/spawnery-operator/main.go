@@ -655,6 +655,10 @@ func main() {
 		setupLog.Error(err, "unable to add the agent endpoint")
 		os.Exit(1)
 	}
+	if err := mgr.Add(agentServer.Keeper()); err != nil {
+		setupLog.Error(err, "unable to add the keeper of waiting rounds")
+		os.Exit(1)
+	}
 
 	if publishAgentEndpoint {
 		pod, err := podIdentity(os.Getenv)

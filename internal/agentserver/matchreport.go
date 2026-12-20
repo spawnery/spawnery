@@ -112,8 +112,8 @@ func (s *Server) recordMatchReport(
 			logger.Info("ended a match", "server", id.PodName, "match", matchID, "reason", "retired")
 		}
 	}
-	if changed && s.opts.MatchesChanged != nil {
-		s.opts.MatchesChanged(id.Namespace)
+	if changed {
+		s.matchesChanged(id.Namespace)
 	}
 }
 
