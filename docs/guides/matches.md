@@ -649,7 +649,7 @@ page.
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
 stand-in game plugin and test clients that read their tab list, the players
 they are shown and their chat, and that speak, die, respawn and walk through
-portals. All twenty-four of its tests passed on 2026-12-19. They start, list and
+portals. All twenty-five of its tests passed on 2026-12-20. They start, list and
 end matches over a proxy's agent session and through `/cloud match` on the
 proxy's console, follow `status.matches`, `status.freeMatchPlaces` and
 `GamesHosted`, see the `MatchStarted` and `MatchEnded` events for an end by
@@ -670,7 +670,7 @@ names and a name typed twice, `/cloud match join` typed into the proxy's
 console, tab completion of match and game names, a login that a join
 permission turns away and a drain, both passing over a lobby server whose
 door is closed, and a typed join while a proxy that does not confirm moves
-is connected. `make e2e-matches-canvas` runs eleven of the twenty-four, and
+is connected. `make e2e-matches-canvas` runs eleven of them, and
 one of its own, with the match group on Canvas, and all twelve passed on
 2026-12-19. `make e2e-matches-luckperms` runs the switch with LuckPerms,
 above, and passed on 2026-12-19. [Part of the match
@@ -678,8 +678,8 @@ isolation](../reference/known-issues.md#part-of-the-match-isolation-has-not-run)
 lists what has never run anywhere.
 
 The keeper's decision has unit tests, and the operator side has tests against
-fake server sessions. `make e2e-matches` also lists `TestMatchesKeptOpen`,
-which follows a round through start, running, full and surplus.
+fake server sessions. On a cluster, `TestMatchesKeptOpen`, one of the
+twenty-five above, follows a round through start, running, full and surplus.
 
 The metrics are not in the runs; they have unit tests and have not yet run on
 a cluster.
