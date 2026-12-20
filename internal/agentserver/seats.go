@@ -187,10 +187,8 @@ func (s *Server) seatInGame(
 
 	var cands []seatCandidate
 	for _, m := range s.opts.Matches.Matches(id.Namespace) {
-		if m.Game != name || m.State != match.Open || len(m.Players) >= int(m.MaxPlayers) || leaving[m.Server] {
-			continue
-		}
-		if srv := serverOf(state, m); srv == nil || !srv.GetRegistered() || srv.GetJoinsClosed() {
+		if m.Game != name || m.State != match.Open || len(m.Players) >= int(m.MaxPlayers) ||
+			!joinable(state, leaving, m) {
 			continue
 		}
 		cands = append(cands, seatCandidate{
@@ -301,6 +299,11 @@ func serverOf(state *agentpb.NetworkState, m match.Match) *agentpb.ServerState {
 		}
 	}
 	return nil
+}
+
+func joinable(state *agentpb.NetworkState, leaving map[string]bool, m match.Match) bool {
+	srv := serverOf(state, m)
+	return srv != nil && srv.GetRegistered() && !srv.GetJoinsClosed() && !leaving[m.Server]
 }
 
 func serverSaid(sentence string, outcome *agentpb.SeatOutcome) string {
