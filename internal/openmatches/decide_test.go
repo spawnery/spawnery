@@ -83,28 +83,28 @@ func TestDecide(t *testing.T) {
 			g:      games(1),
 			rounds: []Round{rnd("a", 1, match.Open, 11, true)},
 			want:   Decision{Waiting: 1, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "an open round with every seat taken or held does not wait",
 			g:      games(1),
 			rounds: []Round{rnd("a", 1, match.Open, 12, true)},
 			want:   Decision{Start: true, Again: Tick},
-			wantSt: State{InFlight: true, BelowSince: t0},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "a running round does not wait: start the next",
 			g:      games(1),
 			rounds: []Round{rnd("a", 1, match.Running, 3, true)},
 			want:   Decision{Start: true, Again: Tick},
-			wantSt: State{InFlight: true, BelowSince: t0},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "a round on a server that is not joinable does not wait",
 			g:      games(1),
 			rounds: []Round{notJoinable(rnd("a", 1, match.Open, 0, true)), notJoinable(rnd("b", 2, match.Starting, 0, true))},
 			want:   Decision{Start: true, Again: Tick},
-			wantSt: State{InFlight: true, BelowSince: t0},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "an unmarked open round of a plugin counts: no start",
@@ -199,7 +199,7 @@ func TestDecide(t *testing.T) {
 			rounds: []Round{rnd("a", 1, match.Open, 12, true)},
 			st:     State{Host: Backoff{Step: 4 * time.Minute, Until: t0.Add(3 * time.Minute)}},
 			want:   Decision{Start: true, Again: Tick},
-			wantSt: State{InFlight: true, BelowSince: t0},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "host backoff: a marked running round ends it",
@@ -207,7 +207,7 @@ func TestDecide(t *testing.T) {
 			rounds: []Round{rnd("a", 1, match.Running, 5, true)},
 			st:     State{Host: Backoff{Step: 4 * time.Minute, Until: t0.Add(3 * time.Minute)}},
 			want:   Decision{Start: true, Again: Tick},
-			wantSt: State{InFlight: true, BelowSince: t0},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "host backoff: an unmarked open round does not end it",
@@ -226,11 +226,35 @@ func TestDecide(t *testing.T) {
 			wantSt: State{Host: Backoff{Step: time.Minute, Until: t0.Add(8 * time.Second)}, BelowSince: t0},
 		},
 		{
+			name:   "host backoff: an old marked running round does not reset it",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Running, 5, true)},
+			st:     State{Host: Backoff{Step: 4 * time.Minute, Until: t0.Add(8 * time.Second)}, SeenOpen: []string{"a"}},
+			want:   Decision{Again: 8 * time.Second},
+			wantSt: State{Host: Backoff{Step: 4 * time.Minute, Until: t0.Add(8 * time.Second)}, BelowSince: t0, SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "host backoff: a marked round seen open for the first time resets it",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Running, 5, true), rnd("b", 2, match.Open, 12, true)},
+			st:     State{Host: Backoff{Step: 4 * time.Minute, Until: t0.Add(8 * time.Second)}, SeenOpen: []string{"a"}},
+			want:   Decision{Start: true, Again: Tick},
+			wantSt: State{InFlight: true, BelowSince: t0, SeenOpen: []string{"a", "b"}},
+		},
+		{
+			name:   "host backoff: a round that left the rounds is forgotten, and resets it again if it returns",
+			g:      games(1),
+			rounds: []Round{rnd("a", 1, match.Running, 5, true)},
+			st:     State{Host: Backoff{Step: 4 * time.Minute, Until: t0.Add(8 * time.Second)}, SeenOpen: []string{"a", "z"}},
+			want:   Decision{Again: 8 * time.Second},
+			wantSt: State{Host: Backoff{Step: 4 * time.Minute, Until: t0.Add(8 * time.Second)}, BelowSince: t0, SeenOpen: []string{"a"}},
+		},
+		{
 			name:   "awaiting reports: neither start nor surplus",
 			g:      Game{OpenMatches: 1, AwaitingReports: true},
 			rounds: []Round{rnd("a", 1, match.Open, 0, true), rnd("b", 2, match.Open, 0, true), rnd("c", 3, match.Open, 0, true)},
 			want:   Decision{Waiting: 3, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a", "b", "c"}},
 		},
 		{
 			name: "awaiting reports with nothing known: no start, below-since untouched",
@@ -249,70 +273,70 @@ func TestDecide(t *testing.T) {
 			g:      games(1),
 			rounds: []Round{rnd("a", 1, match.Open, 0, true), rnd("b", 2, match.Open, 0, true), rnd("c", 3, match.Open, 0, true)},
 			want:   Decision{Waiting: 3, Surplus: []string{"c", "b"}, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a", "b", "c"}},
 		},
 		{
 			name:   "surplus: the order does not depend on the input order",
 			g:      games(1),
 			rounds: []Round{rnd("b", 2, match.Starting, 0, true), rnd("c", 3, match.Open, 0, true), rnd("a", 1, match.Open, 0, true)},
 			want:   Decision{Waiting: 3, Surplus: []string{"c", "b"}, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a", "c"}},
 		},
 		{
 			name:   "surplus: equal since falls back to the higher number, then the id",
 			g:      games(1),
 			rounds: []Round{at(rnd("x", 1, match.Open, 0, true), t0), at(rnd("z", 2, match.Open, 0, true), t0), at(rnd("y", 2, match.Open, 0, true), t0), at(rnd("w", 3, match.Open, 0, true), t0.Add(-time.Hour))},
 			want:   Decision{Waiting: 4, Surplus: []string{"y", "z", "x"}, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"w", "x", "y", "z"}},
 		},
 		{
 			name:   "surplus never takes a seated or an unmarked round",
 			g:      games(1),
 			rounds: []Round{rnd("a", 1, match.Open, 1, true), rnd("b", 2, match.Open, 0, false)},
 			want:   Decision{Waiting: 2, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "surplus takes only the empty marked round among others that stay",
 			g:      games(1),
 			rounds: []Round{rnd("a", 1, match.Open, 1, true), rnd("b", 2, match.Open, 0, false), rnd("c", 3, match.Open, 0, true)},
 			want:   Decision{Waiting: 3, Surplus: []string{"c"}, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a", "c"}},
 		},
 		{
 			name:   "surplus never takes a round that does not wait",
 			g:      games(0),
 			rounds: []Round{rnd("a", 1, match.Running, 0, true), notJoinable(rnd("b", 2, match.Open, 0, true)), rnd("c", 3, match.Open, 12, true)},
 			want:   Decision{Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a", "b", "c"}},
 		},
 		{
 			name:   "openMatches lowered to 0 ends every empty marked waiting round",
 			g:      games(0),
 			rounds: []Round{rnd("a", 1, match.Open, 0, true), rnd("b", 2, match.Starting, 0, true), rnd("c", 3, match.Open, 2, true), rnd("d", 4, match.Open, 0, false)},
 			want:   Decision{Waiting: 4, Surplus: []string{"b", "a"}, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a", "c"}},
 		},
 		{
 			name:   "an ending round still counts as waiting: no start",
 			g:      games(1),
 			rounds: []Round{ending(rnd("a", 1, match.Open, 0, true))},
 			want:   Decision{Waiting: 1, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "an ending round is not picked again, and the ends in flight are not counted twice",
 			g:      games(1),
 			rounds: []Round{rnd("a", 1, match.Open, 0, true), rnd("b", 2, match.Open, 0, true), ending(rnd("c", 3, match.Open, 0, true))},
 			want:   Decision{Waiting: 3, Surplus: []string{"b"}, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a", "b", "c"}},
 		},
 		{
 			name:   "enough ends in flight: nothing more is ended",
 			g:      games(1),
 			rounds: []Round{rnd("a", 1, match.Open, 0, true), ending(rnd("b", 2, match.Open, 0, true))},
 			want:   Decision{Waiting: 2, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a", "b"}},
 		},
 		{
 			name:   "at the target again: below-since is cleared",
@@ -320,7 +344,7 @@ func TestDecide(t *testing.T) {
 			rounds: []Round{rnd("a", 1, match.Open, 0, true)},
 			st:     State{BelowSince: t0.Add(-5 * time.Minute)},
 			want:   Decision{Waiting: 1, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a"}},
 		},
 		{
 			name:   "above the target: below-since is cleared",
@@ -328,7 +352,7 @@ func TestDecide(t *testing.T) {
 			rounds: []Round{rnd("a", 1, match.Open, 1, true), rnd("b", 2, match.Open, 1, true)},
 			st:     State{BelowSince: t0.Add(-5 * time.Minute)},
 			want:   Decision{Waiting: 2, Again: Tick},
-			wantSt: State{},
+			wantSt: State{SeenOpen: []string{"a", "b"}},
 		},
 		{
 			name:   "below for 61 s with nothing known: short, NoFreePlace",
@@ -597,5 +621,23 @@ func TestAHostThatNeverOpensIsNeverRetriedSooner(t *testing.T) {
 			t.Fatalf("round %d: no start when the backoff ended", i+1)
 		}
 		st = Answered(st, Started, now)
+	}
+}
+
+func TestAnOldRunningRoundDoesNotUndoTheBackoff(t *testing.T) {
+	g := games(1)
+	old := []Round{rnd("old", 1, match.Running, 8, true)}
+	d, st := Decide(g, old, State{}, t0)
+	if !d.Start {
+		t.Fatalf("no first start: %+v", d)
+	}
+	st = Answered(st, Started, t0)
+	st = NotOpened(st, t0)
+
+	if d, st = Decide(g, old, st, t0.Add(30*time.Second)); d.Start {
+		t.Fatal("started while the host backoff held, an old running round undid it")
+	}
+	if d, _ = Decide(g, old, st, t0.Add(time.Minute)); !d.Start {
+		t.Fatal("no start when the host backoff ended")
 	}
 }

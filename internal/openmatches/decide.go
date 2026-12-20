@@ -79,6 +79,7 @@ type State struct {
 	LastFailure Why
 	BelowSince  time.Time
 	FreePlaces  int
+	SeenOpen    []string // sorted ids of the marked rounds seen OPEN or RUNNING at the last look
 }
 
 type Decision struct {
@@ -105,9 +106,13 @@ func (r Round) Waiting() bool {
 
 func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 	waiting, endsInFlight := 0, 0
+	var seen []string
 	for _, r := range rounds {
 		if r.Marked && (r.State == match.Open || r.State == match.Running) {
-			st.Host = Backoff{}
+			if _, known := slices.BinarySearch(st.SeenOpen, r.ID); !known {
+				st.Host = Backoff{}
+			}
+			seen = append(seen, r.ID)
 		}
 		if r.Waiting() {
 			waiting++
@@ -116,6 +121,8 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 			}
 		}
 	}
+	slices.Sort(seen)
+	st.SeenOpen = seen
 	if g.FreePlaces > st.FreePlaces {
 		st.Place = Backoff{}
 	}
