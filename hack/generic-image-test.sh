@@ -3,7 +3,10 @@
 # internal/software/tested.json, spawnery-software prepare writes the tree with
 # network access, then the image starts it from a read-only mount at
 # /opt/server under internal/podspec's constraints and with no network, so a
-# runtime download fails here.
+# runtime download fails here. Each build gets the environment a pod of its
+# software type gets from the operator, as internal/podspec/testdata/software-env.json
+# records it; canvas and folia also get an overlay key only the canvas flavor
+# accepts.
 #
 # Usage: IMAGE=<server or proxy image> hack/generic-image-test.sh server|proxy
 # The proxy test prepares in PREPARE_IMAGE, the server image: that is where
@@ -69,6 +72,7 @@ check_no_download() {
 }
 
 tested="${SOFTWARE_LIST:-$root/internal/software/tested.json}"
+software_env="$root/internal/podspec/testdata/software-env.json"
 count=0
 while IFS=$'\t' read -r type version build; do
 	if ! grep -qE "$ONLY" <<<"$type $version"; then
@@ -81,8 +85,28 @@ while IFS=$'\t' read -r type version build; do
 	software_tree prepare "$type" "$version" "$build" "$OUT/$tree"
 	echo "prepared $tree"
 
-	flavor=paper
-	[ "$type" = canvas ] && flavor=canvas
+	if ! jq -e --arg t "$type" 'has($t)' "$software_env" >/dev/null; then
+		echo "$software_env has no entry for $type; rerun go test ./internal/podspec -run TestTheSoftwareEnvGoldenMatchesThePods -update-software-env" >&2
+		exit 1
+	fi
+	env_args=()
+	while IFS= read -r assignment; do
+		env_args+=(-e "$assignment")
+		echo "the operator sets $assignment"
+	done < <(jq -r --arg t "$type" '.[$t][] | "\(.name)=\(.value)"' "$software_env")
+
+	rm -rf "$CONFDIR/overlay"
+	overlay_threads=
+	case "$type" in
+	canvas | folia)
+		overlay_threads=3
+		mkdir "$CONFDIR/overlay"
+		printf 'threaded-regions:\n  threads: %s\n' "$overlay_threads" >"$CONFDIR/overlay/paper-global.yml"
+		chmod 755 "$CONFDIR/overlay"
+		chmod 644 "$CONFDIR/overlay/paper-global.yml"
+		echo "overlay: threaded-regions.threads=$overlay_threads in paper-global.yml"
+		;;
+	esac
 
 	"$CONTAINER" volume create "$VOLUME" >/dev/null
 	# No --user: the image's User decides, as in hack/image-test.sh.
@@ -95,7 +119,7 @@ while IFS=$'\t' read -r type version build; do
 		-v "$VOLUME:/data" \
 		-v "$CONFDIR:/etc/spawnery:ro" \
 		-v "$OUT/$tree/tree:/opt/server:ro" \
-		-e "SPAWNERY_CONFIG_FLAVOR=$flavor" \
+		${env_args[@]+"${env_args[@]}"} \
 		"$IMAGE" >/dev/null
 
 	identity="$("$CONTAINER" exec "$NAME" id -u)"
@@ -130,6 +154,16 @@ while IFS=$'\t' read -r type version build; do
 	container_logs="$("$CONTAINER" logs "$NAME" 2>&1)"
 	check_no_download "$container_logs"
 	echo "no download attempted"
+
+	if [ -n "$overlay_threads" ]; then
+		global="$("$CONTAINER" exec "$NAME" cat /data/config/paper-global.yml)"
+		if ! grep -qx "  threads: $overlay_threads" <<<"$global"; then
+			echo "config/paper-global.yml lacks threaded-regions.threads=$overlay_threads from the overlay:" >&2
+			echo "$global" >&2
+			exit 1
+		fi
+		echo "the overlay's threaded-regions.threads=$overlay_threads is in config/paper-global.yml"
+	fi
 
 	if ! "$CONTAINER" exec "$NAME" test -f /data/plugins/spawnery-agent.jar; then
 		echo "the entrypoint did not copy the agent jar named by SPAWNERY_AGENT_JAR into plugins/:" >&2
