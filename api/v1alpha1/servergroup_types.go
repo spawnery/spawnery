@@ -207,7 +207,8 @@ type GameSpec struct {
 	MaxPlayers int32 `json:"maxPlayers"`
 
 	// MaxMatches is a ceiling on the live matches of this game. Unset, there
-	// is none.
+	// is none. While the operator moves a waiting match off an outdated server,
+	// the game can briefly hold one match more.
 	// +kubebuilder:validation:Minimum=1
 	// +optional
 	MaxMatches *int32 `json:"maxMatches,omitempty"`

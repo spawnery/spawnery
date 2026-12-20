@@ -113,7 +113,9 @@ seat) are amended so that a roll is never held up by such a round:
 - On an outdated server it does not count towards starting while a current
   server of the group has a free match place. The operator then starts a
   replacement, which it places on current servers only, and §5.3 ends the
-  outdated round once the replacement's server has taken it. If no current
+  outdated round once the replacement's server has taken it. Such a start
+  may go one past `maxMatches`, since the round it replaces is still live
+  until then; a start for a real shortfall keeps the ceiling. If no current
   server takes the
   replacement (no place, refused, unanswered), the placement wait of §5.1
   applies and nothing lands on an outdated server, so nothing is ended. With
@@ -144,7 +146,9 @@ For each game whose owning group (the one without `GameConflict`) sets
 same path as a `startMatch` request: the same candidates and their order, up
 to the same number of tries, `Reserve` with `perServer` and `maxMatches`.
 It never exceeds `maxMatches`; a game at that ceiling simply has fewer
-waiting rounds.
+waiting rounds. The one exception is a round moved off an outdated server
+(§4): during the move a game can briefly hold one round more than
+`maxMatches`.
 
 It looks again whenever the registry changes for that namespace (a report, a
 start, an end; the existing matches-changed notification, which today goes

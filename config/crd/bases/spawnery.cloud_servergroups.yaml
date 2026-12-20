@@ -461,7 +461,8 @@ spec:
                         maxMatches:
                           description: |-
                             MaxMatches is a ceiling on the live matches of this game. Unset, there
-                            is none.
+                            is none. While the operator moves a waiting match off an outdated server,
+                            the game can briefly hold one match more.
                           format: int32
                           minimum: 1
                           type: integer

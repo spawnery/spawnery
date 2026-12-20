@@ -229,7 +229,7 @@ func (s *Server) placeMatch(
 	group *spawneryv1alpha1.ServerGroup,
 	game *spawneryv1alpha1.GameSpec,
 	attributes map[string]string,
-	currentOnly bool,
+	move bool, // replaces a round on an outdated server: current servers only, maxMatches plus one
 ) (match.Match, placeResult) {
 	state, err := s.opts.State.Build(ctx, namespace, netstate.ForProxies)
 	if err != nil {
@@ -249,12 +249,15 @@ func (s *Server) placeMatch(
 		PerServer:  int(group.Spec.Matches.PerServer),
 		MaxMatches: int(ptr.Deref(game.MaxMatches, 0)),
 	}
+	if move && limits.MaxMatches > 0 {
+		limits.MaxMatches++
+	}
 	if limits.MaxMatches > 0 && s.opts.Matches.Live(namespace, game.Name) >= limits.MaxMatches {
 		return match.Match{}, placeGameFull
 	}
 
 	cands := s.placeCandidates(state, leaving, group, game)
-	if currentOnly {
+	if move {
 		cands = slices.DeleteFunc(cands, func(c placeCandidate) bool { return c.Outdated })
 	}
 	if len(cands) == 0 {

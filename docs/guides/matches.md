@@ -111,7 +111,9 @@ wait than it asks for, the operator starts one the way it starts a
 `startMatch`: the same servers in the same order, the same `perServer` and
 `maxMatches` limits, the same events, and the host plugin gets the round
 through `onStart` like any other. It never goes past `maxMatches`; a game at
-that ceiling simply has fewer rounds waiting.
+that ceiling simply has fewer rounds waiting. The one exception is a round
+moved off an outdated server ([What counts as waiting](#what-counts-as-waiting)):
+during the move a game can briefly hold one round more than `maxMatches`.
 
 Because the default is 1, a group that lists games and has no plugin starting
 rounds now holds one waiting round per game. A group that existed before the
@@ -124,9 +126,9 @@ Running both wastes work on every round. The operator sees the plugin's round
 turn `RUNNING` or full within milliseconds and starts the next one; the
 plugin, starting its next round on the same signal, follows right after, so
 both are placed and the operator's ends as surplus: one wasted start and end,
-with its world load, per round. With `maxMatches` the operator's round also takes a
-slot, so the plugin's own `startMatch` is refused at the ceiling, and with
-`maxMatches: 1` almost every time.
+with its world load, per round. With `maxMatches` the operator's round also
+takes a slot, so the plugin's own `startMatch` is refused at the ceiling, and
+with `maxMatches: 1` almost every time.
 
 The operator does not start a round for a connect that finds none, and it does
 not decide who plays with whom. A burst of players larger than `openMatches`
@@ -147,9 +149,11 @@ round the operator started has no seat and sits on an outdated server, and a
 current server of the group has a free match place, the operator starts a
 replacement on a current server, and [Surplus](#surplus) ends the outdated
 round once the replacement's server has taken it. The replacement goes to
-current servers only. If none takes it, the operator waits as for any failed
-start and leaves the outdated round in place. The outdated round keeps taking players meanwhile,
-so `status.games` counts it and the game is not short for it.
+current servers only, and it may go one past `maxMatches`, because the round
+it replaces is still live until then. If no current server takes it, the
+operator waits as for any failed start and leaves the outdated round in
+place. The outdated round keeps taking players meanwhile, so `status.games`
+counts it and the game is not short for it.
 
 Rounds a plugin started count in the same way. A plugin that keeps its own
 open round gets no second one from the operator while that round waits, and

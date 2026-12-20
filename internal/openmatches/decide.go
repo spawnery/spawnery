@@ -178,12 +178,18 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 		st.BelowSince = time.Time{}
 	}
 
+	move := all >= g.OpenMatches
+	ceiling := g.MaxMatches
+	if move {
+		// The round a move replaces is live until the replacement is taken.
+		ceiling++
+	}
 	if waiting < g.OpenMatches &&
 		!st.InFlight &&
-		(g.MaxMatches == 0 || g.Live < g.MaxMatches) &&
+		(g.MaxMatches == 0 || g.Live < ceiling) &&
 		!now.Before(st.Place.Until) && !now.Before(st.Host.Until) {
 		d.Start = true
-		d.Move = all >= g.OpenMatches
+		d.Move = move
 		st.InFlight = true
 	}
 

@@ -554,6 +554,29 @@ func TestAnOutdatedRoundStaysWhileItsReplacementIsUnanswered(t *testing.T) {
 	}
 }
 
+func TestAMoveMayPassMaxMatchesByOne(t *testing.T) {
+	group := keptGroup(1)
+	group.Spec.Matches.Games[0].MaxMatches = ptr.To[int32](1)
+	rig := newStartRig(t, group, outdatedMatchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.agents.SetDesiredServerHash("ns", "duels", "new")
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))
+	rig.host("pod-b", "duels-b")
+	rig.answer(answerOrders)
+	k := keepOn(rig)
+
+	keepLook(k)
+	if sent := rig.sentTo("pod-b"); len(sent) != 1 || sent[0].GetStartMatch() == nil {
+		t.Fatalf("orders to duels-b = %v, want one StartMatch: the move may pass maxMatches 1 by one", sent)
+	}
+	rig.clock.advance(time.Second)
+	keepLook(k)
+
+	wantEnds(t, rig, "the outdated round ends once its replacement waits", matchOne)
+	if got := rig.matches.Matches("ns"); len(got) != 1 || got[0].Server != "duels-b" {
+		t.Errorf("matches = %+v, want only the round on duels-b, back at maxMatches", got)
+	}
+}
+
 func TestARoundWhoseStartIsInFlightIsNotSurplus(t *testing.T) {
 	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))

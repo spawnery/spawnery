@@ -474,6 +474,27 @@ func TestDecide(t *testing.T) {
 			wantSt: State{InFlight: true, FreePlaces: 2, SeenOpen: []string{"a"}},
 		},
 		{
+			name:   "outdated: a move may pass maxMatches by one",
+			g:      Game{OpenMatches: 1, MaxMatches: 1, Live: 1, FreePlaces: 1, CurrentFree: 1},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},
+			want:   Decision{Start: true, Move: true, Waiting: 1, Again: Tick},
+			wantSt: State{InFlight: true, FreePlaces: 1, SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "outdated: a move does not pass maxMatches by two",
+			g:      Game{OpenMatches: 1, MaxMatches: 1, Live: 2, FreePlaces: 1, CurrentFree: 1},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},
+			want:   Decision{Waiting: 1, Again: Tick},
+			wantSt: State{FreePlaces: 1, SeenOpen: []string{"a"}},
+		},
+		{
+			name:   "outdated: a start for a real shortfall keeps the ceiling",
+			g:      Game{OpenMatches: 2, MaxMatches: 1, Live: 1, FreePlaces: 1, CurrentFree: 1},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},
+			want:   Decision{Waiting: 1, Again: Tick},
+			wantSt: State{BelowSince: t0, FreePlaces: 1, SeenOpen: []string{"a"}},
+		},
+		{
 			name:   "outdated: an empty kept round waits when no current server has a place",
 			g:      Game{OpenMatches: 1, FreePlaces: 1},
 			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},
