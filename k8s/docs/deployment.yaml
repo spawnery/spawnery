@@ -29,7 +29,7 @@ spec:
               app: docs
       containers:
         - name: caddy
-          image: ghcr.io/spawnery/docs:sha-a2bdd68
+          image: ghcr.io/spawnery/docs:sha-01a6f2b
           ports:
             - name: http
               containerPort: 8080
