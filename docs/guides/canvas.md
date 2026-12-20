@@ -46,9 +46,11 @@ spawnery agent declares it, and so can a plugin of yours that uses
 
 ## Configuration
 
-The image sets `SPAWNERY_CONFIG_FLAVOR=canvas`. `spawnery-config` then renders
-the same files as for Purpur and also declares Canvas's own keys, which
-matters for `spec.configOverlay` in two places.
+The image sets `SPAWNERY_CONFIG_FLAVOR=canvas`, and for a group with
+[`software`](server-software.md) of type `canvas` the operator sets it on the
+pod. `spawnery-config` then renders the same files as for Purpur and also
+declares Canvas's own keys, which matters for `spec.configOverlay` in two
+places.
 
 `paper-global.yml` accepts a `threaded-regions` section, which Canvas adds to
 Paper's file:

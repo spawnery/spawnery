@@ -963,6 +963,11 @@ func (f *fixture) withSoftware(status *spawneryv1alpha1.SoftwareStatus) {
 	f.group.Spec.Software = &spawneryv1alpha1.SoftwareSpec{
 		Type: spawneryv1alpha1.SoftwarePurpur, Version: "26.3", Build: "2661",
 	}
+	if status != nil {
+		f.group.Spec.Software = &spawneryv1alpha1.SoftwareSpec{
+			Type: status.Type, Version: status.Version, Build: status.Build,
+		}
+	}
 	if err := f.c.Update(f.ctx, f.group); err != nil {
 		f.t.Fatal(err)
 	}
@@ -998,6 +1003,32 @@ func TestAServerPodFetchesItsSoftwareFromTheDepot(t *testing.T) {
 		env[0].Value != "http://spawnery-depot.spawnery-system.svc:8080" {
 		t.Errorf("fetch env = %v, want only %s=http://spawnery-depot.spawnery-system.svc:8080",
 			env, podspec.EnvDepotEndpoint)
+	}
+}
+
+func TestACanvasServerPodRendersWithTheCanvasFlavor(t *testing.T) {
+	f := newFixture(t)
+	f.withSoftware(&spawneryv1alpha1.SoftwareStatus{
+		Type: spawneryv1alpha1.SoftwareCanvas, Version: "26.3", Build: "991",
+		TreeDigest: "1111111111111111111111111111111111111111111111111111111111111111",
+		Image:      "ghcr.io/spawnery/server:0.30.0",
+	})
+	f.createServer("lobby-canvas1")
+	f.reconcile("lobby-canvas1")
+
+	pod, ok := f.pod("lobby-canvas1")
+	if !ok {
+		t.Fatal("no pod created")
+	}
+	var flavor []string
+	for _, e := range pod.Spec.Containers[0].Env {
+		if e.Name == "SPAWNERY_CONFIG_FLAVOR" {
+			flavor = append(flavor, e.Value)
+		}
+	}
+	if len(flavor) != 1 || flavor[0] != "canvas" {
+		t.Errorf("SPAWNERY_CONFIG_FLAVOR entries = %q, want exactly one, canvas; without it the generic "+
+			"image renders for paper and refuses Canvas's keys", flavor)
 	}
 }
 

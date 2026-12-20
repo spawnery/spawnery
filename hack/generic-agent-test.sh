@@ -21,8 +21,9 @@ if [ -z "$build" ]; then
 	echo "GENERIC_PAIR is '$GENERIC_PAIR', want '<type> <version> <build>'" >&2
 	exit 1
 fi
-# Canvas needs its config flavor and its build label, which only
-# make canvas-agent-test's image carries.
+# agent-test.sh knows Canvas only by the cloud.spawnery.canvas-build label,
+# which only make canvas-agent-test's image carries; on the generic image it
+# would skip its Canvas gates and pass.
 if [ "$type" = canvas ]; then
 	echo "Canvas runs through make canvas-agent-test, not the generic image" >&2
 	exit 1

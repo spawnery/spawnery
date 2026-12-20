@@ -32,6 +32,7 @@ const (
 	SoftwareMountPath  = "/opt/server"
 	FetchContainerName = "fetch-software"
 	EnvDepotEndpoint   = "SPAWNERY_DEPOT"
+	EnvConfigFlavor    = "SPAWNERY_CONFIG_FLAVOR"
 	// DepotPort must match the depot's container port in
 	// charts/spawnery/templates/depot.yaml.
 	DepotPort int32 = 8080
@@ -65,6 +66,20 @@ func resolvedSoftware(
 
 func softwareRef(status *spawneryv1alpha1.SoftwareStatus) software.Ref {
 	return software.Ref{Type: software.Type(status.Type), Version: status.Version, Build: status.Build}
+}
+
+// Folia gets canvas because Canvas's key trees declare all Folia adds to
+// Paper's: threaded-regions in paper-global.yml. Paper and Purpur get nothing
+// rather than "paper", the entrypoint's default, so their pods do not roll.
+func configFlavorEnv(sw *spawneryv1alpha1.SoftwareStatus) []corev1.EnvVar {
+	if sw == nil {
+		return nil
+	}
+	switch sw.Type {
+	case spawneryv1alpha1.SoftwareCanvas, spawneryv1alpha1.SoftwareFolia:
+		return []corev1.EnvVar{{Name: EnvConfigFlavor, Value: "canvas"}}
+	}
+	return nil
 }
 
 func withSoftware(pod *corev1.Pod, sw *spawneryv1alpha1.SoftwareStatus) {
