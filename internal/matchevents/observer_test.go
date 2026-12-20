@@ -403,3 +403,26 @@ func TestAFailedReadRecordsNothingButTheEndCounts(t *testing.T) {
 		t.Errorf("ended (finished) = %v, want %v", got, before+1)
 	}
 }
+
+func TestAKeptRoundsStartSaysSo(t *testing.T) {
+	o, rec, out := fixture(t, duelsGroup(), duelsServer())
+	kept := skyduel()
+	kept.Number = 2
+	kept.Attributes = map[string]string{"spawnery.cloud/kept-open": "true"}
+
+	o.MatchStarted(kept)
+
+	const note = "match skyduel-2 of skyduel started to keep a round waiting"
+	expectOne(t, rec, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchStarted, "StartMatch", note})
+	if len(out.published) != 1 || out.published[0].event.GetMessage() != note {
+		t.Errorf("published = %v, want one event with the note %q", out.published, note)
+	}
+
+	o2, rec2, _ := fixture(t, duelsGroup(), duelsServer())
+	plain := skyduel()
+	plain.Number = 2
+	plain.Attributes = map[string]string{"map": "islands"}
+	o2.MatchStarted(plain)
+	expectOne(t, rec2, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchStarted, "StartMatch",
+		"match skyduel-2 of skyduel started"})
+}

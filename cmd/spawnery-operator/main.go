@@ -678,6 +678,7 @@ func main() {
 	if err := controller.SetupAll(mgr, controller.Options{
 		Agents:               registry,
 		Matches:              matches,
+		OpenMatches:          agentServer.Keeper(),
 		MatchEnder:           agentServer,
 		Events:               cloudEvents,
 		AllowPluginVolumes:   allowPluginVolumes,

@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
@@ -931,4 +932,99 @@ func TestOnlyAFinishedStartingRoundBacksOff(t *testing.T) {
 			}
 		})
 	}
+}
+
+func keptStarts() float64 {
+	return testutil.ToFloat64(MatchesKeptOpen.WithLabelValues("ns", "skyduel"))
+}
+
+func TestAKeptStartIsCounted(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(4), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(acceptStarts)
+	k := keepOn(rig)
+	before := keptStarts()
+
+	keepLook(k)
+	if got := keptStarts() - before; got != 1 {
+		t.Errorf("kept-open counter rose by %v after the keeper's start, want 1", got)
+	}
+
+	askStartMatch(rig.s, proxyCaller, "skyduel", nil)
+	if got := keptStarts() - before; got != 1 {
+		t.Errorf("kept-open counter rose by %v after a plugin's startMatch too, want it unchanged at 1", got)
+	}
+
+	keepLook(k)
+	wantStarts(t, rig, 2, "the plugin's round waits, so the keeper added no second")
+	if got := keptStarts() - before; got != 1 {
+		t.Errorf("kept-open counter rose by %v, want 1", got)
+	}
+}
+
+func TestARefusedKeptStartIsNotCounted(t *testing.T) {
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(refuseStarts(agentpb.MatchOutcome_NO_HOST))
+	before := keptStarts()
+
+	keepLook(keepOn(rig))
+
+	wantStarts(t, rig, 1, "one try")
+	if got := keptStarts() - before; got != 0 {
+		t.Errorf("kept-open counter rose by %v for a refused start, want 0", got)
+	}
+}
+
+func TestSeenTurnsShortAfterSixtySeconds(t *testing.T) {
+	short := func(t *testing.T, k *Keeper) openmatches.Why {
+		t.Helper()
+		seen, ok := k.Seen("ns", "skyduel")
+		if !ok {
+			t.Fatal("Seen holds nothing for skyduel after a look")
+		}
+		return seen.Short
+	}
+
+	t.Run("every server at perServer", func(t *testing.T) {
+		group := skyduelGroup(1)
+		group.Spec.Matches.SpareMatches = ptr.To(int32(0))
+		rig := newStartRig(t, group, matchServer("duels-a", "pod-a", 1))
+		rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Running, 0))
+		rig.answer(acceptStarts)
+		k := keepOn(rig)
+
+		keepLook(k)
+		rig.clock.advance(60 * time.Second)
+		keepLook(k)
+		if got := short(t, k); got != "" {
+			t.Errorf("Short = %q at +60 s, want none", got)
+		}
+
+		rig.clock.advance(time.Second)
+		keepLook(k)
+		if got := short(t, k); got != openmatches.WhyNoFreePlace {
+			t.Errorf("Short = %q at +61 s, want %q", got, openmatches.WhyNoFreePlace)
+		}
+	})
+
+	t.Run("every try refused", func(t *testing.T) {
+		rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+		rig.host("pod-a", "duels-a")
+		rig.answer(refuseStarts(agentpb.MatchOutcome_NO_HOST))
+		k := keepOn(rig)
+
+		keepLook(k)
+		rig.clock.advance(60 * time.Second)
+		keepLook(k)
+		if got := short(t, k); got != "" {
+			t.Errorf("Short = %q at +60 s, want none", got)
+		}
+
+		rig.clock.advance(time.Second)
+		keepLook(k)
+		if got := short(t, k); got != openmatches.WhyAllRefused {
+			t.Errorf("Short = %q at +61 s, want %q", got, openmatches.WhyAllRefused)
+		}
+	})
 }

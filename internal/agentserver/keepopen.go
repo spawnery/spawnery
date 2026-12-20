@@ -327,6 +327,9 @@ func (k *Keeper) start(
 	defer k.busy.Done()
 	_, result := k.s.placeMatch(ctx, logger, key.namespace, group, game,
 		map[string]string{openmatches.Marker: openmatches.MarkerValue})
+	if result == placed {
+		MatchesKeptOpen.WithLabelValues(key.namespace, key.game).Inc()
+	}
 	k.mu.Lock()
 	k.states[key] = openmatches.Answered(k.states[key], keptOutcome(result), k.s.opts.Clock())
 	k.mu.Unlock()

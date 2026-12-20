@@ -43,6 +43,10 @@ type Options struct {
 	// matches from, and is forgotten with Agents when a pod is gone; may be
 	// nil.
 	Matches *match.Registry
+	// OpenMatches is what the group controller reads the rounds kept waiting
+	// from; nil leaves status.games at 0 waiting and sets no MatchesWaiting
+	// condition.
+	OpenMatches OpenMatchesView
 	// MatchEnder ends a retiring match host's matches when its maxStaleSeconds
 	// runs out; may be nil.
 	MatchEnder MatchEnder
@@ -262,6 +266,7 @@ func newServerGroupReconciler(mgr ctrl.Manager, opts Options) *ServerGroupReconc
 		ClaimReader:        mgr.GetAPIReader(),
 		Retention:          opts.Retention,
 		Matches:            opts.Matches,
+		OpenMatches:        opts.OpenMatches,
 	}
 }
 

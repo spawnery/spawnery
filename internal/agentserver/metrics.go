@@ -140,6 +140,15 @@ var matchOrderRefusals = []string{
 	orderRefusedOther,
 }
 
+// One per round the keeper started; a startMatch of a plugin does not count.
+var MatchesKeptOpen = prometheus.NewCounterVec(
+	prometheus.CounterOpts{
+		Name: "spawnery_matches_kept_open_total",
+		Help: "Matches the operator started to keep openMatches of a game waiting, by namespace and game.",
+	},
+	[]string{"namespace", "game"},
+)
+
 // No pod or player label; reason is one of agent.VoiceReasons.
 var VoicePackets = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
@@ -159,6 +168,7 @@ func init() {
 		RequestsRefused,
 		OpenStreams, RejectedReports, OpenConnections, ExpectedAgents, ConnectionsRefused,
 		WorldRestores, VoicePackets, AnswersDropped, MatchStartsRefused, MatchOrdersRefused,
+		MatchesKeptOpen,
 	))
 	// A labelled counter does not exist until incremented, and increase() over
 	// a series born mid-window has nothing to subtract from.

@@ -29,6 +29,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/openmatches"
 	"github.com/spawnery/spawnery/internal/phase"
 )
 
@@ -180,4 +181,99 @@ func (r *ServerGroupReconciler) reportGamesHosted(
 		r.Recorder.Eventf(group, nil, corev1.EventTypeWarning, "GamesNotHosted", actionSyncStatus, "%s",
 			eventNote("%s", condition.Message))
 	}
+}
+
+// OpenMatchesView is what the agent server's keeper has seen of each game.
+type OpenMatchesView interface {
+	Seen(namespace, game string) (openmatches.Seen, bool)
+}
+
+// seenBy is the keeper's view of a game the group owns.
+func seenBy(group *spawneryv1alpha1.ServerGroup, view OpenMatchesView, game string) (openmatches.Seen, bool) {
+	if view == nil {
+		return openmatches.Seen{}, false
+	}
+	seen, ok := view.Seen(group.Namespace, game)
+	return seen, ok && seen.Group == group.Name
+}
+
+// gameStatuses is status.games, nil for a group without spec.matches.
+func gameStatuses(group *spawneryv1alpha1.ServerGroup, view OpenMatchesView) []spawneryv1alpha1.GameStatus {
+	if !group.HostsMatches() {
+		return nil
+	}
+	games := make([]spawneryv1alpha1.GameStatus, 0, len(group.Spec.Matches.Games))
+	for i := range group.Spec.Matches.Games {
+		game := &group.Spec.Matches.Games[i]
+		status := spawneryv1alpha1.GameStatus{Name: game.Name, OpenMatches: game.WaitingMatches()}
+		if seen, ok := seenBy(group, view, game.Name); ok {
+			status.Waiting = seen.Waiting
+		}
+		games = append(games, status)
+	}
+	return games
+}
+
+var shortReasons = map[openmatches.Why]string{
+	openmatches.WhyNoFreePlace: "no server has a free match place",
+	openmatches.WhyMaxMatches:  "the game is at its maxMatches",
+	openmatches.WhyAllRefused:  "every server refused the start or did not answer",
+	openmatches.WhyHostNotOpening: "a round the operator started was ended before its plugin opened it, " +
+		"so the next start waits",
+}
+
+// matchesWaiting is the group's MatchesWaiting condition, nil for a group
+// without spec.matches or without a game that keeps rounds waiting.
+func matchesWaiting(group *spawneryv1alpha1.ServerGroup, view OpenMatchesView) *metav1.Condition {
+	if !group.HostsMatches() || view == nil {
+		return nil
+	}
+	kept := false
+	reason := ""
+	var notes []string
+	for i := range group.Spec.Matches.Games {
+		game := &group.Spec.Matches.Games[i]
+		if game.WaitingMatches() == 0 {
+			continue
+		}
+		kept = true
+		seen, ok := seenBy(group, view, game.Name)
+		if !ok || seen.Short == "" {
+			continue
+		}
+		if reason == "" {
+			reason = string(seen.Short)
+		}
+		notes = append(notes, fmt.Sprintf("%s has %d of %d waiting: %s",
+			game.Name, seen.Waiting, seen.OpenMatches, shortReasons[seen.Short]))
+	}
+	switch {
+	case !kept:
+		return nil
+	case reason == "":
+		return &metav1.Condition{
+			Type:    spawneryv1alpha1.ConditionMatchesWaiting,
+			Status:  metav1.ConditionTrue,
+			Reason:  spawneryv1alpha1.ReasonWaitingAsAsked,
+			Message: "no game has been short of its openMatches for over a minute",
+		}
+	}
+	slices.Sort(notes)
+	return &metav1.Condition{
+		Type:    spawneryv1alpha1.ConditionMatchesWaiting,
+		Status:  metav1.ConditionFalse,
+		Reason:  reason,
+		Message: strings.Join(notes, "; "),
+	}
+}
+
+// reportOpenMatches sets status.games and MatchesWaiting from the keeper's
+// view.
+func (r *ServerGroupReconciler) reportOpenMatches(group *spawneryv1alpha1.ServerGroup) {
+	group.Status.Games = gameStatuses(group, r.OpenMatches)
+	if condition := matchesWaiting(group, r.OpenMatches); condition != nil {
+		meta.SetStatusCondition(&group.Status.Conditions, *condition)
+		return
+	}
+	meta.RemoveStatusCondition(&group.Status.Conditions, spawneryv1alpha1.ConditionMatchesWaiting)
 }

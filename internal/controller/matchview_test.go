@@ -21,11 +21,15 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/openmatches"
 	"github.com/spawnery/spawnery/internal/phase"
 )
 
@@ -332,5 +336,206 @@ func TestReadMatchesWithoutARegistryIsZero(t *testing.T) {
 
 	if got := readMatches(nil, f.agents, f.group, "pod-1", true, false); got != (matchFacts{}) {
 		t.Errorf("readMatches = %+v without a registry, want nothing", got)
+	}
+}
+
+type fakeOpenMatches map[string]openmatches.Seen
+
+func (f fakeOpenMatches) Seen(_, game string) (openmatches.Seen, bool) {
+	s, ok := f[game]
+	return s, ok
+}
+
+func TestTheGroupListsEachGameWithItsWaitingRounds(t *testing.T) {
+	group := matchGroup("ns", "duels", "production", "skyduel", "tower", "maze")
+	group.Spec.Matches.Games[1].OpenMatches = ptr.To(int32(3))
+	view := fakeOpenMatches{
+		"skyduel": {Group: "duels", OpenMatches: 1, Waiting: 1},
+		"maze":    {Group: "older", OpenMatches: 1, Waiting: 1},
+	}
+
+	got := gameStatuses(group, view)
+
+	want := []spawneryv1alpha1.GameStatus{
+		{Name: "skyduel", OpenMatches: 1, Waiting: 1},
+		{Name: "tower", OpenMatches: 3, Waiting: 0},
+		{Name: "maze", OpenMatches: 1, Waiting: 0},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("games = %+v, want %+v: spec order, 0 for an unseen game and for one another group owns", got, want)
+	}
+	if got := gameStatuses(group, nil); len(got) != 3 || got[0].Waiting != 0 {
+		t.Errorf("games = %+v without a view, want the three with 0 waiting", got)
+	}
+	plain := matchGroup("ns", "plain", "production")
+	plain.Spec.Matches = nil
+	if got := gameStatuses(plain, view); got != nil {
+		t.Errorf("games = %+v for a group without spec.matches, want none", got)
+	}
+}
+
+func TestMatchesWaitingFollowsTheKeepersShortReason(t *testing.T) {
+	group := matchGroup("ns", "duels", "production", "tower", "skyduel")
+	for _, tc := range []struct {
+		name    string
+		view    fakeOpenMatches
+		status  metav1.ConditionStatus
+		reason  string
+		message string
+	}{
+		{
+			name: "no game short",
+			view: fakeOpenMatches{
+				"skyduel": {Group: "duels", OpenMatches: 1, Waiting: 1},
+				"tower":   {Group: "duels", OpenMatches: 1},
+			},
+			status: metav1.ConditionTrue,
+			reason: spawneryv1alpha1.ReasonWaitingAsAsked,
+		},
+		{
+			name: "a host that does not open",
+			view: fakeOpenMatches{
+				"skyduel": {Group: "duels", OpenMatches: 1, Short: openmatches.WhyHostNotOpening},
+			},
+			status: metav1.ConditionFalse,
+			reason: spawneryv1alpha1.ReasonHostNotOpening,
+			message: "skyduel has 0 of 1 waiting: a round the operator started was ended before its plugin " +
+				"opened it, so the next start waits",
+		},
+		{
+			name: "two short games name the first in spec order and both",
+			view: fakeOpenMatches{
+				"skyduel": {Group: "duels", OpenMatches: 1, Short: openmatches.WhyNoFreePlace},
+				"tower":   {Group: "duels", OpenMatches: 1, Short: openmatches.WhyMaxMatches},
+			},
+			status: metav1.ConditionFalse,
+			reason: spawneryv1alpha1.ReasonMaxMatchesReached,
+			message: "skyduel has 0 of 1 waiting: no server has a free match place; " +
+				"tower has 0 of 1 waiting: the game is at its maxMatches",
+		},
+		{
+			name: "every try refused",
+			view: fakeOpenMatches{
+				"tower": {Group: "duels", OpenMatches: 1, Short: openmatches.WhyAllRefused},
+			},
+			status:  metav1.ConditionFalse,
+			reason:  spawneryv1alpha1.ReasonAllRefused,
+			message: "tower has 0 of 1 waiting: every server refused the start or did not answer",
+		},
+		{
+			name:   "nothing seen yet",
+			view:   fakeOpenMatches{},
+			status: metav1.ConditionTrue,
+			reason: spawneryv1alpha1.ReasonWaitingAsAsked,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := matchesWaiting(group, tc.view)
+			if got == nil {
+				t.Fatal("no condition")
+			}
+			if got.Type != spawneryv1alpha1.ConditionMatchesWaiting || got.Status != tc.status || got.Reason != tc.reason {
+				t.Errorf("condition = %s %s %s, want %s %s", got.Type, got.Status, got.Reason, tc.status, tc.reason)
+			}
+			if tc.message != "" && got.Message != tc.message {
+				t.Errorf("message = %q, want %q", got.Message, tc.message)
+			}
+		})
+	}
+}
+
+func TestMatchesWaitingIsAbsentWithoutAGameKeptOpen(t *testing.T) {
+	view := fakeOpenMatches{"skyduel": {Group: "duels", OpenMatches: 1, Short: openmatches.WhyNoFreePlace}}
+	off := matchGroup("ns", "duels", "production", "skyduel")
+	off.Spec.Matches.Games[0].OpenMatches = ptr.To(int32(0))
+	plain := matchGroup("ns", "duels", "production")
+	plain.Spec.Matches = nil
+	lost := matchGroup("ns", "newer", "production", "skyduel")
+
+	for name, group := range map[string]*spawneryv1alpha1.ServerGroup{
+		"openMatches 0": off, "no spec.matches": plain,
+	} {
+		if got := matchesWaiting(group, view); got != nil {
+			t.Errorf("%s: condition = %+v, want none", name, got)
+		}
+	}
+	if got := matchesWaiting(matchGroup("ns", "duels", "production", "skyduel"), nil); got != nil {
+		t.Errorf("without a view: condition = %+v, want none", got)
+	}
+	if got := matchesWaiting(lost, view); got == nil || got.Status != metav1.ConditionTrue {
+		t.Errorf("a game another group owns: condition = %+v, want True: its short reason is not this group's", got)
+	}
+}
+
+func TestTheReconcilerPublishesTheKeepersViewAndWritesItOnlyOnChange(t *testing.T) {
+	f := newFixture(t)
+	r := groupReconciler(f)
+	group := matchGroup(f.ns, "arena", f.network.Name, "skyduel", "tower")
+	if err := f.c.Create(f.ctx, group); err != nil {
+		t.Fatal(err)
+	}
+	get := func() *spawneryv1alpha1.ServerGroup {
+		t.Helper()
+		got := &spawneryv1alpha1.ServerGroup{}
+		if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(group), got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	f.reconcileNamedGroup(t, r, group.Name)
+	got := get()
+	if want := []spawneryv1alpha1.GameStatus{{Name: "skyduel", OpenMatches: 1}, {Name: "tower", OpenMatches: 1}}; !slices.Equal(got.Status.Games, want) {
+		t.Errorf("games without a view = %+v, want %+v", got.Status.Games, want)
+	}
+	if meta.FindStatusCondition(got.Status.Conditions, spawneryv1alpha1.ConditionMatchesWaiting) != nil {
+		t.Error("MatchesWaiting set without a view, want none")
+	}
+
+	r.OpenMatches = fakeOpenMatches{
+		"skyduel": {Group: "arena", OpenMatches: 1, Waiting: 1},
+		"tower":   {Group: "arena", OpenMatches: 1, Short: openmatches.WhyNoFreePlace},
+	}
+	f.reconcileNamedGroup(t, r, group.Name)
+	got = get()
+	if want := []spawneryv1alpha1.GameStatus{
+		{Name: "skyduel", OpenMatches: 1, Waiting: 1}, {Name: "tower", OpenMatches: 1},
+	}; !slices.Equal(got.Status.Games, want) {
+		t.Errorf("games = %+v, want %+v", got.Status.Games, want)
+	}
+	cond := meta.FindStatusCondition(got.Status.Conditions, spawneryv1alpha1.ConditionMatchesWaiting)
+	if cond == nil || cond.Status != metav1.ConditionFalse || cond.Reason != spawneryv1alpha1.ReasonNoFreePlace {
+		t.Fatalf("MatchesWaiting = %+v, want False/NoFreePlace", cond)
+	}
+
+	f.clock.Advance(time.Minute)
+	f.reconcileNamedGroup(t, r, group.Name)
+	again := get()
+	if again.ResourceVersion != got.ResourceVersion {
+		t.Errorf("a pass that saw the same view moved resourceVersion %s to %s", got.ResourceVersion, again.ResourceVersion)
+	}
+
+	r.OpenMatches = fakeOpenMatches{"skyduel": {Group: "arena", OpenMatches: 1, Waiting: 1},
+		"tower": {Group: "arena", OpenMatches: 1, Waiting: 1}}
+	f.reconcileNamedGroup(t, r, group.Name)
+	if cond := meta.FindStatusCondition(get().Status.Conditions, spawneryv1alpha1.ConditionMatchesWaiting); cond == nil ||
+		cond.Status != metav1.ConditionTrue || cond.Reason != spawneryv1alpha1.ReasonWaitingAsAsked {
+		t.Errorf("MatchesWaiting = %+v once the games wait, want True/AsAsked", cond)
+	}
+}
+
+func TestTheMatchesWaitingReasonsAreTheKeepersShortReasons(t *testing.T) {
+	for why, reason := range map[openmatches.Why]string{
+		openmatches.WhyNoFreePlace:    spawneryv1alpha1.ReasonNoFreePlace,
+		openmatches.WhyMaxMatches:     spawneryv1alpha1.ReasonMaxMatchesReached,
+		openmatches.WhyAllRefused:     spawneryv1alpha1.ReasonAllRefused,
+		openmatches.WhyHostNotOpening: spawneryv1alpha1.ReasonHostNotOpening,
+	} {
+		if string(why) != reason {
+			t.Errorf("reason %q != Why %q", reason, why)
+		}
+		if shortReasons[why] == "" {
+			t.Errorf("no message for %q", why)
+		}
 	}
 }

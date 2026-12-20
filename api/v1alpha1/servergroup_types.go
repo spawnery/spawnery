@@ -788,6 +788,14 @@ type ServerGroupStatus struct {
 	// +optional
 	FreeMatchPlaces *int32 `json:"freeMatchPlaces,omitempty"`
 
+	// Games is each game of spec.matches in the order listed, with the matches
+	// of it the operator keeps waiting for players. Absent on a group without
+	// spec.matches.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Games []GameStatus `json:"games,omitempty"`
+
 	// BoostedReplicas is how much of this group's current floor comes from
 	// ScaleBoost objects rather than from spec.scaling.minReplicas.
 	// +optional
@@ -843,6 +851,21 @@ type ServerGroupStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// GameStatus is what the operator sees of one game of a ServerGroup.
+type GameStatus struct {
+	// Name is the game's name, as in spec.matches.games.
+	Name string `json:"name"`
+
+	// OpenMatches is spec.matches.games[].openMatches with its default applied.
+	OpenMatches int32 `json:"openMatches"`
+
+	// Waiting is how many matches of the game wait for players now: starting,
+	// or open with a free seat, on a server a player can be sent to. It is 0
+	// for a game the operator has not looked at yet and for one that an older
+	// group of the namespace also lists and so owns.
+	Waiting int32 `json:"waiting"`
 }
 
 // +kubebuilder:object:root=true
