@@ -522,6 +522,38 @@ func TestAMoveOffAnOutdatedServerGoesToCurrentServersOnly(t *testing.T) {
 	}
 }
 
+func TestAnOutdatedRoundStaysWhileItsReplacementIsUnanswered(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1),
+		outdatedMatchServer("duels-a", "pod-a", 1), matchServer("duels-b", "pod-b", 2))
+	rig.agents.SetDesiredServerHash("ns", "duels", "new")
+	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))
+	rig.host("pod-b", "duels-b")
+	k := keepOn(rig)
+	var once sync.Once
+	rig.answer(func(podUID string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		if msg.GetStartMatch() != nil && podUID == "pod-b" {
+			// A look while duels-b leaves the move unanswered.
+			once.Do(func() { k.look(context.Background(), "ns") })
+			return nil
+		}
+		return answerOrders(podUID, msg)
+	})
+
+	keepLook(k)
+
+	if got := rig.endsSent(); slices.Contains(got, matchOne) {
+		t.Errorf("EndMatch orders for %v: the outdated round was ended before its replacement was taken", got)
+	}
+	if got := rig.matches.Matches("ns"); len(got) != 1 || got[0].ID != matchOne {
+		t.Errorf("matches = %+v, want the outdated round still there once the replacement was given up", got)
+	}
+
+	keepLook(k)
+	if got := rig.endsSent(); slices.Contains(got, matchOne) {
+		t.Errorf("EndMatch orders for %v after a further look, want none for the outdated round", got)
+	}
+}
+
 func TestARoundWhoseStartIsInFlightIsNotSurplus(t *testing.T) {
 	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
 	rig.host("pod-a", "duels-a", keptMatch(matchOne, 1, match.Open, 0))

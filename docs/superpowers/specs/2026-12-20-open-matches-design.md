@@ -113,7 +113,8 @@ seat) are amended so that a roll is never held up by such a round:
 - On an outdated server it does not count towards starting while a current
   server of the group has a free match place. The operator then starts a
   replacement, which it places on current servers only, and §5.3 ends the
-  outdated round once the replacement waits. If no current server takes the
+  outdated round once the replacement's server has taken it. If no current
+  server takes the
   replacement (no place, refused, unanswered), the placement wait of §5.1
   applies and nothing lands on an outdated server, so nothing is ended. With
   no free place on a current server the outdated round counts as before. The
@@ -195,9 +196,11 @@ An empty marked round on a retiring, deleted or draining server (§4) is ended
 the same way and for the same reason, whatever the waiting count, as long as
 it is `STARTING` or `OPEN`.
 
-A round whose start order is still unanswered is never picked. If it would
-have been, the operator leaves the pick for a later look and ends no older
-round in its place.
+A round whose start order is still unanswered is never picked, and it does
+not count towards the surplus either: its start may still be given up, so a
+replacement must be taken before the round it replaces can end. If such a
+round would have been picked, the operator leaves the pick for a later look
+and ends no older round in its place.
 
 In normal operation `surplus` ends also come from a plugin that starts its
 own rounds as well (§3), from a nearly full round whose last seat frees when

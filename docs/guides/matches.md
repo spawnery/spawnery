@@ -146,9 +146,9 @@ One exception keeps a rolling update from waiting on an empty round. When a
 round the operator started has no seat and sits on an outdated server, and a
 current server of the group has a free match place, the operator starts a
 replacement on a current server, and [Surplus](#surplus) ends the outdated
-round once the replacement waits. The replacement goes to current servers
-only. If none takes it, the operator waits as for any failed start and leaves
-the outdated round in place. The outdated round keeps taking players meanwhile,
+round once the replacement's server has taken it. The replacement goes to
+current servers only. If none takes it, the operator waits as for any failed
+start and leaves the outdated round in place. The outdated round keeps taking players meanwhile,
 so `status.games` counts it and the game is not short for it.
 
 Rounds a plugin started count in the same way. A plugin that keeps its own
@@ -199,7 +199,9 @@ no seat, those on outdated servers first, then the newest. The end reason is
 `surplus`. It never ends a round without the marker, a `RUNNING` round, or a
 round with a player seated. A round whose seat is still being granted when the
 operator decides counts as seated, and stays, and so does a round whose start
-its server has not yet answered. If the rounds it may not end already exceed
+its server has not yet answered. Such a round does not count towards the
+surplus either, so a replacement has to be taken by its server before the
+round it replaces is ended. If the rounds it may not end already exceed
 `openMatches`, the game stays above it until they fill or begin. So lowering
 `openMatches`, or setting it to 0, ends the empty, marked, waiting rounds and
 nothing else.

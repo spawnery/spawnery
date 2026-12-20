@@ -466,6 +466,14 @@ func TestDecide(t *testing.T) {
 			wantSt: State{InFlight: true, BelowSince: t0, FreePlaces: 2, SeenOpen: []string{"a"}},
 		},
 		{
+			name:   "outdated: the outdated round stays until its replacement's start is answered",
+			g:      Game{OpenMatches: 1, FreePlaces: 2, CurrentFree: 2},
+			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true)), pending(rnd("b", 2, match.Starting, 0, true))},
+			st:     State{InFlight: true, FreePlaces: 2},
+			want:   Decision{Waiting: 2, Again: Tick},
+			wantSt: State{InFlight: true, FreePlaces: 2, SeenOpen: []string{"a"}},
+		},
+		{
 			name:   "outdated: an empty kept round waits when no current server has a place",
 			g:      Game{OpenMatches: 1, FreePlaces: 1},
 			rounds: []Round{outdated(rnd("a", 1, match.Open, 0, true))},

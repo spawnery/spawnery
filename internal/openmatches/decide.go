@@ -124,7 +124,7 @@ func (r Round) Endable() bool {
 }
 
 func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
-	waiting, all, hostless := 0, 0, 0
+	waiting, all, hostless, pending := 0, 0, 0, 0
 	var seen []string
 	for _, r := range rounds {
 		if r.Marked && (r.State == match.Open || r.State == match.Running) {
@@ -139,6 +139,9 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 		all++
 		if r.Marked && r.State == match.Starting {
 			hostless++
+		}
+		if r.Pending {
+			pending++
 		}
 		// A current server can take its place, so the roll need not wait on it.
 		if g.CurrentFree > 0 && r.Outdated && r.Marked && r.Seats == 0 {
@@ -184,7 +187,9 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 		st.InFlight = true
 	}
 
-	d.Surplus = surplus(rounds, all-g.OpenMatches)
+	// A round whose start is unanswered may still be given up, so it cannot
+	// yet make another round surplus.
+	d.Surplus = surplus(rounds, all-pending-g.OpenMatches)
 
 	if !st.BelowSince.IsZero() && now.Sub(st.BelowSince) > ShortAfter {
 		switch {
