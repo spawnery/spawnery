@@ -122,7 +122,11 @@ while IFS=$'\t' read -r type version build; do
 		${env_args[@]+"${env_args[@]}"} \
 		"$IMAGE" >/dev/null
 
-	identity="$("$CONTAINER" exec "$NAME" id -u)"
+	if ! identity="$("$CONTAINER" exec "$NAME" id -u 2>/dev/null)"; then
+		echo "the container exited at once:" >&2
+		"$CONTAINER" logs "$NAME" >&2
+		exit 1
+	fi
 	if [ "$identity" != "10001" ]; then
 		echo "container runs as uid $identity, want 10001 from the image's own config.User" >&2
 		exit 1
