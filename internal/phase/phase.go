@@ -138,7 +138,8 @@ type Inputs struct {
 	HoldsWorld bool
 
 	// StartupDeadlineReached bounds the current attempt to become playable, not
-	// the pod's age: the clock is re-armed on every entry into Starting.
+	// the pod's age: the clock is re-armed on every entry into Starting, and a pod
+	// the scheduler placed late counts from its placement.
 	StartupDeadlineReached bool
 
 	// PodCreationDeadlineReached gives a server whose pod was never created a
@@ -500,7 +501,10 @@ func Decide(current Phase, in Inputs) Decision {
 	// status.startedAt is re-armed on every entry into Starting. A server that
 	// fell out of Ready and stays red is caught here, not by the flap counter,
 	// which only counts Ready -> Starting transitions.
-	if in.StartupDeadlineReached && current != Ready {
+	// A full cluster is no fault of the server: its pod waits for room, and the
+	// deadline counts from the pod's placement (see StartupDeadlineReached).
+	waitingForRoom := current == Pending && in.PodExists && in.PodUnschedulable != ""
+	if in.StartupDeadlineReached && current != Ready && !waitingForRoom {
 		message := "server did not become ready in time"
 		if in.PodExists && in.PodUnschedulable != "" {
 			message += "; the scheduler could not place its pod: " + in.PodUnschedulable

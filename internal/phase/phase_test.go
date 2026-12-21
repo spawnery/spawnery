@@ -492,11 +492,17 @@ func TestDecide(t *testing.T) {
 			want:    Decision{Next: Pending, Reason: ReasonPodUnschedulable},
 		},
 		{
-			name:    "an unschedulable pod still fails its server at the startup deadline",
+			name:    "a pending server whose pod the scheduler cannot place waits past the startup deadline",
 			current: Pending,
 			in: Inputs{PodExists: true, PodPending: true, StartupDeadlineReached: true,
 				PodUnschedulable: "0/2 nodes are available: 2 Insufficient memory."},
-			want: Decision{Next: Failed, Reason: ReasonStartupTimeout},
+			want: Decision{Next: Pending, Reason: ReasonPodUnschedulable},
+		},
+		{
+			name:    "a placed pod that is still pending fails its server at the startup deadline",
+			current: Pending,
+			in:      Inputs{PodExists: true, PodPending: true, StartupDeadlineReached: true},
+			want:    Decision{Next: Failed, Reason: ReasonStartupTimeout},
 		},
 		{
 			name:    "a failed server's pending pod is stopped without a ready server in the group",

@@ -352,12 +352,58 @@ func TestAServerWhosePodCannotBeScheduledSaysSo(t *testing.T) {
 		t.Errorf("%d PodUnschedulable warnings over two passes, want 1", warned)
 	}
 
-	f.clock.Advance(6 * time.Minute) // the fixture's deadline is 5 minutes
+}
+
+func (f *fixture) markScheduled(t *testing.T, name string) {
+	t.Helper()
+	pod, ok := f.pod(name)
+	if !ok {
+		t.Fatalf("pod %s not found", name)
+	}
+	pod.Status.Conditions = []corev1.PodCondition{{
+		Type: corev1.PodScheduled, Status: corev1.ConditionTrue,
+		LastTransitionTime: metav1.NewTime(f.clock.Now()),
+	}}
+	if err := f.c.Status().Update(f.ctx, pod); err != nil {
+		t.Fatalf("update pod status: %v", err)
+	}
+}
+
+func TestAServerWhosePodCannotBeScheduledWaitsPastTheStartupDeadline(t *testing.T) {
+	f := newFixture(t)
+	f.createServer("lobby-full")
 	f.reconcile("lobby-full")
-	srv = f.server("lobby-full")
-	ready = meta.FindStatusCondition(srv.Status.Conditions, spawneryv1alpha1.ConditionReady)
-	if srv.Status.Phase != string(phase.Failed) || ready == nil || !strings.Contains(ready.Message, insufficientMemory) {
-		t.Errorf("past the deadline: phase %q, Ready %+v; want Failed naming the scheduler's message", srv.Status.Phase, ready)
+	f.markUnschedulable(t, "lobby-full", insufficientMemory)
+	f.reconcile("lobby-full")
+
+	f.clock.Advance(time.Hour) // the fixture's deadline is 5 minutes
+	f.reconcile("lobby-full")
+
+	if got, reason := f.server("lobby-full").Status.Phase, f.readyReason("lobby-full"); got != string(phase.Pending) || reason != phase.ReasonPodUnschedulable {
+		t.Errorf("an hour without room: phase %q, Ready reason %q; want Pending, %s", got, reason, phase.ReasonPodUnschedulable)
+	}
+}
+
+func TestTheStartupDeadlineOfALatePlacedPodCountsFromItsPlacement(t *testing.T) {
+	f := newFixture(t)
+	f.createServer("lobby-full")
+	f.reconcile("lobby-full")
+	f.markUnschedulable(t, "lobby-full", insufficientMemory)
+	f.reconcile("lobby-full")
+	f.clock.Advance(time.Hour)
+	f.reconcile("lobby-full")
+
+	f.markScheduled(t, "lobby-full")
+	f.clock.Advance(time.Minute)
+	f.reconcile("lobby-full")
+	if got := f.server("lobby-full").Status.Phase; got != string(phase.Pending) {
+		t.Fatalf("a minute after placement: phase %q, want Pending", got)
+	}
+
+	f.clock.Advance(5 * time.Minute)
+	f.reconcile("lobby-full")
+	if got, reason := f.server("lobby-full").Status.Phase, f.readyReason("lobby-full"); got != string(phase.Failed) || reason != phase.ReasonStartupTimeout {
+		t.Errorf("six minutes after placement: phase %q, Ready reason %q; want Failed, %s", got, reason, phase.ReasonStartupTimeout)
 	}
 }
 

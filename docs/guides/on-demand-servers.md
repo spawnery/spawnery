@@ -123,7 +123,8 @@ call, which is why `maxInstances` below is required rather than defaulted.
 ## Waiting for room
 
 A start into a full cluster does not fail. The member is created, its pod stays
-Pending, and left alone the member fails at the operator's startup deadline.
+Pending, and left alone the member waits until room frees up: the operator's
+startup deadline counts from the moment the pod is placed.
 `ServerInfo.unschedulable()` says so while it is happening: true while the
 server is Pending and the scheduler has found no node for its pod, whatever the
 cause (no free memory, a node selector nothing matches). It is never true
@@ -159,12 +160,12 @@ sentence subscribes to the event feed and matches `kind` `PodUnschedulable`;
 that is a feed and not a ledger, and it has no counterpart for the moment the
 pod is placed, which `node()` gives.
 
-**Stopping before the deadline keeps the group's backoff out of it.** An
-on-demand start is never held back by the creation backoff, so every start
-creates a pod. A member that reaches the startup deadline Pending counts as a
-failed round, the group reports `BackingOff`, and after six rounds `Degraded`,
-which is something an administrator should see; a member stopped before then
-leaves nothing to count.
+**A member waiting for room never counts against the group.** An on-demand
+start is never held back by the creation backoff, so every start creates a pod.
+A member whose pod the scheduler cannot place stays Pending and does not fail,
+however long it waits. A member that is placed and then misses the startup
+deadline counts as a failed round, the group reports `BackingOff`, and after
+six rounds `Degraded`, which is something an administrator should see.
 
 ## The ceiling is a fleet's, not a player's
 
