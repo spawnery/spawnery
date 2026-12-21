@@ -504,3 +504,49 @@ func TestParseIPs(t *testing.T) {
 		}
 	}
 }
+
+func TestPublisherWithCustomPortNameWritesMatchingSlice(t *testing.T) {
+	f := newFixture(t, "host-a_123")
+	f.assert(f.publisher("10.0.0.5"))
+
+	webSvc := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "spawnery-operator-web", Namespace: f.ns},
+		Spec: corev1.ServiceSpec{
+			Ports: []corev1.ServicePort{{Name: "web", Port: 8082, Protocol: corev1.ProtocolTCP}},
+		},
+	}
+	if err := f.c.Create(f.ctx, webSvc); err != nil {
+		t.Fatalf("create web Service: %v", err)
+	}
+
+	webPub := f.publisher("10.0.0.5")
+	webPub.Service = "spawnery-operator-web"
+	webPub.PortName = "web"
+	webPub.Port = 8082
+	f.assert(webPub)
+
+	webSliceName := agentendpoint.SliceNameFor("spawnery-operator-web", "web", discoveryv1.AddressTypeIPv4)
+	if webSliceName != "spawnery-operator-web-web-ipv4" {
+		t.Fatalf("SliceNameFor = %q, want spawnery-operator-web-web-ipv4", webSliceName)
+	}
+	webSlice := &discoveryv1.EndpointSlice{}
+	if err := f.c.Get(f.ctx, types.NamespacedName{Namespace: f.ns, Name: webSliceName}, webSlice); err != nil {
+		t.Fatalf("get web slice: %v", err)
+	}
+	if len(webSlice.Ports) != 1 || ptr.Deref(webSlice.Ports[0].Name, "") != "web" || ptr.Deref(webSlice.Ports[0].Port, 0) != 8082 {
+		t.Fatalf("web slice ports = %+v, want [web:8082]", webSlice.Ports)
+	}
+	if err := webPub.Withdraw(f.ctx); err != nil {
+		t.Fatalf("Withdraw: %v", err)
+	}
+	if err := f.c.Get(f.ctx, types.NamespacedName{Namespace: f.ns, Name: webSliceName}, webSlice); err != nil {
+		t.Fatalf("get web slice after Withdraw: %v", err)
+	}
+	if len(webSlice.Endpoints) != 0 {
+		t.Fatalf("web slice endpoints after Withdraw = %d, want 0", len(webSlice.Endpoints))
+	}
+	agentSlice := f.mustSlice(discoveryv1.AddressTypeIPv4)
+	if len(agentSlice.Endpoints) != 1 {
+		t.Fatalf("agent slice endpoints = %d, want 1", len(agentSlice.Endpoints))
+	}
+}

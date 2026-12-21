@@ -68,6 +68,7 @@ type Publisher struct {
 	Client    client.Client
 	Namespace string
 	Service   string
+	PortName  string
 	Port      int32
 	// Lease is the manager's LeaderElectionID. Empty means no holder check,
 	// for a manager without leader election: no Lease exists, and the
@@ -102,7 +103,21 @@ func ParseIPs(podIPs string) ([]string, error) {
 }
 
 func SliceName(service string, family discoveryv1.AddressType) string {
-	return service + "-agent-" + strings.ToLower(string(family))
+	return SliceNameFor(service, portName, family)
+}
+
+func SliceNameFor(service, name string, family discoveryv1.AddressType) string {
+	if name == "" {
+		name = portName
+	}
+	return service + "-" + name + "-" + strings.ToLower(string(family))
+}
+
+func (p *Publisher) portName() string {
+	if p.PortName == "" {
+		return portName
+	}
+	return p.PortName
 }
 
 func (p *Publisher) NeedLeaderElection() bool { return true }
@@ -201,7 +216,7 @@ func (p *Publisher) writeSlice(ctx context.Context, svc *corev1.Service, family 
 }
 
 func (p *Publisher) writeSliceOnce(ctx context.Context, svc *corev1.Service, family discoveryv1.AddressType, ip string) error {
-	name := SliceName(p.Service, family)
+	name := SliceNameFor(p.Service, p.portName(), family)
 	existing := &discoveryv1.EndpointSlice{}
 	err := p.Client.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: name}, existing)
 	if apierrors.IsNotFound(err) {
@@ -254,13 +269,13 @@ func (p *Publisher) fill(s *discoveryv1.EndpointSlice, svc *corev1.Service, ip s
 	// For a selectorless Service kube-proxy takes the port from the slice, and
 	// matches it to the Service port by name.
 	s.Ports = []discoveryv1.EndpointPort{{
-		Name: ptr.To(portName), Port: ptr.To(p.Port), Protocol: ptr.To(corev1.ProtocolTCP),
+		Name: ptr.To(p.portName()), Port: ptr.To(p.Port), Protocol: ptr.To(corev1.ProtocolTCP),
 	}}
 }
 
 func (p *Publisher) deleteSlice(ctx context.Context, family discoveryv1.AddressType) error {
 	s := &discoveryv1.EndpointSlice{ObjectMeta: metav1.ObjectMeta{
-		Name: SliceName(p.Service, family), Namespace: p.Namespace,
+		Name: SliceNameFor(p.Service, p.portName(), family), Namespace: p.Namespace,
 	}}
 	if err := p.Client.Delete(ctx, s); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("delete EndpointSlice %s: %w", s.Name, err)
@@ -315,7 +330,7 @@ func (p *Publisher) deleteForeignSlices(ctx context.Context) error {
 func (p *Publisher) Withdraw(ctx context.Context) error {
 	var errs []error
 	for _, family := range families {
-		name := SliceName(p.Service, family)
+		name := SliceNameFor(p.Service, p.portName(), family)
 		s := &discoveryv1.EndpointSlice{}
 		err := p.Client.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: name}, s)
 		if apierrors.IsNotFound(err) {

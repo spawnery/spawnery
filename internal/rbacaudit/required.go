@@ -36,6 +36,9 @@ var RequiredCluster = []Permission{
 	{Group: "", Resource: "pods", Verb: "create", Why: "ServerReconciler and ProxyGroupReconciler create pods from podspec"},
 	{Group: "", Resource: "pods", Verb: "delete", Why: "the terminating decision, the orphan sweep, and ProxyGroupReconciler scaling down"},
 	{Group: "", Resource: "pods", Verb: "patch", Why: "ServerReconciler.syncOccupiedLabel and ProxyGroupReconciler.syncOccupiedLabels patch the occupied label"},
+	{Group: "", Resource: "pods", Subresource: "log", Verb: "get", Why: "webserver streams managed server and proxy container logs"},
+	{Group: "", Resource: "pods", Subresource: "attach", Verb: "get", Why: "webserver StdinPool WebSocketExecutor opens pods/attach with GET"},
+	{Group: "", Resource: "pods", Subresource: "attach", Verb: "create", Why: "webserver StdinPool SPDYExecutor fallback opens pods/attach with POST"},
 
 	// PersistentVolumeClaims, one per persistent server. patch, not update, for
 	// growClaim's one-field resize; get, list and watch back the restricted
