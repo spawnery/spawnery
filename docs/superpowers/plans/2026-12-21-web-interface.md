@@ -13,7 +13,7 @@
 - Every build, generator, and test command runs in the Nix dev shell with the flake as an argument and never after a `cd`: `nix --extra-experimental-features 'nix-command flakes' develop /home/paul/git/spawnery -c <cmd>` (written `nix develop -c` below).
 - On 12 GiB machines (`dev`, `devpod`), run multiple envtest packages with `-p 1`; on `paul-desktop`, run full parallel.
 - Nix builds read the git index, not the working tree: `git add` every new file (including embedded assets under `internal/webserver/ui/`) before `nix build .#spawnery-operator --no-link`.
-- Do not change `go.mod` or `flake.nix`'s `vendorHash`: `k8s.io/client-go/tools/remotecommand` is already in `k8s.io/client-go v0.36.0`.
+- `k8s.io/client-go/tools/remotecommand` comes from `k8s.io/client-go v0.36.0` and brings its transitive `k8s.io/streaming`, `github.com/gorilla/websocket`, and `github.com/moby/spdystream` indirect entries into `go.mod`/`go.sum` along with a `flake.nix` `vendorHash` update; do not add other direct dependencies or upgrade `k8s.io/client-go`.
 - Do not change `agent.proto` or pod specs: `internal/agentpb/testdata/agent.wire.golden` and `internal/podspec/hash_golden_test.go` must stay untouched.
 - Every new flag in `cmd/spawnery-operator/main.go` gets its `### \`--flag\`` section and matching `Default:` line in `docs/reference/operator-flags.md` in the same task (`cmd/spawnery-operator/flags_docs_test.go`).
 - Any new envtest test in `cmd/spawnery-operator` must be added to `spawnery-operator`'s `checkFlags` `-skip=...` regex in `flake.nix`, or `nix build .#spawnery-operator` fails in the sandbox.
