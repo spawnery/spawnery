@@ -134,7 +134,7 @@ Every mutation logs the action with `issuer` (the ForwardAuth username, clipped 
 
 ### 6.1 Pod eligibility
 
-Both log streaming and stdin writes check the target pod first: it must live in `{namespace}`, carry `spawnery.cloud/managed-by: spawnery-operator`, carry `spawnery.cloud/role` equal to `server` or `proxy` (selecting container `server` or `proxy`), and belong to that namespace's `Network`. Other pods in the same namespace (databases, sync jobs, preparation pods) are refused with `404`.
+Both log streaming and stdin writes check the target pod first: it must live in `{namespace}`, carry `spawnery.cloud/managed-by: spawnery-operator`, carry `spawnery.cloud/role` equal to `server` or `proxy` (selecting container `minecraft` or `velocity`), and belong to that namespace's `Network`. Other pods in the same namespace (databases, sync jobs, preparation pods) are refused with `404`.
 
 ### 6.2 Log streaming (`pods/log`)
 
