@@ -359,7 +359,7 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
             super("standin");
             setDescription("ping <token> | die | to <world|holding> | linger | portal nether|end | team [name]"
                     + " | door open|close | hold <match> | release <match> | refuse <name> | admit <name>"
-                    + " | end | advance | has <node>");
+                    + " | end | running <match> | advance | has <node>");
         }
 
         @Override
@@ -399,6 +399,11 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
                     getLogger().info("end asked match=" + m.info().id() + " player=" + p.getUniqueId());
                     m.end();
                 }, () -> getLogger().info("end asked player=" + p.getUniqueId() + " match=none")));
+                case "running" -> arenas.values().stream().filter(m -> m.info().id().equals(arg)).findFirst()
+                        .ifPresentOrElse(m -> {
+                            m.running();
+                            getLogger().info("running match=" + arg);
+                        }, () -> getLogger().info("running match=" + arg + " unknown"));
                 case "advance" -> asPlayer(sender, p -> {
                     Advancement advancement = Bukkit.getAdvancement(NamespacedKey.minecraft("story/mine_stone"));
                     AdvancementProgress progress = p.getAdvancementProgress(advancement);

@@ -219,6 +219,41 @@ func TestTheMatchSizingFieldsDoNotMoveThePodHash(t *testing.T) {
 	}
 }
 
+func TestTheGameFieldsDoNotMoveThePodHash(t *testing.T) {
+	hash := func(game spawneryv1alpha1.GameSpec) string {
+		t.Helper()
+		g := goldenEphemeralServerGroup()
+		g.Spec.Matches = &spawneryv1alpha1.MatchesSpec{
+			PerServer: 2,
+			Games:     []spawneryv1alpha1.GameSpec{game},
+		}
+		h, err := DesiredServerHash(goldenNetwork(), g, goldenConfigValues)
+		if err != nil {
+			t.Fatalf("DesiredServerHash: %v", err)
+		}
+		return h
+	}
+	base := spawneryv1alpha1.GameSpec{Name: "skyduel", MaxPlayers: 10}
+	want := hash(base)
+
+	for name, edit := range map[string]func(*spawneryv1alpha1.GameSpec){
+		"openMatches-zero": func(g *spawneryv1alpha1.GameSpec) { g.OpenMatches = ptr.To[int32](0) },
+		"openMatches-four": func(g *spawneryv1alpha1.GameSpec) { g.OpenMatches = ptr.To[int32](4) },
+		"maxPlayers":       func(g *spawneryv1alpha1.GameSpec) { g.MaxPlayers = 20 },
+		"maxMatches":       func(g *spawneryv1alpha1.GameSpec) { g.MaxMatches = ptr.To[int32](3) },
+		"maxSeconds":       func(g *spawneryv1alpha1.GameSpec) { g.MaxSeconds = ptr.To[int32](600) },
+		"rejoinSeconds":    func(g *spawneryv1alpha1.GameSpec) { g.RejoinSeconds = ptr.To[int32](0) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			game := base
+			edit(&game)
+			if got := hash(game); got != want {
+				t.Fatalf("DesiredServerHash = %q after changing %s, want %q: editing a game's fields must not roll the group", got, name, want)
+			}
+		})
+	}
+}
+
 func TestTheEphemeralServerPodDigestHasNotMoved(t *testing.T) {
 	got, err := DesiredServerHash(goldenNetwork(), goldenEphemeralServerGroup(), goldenConfigValues)
 	if err != nil {

@@ -135,8 +135,8 @@ func expectPublished(t *testing.T, out *sink, want ...published) {
 
 // Before m.Run, since the tests create the series themselves.
 func TestMain(m *testing.M) {
-	if n := testutil.CollectAndCount(Ended); n != 4 {
-		fmt.Fprintf(os.Stderr, "%d end reason series at init, want the four end reasons\n", n)
+	if n := testutil.CollectAndCount(Ended); n != 5 {
+		fmt.Fprintf(os.Stderr, "%d end reason series at init, want the five end reasons\n", n)
 		os.Exit(1)
 	}
 	code := m.Run()
@@ -168,6 +168,7 @@ func TestEveryEndIsNormalWithAnActionForItsReason(t *testing.T) {
 		match.EndRequested:   "EndMatchRequested",
 		match.EndServerLost:  "EndMatchServerLost",
 		match.EndRetired:     "EndMatchRetired",
+		match.EndSurplus:     "EndMatchSurplus",
 		match.EndReason("x"): "EndMatch",
 	} {
 		t.Run(string(reason), func(t *testing.T) {
@@ -288,7 +289,9 @@ func TestTheCloudEventOfAStartNamesItsMatch(t *testing.T) {
 }
 
 func TestTheCloudEventOfAnEndCarriesItsReasonAndItsMatch(t *testing.T) {
-	for _, reason := range []match.EndReason{match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired} {
+	for _, reason := range []match.EndReason{
+		match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired, match.EndSurplus,
+	} {
 		t.Run(string(reason), func(t *testing.T) {
 			o, _, out := fixture(t, duelsGroup(), duelsServer())
 
@@ -399,4 +402,27 @@ func TestAFailedReadRecordsNothingButTheEndCounts(t *testing.T) {
 	if got := testutil.ToFloat64(Ended.WithLabelValues(string(match.EndFinished))); got != before+1 {
 		t.Errorf("ended (finished) = %v, want %v", got, before+1)
 	}
+}
+
+func TestAKeptRoundsStartSaysSo(t *testing.T) {
+	o, rec, out := fixture(t, duelsGroup(), duelsServer())
+	kept := skyduel()
+	kept.Number = 2
+	kept.Attributes = map[string]string{"spawnery.cloud/kept-open": "true"}
+
+	o.MatchStarted(kept)
+
+	const note = "match skyduel-2 of skyduel started to keep a round waiting"
+	expectOne(t, rec, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchStarted, "StartMatch", note})
+	if len(out.published) != 1 || out.published[0].event.GetMessage() != note {
+		t.Errorf("published = %v, want one event with the note %q", out.published, note)
+	}
+
+	o2, rec2, _ := fixture(t, duelsGroup(), duelsServer())
+	plain := skyduel()
+	plain.Number = 2
+	plain.Attributes = map[string]string{"map": "islands"}
+	o2.MatchStarted(plain)
+	expectOne(t, rec2, recorded{"Server", "duels-a", corev1.EventTypeNormal, ReasonMatchStarted, "StartMatch",
+		"match skyduel-2 of skyduel started"})
 }

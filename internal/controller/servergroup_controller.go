@@ -112,6 +112,8 @@ type ServerGroupReconciler struct {
 	// Matches may be nil.
 	Matches *match.Registry
 
+	OpenMatches OpenMatchesView
+
 	Software *SoftwareResolver
 }
 
@@ -620,6 +622,7 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	reportProgressing(group, views, podHash, wait, floor)
 	lost := r.reportGameConflict(ctx, group)
 	r.reportGamesHosted(group, views, podHash, lost)
+	r.reportOpenMatches(group)
 	// A failed list leaves the rotation condition as it was rather than failing
 	// the pass.
 	if pods, err := r.groupPods(ctx, group); err != nil {

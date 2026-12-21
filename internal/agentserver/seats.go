@@ -20,8 +20,10 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/go-logr/logr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -40,6 +42,68 @@ type seatCandidate struct {
 	// HeldBefore is a match that listed the player before the ask: a late
 	// answer there renewed their seat and created none.
 	HeldBefore bool
+}
+
+// seatsAsked holds, per match, the seats asked of its server and not yet
+// answered, and the seats granted there that no stored report lists yet. The
+// agent sends the report listing a grant right behind it on the same stream.
+type seatsAsked struct {
+	mu    sync.Mutex
+	asked map[string]int
+	owed  map[string]string // match id → the pod whose next report lists a grant there
+}
+
+// ask counts a seat order unless the match's end stands. Checking under the
+// same lock as held means an end marked before held is asked sees this order,
+// or this order sees the mark.
+func (a *seatsAsked) ask(matchID string, endStanding func(string) bool) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if endStanding(matchID) {
+		return false
+	}
+	if a.asked == nil {
+		a.asked = map[string]int{}
+	}
+	a.asked[matchID]++
+	return true
+}
+
+func (a *seatsAsked) answered(podUID, matchID string, granted bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.asked[matchID]--; a.asked[matchID] <= 0 {
+		delete(a.asked, matchID)
+	}
+	if granted {
+		if a.owed == nil {
+			a.owed = map[string]string{}
+		}
+		a.owed[matchID] = podUID
+	}
+}
+
+func (a *seatsAsked) reported(podUID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	maps.DeleteFunc(a.owed, func(_, pod string) bool { return pod == podUID })
+}
+
+func (a *seatsAsked) gone(matchID string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.owed, matchID)
+}
+
+func (a *seatsAsked) held(matchID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, owed := a.owed[matchID]
+	return a.asked[matchID] > 0 || owed
+}
+
+var seatInEndingMatch = &agentpb.SeatOutcome{
+	Refusal: agentpb.SeatOutcome_NOT_JOINABLE, Message: "the operator is ending that match",
 }
 
 func listsPlayer(m match.Match, player string) bool {
@@ -129,6 +193,8 @@ func (s *Server) seatInMatch(
 	}
 	outcome, sent := s.askSeat(ctx, c, player.GetUuid())
 	switch {
+	case outcome == seatInEndingMatch:
+		return refuse(reqID, agentpb.RequestError_REFUSED, "that match is being ended, so it seats nobody")
 	case !sent:
 		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
 			"that match's server has no agent connected, so nothing can reach it")
@@ -187,10 +253,8 @@ func (s *Server) seatInGame(
 
 	var cands []seatCandidate
 	for _, m := range s.opts.Matches.Matches(id.Namespace) {
-		if m.Game != name || m.State != match.Open || len(m.Players) >= int(m.MaxPlayers) || leaving[m.Server] {
-			continue
-		}
-		if srv := serverOf(state, m); srv == nil || !srv.GetRegistered() || srv.GetJoinsClosed() {
+		if m.Game != name || m.State != match.Open || len(m.Players) >= int(m.MaxPlayers) ||
+			!joinable(state, leaving, m) || s.opts.Matches.EndStanding(m.ID) {
 			continue
 		}
 		cands = append(cands, seatCandidate{
@@ -229,8 +293,12 @@ func (s *Server) seatInGame(
 // askSeat sends one SeatPlayer and waits for its answer. A nil outcome with
 // sent true is a server that did not answer in time; unless the player held a
 // seat there before, it is sent a ReleaseSeat, which follows the SeatPlayer on
-// the same stream and so undoes a late grant.
+// the same stream and so undoes a late grant. A match whose end stands is not
+// asked: the outcome is seatInEndingMatch and sent false.
 func (s *Server) askSeat(ctx context.Context, c seatCandidate, player string) (*agentpb.SeatOutcome, bool) {
+	if !s.seats.ask(c.ID, s.opts.Matches.EndStanding) {
+		return seatInEndingMatch, false
+	}
 	orderID, answer, forget := s.seatOrders.open(c.PodUID)
 	if !s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
 		Message: &agentpb.OperatorToServer_SeatPlayer{SeatPlayer: &agentpb.SeatPlayer{
@@ -238,13 +306,15 @@ func (s *Server) askSeat(ctx context.Context, c seatCandidate, player string) (*
 		}},
 	}) {
 		forget()
+		s.seats.answered(c.PodUID, c.ID, false)
 		return nil, false
 	}
 	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
+	if !answered && !c.HeldBefore {
+		s.releaseSeat(c.PodUID, c.ID, player)
+	}
+	s.seats.answered(c.PodUID, c.ID, outcome.GetOk())
 	if !answered {
-		if !c.HeldBefore {
-			s.releaseSeat(c.PodUID, c.ID, player)
-		}
 		return nil, true
 	}
 	return outcome, true
@@ -301,6 +371,11 @@ func serverOf(state *agentpb.NetworkState, m match.Match) *agentpb.ServerState {
 		}
 	}
 	return nil
+}
+
+func joinable(state *agentpb.NetworkState, leaving map[string]bool, m match.Match) bool {
+	srv := serverOf(state, m)
+	return srv != nil && srv.GetRegistered() && !srv.GetJoinsClosed() && !leaving[m.Server]
 }
 
 func serverSaid(sentence string, outcome *agentpb.SeatOutcome) string {

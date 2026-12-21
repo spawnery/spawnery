@@ -549,12 +549,6 @@ func main() {
 	}
 
 	cloudEvents := cloudevent.Fanout{Backends: servers, Proxies: proxies}
-	matches.Observe(matchevents.Observer{
-		Reader:   mgr.GetClient(),
-		Recorder: mgr.GetEventRecorder("matches"),
-		Sink:     cloudEvents,
-		Log:      ctrl.Log.WithName("matchevents"),
-	})
 
 	statePush := statepush.New(statepush.Options{Proxies: proxies, Servers: servers})
 	if err := mgr.Add(statePush); err != nil {
@@ -651,8 +645,21 @@ func main() {
 		HardDeadline:   hardDeadline,
 		Clock:          time.Now,
 	})
+	matches.Observe(match.Observers{
+		matchevents.Observer{
+			Reader:   mgr.GetClient(),
+			Recorder: mgr.GetEventRecorder("matches"),
+			Sink:     cloudEvents,
+			Log:      ctrl.Log.WithName("matchevents"),
+		},
+		agentServer.Keeper(),
+	})
 	if err := mgr.Add(agentServer); err != nil {
 		setupLog.Error(err, "unable to add the agent endpoint")
+		os.Exit(1)
+	}
+	if err := mgr.Add(agentServer.Keeper()); err != nil {
+		setupLog.Error(err, "unable to add the keeper of waiting rounds")
 		os.Exit(1)
 	}
 
@@ -671,6 +678,7 @@ func main() {
 	if err := controller.SetupAll(mgr, controller.Options{
 		Agents:               registry,
 		Matches:              matches,
+		OpenMatches:          agentServer.Keeper(),
 		MatchEnder:           agentServer,
 		Events:               cloudEvents,
 		AllowPluginVolumes:   allowPluginVolumes,

@@ -134,8 +134,8 @@ type Options struct {
 	// MatchesChanged is told that a namespace's match picture moved, so agents
 	// need not wait for the resync; nil tells nobody. It must not block.
 	MatchesChanged func(namespace string)
-	// Recorder records ForceStopped and CommandExecuted on the Server. Nil
-	// records nothing.
+	// Recorder records ForceStopped and CommandExecuted on the Server, and
+	// MatchNotOpened on the ServerGroup. Nil records nothing.
 	Recorder events.EventRecorder
 	// ExecuteWait zero means ExecuteWait.
 	ExecuteWait time.Duration
@@ -167,7 +167,9 @@ type Server struct {
 	executions  orders[*agentpb.ExecuteOutcome]
 	matchOrders orders[*agentpb.MatchOutcome]
 	seatOrders  orders[*agentpb.SeatOutcome]
+	seats       seatsAsked
 	ends        *endsInFlight
+	keeper      *Keeper
 	addr        atomic.Pointer[string]
 	serving     chan struct{}
 }
@@ -192,7 +194,7 @@ func New(opts Options) *Server {
 	if opts.Writer == nil {
 		panic("agentserver: no cluster writer")
 	}
-	return &Server{
+	s := &Server{
 		opts:        opts,
 		sessions:    newSessions(),
 		requestRate: newRequestLimiter(opts.Clock),
@@ -200,6 +202,8 @@ func New(opts Options) *Server {
 		ends:        newEndsInFlight(),
 		serving:     make(chan struct{}),
 	}
+	s.keeper = newKeeper(s)
+	return s
 }
 
 // Addr is empty until Start has bound the listener.

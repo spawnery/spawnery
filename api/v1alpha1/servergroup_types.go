@@ -166,8 +166,9 @@ type MatchesSpec struct {
 	// group's servers. Adding, removing, renaming or reordering games
 	// restarts the group's servers through a rolling update, because the
 	// operator passes the names to the pods as SPAWNERY_GAMES; a change to
-	// maxPlayers, maxMatches, maxSeconds or rejoinSeconds restarts nothing and
-	// applies to matches started afterwards.
+	// maxPlayers, maxMatches, maxSeconds, rejoinSeconds or openMatches restarts
+	// nothing. The first four apply to matches started afterwards, openMatches
+	// at the operator's next look.
 	// +listType=map
 	// +listMapKey=name
 	// +kubebuilder:validation:MinItems=1
@@ -206,7 +207,8 @@ type GameSpec struct {
 	MaxPlayers int32 `json:"maxPlayers"`
 
 	// MaxMatches is a ceiling on the live matches of this game. Unset, there
-	// is none.
+	// is none. While the operator moves a waiting match off an outdated server,
+	// the game can briefly hold one match more.
 	// +kubebuilder:validation:Minimum=1
 	// +optional
 	MaxMatches *int32 `json:"maxMatches,omitempty"`
@@ -233,6 +235,22 @@ type GameSpec struct {
 	// +kubebuilder:validation:Maximum=3600
 	// +optional
 	RejoinSeconds *int32 `json:"rejoinSeconds,omitempty"`
+
+	// OpenMatches is how many matches of this game the operator keeps waiting
+	// for players. When fewer wait, it starts one the way startMatch does, so
+	// players arriving find a match to join. 0 leaves starting matches to
+	// whichever plugin calls startMatch. A network whose plugin starts its own
+	// matches sets 0: otherwise every round costs an extra start and end, and
+	// under maxMatches the operator's match takes the slot the plugin's
+	// startMatch needs. Matches beyond this number, after a lowered value, an
+	// operator restart or a late report, are ended only when they are empty
+	// and the operator started them itself, never one with a player seated or
+	// one a plugin started.
+	// +kubebuilder:default=1
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=16
+	// +optional
+	OpenMatches *int32 `json:"openMatches,omitempty"`
 }
 
 // SpareMatchPlaces is SpareMatches with its default applied.
@@ -257,6 +275,14 @@ func (g *GameSpec) RejoinWindowSeconds() int32 {
 		return 60
 	}
 	return *g.RejoinSeconds
+}
+
+// WaitingMatches is OpenMatches with its default applied.
+func (g *GameSpec) WaitingMatches() int32 {
+	if g.OpenMatches == nil {
+		return 1
+	}
+	return *g.OpenMatches
 }
 
 // UpdateStrategy is how a changeover replaces stale servers. A persistent
@@ -767,6 +793,14 @@ type ServerGroupStatus struct {
 	// +optional
 	FreeMatchPlaces *int32 `json:"freeMatchPlaces,omitempty"`
 
+	// Games is each game of spec.matches in the order listed, with the matches
+	// of it the operator keeps waiting for players. Absent on a group without
+	// spec.matches.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	Games []GameStatus `json:"games,omitempty"`
+
 	// BoostedReplicas is how much of this group's current floor comes from
 	// ScaleBoost objects rather than from spec.scaling.minReplicas.
 	// +optional
@@ -822,6 +856,21 @@ type ServerGroupStatus struct {
 	// +listType=map
 	// +listMapKey=type
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+}
+
+// GameStatus is what the operator sees of one game of a ServerGroup.
+type GameStatus struct {
+	// Name is the game's name, as in spec.matches.games.
+	Name string `json:"name"`
+
+	// OpenMatches is spec.matches.games[].openMatches with its default applied.
+	OpenMatches int32 `json:"openMatches"`
+
+	// Waiting is how many matches of the game wait for players now: starting,
+	// or open with a free seat, on a server a player can be sent to. It is 0
+	// for a game the operator has not looked at yet and for one that an older
+	// group of the namespace also lists and so owns.
+	Waiting int32 `json:"waiting"`
 }
 
 // +kubebuilder:object:root=true

@@ -40,8 +40,9 @@ import java.util.Objects;
  * @param warning whether this is the ordinary case or the one somebody should
  *     look at.
  * @param reason why a match ended, for {@code MatchEnded}: {@code finished},
- *     {@code ended by request}, {@code server lost} or {@code retired}. Empty
- *     for every other kind, and from an operator that does not send it.
+ *     {@code ended by request}, {@code server lost}, {@code retired} or
+ *     {@code surplus}. Empty for every other kind, and from an operator that
+ *     does not send it.
  * @param match the id of the match, for {@code MatchStarted} and {@code
  *     MatchEnded}, the same id {@link MatchInfo#id()} gives. Empty for every
  *     other kind, and from an operator that does not send it.

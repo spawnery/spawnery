@@ -52,6 +52,7 @@ const (
 	EndRequested  EndReason = "ended by request"
 	EndServerLost EndReason = "server lost"
 	EndRetired    EndReason = "retired"
+	EndSurplus    EndReason = "surplus"
 )
 
 // Observer hears of every match the registry confirms or loses. Calls come
@@ -60,6 +61,21 @@ const (
 type Observer interface {
 	MatchStarted(m Match)
 	MatchEnded(m Match, reason EndReason)
+}
+
+// Observers hands each call to every element in order.
+type Observers []Observer
+
+func (o Observers) MatchStarted(m Match) {
+	for _, each := range o {
+		each.MatchStarted(m)
+	}
+}
+
+func (o Observers) MatchEnded(m Match, reason EndReason) {
+	for _, each := range o {
+		each.MatchEnded(m, reason)
+	}
 }
 
 // Match is one game round on one server.
@@ -73,6 +89,9 @@ type Match struct {
 	MaxPlayers                int32
 	// Players are the UUIDs holding a seat, on the server or not.
 	Players []string
+	// Since is when this registry first held the match: its Reserve, or the
+	// report that brought it.
+	Since time.Time
 }
 
 // Name is <game>-<number>, unique among the matches of a namespace as long as
@@ -325,6 +344,7 @@ func (r *Registry) Reserve(
 		State:      Starting,
 		Attributes: maps.Clone(attributes),
 		MaxPlayers: maxPlayers,
+		Since:      r.now(),
 	}
 	r.matches[m.ID] = record{Match: m, pending: true}
 	r.settleIdle(podUID)
@@ -348,9 +368,9 @@ func (r *Registry) Confirm(id string) {
 }
 
 // Ending marks a match whose end is about to be ordered, so whichever way it
-// leaves the registry ends it for that reason. Each call stands for one order,
-// counted per reason; with orders of several reasons standing, the one marked
-// first wins.
+// leaves the registry ends it for that reason. Marks count per call and
+// reason, however often a call's order is sent; with several reasons
+// standing, the one marked first wins.
 func (r *Registry) Ending(id string, reason EndReason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -367,9 +387,9 @@ func (r *Registry) Ending(id string, reason EndReason) {
 	r.matches[id] = rec
 }
 
-// Unmark takes back one Ending of that reason, for an order the server cannot
-// act on: it was not sent, or the server refused it. A reason goes with its
-// last order.
+// Unmark takes back one Ending of that reason, for an end no longer ordered:
+// one not sent or refused, or a round kept after all. A reason goes with its
+// last mark.
 func (r *Registry) Unmark(id string, reason EndReason) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -386,6 +406,23 @@ func (r *Registry) Unmark(id string, reason EndReason) {
 		rec.marks = slices.Delete(rec.marks, i, i+1)
 	}
 	r.matches[id] = rec
+}
+
+// EndStanding says whether an end order of any reason stands for the match.
+func (r *Registry) EndStanding(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return len(r.matches[id].marks) > 0
+}
+
+// Pending says whether the match was ordered here and its server has not yet
+// taken it.
+func (r *Registry) Pending(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.matches[id].pending
 }
 
 // Marked returns the ids of the pod's matches with an end order of that reason
@@ -492,6 +529,10 @@ func (r *Registry) Report(
 		if before, ok := confirmed[m.ID]; ok {
 			held = before
 			delete(confirmed, m.ID)
+		}
+		m.Since = held.Since
+		if m.Since.IsZero() {
+			m.Since = r.now()
 		}
 		held.Match = m.clone()
 		r.matches[m.ID] = held

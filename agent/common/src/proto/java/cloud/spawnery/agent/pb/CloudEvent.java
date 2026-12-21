@@ -277,8 +277,8 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * Why a match ended, for MatchEnded: finished, ended by request, server
-   * lost or retired. Empty for every other kind, and from an operator older
-   * than this field.
+   * lost, retired or surplus. Empty for every other kind, and from an
+   * operator older than this field.
    * </pre>
    *
    * <code>string reason = 6;</code>
@@ -300,8 +300,8 @@ private static final long serialVersionUID = 0L;
   /**
    * <pre>
    * Why a match ended, for MatchEnded: finished, ended by request, server
-   * lost or retired. Empty for every other kind, and from an operator older
-   * than this field.
+   * lost, retired or surplus. Empty for every other kind, and from an
+   * operator older than this field.
    * </pre>
    *
    * <code>string reason = 6;</code>
@@ -1252,8 +1252,8 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Why a match ended, for MatchEnded: finished, ended by request, server
-     * lost or retired. Empty for every other kind, and from an operator older
-     * than this field.
+     * lost, retired or surplus. Empty for every other kind, and from an
+     * operator older than this field.
      * </pre>
      *
      * <code>string reason = 6;</code>
@@ -1274,8 +1274,8 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Why a match ended, for MatchEnded: finished, ended by request, server
-     * lost or retired. Empty for every other kind, and from an operator older
-     * than this field.
+     * lost, retired or surplus. Empty for every other kind, and from an
+     * operator older than this field.
      * </pre>
      *
      * <code>string reason = 6;</code>
@@ -1297,8 +1297,8 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Why a match ended, for MatchEnded: finished, ended by request, server
-     * lost or retired. Empty for every other kind, and from an operator older
-     * than this field.
+     * lost, retired or surplus. Empty for every other kind, and from an
+     * operator older than this field.
      * </pre>
      *
      * <code>string reason = 6;</code>
@@ -1316,8 +1316,8 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Why a match ended, for MatchEnded: finished, ended by request, server
-     * lost or retired. Empty for every other kind, and from an operator older
-     * than this field.
+     * lost, retired or surplus. Empty for every other kind, and from an
+     * operator older than this field.
      * </pre>
      *
      * <code>string reason = 6;</code>
@@ -1332,8 +1332,8 @@ private static final long serialVersionUID = 0L;
     /**
      * <pre>
      * Why a match ended, for MatchEnded: finished, ended by request, server
-     * lost or retired. Empty for every other kind, and from an operator older
-     * than this field.
+     * lost, retired or surplus. Empty for every other kind, and from an
+     * operator older than this field.
      * </pre>
      *
      * <code>string reason = 6;</code>

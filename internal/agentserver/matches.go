@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -34,6 +35,7 @@ import (
 	"github.com/spawnery/spawnery/internal/grpcauth"
 	"github.com/spawnery/spawnery/internal/match"
 	"github.com/spawnery/spawnery/internal/netstate"
+	"github.com/spawnery/spawnery/internal/openmatches"
 	"github.com/spawnery/spawnery/internal/phase"
 )
 
@@ -102,6 +104,9 @@ func (s *Server) matchesChanged(namespace string) {
 	if s.opts.MatchesChanged != nil {
 		s.opts.MatchesChanged(namespace)
 	}
+	if s.keeper != nil {
+		s.keeper.poke(namespace)
+	}
 }
 
 func await[T any](ctx context.Context, wait time.Duration, answer <-chan T, forget func()) (T, bool) {
@@ -158,56 +163,109 @@ func (s *Server) answerStartMatch(
 	if message, ok := matchAttributesRefusal(req.GetAttributes()); !ok {
 		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
 	}
+	if message, ok := reservedAttributeRefusal(req.GetAttributes()); !ok {
+		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
+	}
 
-	state, err := s.opts.State.Build(ctx, id.Namespace, netstate.ForProxies)
+	m, result := s.placeMatch(ctx, logger, id.Namespace, group, game, req.GetAttributes(), false)
+	switch result {
+	case placed:
+		return &agentpb.CloudResponse{
+			Id: reqID,
+			Result: &agentpb.CloudResponse_StartMatch{StartMatch: &agentpb.StartMatchResult{
+				Match: netstate.ToMatchState(m),
+			}},
+		}
+	case placeUnreadable:
+		return unreadable()
+	case placeAwaitingReports:
+		return refused(startRefusedAwaitingReports, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
+	case placeGameFull:
+		return refused(startRefusedGameFull, agentpb.RequestError_REFUSED,
+			fmt.Sprintf("that game has its maxMatches of %d live matches; one has to end first",
+				ptr.Deref(game.MaxMatches, 0)))
+	case placeNoServer:
+		return refused(startRefusedNoServer, agentpb.RequestError_UNAVAILABLE,
+			"no server of that game's group is ready and hosting it with room for another match; "+
+				"the same request works once one is")
+	default:
+		return refused(startRefusedAllRefused, agentpb.RequestError_UNAVAILABLE,
+			"no server of that game's group could take a match now; the same request may work in a moment")
+	}
+}
+
+// reservedAttributeRefusal is for starts only: every report of a round the
+// operator kept open carries the marker.
+func reservedAttributeRefusal(attributes map[string]string) (string, bool) {
+	var reserved []string
+	for key := range attributes {
+		if strings.HasPrefix(key, openmatches.ReservedPrefix) {
+			reserved = append(reserved, key)
+		}
+	}
+	if len(reserved) == 0 {
+		return "", true
+	}
+	slices.Sort(reserved)
+	return fmt.Sprintf("the attribute %q is reserved: names starting with %q belong to the operator",
+		reserved[0], openmatches.ReservedPrefix), false
+}
+
+type placeResult int
+
+const (
+	placed placeResult = iota
+	placeAwaitingReports
+	placeGameFull
+	placeNoServer
+	placeAllRefused
+	placeUnreadable
+)
+
+func (s *Server) placeMatch(
+	ctx context.Context,
+	logger logr.Logger,
+	namespace string,
+	group *spawneryv1alpha1.ServerGroup,
+	game *spawneryv1alpha1.GameSpec,
+	attributes map[string]string,
+	move bool, // replaces a round on an outdated server: current servers only, maxMatches plus one
+) (match.Match, placeResult) {
+	state, err := s.opts.State.Build(ctx, namespace, netstate.ForProxies)
 	if err != nil {
 		logger.V(1).Info("could not read the network for a match start", "reason", err.Error())
-		return unreadable()
+		return match.Match{}, placeUnreadable
 	}
-	leaving, err := s.leavingServers(ctx, id.Namespace)
+	leaving, err := s.leavingServers(ctx, namespace)
 	if err != nil {
 		logger.V(1).Info("could not list servers for a match start", "reason", err.Error())
-		return unreadable()
+		return match.Match{}, placeUnreadable
 	}
 
-	members := readyMembers(state, group.Name)
 	if s.awaitingReports(state, group.Name) {
-		return refused(startRefusedAwaitingReports, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
+		return match.Match{}, placeAwaitingReports
 	}
 	limits := match.Limits{
 		PerServer:  int(group.Spec.Matches.PerServer),
 		MaxMatches: int(ptr.Deref(game.MaxMatches, 0)),
 	}
-	gameFull := func() *agentpb.CloudResponse {
-		return refused(startRefusedGameFull, agentpb.RequestError_REFUSED,
-			fmt.Sprintf("that game has its maxMatches of %d live matches; one has to end first", limits.MaxMatches))
+	if move && limits.MaxMatches > 0 {
+		limits.MaxMatches++
 	}
-	if limits.MaxMatches > 0 && s.opts.Matches.Live(id.Namespace, game.Name) >= limits.MaxMatches {
-		return gameFull()
+	if limits.MaxMatches > 0 && s.opts.Matches.Live(namespace, game.Name) >= limits.MaxMatches {
+		return match.Match{}, placeGameFull
 	}
 
-	var cands []placeCandidate
-	for _, srv := range members {
-		pod := srv.GetIncarnation()
-		if !srv.GetRegistered() || srv.GetJoinsClosed() || leaving[srv.GetName()] ||
-			!s.opts.Matches.Hosts(pod, game.Name) {
-			continue
-		}
-		if n := s.opts.Matches.OnPod(pod); n < limits.PerServer {
-			cands = append(cands, placeCandidate{
-				Name: srv.GetName(), PodUID: pod, Number: srv.GetNumber(), Matches: n,
-				HeapExhausted: s.opts.Matches.HeapExhausted(pod), Outdated: srv.GetStale(),
-			})
-		}
+	cands := s.placeCandidates(state, leaving, group, game)
+	if move {
+		cands = slices.DeleteFunc(cands, func(c placeCandidate) bool { return c.Outdated })
 	}
 	if len(cands) == 0 {
-		return refused(startRefusedNoServer, agentpb.RequestError_UNAVAILABLE,
-			"no server of that game's group is ready and hosting it with room for another match; "+
-				"the same request works once one is")
+		return match.Match{}, placeNoServer
 	}
 
 	order := matchOrder{
-		namespace: id.Namespace, group: group.Name, game: game, attributes: req.GetAttributes(), limits: limits,
+		namespace: namespace, group: group.Name, game: game, attributes: attributes, limits: limits,
 	}
 	if q := group.Spec.Matches.MinFreeHeap; q != nil {
 		order.minFreeHeap = q.Value()
@@ -219,22 +277,40 @@ func (s *Server) answerStartMatch(
 		}
 		m, sent, taken, err := s.orderMatch(ctx, logger, order, c)
 		if errors.Is(err, match.ErrGameFull) {
-			return gameFull()
+			return match.Match{}, placeGameFull
 		}
 		if sent {
 			tries++
 		}
 		if taken {
-			return &agentpb.CloudResponse{
-				Id: reqID,
-				Result: &agentpb.CloudResponse_StartMatch{StartMatch: &agentpb.StartMatchResult{
-					Match: netstate.ToMatchState(m),
-				}},
-			}
+			return m, placed
 		}
 	}
-	return refused(startRefusedAllRefused, agentpb.RequestError_UNAVAILABLE,
-		"no server of that game's group could take a match now; the same request may work in a moment")
+	return match.Match{}, placeAllRefused
+}
+
+func (s *Server) placeCandidates(
+	state *agentpb.NetworkState,
+	leaving map[string]bool,
+	group *spawneryv1alpha1.ServerGroup,
+	game *spawneryv1alpha1.GameSpec,
+) []placeCandidate {
+	perServer := int(group.Spec.Matches.PerServer)
+	var cands []placeCandidate
+	for _, srv := range readyMembers(state, group.Name) {
+		pod := srv.GetIncarnation()
+		if !srv.GetRegistered() || srv.GetJoinsClosed() || leaving[srv.GetName()] ||
+			!s.opts.Matches.Hosts(pod, game.Name) {
+			continue
+		}
+		if n := s.opts.Matches.OnPod(pod); n < perServer {
+			cands = append(cands, placeCandidate{
+				Name: srv.GetName(), PodUID: pod, Number: srv.GetNumber(), Matches: n,
+				HeapExhausted: s.opts.Matches.HeapExhausted(pod), Outdated: srv.GetStale(),
+			})
+		}
+	}
+	return cands
 }
 
 type matchOrder struct {
@@ -405,41 +481,83 @@ func (s *Server) answerEndMatch(
 		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no match with that id is on this network")
 	}
 
-	s.opts.Matches.Ending(m.ID, match.EndRequested)
+	switch result, outcome := s.endMatch(ctx, logger, m, match.EndRequested); result {
+	case endNotSent:
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			"that match's server has no agent connected, so nothing can reach it")
+	case endNoAnswer:
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			fmt.Sprintf("that match's server did not answer within %s", s.matchOrderWait()))
+	case ended, endUnknown:
+		return &agentpb.CloudResponse{
+			Id:     reqID,
+			Result: &agentpb.CloudResponse_EndMatch{EndMatch: &agentpb.EndMatchResult{}},
+		}
+	default:
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
+			fmt.Sprintf("that match's server did not end it (%s): %s",
+				outcome.GetRefusal(), clip(outcome.GetMessage(), matchOutcomeMaxMessage)))
+	}
+}
+
+type endResult int
+
+const (
+	ended endResult = iota
+	endUnknown
+	endNotSent
+	endNoAnswer
+	endRefused
+)
+
+func (s *Server) endMatch(
+	ctx context.Context,
+	logger logr.Logger,
+	m match.Match,
+	reason match.EndReason,
+) (endResult, *agentpb.MatchOutcome) {
+	s.opts.Matches.Ending(m.ID, reason)
+	result, outcome := s.orderEnd(ctx, logger, m, reason)
+	// After no answer the server may still act on the order, so its mark stands.
+	if result == endNotSent || result == endRefused {
+		s.opts.Matches.Unmark(m.ID, reason)
+	}
+	return result, outcome
+}
+
+// orderEnd orders the end of a match already marked for reason and leaves
+// taking the mark back to its caller.
+func (s *Server) orderEnd(
+	ctx context.Context,
+	logger logr.Logger,
+	m match.Match,
+	reason match.EndReason,
+) (endResult, *agentpb.MatchOutcome) {
 	orderID, answer, forget := s.matchOrders.open(m.PodUID)
 	if !s.opts.Servers.Send(m.PodUID, &agentpb.OperatorToServer{
 		Message: &agentpb.OperatorToServer_EndMatch{EndMatch: &agentpb.EndMatch{Id: orderID, MatchId: m.ID}},
 	}) {
 		forget()
-		s.opts.Matches.Unmark(m.ID, match.EndRequested)
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-			"that match's server has no agent connected, so nothing can reach it")
+		return endNotSent, nil
 	}
-	wait := s.matchOrderWait()
-	outcome, answered := await(ctx, wait, answer, forget)
+	outcome, answered := await(ctx, s.matchOrderWait(), answer, forget)
 	switch {
 	case !answered:
-		// The server may still act on the order, so its mark stands.
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-			fmt.Sprintf("that match's server did not answer within %s", wait))
+		return endNoAnswer, nil
 	case outcome.GetOk(), outcome.GetRefusal() == agentpb.MatchOutcome_UNKNOWN_MATCH:
+		result := ended
 		if outcome.GetOk() {
 			s.opts.Matches.Release(m.ID)
 		} else {
 			// Its StartMatch may still reach the server on a stream the EndMatch
 			// overtook.
 			s.opts.Matches.Revoke(m.ID)
+			result = endUnknown
 		}
-		s.matchesChanged(id.Namespace)
-		logger.V(1).Info("ended a match", "server", m.Server, "match", m.Name())
-		return &agentpb.CloudResponse{
-			Id:     reqID,
-			Result: &agentpb.CloudResponse_EndMatch{EndMatch: &agentpb.EndMatchResult{}},
-		}
+		s.matchesChanged(m.Namespace)
+		logger.V(1).Info("ended a match", "server", m.Server, "match", m.Name(), "reason", string(reason))
+		return result, outcome
 	default:
-		s.opts.Matches.Unmark(m.ID, match.EndRequested)
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-			fmt.Sprintf("that match's server did not end it (%s): %s",
-				outcome.GetRefusal(), clip(outcome.GetMessage(), matchOutcomeMaxMessage)))
+		return endRefused, outcome
 	}
 }

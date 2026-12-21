@@ -105,6 +105,14 @@ const (
 	// failed to load. Unknown until one such server has reported; absent on a
 	// group without spec.matches.
 	ConditionGamesHosted = "GamesHosted"
+	// ConditionMatchesWaiting is False while a game of the ServerGroup has
+	// had fewer matches waiting than spec.matches.games[].openMatches for over
+	// a minute, and names each such game and why: no server has a free match
+	// place, the game's maxMatches is reached, every server refused the start,
+	// or the plugin does not open the matches it is given. True otherwise.
+	// Absent on a group without spec.matches or without a game that keeps
+	// matches waiting.
+	ConditionMatchesWaiting = "MatchesWaiting"
 	// ConditionSoftwareReady reports whether the build spec.software names is
 	// in the depot.
 	ConditionSoftwareReady = "SoftwareReady"
@@ -152,6 +160,12 @@ const (
 	ReasonNoHost          = "NoHost"
 	ReasonHosted          = "Hosted"
 	ReasonAwaitingReports = "AwaitingReports"
+	// The MatchesWaiting reasons on a ServerGroup.
+	ReasonWaitingAsAsked    = "AsAsked"
+	ReasonNoFreePlace       = "NoFreePlace"
+	ReasonMaxMatchesReached = "MaxMatchesReached"
+	ReasonAllRefused        = "AllRefused"
+	ReasonHostNotOpening    = "HostNotOpening"
 	// The Voice reasons on a ProxyGroup.
 	ReasonVoiceRelaying         = "Relaying"
 	ReasonVoiceOffInNetwork     = "VoiceOffInNetwork"

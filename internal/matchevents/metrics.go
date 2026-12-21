@@ -27,14 +27,16 @@ import (
 var Ended = prometheus.NewCounterVec(
 	prometheus.CounterOpts{
 		Name: "spawnery_matches_ended_total",
-		Help: "Matches that ended, by reason: finished, ended by request, server lost or retired.",
+		Help: "Matches that ended, by reason: finished, ended by request, server lost, retired or surplus.",
 	},
 	[]string{"reason"},
 )
 
 func init() {
 	metrics.Registry.MustRegister(leaderonly.Wrap(Ended))
-	for _, r := range []match.EndReason{match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired} {
+	for _, r := range []match.EndReason{
+		match.EndFinished, match.EndRequested, match.EndServerLost, match.EndRetired, match.EndSurplus,
+	} {
 		Ended.WithLabelValues(string(r))
 	}
 }

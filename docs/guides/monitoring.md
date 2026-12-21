@@ -116,6 +116,8 @@ Counters beside them say how matches end, why starts are refused, and why a
 single server did not take a start order: `spawnery_matches_ended_total`,
 `spawnery_match_starts_refused_total` and
 `spawnery_match_orders_refused_total`.
+`spawnery_matches_kept_open_total` counts the rounds the operator started to
+keep `openMatches` of a game waiting.
 They are kept by the leader and start from zero in a new one.
 [Matches](matches.md#metrics-and-what-to-alert-on) explains their reasons and
 what is worth an alert; the chart ships none for them.
@@ -125,7 +127,9 @@ than in a metric: its `GamesHosted` condition turns `False` with reason
 `NoHost` and names the games no server hosts, and a `GamesNotHosted` warning
 event comes with it.
 [A group that hosts matches](scaling-and-boosts.md#a-group-that-hosts-matches)
-has the condition's states.
+has the condition's states. The `MatchesWaiting` condition does the same for
+a game with fewer rounds waiting than it asks for; [the group's
+status](matches.md#the-groups-status) has its reasons.
 
 A server whose agent has not reported yet, or whose agent is gone (crashed,
 restarting) or late, carries its phase and nothing else: a "lowest TPS"

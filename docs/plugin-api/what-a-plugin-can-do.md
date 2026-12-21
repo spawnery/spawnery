@@ -355,10 +355,10 @@ A match's start and end arrive as `MatchStarted` and `MatchEnded`, one event
 per match, and `warning()` is false for both. The `subject` is the match's
 server, or its group when the server is gone. `match()` is the match's id, the
 one `MatchInfo.id()` gives, and on `MatchEnded` `reason()` says why it ended:
-`finished`, `ended by request`, `server lost` or `retired`. `reason()` is
-empty on `MatchStarted`, and both are empty on every other kind and on an
-event from an operator older than these fields. Each event prints a line of
-its own in the chat feed of `/cloud events`, at `verbose` only. The
+`finished`, `ended by request`, `server lost`, `retired` or `surplus`.
+`reason()` is empty on `MatchStarted`, and both are empty on every other kind
+and on an event from an operator older than these fields. Each event prints a
+line of its own in the chat feed of `/cloud events`, at `verbose` only. The
 message reads `match skyduel-3 of skyduel started` and `match skyduel-3 of
 skyduel ended: finished`. A match that was ordered and never
 confirmed gets neither event, a match the operator took back after its own
@@ -387,9 +387,19 @@ api.startMatch("skyduel", Map.of("map", "canyon"))
 of the group that lists the game. The stage completes with a `MatchInfo` in
 `STARTING`, which nobody can join yet. It fails with `NOT_FOUND` for a game no
 group lists, with `REFUSED` at the game's `maxMatches`, past the bounds
-`announce` has for attributes or past 1024 bytes of attribute names and values
-in all, and with `UNAVAILABLE` when no server can take a match now.
-`endMatch(id)` ends a match wherever it runs; it takes the id, not the name.
+`announce` has for attributes, past 1024 bytes of attribute names and values
+in all, or for an attribute name starting with `spawnery.cloud/`, which the
+operator keeps for itself, and with `UNAVAILABLE` when no server can take a
+match now. `endMatch(id)` ends a match wherever it runs; it takes the id, not
+the name.
+
+The operator can also start rounds itself, for a game whose `openMatches` is
+above 0, which is the default. Such a round reaches `onStart` like one you
+asked for and carries the attribute `spawnery.cloud/kept-open` with the value
+`true`, which `match.info().attributes()` shows. Open it and call `running()`
+as for any round.
+[Rounds kept waiting](../guides/matches.md#rounds-kept-waiting) says when the
+operator starts and ends them.
 
 The operator sends the order to up to three servers of the group, passing over
 one that filled up or lost its connection before its turn. Servers on the group's
@@ -463,7 +473,9 @@ players first and ties to the lowest match number, so rounds fill up one at a
 time. A match whose server lost its connection before its turn is passed over
 and not counted among the three. The operator starts no match for
 a connect: with no open match that has room, the answer is `UNAVAILABLE`, and
-starting one is your decision.
+starting one is your decision. A game with `openMatches` above 0 keeps rounds
+waiting ahead of time, so a connect usually finds one; [Rounds kept
+waiting](../guides/matches.md#rounds-kept-waiting) says when it does not.
 
 A player already on the match's server keeps their connection: the answer is
 `ordered` all the same, and the proxy leaves the move undone. The operator's

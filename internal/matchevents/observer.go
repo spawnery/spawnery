@@ -34,6 +34,7 @@ import (
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/cloudevent"
 	"github.com/spawnery/spawnery/internal/match"
+	"github.com/spawnery/spawnery/internal/openmatches"
 )
 
 const (
@@ -49,6 +50,7 @@ var endActions = map[match.EndReason]string{
 	match.EndRequested:  "EndMatchRequested",
 	match.EndServerLost: "EndMatchServerLost",
 	match.EndRetired:    "EndMatchRetired",
+	match.EndSurplus:    "EndMatchSurplus",
 }
 
 func endAction(reason match.EndReason) string {
@@ -74,7 +76,11 @@ type Observer struct {
 }
 
 func (o Observer) MatchStarted(m match.Match) {
-	o.record(m, ReasonMatchStarted, actionStartMatch, "", "match %s of %s started", m.Name(), m.Game)
+	note := "match %s of %s started"
+	if m.Attributes[openmatches.Marker] == openmatches.MarkerValue {
+		note += " to keep a round waiting"
+	}
+	o.record(m, ReasonMatchStarted, actionStartMatch, "", note, m.Name(), m.Game)
 }
 
 // Normal for server lost too: a Warning prints in chat at every level, beside the server's PodLost.

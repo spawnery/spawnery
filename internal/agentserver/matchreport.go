@@ -85,6 +85,7 @@ func (s *Server) recordMatchReport(
 		return
 	}
 	toEnd, heldElsewhere, changed := s.opts.Matches.Report(id.Namespace, id.PodUID, id.PodName, id.Group, report)
+	s.seats.reported(id.PodUID)
 	listed := slices.Clone(foreign)
 	for _, m := range report.Matches {
 		listed = append(listed, m.ID)
@@ -112,8 +113,8 @@ func (s *Server) recordMatchReport(
 			logger.Info("ended a match", "server", id.PodName, "match", matchID, "reason", "retired")
 		}
 	}
-	if changed && s.opts.MatchesChanged != nil {
-		s.opts.MatchesChanged(id.Namespace)
+	if changed {
+		s.matchesChanged(id.Namespace)
 	}
 }
 

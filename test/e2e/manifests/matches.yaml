@@ -225,9 +225,12 @@ spec:
         # Long enough for a client that quit to log in again through the
         # lobby and be sent back while its seat waits.
         rejoinSeconds: 15
+        # The tests count matches exactly; TestMatchesKeptOpen turns this on for itself.
+        openMatches: 0
       # Ended by its server 30 s after its start, one at a time
       # (TestMatchesEndsByTheGameAndTheClock).
       - name: sprint
         maxPlayers: 4
         maxSeconds: 30
         maxMatches: 1
+        openMatches: 0
