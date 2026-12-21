@@ -69,9 +69,9 @@ type Hub struct {
 }
 
 var (
-	_ cloudevent.Publisher          = (*Hub)(nil)
-	_ statepush.Target              = (*Hub)(nil)
-	_ manager.Runnable              = (*Hub)(nil)
+	_ cloudevent.Publisher           = (*Hub)(nil)
+	_ statepush.Target               = (*Hub)(nil)
+	_ manager.Runnable               = (*Hub)(nil)
 	_ manager.LeaderElectionRunnable = (*Hub)(nil)
 )
 
