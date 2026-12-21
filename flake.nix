@@ -210,7 +210,7 @@
             vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
             subPackages = [ "cmd/spawnery-operator" ];
             # The build sandbox has no envtest control plane; make test runs it.
-            checkFlags = [ "-skip=^(TestTheProductionManagerReconcilesEveryNamespace|TestAServersLifecycleReachesTheProxiesWithoutWaitingForTheResync|TestAStandbyTakesOverTheAgentEndpoint|TestWithoutLeaderElectionTheAgentEndpointIsPublished|TestAReplicaIsReadyOnceItsCachesHaveSynced)$" ];
+            checkFlags = [ "-skip=^(TestTheProductionManagerReconcilesEveryNamespace|TestAServersLifecycleReachesTheProxiesWithoutWaitingForTheResync|TestAStandbyTakesOverTheAgentEndpoint|TestWithoutLeaderElectionTheAgentEndpointIsPublished|TestAReplicaIsReadyOnceItsCachesHaveSynced|TestWebEndpointFollowsTheLeader)$" ];
             # Static, because the image carries no libc of its own for it.
             env.CGO_ENABLED = 0;
             ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];

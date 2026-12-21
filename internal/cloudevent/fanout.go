@@ -25,9 +25,11 @@ type Publisher interface {
 
 // Fanout sends an event to the backends and to the proxies, since an
 // administrator may be on either; a private one goes to the proxies only.
+// Web, when set, receives both public and private events.
 type Fanout struct {
 	Backends Publisher
 	Proxies  Publisher
+	Web      Publisher
 }
 
 func (f Fanout) Publish(namespace string, ev *agentpb.CloudEvent, private bool) {
@@ -35,4 +37,7 @@ func (f Fanout) Publish(namespace string, ev *agentpb.CloudEvent, private bool) 
 		f.Backends.Publish(namespace, ev)
 	}
 	f.Proxies.Publish(namespace, ev)
+	if f.Web != nil {
+		f.Web.Publish(namespace, ev)
+	}
 }

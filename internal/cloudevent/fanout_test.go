@@ -42,3 +42,15 @@ func TestAPrivateEventReachesTheProxiesAndNoBackend(t *testing.T) {
 		t.Errorf("proxies got %v, want both events", proxies.subjects)
 	}
 }
+
+func TestWebReceivesBothPublicAndPrivateEvents(t *testing.T) {
+	backends, proxies, web := &recordingPublisher{}, &recordingPublisher{}, &recordingPublisher{}
+	f := Fanout{Backends: backends, Proxies: proxies, Web: web}
+
+	f.Publish("minecraft", &agentpb.CloudEvent{Kind: "PodCreated", Subject: "challenge-3f2b1c9a"}, true)
+	f.Publish("minecraft", &agentpb.CloudEvent{Kind: "PodCreated", Subject: "lobby-a3f9"}, false)
+
+	if len(web.subjects) != 2 || web.subjects[0] != "challenge-3f2b1c9a" || web.subjects[1] != "lobby-a3f9" {
+		t.Errorf("web got %v, want both private and public events", web.subjects)
+	}
+}
