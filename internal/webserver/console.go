@@ -186,6 +186,17 @@ func (s *LogStreamer) Stream(
 	previous bool,
 	emit func(line string) error,
 ) error {
+	return s.stream(ctx, pod, tail, previous, nil, emit)
+}
+
+func (s *LogStreamer) stream(
+	ctx context.Context,
+	pod ManagedPod,
+	tail int64,
+	previous bool,
+	onOpen func(),
+	emit func(line string) error,
+) error {
 	if !s.acquire() {
 		return ErrTooManyLogStreams
 	}
@@ -200,6 +211,9 @@ func (s *LogStreamer) Stream(
 	rc, err := s.opener.Open(ctx, pod.Pod.Namespace, pod.Pod.Name, pod.Container, tail, previous)
 	if err != nil {
 		return err
+	}
+	if onOpen != nil {
+		onOpen()
 	}
 
 	var closeOnce sync.Once
@@ -500,6 +514,9 @@ func (p *StdinPool) Send(ctx context.Context, pod ManagedPod, command string) er
 	if err := p.writeWithTimeout(ctx, sess, payload); err != nil {
 		sess.close()
 		entry.session = nil
+		if errors.Is(err, ErrStdinWriteTimeout) || ctx.Err() != nil {
+			return err
+		}
 		if aerr := sess.getAttachErr(); aerr != nil {
 			return aerr
 		}
