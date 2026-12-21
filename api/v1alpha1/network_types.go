@@ -82,8 +82,9 @@ func (n *Network) ChangeoverBudget() int32 {
 // NetworkCommands switches on the /cloud verbs that run code on a server.
 type NetworkCommands struct {
 	// Execute lets an administrator on a proxy run a console command on one
-	// server or on every server of a group with /cloud execute. Off, the
-	// operator refuses every such request.
+	// server or on every server of a group with /cloud execute, and enables
+	// console command input in the operator web interface. Off, the operator
+	// refuses every such request.
 	// +optional
 	Execute bool `json:"execute,omitempty"`
 }

@@ -65,8 +65,9 @@ spec:
                   execute:
                     description: |-
                       Execute lets an administrator on a proxy run a console command on one
-                      server or on every server of a group with /cloud execute. Off, the
-                      operator refuses every such request.
+                      server or on every server of a group with /cloud execute, and enables
+                      console command input in the operator web interface. Off, the operator
+                      refuses every such request.
                     type: boolean
                 type: object
               defaults:

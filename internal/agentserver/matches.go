@@ -129,6 +129,69 @@ func await[T any](ctx context.Context, wait time.Duration, answer <-chan T, forg
 	}
 }
 
+type MatchError struct {
+	Kind    agentpb.RequestError_Reason
+	Message string
+}
+
+func (e *MatchError) Error() string { return e.Message }
+
+func (s *Server) StartMatch(
+	ctx context.Context,
+	logger logr.Logger,
+	namespace, game string,
+	attributes map[string]string,
+) (*agentpb.MatchState, error) {
+	refused := func(cause string, reason agentpb.RequestError_Reason, message string) (*agentpb.MatchState, error) {
+		MatchStartsRefused.WithLabelValues(cause).Inc()
+		return nil, &MatchError{Kind: reason, Message: message}
+	}
+	unreadable := func() (*agentpb.MatchState, error) {
+		return refused(startRefusedUnavailable, agentpb.RequestError_UNAVAILABLE,
+			"the operator could not read this network just now")
+	}
+	if s.opts.Matches == nil {
+		return refused(startRefusedUnavailable, agentpb.RequestError_UNAVAILABLE, "this operator does not run matches")
+	}
+	var groups spawneryv1alpha1.ServerGroupList
+	if err := s.opts.State.Reader.List(ctx, &groups, client.InNamespace(namespace)); err != nil {
+		logger.V(1).Info("could not list server groups for a match start", "reason", err.Error())
+		return unreadable()
+	}
+	group, spec := gameOwner(groups.Items, game)
+	if spec == nil {
+		return refused(startRefusedUnknownGame, agentpb.RequestError_NOT_FOUND,
+			"no group of this network hosts a game by that name")
+	}
+	if message, ok := matchAttributesRefusal(attributes); !ok {
+		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
+	}
+	if message, ok := reservedAttributeRefusal(attributes); !ok {
+		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
+	}
+
+	m, result := s.placeMatch(ctx, logger, namespace, group, spec, attributes, false)
+	switch result {
+	case placed:
+		return netstate.ToMatchState(m), nil
+	case placeUnreadable:
+		return unreadable()
+	case placeAwaitingReports:
+		return refused(startRefusedAwaitingReports, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
+	case placeGameFull:
+		return refused(startRefusedGameFull, agentpb.RequestError_REFUSED,
+			fmt.Sprintf("that game has its maxMatches of %d live matches; one has to end first",
+				ptr.Deref(spec.MaxMatches, 0)))
+	case placeNoServer:
+		return refused(startRefusedNoServer, agentpb.RequestError_UNAVAILABLE,
+			"no server of that game's group is ready and hosting it with room for another match; "+
+				"the same request works once one is")
+	default:
+		return refused(startRefusedAllRefused, agentpb.RequestError_UNAVAILABLE,
+			"no server of that game's group could take a match now; the same request may work in a moment")
+	}
+}
+
 // answerStartMatch places a new match of a game on a server of the group that
 // owns the game, resolved under id.Namespace. Any agent may ask, a server for a
 // match on itself included, which is why it is answered off the session loop.
@@ -139,58 +202,19 @@ func (s *Server) answerStartMatch(
 	reqID uint64,
 	req *agentpb.StartMatchRequest,
 ) *agentpb.CloudResponse {
-	refused := func(cause string, reason agentpb.RequestError_Reason, message string) *agentpb.CloudResponse {
-		MatchStartsRefused.WithLabelValues(cause).Inc()
-		return refuse(reqID, reason, message)
-	}
-	unreadable := func() *agentpb.CloudResponse {
-		return refused(startRefusedUnavailable, agentpb.RequestError_UNAVAILABLE,
-			"the operator could not read this network just now")
-	}
-	if s.opts.Matches == nil {
-		return refused(startRefusedUnavailable, agentpb.RequestError_UNAVAILABLE, "this operator does not run matches")
-	}
-	var groups spawneryv1alpha1.ServerGroupList
-	if err := s.opts.State.Reader.List(ctx, &groups, client.InNamespace(id.Namespace)); err != nil {
-		logger.V(1).Info("could not list server groups for a match start", "reason", err.Error())
-		return unreadable()
-	}
-	group, game := gameOwner(groups.Items, req.GetGame())
-	if game == nil {
-		return refused(startRefusedUnknownGame, agentpb.RequestError_NOT_FOUND,
-			"no group of this network hosts a game by that name")
-	}
-	if message, ok := matchAttributesRefusal(req.GetAttributes()); !ok {
-		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
-	}
-	if message, ok := reservedAttributeRefusal(req.GetAttributes()); !ok {
-		return refused(startRefusedBadAttributes, agentpb.RequestError_REFUSED, message)
-	}
-
-	m, result := s.placeMatch(ctx, logger, id.Namespace, group, game, req.GetAttributes(), false)
-	switch result {
-	case placed:
-		return &agentpb.CloudResponse{
-			Id: reqID,
-			Result: &agentpb.CloudResponse_StartMatch{StartMatch: &agentpb.StartMatchResult{
-				Match: netstate.ToMatchState(m),
-			}},
+	state, err := s.StartMatch(ctx, logger, id.Namespace, req.GetGame(), req.GetAttributes())
+	if err != nil {
+		var merr *MatchError
+		if errors.As(err, &merr) {
+			return refuse(reqID, merr.Kind, merr.Message)
 		}
-	case placeUnreadable:
-		return unreadable()
-	case placeAwaitingReports:
-		return refused(startRefusedAwaitingReports, agentpb.RequestError_UNAVAILABLE, awaitingReportsMessage)
-	case placeGameFull:
-		return refused(startRefusedGameFull, agentpb.RequestError_REFUSED,
-			fmt.Sprintf("that game has its maxMatches of %d live matches; one has to end first",
-				ptr.Deref(game.MaxMatches, 0)))
-	case placeNoServer:
-		return refused(startRefusedNoServer, agentpb.RequestError_UNAVAILABLE,
-			"no server of that game's group is ready and hosting it with room for another match; "+
-				"the same request works once one is")
-	default:
-		return refused(startRefusedAllRefused, agentpb.RequestError_UNAVAILABLE,
-			"no server of that game's group could take a match now; the same request may work in a moment")
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, err.Error())
+	}
+	return &agentpb.CloudResponse{
+		Id: reqID,
+		Result: &agentpb.CloudResponse_StartMatch{StartMatch: &agentpb.StartMatchResult{
+			Match: state,
+		}},
 	}
 }
 
@@ -464,6 +488,41 @@ func (s *Server) awaitingReports(state *agentpb.NetworkState, group string) bool
 	return false
 }
 
+func (s *Server) EndMatch(
+	ctx context.Context,
+	logger logr.Logger,
+	namespace, matchID string,
+) error {
+	if s.opts.Matches == nil {
+		return &MatchError{Kind: agentpb.RequestError_UNAVAILABLE, Message: "this operator does not run matches"}
+	}
+	m, ok := s.opts.Matches.Find(namespace, matchID)
+	if !ok {
+		return &MatchError{Kind: agentpb.RequestError_NOT_FOUND, Message: "no match with that id is on this network"}
+	}
+
+	switch result, outcome := s.endMatch(ctx, logger, m, match.EndRequested); result {
+	case endNotSent:
+		return &MatchError{
+			Kind:    agentpb.RequestError_UNAVAILABLE,
+			Message: "that match's server has no agent connected, so nothing can reach it",
+		}
+	case endNoAnswer:
+		return &MatchError{
+			Kind:    agentpb.RequestError_UNAVAILABLE,
+			Message: fmt.Sprintf("that match's server did not answer within %s", s.matchOrderWait()),
+		}
+	case ended, endUnknown:
+		return nil
+	default:
+		return &MatchError{
+			Kind: agentpb.RequestError_UNAVAILABLE,
+			Message: fmt.Sprintf("that match's server did not end it (%s): %s",
+				outcome.GetRefusal(), clip(outcome.GetMessage(), matchOutcomeMaxMessage)),
+		}
+	}
+}
+
 // answerEndMatch ends a match on whichever server runs it, resolved under
 // id.Namespace. A server that no longer runs it has done what was asked.
 func (s *Server) answerEndMatch(
@@ -473,30 +532,16 @@ func (s *Server) answerEndMatch(
 	reqID uint64,
 	req *agentpb.EndMatchRequest,
 ) *agentpb.CloudResponse {
-	if s.opts.Matches == nil {
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, "this operator does not run matches")
-	}
-	m, ok := s.opts.Matches.Find(id.Namespace, req.GetMatchId())
-	if !ok {
-		return refuse(reqID, agentpb.RequestError_NOT_FOUND, "no match with that id is on this network")
-	}
-
-	switch result, outcome := s.endMatch(ctx, logger, m, match.EndRequested); result {
-	case endNotSent:
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-			"that match's server has no agent connected, so nothing can reach it")
-	case endNoAnswer:
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-			fmt.Sprintf("that match's server did not answer within %s", s.matchOrderWait()))
-	case ended, endUnknown:
-		return &agentpb.CloudResponse{
-			Id:     reqID,
-			Result: &agentpb.CloudResponse_EndMatch{EndMatch: &agentpb.EndMatchResult{}},
+	if err := s.EndMatch(ctx, logger, id.Namespace, req.GetMatchId()); err != nil {
+		var merr *MatchError
+		if errors.As(err, &merr) {
+			return refuse(reqID, merr.Kind, merr.Message)
 		}
-	default:
-		return refuse(reqID, agentpb.RequestError_UNAVAILABLE,
-			fmt.Sprintf("that match's server did not end it (%s): %s",
-				outcome.GetRefusal(), clip(outcome.GetMessage(), matchOutcomeMaxMessage)))
+		return refuse(reqID, agentpb.RequestError_UNAVAILABLE, err.Error())
+	}
+	return &agentpb.CloudResponse{
+		Id:     reqID,
+		Result: &agentpb.CloudResponse_EndMatch{EndMatch: &agentpb.EndMatchResult{}},
 	}
 }
 

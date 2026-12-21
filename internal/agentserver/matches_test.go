@@ -18,6 +18,7 @@ package agentserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -1141,5 +1142,69 @@ func TestEndingAnUnknownMatchIsNotFound(t *testing.T) {
 	refusedWith(t, askEndMatch(rig.s, proxyCaller, matchTwo), agentpb.RequestError_NOT_FOUND, "match")
 	if n := rig.ordersSent(); n != 0 {
 		t.Errorf("%d orders went out, want none", n)
+	}
+}
+
+func TestServerStartAndEndMatchFromOperator(t *testing.T) {
+	ctx := context.Background()
+	rig := newStartRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a")
+	rig.answer(func(_ string, msg *agentpb.OperatorToServer) *agentpb.MatchOutcome {
+		switch {
+		case msg.GetStartMatch() != nil:
+			return &agentpb.MatchOutcome{Id: msg.GetStartMatch().GetId(), Ok: true}
+		case msg.GetEndMatch() != nil:
+			return &agentpb.MatchOutcome{Id: msg.GetEndMatch().GetId(), Ok: true}
+		default:
+			return nil
+		}
+	})
+
+	state, err := rig.s.StartMatch(ctx, logr.Discard(), "ns", "skyduel", map[string]string{"mode": "1v1"})
+	if err != nil {
+		t.Fatalf("StartMatch = %v, want nil", err)
+	}
+	if state.GetGame() != "skyduel" || state.GetId() == "" {
+		t.Fatalf("StartMatch state = %+v, want skyduel with id", state)
+	}
+	if _, ok := rig.matches.Find("ns", state.GetId()); !ok {
+		t.Errorf("started match %q not present in registry", state.GetId())
+	}
+	rig.mu.Lock()
+	afterStart := rig.changed
+	rig.mu.Unlock()
+	if afterStart == 0 {
+		t.Error("MatchesChanged was not called on StartMatch")
+	}
+
+	if _, err := rig.s.StartMatch(ctx, logr.Discard(), "ns", "unknown-game", nil); err == nil {
+		t.Fatal("StartMatch(unknown-game) = nil, want MatchError")
+	} else {
+		var merr *MatchError
+		if !errors.As(err, &merr) || merr.Kind != agentpb.RequestError_NOT_FOUND {
+			t.Errorf("StartMatch(unknown-game) err = %v, want *MatchError{Kind: NOT_FOUND}", err)
+		}
+	}
+
+	if err := rig.s.EndMatch(ctx, logr.Discard(), "ns", state.GetId()); err != nil {
+		t.Fatalf("EndMatch = %v, want nil", err)
+	}
+	if _, ok := rig.matches.Find("ns", state.GetId()); ok {
+		t.Errorf("ended match %q still present in registry", state.GetId())
+	}
+	rig.mu.Lock()
+	afterEnd := rig.changed
+	rig.mu.Unlock()
+	if afterEnd <= afterStart {
+		t.Errorf("MatchesChanged count = %d, want > %d after EndMatch", afterEnd, afterStart)
+	}
+
+	if err := rig.s.EndMatch(ctx, logr.Discard(), "ns", "no-such-id"); err == nil {
+		t.Fatal("EndMatch(no-such-id) = nil, want MatchError")
+	} else {
+		var merr *MatchError
+		if !errors.As(err, &merr) || merr.Kind != agentpb.RequestError_NOT_FOUND {
+			t.Errorf("EndMatch(no-such-id) err = %v, want *MatchError{Kind: NOT_FOUND}", err)
+		}
 	}
 }
