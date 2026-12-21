@@ -109,7 +109,6 @@ func TestHubForwardsCloudEventsAndStateToMatchingNamespaceOnly(t *testing.T) {
 	default:
 	}
 
-	// SendState to a namespace with no subscribers does not read metrics.
 	hub.SendState(context.Background(), "ns-empty")
 	if got := metrics.calls.Load(); got != 0 {
 		t.Fatalf("expected 0 PodUsage calls for unwatched namespace, got %d", got)
@@ -156,7 +155,6 @@ func TestHubEnforcesMaxSSEClients(t *testing.T) {
 		t.Fatalf("expected ErrTooManyClients, got %v", err)
 	}
 
-	// Unsubscribing twice must be idempotent and free exactly one slot.
 	unsubs[0]()
 	unsubs[0]()
 
@@ -205,7 +203,6 @@ func TestHubDropsSlowSubscriberWithoutBlockingOthers(t *testing.T) {
 		}
 	}
 
-	// Drain slowCh's buffered items and verify it was closed.
 	for range subscriberBufferSize + 2 {
 		if _, ok := <-slowCh; !ok {
 			return
@@ -254,7 +251,6 @@ func TestHubStartRefreshesActiveNamespacesAndClosesOnCancel(t *testing.T) {
 		t.Fatal("Hub.Start() did not exit on context cancel")
 	}
 
-	// Drain any queued snapshot and verify channel is closed.
 	for range 20 {
 		if _, ok := <-ch; !ok {
 			return

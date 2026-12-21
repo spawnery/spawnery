@@ -373,6 +373,7 @@ func WithWriteTimeout(d time.Duration) StdinPoolOption {
 type stdinEntry struct {
 	mu      sync.Mutex
 	session *stdinSession
+	refs    int // guarded by StdinPool.mu
 }
 
 type stdinSession struct {
@@ -479,10 +480,27 @@ func (p *StdinPool) Send(ctx context.Context, pod ManagedPod, command string) er
 		entry = &stdinEntry{}
 		p.entries[pod.Pod.UID] = entry
 	}
+	entry.refs++
 	p.mu.Unlock()
 
 	entry.mu.Lock()
-	defer entry.mu.Unlock()
+	defer func() {
+		sessionNil := entry.session == nil
+		p.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 && sessionNil && p.entries[pod.Pod.UID] == entry {
+			delete(p.entries, pod.Pod.UID)
+		}
+		p.mu.Unlock()
+		entry.mu.Unlock()
+	}()
+
+	p.mu.Lock()
+	closed := p.closed
+	p.mu.Unlock()
+	if closed {
+		return ErrStdinPoolClosed
+	}
 
 	payload := []byte(command + "\n")
 
@@ -577,7 +595,7 @@ func (p *StdinPool) evictSession(uid types.UID, entry *stdinEntry, sess *stdinSe
 	if entry.session == sess {
 		entry.session = nil
 		p.mu.Lock()
-		if p.entries[uid] == entry {
+		if entry.refs == 0 && p.entries[uid] == entry {
 			delete(p.entries, uid)
 		}
 		p.mu.Unlock()

@@ -616,7 +616,6 @@ func TestSnapshotCoalescesConcurrentCallsAndCachesForTTL(t *testing.T) {
 		t.Fatalf("expected 1 PodUsage call across %d concurrent callers, got %d", callers, got)
 	}
 
-	// Within the 2-second TTL, another call reuses the cache.
 	advance(1 * time.Second)
 	if _, err := src.Snapshot(context.Background(), ns); err != nil {
 		t.Fatalf("cached Snapshot() error = %v", err)
@@ -625,7 +624,6 @@ func TestSnapshotCoalescesConcurrentCallsAndCachesForTTL(t *testing.T) {
 		t.Fatalf("expected cache hit within TTL, got %d PodUsage calls", got)
 	}
 
-	// Invalidate forces the next call to refresh immediately.
 	src.Invalidate(ns)
 	if _, err := src.Snapshot(context.Background(), ns); err != nil {
 		t.Fatalf("post-invalidate Snapshot() error = %v", err)
@@ -634,7 +632,6 @@ func TestSnapshotCoalescesConcurrentCallsAndCachesForTTL(t *testing.T) {
 		t.Fatalf("expected 2 PodUsage calls after Invalidate, got %d", got)
 	}
 
-	// Advancing past the 2-second TTL refreshes automatically.
 	advance(DefaultSnapshotTTL)
 	if _, err := src.Snapshot(context.Background(), ns); err != nil {
 		t.Fatalf("post-TTL Snapshot() error = %v", err)

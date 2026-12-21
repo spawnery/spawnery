@@ -384,7 +384,8 @@ function openScaleDialog(group) {
     el("option", { value: "3600", text: "1 hour", selected: true }),
     el("option", { value: "14400", text: "4 hours" }),
     el("option", { value: "43200", text: "12 hours" }),
-    el("option", { value: "86400", text: "24 hours" })
+    el("option", { value: "86400", text: "24 hours" }),
+    el("option", { value: "604800", text: "7 days" })
   );
 
   const hint =

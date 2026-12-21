@@ -245,7 +245,6 @@ func TestLogStreamerLinesAndClamping(t *testing.T) {
 		t.Fatalf("long UTF8 clipped runes = %d valid=%v, want %d", utf8.RuneCountInString(lines[4]), utf8.ValidString(lines[4]), MaxLogLineRunes)
 	}
 
-	// Clamp above MaxLogTail.
 	err = streamer.Stream(context.Background(), sampleManagedPod("lobby-1", "u1"), MaxLogTail+500, false, func(string) error {
 		return nil
 	})
@@ -290,7 +289,6 @@ func TestLogStreamerLimitAndCancel(t *testing.T) {
 		t.Fatalf("17th stream err = %v, want ErrTooManyLogStreams", err)
 	}
 
-	// Cancel one stream and verify a slot becomes available.
 	cancels[0]()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
@@ -444,7 +442,6 @@ func TestStdinPoolReconnectsOnBrokenPipe(t *testing.T) {
 	}
 
 	close(dropFirst)
-	// Wait briefly so the first session finishes tearing down.
 	time.Sleep(20 * time.Millisecond)
 
 	if err := pool.Send(context.Background(), pod, "second"); err != nil {
@@ -596,5 +593,115 @@ func TestStdinPoolSerializesConcurrentWrites(t *testing.T) {
 	}
 	if att.callCount() != 1 {
 		t.Fatalf("Attach calls = %d, want 1", att.callCount())
+	}
+}
+
+func TestStdinPoolEvictionDoesNotDuplicateAttach(t *testing.T) {
+	var active, maxActive atomic.Int32
+	att := newFakeAttacher()
+	att.onAttach = func(_ int, ctx context.Context, _, _, _ string, stdin io.Reader) error {
+		cur := active.Add(1)
+		for {
+			prev := maxActive.Load()
+			if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		defer active.Add(-1)
+
+		readDone := make(chan struct{})
+		go func() {
+			defer close(readDone)
+			br := bufio.NewReader(stdin)
+			for {
+				line, err := br.ReadString('\n')
+				if len(line) > 0 {
+					att.received <- line
+				}
+				if err != nil {
+					return
+				}
+			}
+		}()
+		<-ctx.Done()
+		<-readDone
+		return ctx.Err()
+	}
+
+	pool := NewStdinPool(att, WithIdleTimeout(time.Hour))
+	defer pool.Close()
+
+	for round := range 50 {
+		pod := sampleManagedPod("lobby-1", k8stypes.UID(fmt.Sprintf("uid-%d", round)))
+		if err := pool.Send(context.Background(), pod, "init"); err != nil {
+			t.Fatalf("round %d init: %v", round, err)
+		}
+		if got := <-att.received; got != "init\n" {
+			t.Fatalf("round %d init got %q", round, got)
+		}
+
+		pool.mu.Lock()
+		entry := pool.entries[pod.Pod.UID]
+		pool.mu.Unlock()
+		entry.mu.Lock()
+		sess := entry.session
+		entry.mu.Unlock()
+
+		sess.close()
+		<-sess.done
+
+		start := make(chan struct{})
+		errCh := make(chan error, 2)
+		var wg sync.WaitGroup
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			<-start
+			pool.evictSession(pod.Pod.UID, entry, sess)
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			errCh <- pool.Send(context.Background(), pod, "cmd-a")
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			errCh <- pool.Send(context.Background(), pod, "cmd-b")
+		}()
+		close(start)
+		wg.Wait()
+		close(errCh)
+
+		for err := range errCh {
+			if err != nil {
+				t.Fatalf("round %d concurrent Send: %v", round, err)
+			}
+		}
+		got := map[string]bool{
+			<-att.received: true,
+			<-att.received: true,
+		}
+		if !got["cmd-a\n"] || !got["cmd-b\n"] {
+			t.Fatalf("round %d received = %v, want cmd-a and cmd-b", round, got)
+		}
+
+		pool.mu.Lock()
+		curEntry := pool.entries[pod.Pod.UID]
+		pool.mu.Unlock()
+		if curEntry != nil {
+			curEntry.mu.Lock()
+			curSess := curEntry.session
+			curEntry.mu.Unlock()
+			if curSess != nil {
+				curSess.close()
+				<-curSess.done
+				pool.evictSession(pod.Pod.UID, curEntry, curSess)
+			}
+		}
+
+		if got := maxActive.Load(); got > 1 {
+			t.Fatalf("round %d had %d concurrent Attach sessions for the same pod UID, want <= 1", round, got)
+		}
 	}
 }

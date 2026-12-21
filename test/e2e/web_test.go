@@ -127,7 +127,6 @@ func TestWebInterface(t *testing.T) {
 			t.Fatalf("/api/v1/me did not list %s: %+v", softwareNamespace, me.Networks)
 		}
 
-		var snap webserver.Snapshot
 		eventually(t, time.Minute, "snapshot shows lobby server and gateway proxy Ready", func() (bool, string) {
 			s, err := fetchSnapshot(httpClient, baseURL, "alice", "viewers")
 			if err != nil {
@@ -147,13 +146,11 @@ func TestWebInterface(t *testing.T) {
 			if serverName == "" || proxyName == "" {
 				return false, fmt.Sprintf("servers=%d proxies=%d", len(s.Servers), len(s.Proxies))
 			}
-			snap = s
 			lobbyPod = serverName
 			gatewayPod = proxyName
 			return true, ""
 		})
 		t.Logf("snapshot ready: server=%s proxy=%s", lobbyPod, gatewayPod)
-		_ = snap
 
 		eventName, data := readFirstSSE(t, baseURL+"/api/v1/networks/"+softwareNamespace+"/events", "alice", "viewers")
 		if eventName != "snapshot" || !strings.Contains(data, lobbyPod) {
@@ -375,6 +372,47 @@ func TestWebInterface(t *testing.T) {
 				}
 			}
 			return false, lobbyPod + " not in snapshot"
+		})
+	})
+
+	t.Run("consolers force-stop the lobby server and a replacement reaches Ready", func(t *testing.T) {
+		resp, body, err := webDo(httpClient, http.MethodPost,
+			baseURL+"/api/v1/networks/"+softwareNamespace+"/instances/"+lobbyPod+"/forcestop",
+			"carol", "consolers", true, nil)
+		if err != nil {
+			t.Fatalf("POST forcestop %s: %v", lobbyPod, err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST forcestop %s: status=%d body=%q", lobbyPod, resp.StatusCode, body)
+		}
+
+		eventually(t, 15*time.Second, "ForceStopped warning event on lobby server", func() (bool, string) {
+			evList, err := clientset.EventsV1().Events(softwareNamespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return false, err.Error()
+			}
+			for _, ev := range evList.Items {
+				if ev.Type == corev1.EventTypeWarning &&
+					ev.Reason == "ForceStopped" &&
+					ev.Regarding.Kind == "Server" &&
+					ev.Regarding.Name == lobbyPod {
+					return true, ""
+				}
+			}
+			return false, "no Warning ForceStopped event for Server/" + lobbyPod
+		})
+
+		eventually(t, 3*time.Minute, "replacement lobby server reaches Ready", func() (bool, string) {
+			s, err := fetchSnapshot(httpClient, baseURL, "carol", "consolers")
+			if err != nil {
+				return false, err.Error()
+			}
+			for _, srv := range s.Servers {
+				if srv.Group == softwareServers && srv.Name != lobbyPod && srv.Ready {
+					return true, ""
+				}
+			}
+			return false, fmt.Sprintf("servers=%d, waiting for Ready replacement of %s", len(s.Servers), lobbyPod)
 		})
 	})
 
