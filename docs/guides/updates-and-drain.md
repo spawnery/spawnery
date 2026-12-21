@@ -203,9 +203,8 @@ happens when a change reaches every group at once (the network's defaults,
 a config revision stamped onto all of them) and every group starts its own
 extra server in the same pass. A network on two nodes sized to its groups has
 room for one or two of those, not for all of them at once; the rest sit
-Pending, run into their startup timeout, fail and back off, while the stale
-servers they were meant to replace hold exactly the memory the replacements
-need.
+Pending for as long as the stale servers they were meant to replace hold
+exactly the memory the replacements need.
 
 Such a replacement says so while it waits. Its `Ready` condition reads
 `PodUnschedulable` with the scheduler's own message, the Server records a
@@ -219,10 +218,10 @@ kubectl get server <name> -n minecraft \
 ```
 
 The operator does not retire a stale server to make room; it only reports the
-block. When the replacement fails at its startup timeout, the phase-change
-event of that failure repeats the scheduler's message; the `Ready` condition
-moves on to the failed server's own reasons. Its Pending pod is deleted then,
-so it does not take room that frees up ahead of the server that replaces it.
+block. The startup timeout does not fail a server whose pod the scheduler
+cannot place, so the replacement neither fails nor counts toward the group's
+backoff. Its pod takes the room as soon as some frees up, and the startup
+timeout then counts from that placement.
 
 `spec.update.maxConcurrentChangeovers`, on the `Network`, bounds that instead:
 

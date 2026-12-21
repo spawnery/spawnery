@@ -762,7 +762,13 @@ func (r *ServerReconciler) collectInputs(
 	// Only once a pod has existed; a server that never had a pod gets the
 	// creation deadline below instead.
 	if srv.Status.StartedAt != nil && (podFound || srv.Status.PodName != "") {
-		in.StartupDeadlineReached = now.Sub(srv.Status.StartedAt.Time) > r.StartupDeadline
+		since := srv.Status.StartedAt.Time
+		if podFound {
+			if placed := scheduledAt(pod); placed.After(since) {
+				since = placed
+			}
+		}
+		in.StartupDeadlineReached = now.Sub(since) > r.StartupDeadline
 	}
 	// The wait a Server with no pod at all is allowed. Not while its name is
 	// held by another pod: a Failed persistent server holds its ordinal for the
@@ -875,6 +881,15 @@ func unschedulableMessage(pod *corev1.Pod) string {
 		}
 	}
 	return ""
+}
+
+func scheduledAt(pod *corev1.Pod) time.Time {
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionTrue {
+			return c.LastTransitionTime.Time
+		}
+	}
+	return time.Time{}
 }
 
 // crashLooping reports whether the Minecraft container is stuck restarting.
