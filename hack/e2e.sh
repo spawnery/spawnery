@@ -169,7 +169,10 @@ echo "software phase: a startup deadline a real server meets, then the groups fr
 helm upgrade spawnery charts/spawnery \
 	--namespace "$OPERATOR_NAMESPACE" \
 	--reuse-values \
-	--set operator.startupDeadline=5m
+	--set operator.startupDeadline=5m \
+	--set web.enabled=true \
+	--set-json 'web.auth.roles=[{"role":"view","groups":["viewers"]},{"role":"logs","groups":["loggers"]},{"role":"operate","groups":["operators"]},{"role":"console","groups":["consolers"]}]' \
+	--set-json 'web.networkPolicy.from=[{"namespaceSelector":{}}]'
 kubectl -n "$OPERATOR_NAMESPACE" rollout status deployment/spawnery-operator --timeout="${DEADLINE}s"
 
 kubectl create namespace minecraft-software
@@ -178,4 +181,4 @@ sed "s/namespace: spawnery-system/namespace: ${OPERATOR_NAMESPACE}/" config/rbac
 check_forwarding_secret_reader_subject minecraft-software
 
 SPAWNERY_E2E_SOFTWARE=1 go test -tags e2e -count=1 -v -timeout 30m \
-	-run 'TestASoftwareGroupComesUpFromTheDepot' ./test/e2e/...
+	-run 'TestASoftwareGroupComesUpFromTheDepot|TestWebInterface' ./test/e2e/...
