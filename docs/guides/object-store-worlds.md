@@ -99,7 +99,7 @@ for ns in spawnery-system spawnery-worldsync; do
     --from-literal=AWS_ACCESS_KEY_ID="$KEY_ID" \
     --from-literal=AWS_SECRET_ACCESS_KEY="$SECRET"
 done
-helm upgrade spawnery oci://ghcr.io/spawnery/charts/spawnery --version 0.41.0 \
+helm upgrade spawnery oci://ghcr.io/spawnery/charts/spawnery --version 0.41.1 \
   --namespace spawnery-system --reuse-values -f worldsync-values.yaml
 ```
 
