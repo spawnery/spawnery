@@ -85,6 +85,26 @@ A blank Description is not a gap: the schema describes only what needs it, and l
 <tr><td><code>worldSync.tolerations</code></td><td>array</td><td><code>[{operator: Exists}]</code></td><td>Every taint by default: a game pod scheduled onto a tainted node needs the driver there, or its world volume never mounts.</td></tr>
 <tr><td><code>worldSync.priorityClassName</code></td><td>string</td><td><code>system-node-critical</code></td><td>Keeps the node agent from being evicted ahead of the game pods whose worlds it holds. Empty means none.</td></tr>
 <tr><td><code>worldSync.resources</code></td><td>object</td><td><code>{requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}</code></td><td></td></tr>
+<tr><td><code>web</code></td><td>object</td><td><code>{enabled: false, port: 8082, auth: {userHeader: X-authentik-username, groupsHeader: X-authentik-groups, groupsSeparator: &#x27;|&#x27;, trustedProxies: [], roles: []}, networkPolicy: {from: []}, ingress: {enabled: false, className: &#x27;&#x27;, annotations: {}, hosts: [], tls: []}}</code></td><td>Opt-in web interface served by the leader behind a ForwardAuth reverse proxy. Enabling it without web.auth.roles, or with networkPolicy.enabled and an empty web.networkPolicy.from, fails the render.</td></tr>
+<tr><td><code>web.enabled</code></td><td>boolean</td><td><code>false</code></td><td></td></tr>
+<tr><td><code>web.port</code></td><td>integer (1-65535)</td><td><code>8082</code></td><td></td></tr>
+<tr><td><code>web.auth</code></td><td>object</td><td><code>{userHeader: X-authentik-username, groupsHeader: X-authentik-groups, groupsSeparator: &#x27;|&#x27;, trustedProxies: [], roles: []}</code></td><td></td></tr>
+<tr><td><code>web.auth.userHeader</code></td><td>string (length &gt;= 1)</td><td><code>X-authentik-username</code></td><td>Header carrying the authenticated username from ForwardAuth.</td></tr>
+<tr><td><code>web.auth.groupsHeader</code></td><td>string (length &gt;= 1)</td><td><code>X-authentik-groups</code></td><td>Header carrying the user&#x27;s group memberships from ForwardAuth.</td></tr>
+<tr><td><code>web.auth.groupsSeparator</code></td><td>string</td><td><code>|</code></td><td>Separator splitting groupsHeader into group names. Empty treats each header line as one group.</td></tr>
+<tr><td><code>web.auth.trustedProxies</code></td><td>array of string</td><td><code>[]</code></td><td>IPs or CIDRs allowed to connect to the web port. When set, peers outside every prefix receive 403.</td></tr>
+<tr><td><code>web.auth.roles</code></td><td>array</td><td><code>[]</code></td><td>Maps ForwardAuth groups to web roles. Required and non-empty when web.enabled is true.</td></tr>
+<tr><td><code>web.auth.roles[].role</code></td><td>string (one of: view, logs, operate, console)</td><td></td><td>Role granted to the listed groups: view, logs, operate, or console.</td></tr>
+<tr><td><code>web.auth.roles[].groups</code></td><td>array of string (at least 1 item(s))</td><td></td><td></td></tr>
+<tr><td><code>web.auth.roles[].namespaces</code></td><td>array of string</td><td></td><td>Namespaces this grant covers. Empty grants across every namespace the operator watches.</td></tr>
+<tr><td><code>web.networkPolicy</code></td><td>object</td><td><code>{from: []}</code></td><td></td></tr>
+<tr><td><code>web.networkPolicy.from</code></td><td>array of object</td><td><code>[]</code></td><td>NetworkPolicyPeer entries allowed to reach the web port. Required when web.enabled and networkPolicy.enabled are both true, because ForwardAuth headers are trusted only from callers this policy admits.</td></tr>
+<tr><td><code>web.ingress</code></td><td>object</td><td><code>{enabled: false, className: &#x27;&#x27;, annotations: {}, hosts: [], tls: []}</code></td><td></td></tr>
+<tr><td><code>web.ingress.enabled</code></td><td>boolean</td><td><code>false</code></td><td></td></tr>
+<tr><td><code>web.ingress.className</code></td><td>string</td><td><code></code></td><td>IngressClass name. Empty leaves spec.ingressClassName unset.</td></tr>
+<tr><td><code>web.ingress.annotations</code></td><td>map[string]string</td><td><code>{}</code></td><td></td></tr>
+<tr><td><code>web.ingress.hosts</code></td><td>array of string</td><td><code>[]</code></td><td>Hostnames routed to spawnery-operator-web. Required when web.ingress.enabled is true.</td></tr>
+<tr><td><code>web.ingress.tls</code></td><td>array of object</td><td><code>[]</code></td><td>IngressTLS entries passed through to spec.tls unchanged.</td></tr>
 <tr><td><code>networkNamespaces</code></td><td>array</td><td><code>[]</code></td><td>Namespaces holding a Network, and the forwarding secret in each. Renders a Role and RoleBinding per entry, narrowed with resourceNames to exactly those secrets. Empty means none are rendered and config/rbac/forwarding-secret-reader.yaml is applied by hand instead.</td></tr>
 <tr><td><code>networkNamespaces[].namespace</code></td><td>string (length &gt;= 1)</td><td></td><td>The namespace that holds the Network.</td></tr>
 <tr><td><code>networkNamespaces[].secrets</code></td><td>array of string (at least 1 item(s))</td><td></td><td>The Secret names each Network in that namespace points its forwardingSecretRef at. Required and non-empty: an entry with none would render a Role granting get on every Secret in the namespace, which is what naming them exists to avoid.</td></tr>

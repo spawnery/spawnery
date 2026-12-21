@@ -255,6 +255,88 @@
         "resources": { "type": "object" }
       }
     },
+    "web": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Opt-in web interface served by the leader behind a ForwardAuth reverse proxy. Enabling it without web.auth.roles, or with networkPolicy.enabled and an empty web.networkPolicy.from, fails the render.",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "auth": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "userHeader": { "type": "string", "minLength": 1, "description": "Header carrying the authenticated username from ForwardAuth." },
+            "groupsHeader": { "type": "string", "minLength": 1, "description": "Header carrying the user's group memberships from ForwardAuth." },
+            "groupsSeparator": { "type": "string", "description": "Separator splitting groupsHeader into group names. Empty treats each header line as one group." },
+            "trustedProxies": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "IPs or CIDRs allowed to connect to the web port. When set, peers outside every prefix receive 403."
+            },
+            "roles": {
+              "type": "array",
+              "description": "Maps ForwardAuth groups to web roles. Required and non-empty when web.enabled is true.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["role", "groups"],
+                "properties": {
+                  "role": {
+                    "enum": ["view", "logs", "operate", "console"],
+                    "description": "Role granted to the listed groups: view, logs, operate, or console."
+                  },
+                  "groups": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "namespaces": {
+                    "type": "array",
+                    "description": "Namespaces this grant covers. Empty grants across every namespace the operator watches.",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                      "maxLength": 63
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "networkPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": "array",
+              "items": { "type": "object" },
+              "description": "NetworkPolicyPeer entries allowed to reach the web port. Required when web.enabled and networkPolicy.enabled are both true, because ForwardAuth headers are trusted only from callers this policy admits."
+            }
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "className": { "type": "string", "description": "IngressClass name. Empty leaves spec.ingressClassName unset." },
+            "annotations": { "type": "object", "additionalProperties": { "type": "string" } },
+            "hosts": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Hostnames routed to spawnery-operator-web. Required when web.ingress.enabled is true."
+            },
+            "tls": {
+              "type": "array",
+              "items": { "type": "object" },
+              "description": "IngressTLS entries passed through to spec.tls unchanged."
+            }
+          }
+        }
+      }
+    },
     "networkNamespaces": {
       "description": "Namespaces holding a Network, and the forwarding secret in each. Renders a Role and RoleBinding per entry, narrowed with resourceNames to exactly those secrets. Empty means none are rendered and config/rbac/forwarding-secret-reader.yaml is applied by hand instead.",
       "type": "array",
