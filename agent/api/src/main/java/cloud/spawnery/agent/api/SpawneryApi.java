@@ -505,6 +505,42 @@ public interface SpawneryApi {
     CompletionStage<RestoredWorld> restoreWorld(String group, String key, long generation);
 
     /**
+     * Brings one saved world of the group this server's group names in
+     * {@code spec.matches.attachWorldsOf} onto this server, as a directory. It
+     * is the world the member of that group with this key would start on:
+     * until {@link AttachedWorld#detach} is done, no such member starts and no
+     * other server attaches the world. A key without a saved world gives an
+     * empty directory, and the first snapshot creates the world.
+     *
+     * <p>Whether the key may be attached, and what is loaded from the
+     * directory, is your plugin's decision.
+     *
+     * <p>It fails with an {@link IllegalStateException} whose message starts
+     * with the reason and a colon:
+     * <ul>
+     *   <li>{@code REFUSED} when this server's group names no group to attach
+     *       from, and for a key no member of that group could have.</li>
+     *   <li>{@code UNAVAILABLE} while a member with this key or another server
+     *       has the world, while its last upload still runs, while the world
+     *       is being deleted or restored, when this server has 64 worlds
+     *       attached, and when the download failed. Asking again later is
+     *       safe.</li>
+     * </ul>
+     * The download takes as long as the world is large; the stage gives up
+     * after ten minutes. If you stop waiting earlier, still detach what a
+     * late completion brings, or the world stays with this server until it
+     * ends. The stage completes on a thread of the agent, never on the
+     * server's.
+     *
+     * <p>Servers only: on a proxy this throws
+     * {@link UnsupportedOperationException}. Agents older than 0.44.0 do not
+     * have this method.
+     */
+    default CompletionStage<AttachedWorld> attachWorld(String key) {
+        throw new UnsupportedOperationException("this agent attaches no worlds");
+    }
+
+    /**
      * Asks for one new match of a game, on whichever server of the game's group
      * the operator picks.
      *

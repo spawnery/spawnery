@@ -1,5 +1,6 @@
 package cloud.spawnery.agent
 
+import cloud.spawnery.agent.api.AttachedWorld
 import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
@@ -16,6 +17,7 @@ import cloud.spawnery.agent.pb.ProxyState
 import cloud.spawnery.agent.pb.RosterEntry
 import cloud.spawnery.agent.pb.ServerState
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -416,5 +418,17 @@ class MirrorApiTest {
         assertFalse(onProxy.arrivedByTransfer(other))
         assertTrue(onProxy.leavingByTransfer(other))
         assertFalse(onProxy.leavingByTransfer(richPlayer))
+    }
+
+    @Test
+    fun `a server hands the key to its attached worlds and a proxy attaches none`() {
+        val asked = mutableListOf<String>()
+        val answer = CompletableFuture<AttachedWorld>()
+        val onServer = MirrorApi(NetworkMirror(), serverSelf(), connector(), CloudEvents(), attach = { asked += it; answer })
+        assertSame(answer, onServer.attachWorld("c0ffee"))
+        assertEquals(listOf("c0ffee"), asked)
+        assertFailsWith<UnsupportedOperationException> {
+            MirrorApi(NetworkMirror(), proxySelf(), connector(), CloudEvents()).attachWorld("c0ffee")
+        }
     }
 }
