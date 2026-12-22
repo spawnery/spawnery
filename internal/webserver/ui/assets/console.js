@@ -1,308 +1,207 @@
 import { logsStreamURL, sendConsoleCommand } from "./api.js";
+import { h } from "./dom.js";
+import { app, can } from "./store.js";
 
 const MAX_LINES = 2000;
-const ANSI_PATTERN = /\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/g;
-const MC_COLOR_PATTERN = /\u00a7[0-9a-fk-orx]/gi;
+const TAIL = 250;
+const RETRY_MS = 10_000;
+const ANSI = /\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\))/g;
+const COLOR_CODE = /\u00a7[0-9a-fk-orx]/gi;
+const LOG_LINE = /^\[(\d\d:\d\d:\d\d)(?: |\] \[[^\]]*\/)(INFO|WARN|ERROR)\]:? (.*)$/s;
 
-function sanitizeLogLine(raw) {
-  return String(raw).replace(ANSI_PATTERN, "").replace(MC_COLOR_PATTERN, "");
+const clean = (raw) => String(raw).replace(ANSI, "").replace(COLOR_CODE, "");
+
+let open = null;
+
+// One console exists at a time. Its element stays in the page while the page
+// around it is redrawn, so the log, the filter and a half-typed command stay.
+export function consoleFor(x) {
+  const id = `${app.ns}/${x.name}`;
+  if (open?.id !== id) {
+    closeConsole();
+    open = { id, ...makeConsole(x.name) };
+  }
+  open.update(x);
+  return open.node.isConnected ? h("section", { "data-keep": open.node.dataset.keep }) : open.node;
 }
 
-export function createConsoleDrawer({ onToast }) {
-  const shellEl = document.getElementById("app-shell");
-  const drawerEl = document.getElementById("console-drawer");
-  const roleEl = document.getElementById("console-role");
-  const targetEl = document.getElementById("console-target");
-  const stateEl = document.getElementById("console-stream-state");
-  const btnCurrent = document.getElementById("console-src-current");
-  const btnPrevious = document.getElementById("console-src-previous");
-  const filterEl = document.getElementById("console-filter");
-  const btnClear = document.getElementById("console-clear");
-  const btnClose = document.getElementById("console-close");
-  const outputEl = document.getElementById("console-output");
-  const jumpBtn = document.getElementById("console-jump");
-  const formEl = document.getElementById("console-form");
-  const inputEl = document.getElementById("console-input");
-  const sendBtn = document.getElementById("console-send");
-  const disabledNoteEl = document.getElementById("console-disabled-note");
+export function closeConsole() {
+  open?.stop();
+  open = null;
+}
 
-  let active = null;
-  let previous = false;
+function toggle(label) {
+  return h("button", { type: "button", "aria-pressed": "false" }, label);
+}
+const isOn = (button) => button.getAttribute("aria-pressed") === "true";
+
+function makeConsole(name) {
+  const ns = app.ns;
+  const out = h("div", { class: "console-out", role: "log", tabindex: "0", "aria-label": `Log of ${name}` });
+  const state = h("span", { class: "dim", role: "status" });
+  const filter = h("input", { type: "search", placeholder: "Filter lines", "aria-label": "Filter lines" });
+  const problems = toggle("Problems only");
+  const previous = toggle("Before last restart");
+  const large = toggle("Enlarge");
+  const jump = h("button", { type: "button", class: "console-jump", hidden: true }, "Newest lines");
+  const input = h("input", { type: "text", placeholder: "Type a command, for example list", maxlength: 256, autocomplete: "off", spellcheck: "false", "aria-label": `Command for ${name}` });
+  const send = h("button", { type: "submit" }, "Send");
+  const form = h("form", null, h("span", { class: "prompt", "aria-hidden": "true" }, ">"), input, send);
+  const refusal = h("p", { class: "console-refusal", hidden: true });
+  const node = h(
+    "section",
+    { class: "console", "data-keep": `console-${ns}/${name}`, "aria-label": "Console" },
+    h("div", { class: "console-tools" }, h("h2", null, "Console"), state, filter, problems, previous, large),
+    h("div", { class: "console-body" }, out, jump),
+    form,
+    refusal
+  );
+
   let stream = null;
-  let autoScroll = true;
-  let filterText = "";
-  const history = [];
-  let historyIdx = -1;
+  let follow = true;
+  let sending = false;
+  let tried = 0;
+  // Set once the container behind the log has stopped, "down" once the
+  // instance has left Ready since.
+  let ended = "";
+  const sent = [];
+  let at = 0;
 
-  function isNearBottom() {
-    const gap = outputEl.scrollHeight - outputEl.scrollTop - outputEl.clientHeight;
-    return gap <= 24;
-  }
-
-  function updateJumpVisibility() {
-    jumpBtn.classList.toggle("hidden", autoScroll);
-  }
-
-  function scrollToBottom() {
-    outputEl.scrollTop = outputEl.scrollHeight;
-    autoScroll = true;
-    updateJumpVisibility();
-  }
-
-  function matchesFilter(text) {
-    if (!filterText) {
-      return true;
-    }
-    return text.toLowerCase().includes(filterText);
-  }
-
-  function appendLine(rawText, kind = "") {
-    const clean = sanitizeLogLine(rawText);
-    const node = document.createElement("div");
-    node.className = kind ? `console-line ${kind}` : "console-line";
-    node.textContent = clean;
-    if (!matchesFilter(clean)) {
-      node.classList.add("hidden");
-    }
-    outputEl.appendChild(node);
-
-    while (outputEl.childElementCount > MAX_LINES) {
-      outputEl.removeChild(outputEl.firstElementChild);
-    }
-
-    if (autoScroll) {
-      outputEl.scrollTop = outputEl.scrollHeight;
-    }
-  }
-
-  function clearOutput() {
-    while (outputEl.firstChild) {
-      outputEl.removeChild(outputEl.firstChild);
-    }
-  }
-
-  function applyFilter() {
-    filterText = filterEl.value.trim().toLowerCase();
-    for (const node of outputEl.children) {
-      node.classList.toggle("hidden", !matchesFilter(node.textContent || ""));
-    }
-    if (autoScroll) {
-      outputEl.scrollTop = outputEl.scrollHeight;
-    }
-  }
-
-  function closeStream() {
-    if (stream) {
-      stream.close();
-      stream = null;
-    }
-  }
-
-  function updateInputPermissions() {
-    if (!active) {
-      return;
-    }
-    let reason = "";
-    if (!active.canConsole) {
-      reason = "Read-only log access: console input requires the console capability.";
-    } else if (!active.executeEnabled) {
-      reason = "Console input is disabled on this network (spec.commands.execute is false).";
-    }
-    const disabled = reason !== "";
-    formEl.classList.toggle("hidden", disabled);
-    disabledNoteEl.classList.toggle("hidden", !disabled);
-    disabledNoteEl.textContent = reason;
-    inputEl.disabled = disabled;
-    sendBtn.disabled = disabled;
-  }
-
-  function startStream() {
-    closeStream();
-    clearOutput();
-    autoScroll = true;
-    updateJumpVisibility();
-
-    if (!active) {
-      return;
-    }
-    stateEl.textContent = "connecting";
-    const url = logsStreamURL(active.namespace, active.name, { tail: 250, previous });
-    const es = new EventSource(url);
-    stream = es;
-
-    es.addEventListener("open", () => {
-      if (stream !== es) {
-        return;
-      }
-      stateEl.textContent = previous ? "previous crash" : "streaming";
-    });
-
-    es.addEventListener("line", (ev) => {
-      if (stream !== es) {
-        return;
-      }
-      try {
-        const parsed = JSON.parse(ev.data);
-        appendLine(parsed.text ?? "");
-      } catch {
-        appendLine(ev.data);
-      }
-    });
-
-    es.addEventListener("end", () => {
-      if (stream !== es) {
-        return;
-      }
-      stateEl.textContent = "ended";
-      appendLine("--- log stream ended ---", "system");
-      closeStream();
-    });
-
-    es.addEventListener("error", (ev) => {
-      if (stream !== es) {
-        return;
-      }
-      if (ev && ev.data) {
-        try {
-          const parsed = JSON.parse(ev.data);
-          appendLine(`stream error: ${parsed.error || "unknown error"}`, "error");
-        } catch {
-          appendLine("stream error", "error");
-        }
-        stateEl.textContent = "error";
-        closeStream();
-        return;
-      }
-      if (previous) {
-        stateEl.textContent = "unavailable";
-        appendLine("No previous container logs available for this instance.", "system");
-        closeStream();
-        return;
-      }
-      if (es.readyState === EventSource.CLOSED) {
-        stateEl.textContent = "disconnected";
-      } else {
-        stateEl.textContent = "reconnecting";
-      }
-    });
-  }
-
-  function setPrevious(nextPrev) {
-    if (previous === nextPrev) {
-      return;
-    }
-    previous = nextPrev;
-    btnCurrent.classList.toggle("active", !previous);
-    btnPrevious.classList.toggle("active", previous);
-    startStream();
-  }
-
-  outputEl.addEventListener("scroll", () => {
-    autoScroll = isNearBottom();
-    updateJumpVisibility();
-  });
-
-  jumpBtn.addEventListener("click", scrollToBottom);
-  btnCurrent.addEventListener("click", () => setPrevious(false));
-  btnPrevious.addEventListener("click", () => setPrevious(true));
-  filterEl.addEventListener("input", applyFilter);
-  btnClear.addEventListener("click", clearOutput);
-  btnClose.addEventListener("click", close);
-
-  inputEl.addEventListener("keydown", (ev) => {
-    if (ev.key === "ArrowUp") {
-      if (history.length === 0) {
-        return;
-      }
-      ev.preventDefault();
-      if (historyIdx === -1) {
-        historyIdx = history.length - 1;
-      } else if (historyIdx > 0) {
-        historyIdx -= 1;
-      }
-      inputEl.value = history[historyIdx];
-    } else if (ev.key === "ArrowDown") {
-      if (historyIdx === -1) {
-        return;
-      }
-      ev.preventDefault();
-      if (historyIdx < history.length - 1) {
-        historyIdx += 1;
-        inputEl.value = history[historyIdx];
-      } else {
-        historyIdx = -1;
-        inputEl.value = "";
-      }
-    }
-  });
-
-  formEl.addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    if (!active || !active.canConsole || !active.executeEnabled) {
-      return;
-    }
-    const cmd = inputEl.value.trim();
-    if (!cmd) {
-      return;
-    }
-    inputEl.disabled = true;
-    sendBtn.disabled = true;
-    try {
-      const res = await sendConsoleCommand(active.namespace, active.name, cmd);
-      const sent = (res && res.command) || cmd;
-      if (history[history.length - 1] !== sent) {
-        history.push(sent);
-        if (history.length > 100) {
-          history.shift();
-        }
-      }
-      historyIdx = -1;
-      inputEl.value = "";
-      appendLine(`> ${sent}`, "command");
-    } catch (err) {
-      onToast?.(err.message || "Failed to send command", "err");
-      appendLine(`command failed: ${err.message || "unknown error"}`, "error");
-    } finally {
-      updateInputPermissions();
-      if (!inputEl.disabled) {
-        inputEl.focus();
-      }
-    }
-  });
-
-  function open({ namespace, name, role, canConsole, executeEnabled }) {
-    active = { namespace, name, role, canConsole, executeEnabled };
-    previous = false;
-    btnCurrent.classList.add("active");
-    btnPrevious.classList.remove("active");
-    roleEl.textContent = role || "server";
-    targetEl.textContent = name;
-    drawerEl.classList.remove("hidden");
-    shellEl.classList.add("with-console");
-    updateInputPermissions();
-    startStream();
-  }
-
-  function updateAccess({ canConsole, executeEnabled }) {
-    if (!active) {
-      return;
-    }
-    active.canConsole = canConsole;
-    active.executeEnabled = executeEnabled;
-    updateInputPermissions();
-  }
-
-  function close() {
-    closeStream();
-    active = null;
-    drawerEl.classList.add("hidden");
-    shellEl.classList.remove("with-console");
-  }
-
-  return {
-    open,
-    close,
-    updateAccess,
-    isOpen: () => active !== null,
+  const show = (line) => {
+    const text = filter.value.trim().toLowerCase();
+    const loud = !isOn(problems) || line.classList.contains("WARN") || line.classList.contains("ERROR");
+    line.hidden = !(loud && (!text || line.textContent.toLowerCase().includes(text)));
   };
+  const pin = () => {
+    if (follow) out.scrollTop = out.scrollHeight;
+    jump.hidden = follow;
+  };
+  const refilter = () => {
+    for (const line of out.children) show(line);
+    pin();
+  };
+  let level = "";
+  const add = (raw, kind) => {
+    const text = clean(raw);
+    const m = kind ? null : LOG_LINE.exec(text);
+    // A stack trace belongs to the line above it.
+    if (m) level = m[2];
+    const line = h("div", { class: kind || level || null }, h("time", null, m ? m[1] : ""), h("span", null, m ? m[3] : text));
+    show(line);
+    out.append(line);
+    while (out.childElementCount > MAX_LINES) out.firstElementChild.remove();
+    pin();
+  };
+
+  const stop = () => {
+    stream?.close();
+    stream = null;
+  };
+  const start = () => {
+    stop();
+    tried = Date.now();
+    ended = "";
+    out.replaceChildren();
+    level = "";
+    follow = true;
+    const old = isOn(previous);
+    state.textContent = "Connecting";
+    const es = new EventSource(logsStreamURL(ns, name, { tail: TAIL, previous: old }));
+    stream = es;
+    let dropped = false;
+    es.addEventListener("open", () => {
+      state.textContent = "";
+      // The browser reconnects by itself and gets the tail again.
+      if (dropped) out.replaceChildren();
+      dropped = false;
+    });
+    es.addEventListener("line", (e) => add(JSON.parse(e.data).text ?? ""));
+    es.addEventListener("end", () => {
+      state.textContent = old ? "" : "Ended";
+      ended = "stopped";
+      add(old ? "That was the end of the previous container." : "The container has stopped.", "note");
+      if (stream === es) stop();
+    });
+    es.addEventListener("error", (e) => {
+      if (e.data) {
+        state.textContent = "";
+        add(JSON.parse(e.data).error || "The log cannot be read.", "note");
+        if (stream === es) stop();
+        return;
+      }
+      if (es.readyState !== EventSource.CLOSED) {
+        dropped = true;
+        state.textContent = "Reconnecting";
+        return;
+      }
+      state.textContent = "";
+      add(old ? "This container has not restarted, so there is no earlier log." : "There is no log to read yet.", "note");
+      if (stream === es) stop();
+    });
+  };
+
+  const update = (x) => {
+    const why = !can("console")
+      ? "You can read this log. Sending commands needs the console role."
+      : app.snap.network.executeEnabled
+        ? ""
+        : "Sending commands is off for this network. Set spec.commands.execute on the Network to turn it on.";
+    form.hidden = Boolean(why);
+    refusal.hidden = !why;
+    refusal.textContent = why;
+    if (ended && !x.ready) ended = "down";
+    // The container may have started or restarted since. Whoever has scrolled
+    // up is reading and keeps the log they have.
+    const worthIt = !ended || (ended === "down" && x.phase !== "Failed");
+    if (!stream && !isOn(previous) && follow && worthIt && Date.now() - tried > RETRY_MS) start();
+  };
+
+  out.addEventListener("scroll", () => {
+    follow = out.scrollHeight - out.scrollTop - out.clientHeight < 24;
+    jump.hidden = follow;
+  });
+  jump.addEventListener("click", () => {
+    follow = true;
+    pin();
+  });
+  filter.addEventListener("input", refilter);
+  for (const button of [problems, previous, large]) {
+    button.addEventListener("click", () => button.setAttribute("aria-pressed", String(!isOn(button))));
+  }
+  problems.addEventListener("click", refilter);
+  previous.addEventListener("click", start);
+  large.addEventListener("click", () => {
+    node.classList.toggle("large", isOn(large));
+    large.textContent = isOn(large) ? "Shrink" : "Enlarge";
+    pin();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    at = Math.max(0, Math.min(sent.length, at + (e.key === "ArrowUp" ? -1 : 1)));
+    input.value = sent[at] ?? "";
+  });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const command = input.value.trim();
+    if (!command || sending) return;
+    sending = true;
+    send.disabled = true;
+    try {
+      const res = await sendConsoleCommand(ns, name, command);
+      const ran = res?.command || command;
+      if (sent.at(-1) !== ran) sent.push(ran);
+      at = sent.length;
+      input.value = "";
+      follow = true;
+      add(`> ${ran}`, "cmd");
+    } catch (err) {
+      add(`Not sent: ${err.message}`, "ERROR");
+    }
+    sending = false;
+    send.disabled = false;
+  });
+
+  start();
+  return { node, update, stop };
 }

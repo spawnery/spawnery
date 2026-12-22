@@ -38,7 +38,15 @@ export function getMe() {
   return apiFetch("GET", "/api/v1/me");
 }
 
-export function openNetworkEvents(namespace, { onSnapshot, onCloudEvent, onStatus }) {
+export function getHistory(ns) {
+  return apiFetch("GET", `/api/v1/networks/${encode(ns)}/history`);
+}
+
+export function getInstanceHistory(ns, name) {
+  return apiFetch("GET", `/api/v1/networks/${encode(ns)}/instances/${encode(name)}/history`);
+}
+
+export function openNetworkEvents(namespace, { onSnapshot, onRecent, onCloudEvent, onStatus }) {
   const url = `/api/v1/networks/${encode(namespace)}/events`;
   let es = null;
   let closed = false;
@@ -60,20 +68,10 @@ export function openNetworkEvents(namespace, { onSnapshot, onCloudEvent, onStatu
     es.addEventListener("snapshot", (ev) => {
       backoffMs = 1000;
       onStatus?.("live");
-      try {
-        onSnapshot?.(JSON.parse(ev.data));
-      } catch {
-        // Ignore malformed frame.
-      }
+      onSnapshot(JSON.parse(ev.data));
     });
-
-    es.addEventListener("cloudevent", (ev) => {
-      try {
-        onCloudEvent?.(JSON.parse(ev.data));
-      } catch {
-        // Ignore malformed frame.
-      }
-    });
+    es.addEventListener("recent", (ev) => onRecent(JSON.parse(ev.data)));
+    es.addEventListener("cloudevent", (ev) => onCloudEvent(JSON.parse(ev.data)));
 
     es.addEventListener("error", () => {
       if (closed) {
