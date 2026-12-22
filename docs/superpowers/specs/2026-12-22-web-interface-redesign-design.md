@@ -46,6 +46,8 @@ Stage 1 ships on its own and does not wait for stage 2.
 
 `PlayerView` gains `proxy`, the name of the proxy pod the player is connected through. `agent.Registry` already knows it, because every roster arrives from one proxy. It is resolved with the rule `Roster` uses, newest report wins. The browser counts players per proxy and server from this field, so the snapshot carries no separate table of links.
 
+`ServerView` and `ProxyView` gain `silent`: the pod is ready, but its agent has not reported for two report intervals. The existing `stale` is something else, a pod from an earlier spec of its group. A new leader starts without any reports, so a pod it has not heard from yet counts as silent only after a minute.
+
 ### 4.2 History
 
 `webserver.History` is a leader-only runnable that takes one snapshot of every `Network` namespace each 15 seconds and keeps, in memory:
@@ -90,7 +92,7 @@ One function decides the state of an instance, and every page uses it. The first
 |---|---|---|
 | no node has room | red | No node fits |
 | phase `Failed` | red | Failed |
-| no recent report | yellow | No report |
+| `silent` | yellow | No report |
 | retiring or draining | neutral | Retiring |
 | not ready | neutral | Starting |
 | TPS below 15 | red | the TPS |
@@ -99,14 +101,15 @@ One function decides the state of an instance, and every page uses it. The first
 | CPU at 97 % of its limit or more | yellow | CPU and the share |
 | closed for joins | neutral | Closed |
 | held | neutral | Held |
+| `stale` | neutral | Outdated |
 
-Conditions of a group or the network that report a problem join the attention list. The tab icon and title show the worst level and the number of issues.
+Conditions of a group or the network that report a problem join the attention list. Some report it with `True` (`Degraded`, `BackingOff`), others with `False` (`Accepted`, `SoftwareReady`), so the interface has a table of them, and a Go test compares it with the condition types in `api/v1alpha1`. Conditions that describe normal work, such as `Progressing`, stay off the list. The tab icon and title show the worst level and the number of issues.
 
 ### 5.3 Topology
 
 - Pointing at a proxy, group or server highlights the paths through it and says in a sentence what they carry. The sentence has a fixed height so that the map does not move under the pointer.
 - When a player's server changes between two snapshots, a dot travels along the path. At most 80 dots are in flight, and none with `prefers-reduced-motion`.
-- "What if it fails?" lets the user mark proxies and servers as failed and shows where their players would end up. It changes nothing in the cluster. The rules are the velocity agent's (`Router.kt`, `Rescue.kt`): a failed proxy disconnects its players, players of a failed server go down `fallbackGroups` past match groups and closed doors, and whoever finds no slot is disconnected. The page says that join permissions are not considered.
+- "What if it fails?" lets the user mark proxies and servers as failed and shows where their players would end up. It changes nothing in the cluster. The rules are the velocity agent's (`Router.kt`, `Rescue.kt`): a failed proxy disconnects its players, players of a failed server go down `fallbackGroups` past match groups and closed doors, and whoever finds no slot is disconnected. `Spread` groups take the emptiest server and `Fill` groups the fullest with room. The page says that join permissions are not considered.
 - Large groups collapse into tiles. Every map stays usable at 130 servers and 910 px width.
 
 ### 5.4 Permissions

@@ -133,6 +133,7 @@ type ProxyView struct {
 	Retiring         bool              `json:"retiring"`
 	Draining         bool              `json:"draining"`
 	AcceptsTransfers bool              `json:"acceptsTransfers"`
+	Silent           bool              `json:"silent"`
 	Players          int32             `json:"players"`
 	Slots            int32             `json:"slots"`
 	Node             string            `json:"node,omitempty"`
@@ -197,18 +198,21 @@ type ServerResourcesView struct {
 }
 
 type ServerView struct {
-	Name          string               `json:"name"`
-	Group         string               `json:"group"`
-	Key           string               `json:"key,omitempty"`
-	Number        int32                `json:"number,omitempty"`
-	Phase         string               `json:"phase"`
-	Ready         bool                 `json:"ready"`
-	Registered    bool                 `json:"registered"`
-	Retiring      bool                 `json:"retiring"`
-	Draining      bool                 `json:"draining"`
-	Held          bool                 `json:"held"`
-	JoinsClosed   bool                 `json:"joinsClosed"`
+	Name        string `json:"name"`
+	Group       string `json:"group"`
+	Key         string `json:"key,omitempty"`
+	Number      int32  `json:"number,omitempty"`
+	Phase       string `json:"phase"`
+	Ready       bool   `json:"ready"`
+	Registered  bool   `json:"registered"`
+	Retiring    bool   `json:"retiring"`
+	Draining    bool   `json:"draining"`
+	Held        bool   `json:"held"`
+	JoinsClosed bool   `json:"joinsClosed"`
+	// Stale is a pod from an earlier spec of its group, Silent an agent that
+	// has stopped reporting.
 	Stale         bool                 `json:"stale"`
+	Silent        bool                 `json:"silent"`
 	Unschedulable bool                 `json:"unschedulable"`
 	State         string               `json:"state,omitempty"`
 	Attributes    map[string]string    `json:"attributes,omitempty"`
@@ -271,6 +275,16 @@ type SnapshotSource struct {
 	cache map[string]cachedSnapshot
 	gen   map[string]uint64
 	group singleflight.Group
+}
+
+// silentGrace is how long a new leader waits for a pod's first report.
+const silentGrace = time.Minute
+
+func (s *SnapshotSource) silent(a agent.Snapshot) bool {
+	if a.PlayersReportedAt.IsZero() && s.Agents.ServingFor() < silentGrace {
+		return false
+	}
+	return a.PlayersStale
 }
 
 func (s *SnapshotSource) now() time.Time {
@@ -621,6 +635,7 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 			view.Usage = podUsageView(pod, captured.usage)
 			if s.Agents != nil {
 				agentSnap := s.Agents.Lookup(string(pod.UID))
+				view.Silent = view.Ready && s.silent(agentSnap)
 				view.Slots = agentSnap.Slots
 				view.HeapUsedBytes = agentSnap.HeapUsed
 				view.HeapMaxBytes = agentSnap.HeapMax
@@ -674,6 +689,7 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 		}
 		if s.Agents != nil && srv.Incarnation != "" {
 			agentSnap := s.Agents.Lookup(srv.Incarnation)
+			view.Silent = view.Ready && s.silent(agentSnap)
 			if agentSnap.Known && !agentSnap.PlayersStale {
 				view.TPS = agentSnap.TPS
 				view.MSPT = agentSnap.MSPT

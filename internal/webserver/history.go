@@ -205,7 +205,7 @@ func (h *History) recordLocked(ns string, snap *Snapshot) {
 			mspt: positive(srv.MSPT),
 			heap: positive(srv.HeapUsedBytes),
 		}
-		if !srv.Stale {
+		if !srv.Silent {
 			point.players = ptrTo(int64(srv.Players))
 		}
 		point.cpu, point.memory = measured(srv.Usage)
@@ -213,7 +213,10 @@ func (h *History) recordLocked(ns string, snap *Snapshot) {
 	}
 	for i := range snap.Proxies {
 		p := &snap.Proxies[i]
-		point := instancePoint{players: ptrTo(int64(p.Players)), heap: positive(p.HeapUsedBytes)}
+		point := instancePoint{heap: positive(p.HeapUsedBytes)}
+		if !p.Silent {
+			point.players = ptrTo(int64(p.Players))
+		}
 		point.cpu, point.memory = measured(p.Usage)
 		put(net.instances, p.Name, h.slot, point)
 	}

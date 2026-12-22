@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -774,4 +775,62 @@ func TestSnapshotDemotesMetricsUnavailableLogToDebug(t *testing.T) {
 	if len(debugLines) == 0 {
 		t.Fatalf("expected at least one log line at verbosity 1, got none")
 	}
+}
+
+func TestSnapshotTellsASilentAgentFromAFreshLeader(t *testing.T) {
+	const ns = "net-a"
+	now := time.Unix(20_000, 0).UTC()
+	clock := func() time.Time { return now }
+	srv := makeServer(ns, "lobby-1")
+	srv.Status = spawneryv1alpha1.ServerStatus{Phase: string(phase.Ready), PodName: "lobby-1", PodUID: "srv-1"}
+	starting := makeServer(ns, "lobby-2")
+	starting.Status = spawneryv1alpha1.ServerStatus{Phase: string(phase.Pending), PodName: "lobby-2", PodUID: "srv-2"}
+	cl := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(
+		makeNetwork(ns, "alpha", false), srv, starting,
+		testPod(ns, "lobby-1", podspec.RoleServer, "lobby", "srv-1", "node-a", now),
+		testPod(ns, "edge-1", podspec.RoleProxy, "edge", "proxy-1", "node-a", now),
+	).Build()
+	agents := agent.New(clock, 15*time.Second)
+	agents.MarkServing()
+	silent := func() map[string]bool {
+		t.Helper()
+		src := &SnapshotSource{
+			Reader: cl, Agents: agents, Clock: clock,
+			State:  netstate.Source{Reader: cl, Agents: agents},
+			Status: netstatus.Source{Reader: cl, Agents: agents, Clock: clock},
+		}
+		snap, err := src.Snapshot(context.Background(), ns)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, s := range snap.Servers {
+			out[s.Name] = s.Silent
+		}
+		for _, p := range snap.Proxies {
+			out[p.Name] = p.Silent
+		}
+		return out
+	}
+	expect := func(when string, want map[string]bool) {
+		t.Helper()
+		if got := silent(); !maps.Equal(got, want) {
+			t.Errorf("%s: silent = %v, want %v", when, got, want)
+		}
+	}
+
+	expect("a leader that has just taken over", map[string]bool{"lobby-1": false, "lobby-2": false, "edge-1": false})
+	now = now.Add(2 * time.Minute)
+	expect("two minutes later, still no report", map[string]bool{"lobby-1": true, "lobby-2": false, "edge-1": true})
+
+	for uid, role := range map[string]agent.Role{"srv-1": agent.RoleServer, "proxy-1": agent.RoleProxy} {
+		agents.Connect(uid, role)
+		agents.MarkReady(uid)
+		if err := agents.ReportPlayers(uid, 0, 10); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect("both reported", map[string]bool{"lobby-1": false, "lobby-2": false, "edge-1": false})
+	now = now.Add(time.Minute)
+	expect("then nothing for a minute", map[string]bool{"lobby-1": true, "lobby-2": false, "edge-1": true})
 }

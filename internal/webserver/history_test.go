@@ -32,7 +32,7 @@ func historySnapshot(players int32) map[string]*Snapshot {
 		Servers: []ServerView{
 			{Name: "lobby-1", Group: "lobby", Ready: true, Players: players, Slots: 60, PlayableSlots: 50, TPS: 19.5, MSPT: 12, HeapUsedBytes: 7,
 				Usage: ResourceUsageView{PodsMeasured: 1, CPUUsedMillicores: 300, MemoryUsedBytes: 900}},
-			{Name: "lobby-2", Group: "lobby", Ready: true, Retiring: true, Players: 3, Slots: 60, Stale: true},
+			{Name: "lobby-2", Group: "lobby", Ready: true, Retiring: true, Players: 3, Slots: 60, Silent: true},
 			{Name: "lobby-3", Group: "lobby", Slots: 60},
 		},
 		Proxies: []ProxyView{{Name: "edge-1", Group: "edge", Ready: true, Players: players, Slots: 200}},
