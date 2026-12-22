@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Nine cases for hack/publish-chart.sh. None of them reaches a registry: the
-# existence check goes through CHART_INSPECT_CMD. Cases needing a different
+# Cases for hack/publish-chart.sh. None of them reaches a registry: the
+# existence check goes through CHART_INSPECT_CMD and a push through a stub
+# helm. Cases needing a different
 # HEAD copy the script into a throwaway repository, where it finds its root
 # from BASH_SOURCE.
 #
@@ -179,6 +180,52 @@ if [[ "$out" == *"spawnery-9.9.9.tgz -> oci://ghcr.io/spawnery/charts/spawnery:9
 	pass "the pushed version is the one Chart.yaml at HEAD names"
 else
 	fail "the pushed version is the one Chart.yaml at HEAD names -- got: ${out}"
+fi
+
+# ---------------------------------------------------------------------------
+# A registry that does not find the chart it has just taken is asked again, with
+# the same file; any other failed push is not.
+push_bin="$workdir/push-bin"
+mkdir -p "$push_bin"
+cat >"$push_bin/helm" <<STUB
+#!/usr/bin/env bash
+if [ "\$1" != "push" ]; then exec "${real_helm}" "\$@"; fi
+stat -c '%i %Y' "\$2" >>"\$PUSHES"
+if [ "\$(wc -l <"\$PUSHES")" -le "\$PUSH_FAILURES" ]; then
+	echo "\$PUSH_ERROR" >&2
+	exit 1
+fi
+STUB
+chmod +x "$push_bin/helm"
+lagging='Error: failed to perform "Tag" on destination: sha256:ffa9: not found'
+push_with() { # <failures> <error>
+	: >"$workdir/pushes"
+	status=0
+	out="$(PATH="$push_bin:$PATH" PUSHES="$workdir/pushes" PUSH_FAILURES="$1" PUSH_ERROR="$2" \
+		CHART_RETRY_SECONDS=0 CHART_INSPECT_CMD="$absent" "$sut" 2>&1)" || status=$?
+	pushes="$(wc -l <"$workdir/pushes")"
+	files="$(sort -u "$workdir/pushes" | wc -l)"
+}
+
+push_with 2 "$lagging"
+if [ "$status" -eq 0 ] && [ "$pushes" -eq 3 ] && [ "$files" -eq 1 ] && [[ "$out" == *"published oci://"* ]]; then
+	pass "a registry that lags behind its own upload gets the same file again"
+else
+	fail "a registry that lags behind its own upload gets the same file again -- exit ${status}, ${pushes} pushes, ${files} files"
+fi
+
+push_with 99 "$lagging"
+if [ "$status" -eq 1 ] && [ "$pushes" -eq 6 ] && [[ "$out" != *"published oci://"* ]]; then
+	pass "a registry that never catches up fails the run"
+else
+	fail "a registry that never catches up fails the run -- exit ${status}, ${pushes} pushes"
+fi
+
+push_with 99 "Error: denied: permission_denied: write_package"
+if [ "$status" -eq 1 ] && [ "$pushes" -eq 1 ] && [[ "$out" == *"permission_denied"* ]]; then
+	pass "a push that is refused is not repeated"
+else
+	fail "a push that is refused is not repeated -- exit ${status}, ${pushes} pushes, output: ${out}"
 fi
 
 echo
