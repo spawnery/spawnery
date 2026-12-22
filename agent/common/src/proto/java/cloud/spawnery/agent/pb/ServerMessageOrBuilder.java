@@ -145,5 +145,50 @@ public interface ServerMessageOrBuilder extends
    */
   cloud.spawnery.agent.pb.SeatOutcomeOrBuilder getSeatOutcomeOrBuilder();
 
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+   * @return Whether the worldInfo field is set.
+   */
+  boolean hasWorldInfo();
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+   * @return The worldInfo.
+   */
+  cloud.spawnery.agent.pb.WorldInfo getWorldInfo();
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+   */
+  cloud.spawnery.agent.pb.WorldInfoOrBuilder getWorldInfoOrBuilder();
+
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+   * @return Whether the worldChunks field is set.
+   */
+  boolean hasWorldChunks();
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+   * @return The worldChunks.
+   */
+  cloud.spawnery.agent.pb.WorldChunks getWorldChunks();
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+   */
+  cloud.spawnery.agent.pb.WorldChunksOrBuilder getWorldChunksOrBuilder();
+
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+   * @return Whether the worldPlayers field is set.
+   */
+  boolean hasWorldPlayers();
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+   * @return The worldPlayers.
+   */
+  cloud.spawnery.agent.pb.WorldPlayers getWorldPlayers();
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+   */
+  cloud.spawnery.agent.pb.WorldPlayersOrBuilder getWorldPlayersOrBuilder();
+
   cloud.spawnery.agent.pb.ServerMessage.MessageCase getMessageCase();
 }

@@ -342,6 +342,7 @@ func TestSnapshotMergesFleetStateMetricsHeapMatchesAndPlayers(t *testing.T) {
 	_ = agents.ReportTicks("srv-uid-1", 19.8, 12.5)
 	_ = agents.ReportHeap("srv-uid-1", 512<<20, 1024<<20)
 	agents.ReportServerVersion("srv-uid-1", "Paper 1.21.4-120")
+	agents.ReportWorldView("srv-uid-1", true)
 	_ = agents.ReportAnnouncement("srv-uid-1", ns, "lobby-1", agent.Announcement{
 		State:      "WAITING",
 		Attributes: map[string]string{"map": "desert"},
@@ -490,7 +491,7 @@ func TestSnapshotMergesFleetStateMetricsHeapMatchesAndPlayers(t *testing.T) {
 	if gotLobbySrv.TPS != 19.8 || gotLobbySrv.MSPT != 12.5 || gotLobbySrv.HeapUsedBytes != 512<<20 || gotLobbySrv.HeapMaxBytes != 1024<<20 {
 		t.Fatalf("unexpected lobby server metrics: %+v", gotLobbySrv)
 	}
-	if gotLobbySrv.ServerVersion != "Paper 1.21.4-120" || gotLobbySrv.State != "WAITING" || gotLobbySrv.Attributes["map"] != "desert" {
+	if !gotLobbySrv.WorldView || gotLobbySrv.ServerVersion != "Paper 1.21.4-120" || gotLobbySrv.State != "WAITING" || gotLobbySrv.Attributes["map"] != "desert" {
 		t.Fatalf("unexpected lobby server version/announcement: %+v", gotLobbySrv)
 	}
 	if gotLobbySrv.Matches != 1 || gotLobbySrv.MatchPlaces != 4 || gotLobbySrv.AgeSeconds != 300 || gotLobbySrv.Usage.CPUUsedMillicores != 320 {
@@ -530,6 +531,18 @@ func TestSnapshotMergesFleetStateMetricsHeapMatchesAndPlayers(t *testing.T) {
 	}
 	if strings.Contains(string(raw), ":null") {
 		t.Fatalf("snapshot JSON contains null slice/field: %s", string(raw))
+	}
+
+	agents.Disconnect("srv-uid-1")
+	src.Invalidate(ns)
+	snap, err = src.Snapshot(context.Background(), ns)
+	if err != nil {
+		t.Fatalf("Snapshot after the agent left: %v", err)
+	}
+	for _, s := range snap.Servers {
+		if s.WorldView {
+			t.Errorf("%s offers its world without an agent", s.Name)
+		}
 	}
 }
 

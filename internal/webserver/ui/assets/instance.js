@@ -4,7 +4,8 @@ import { h, icon, levelIcon } from "./dom.js";
 import { age, bytes, cores, num, perTick, places, plural, sentence } from "./format.js";
 import { card, eventRows, facts, matchRow, tile, tip } from "./parts.js";
 import { cpuShare, health, heapShare, isProxy } from "./state.js";
-import { app, can, findServerGroup, hrefOf, hrefOfGroup, inGroup, linkCount, proxiesIn, to } from "./store.js";
+import { app, can, canEnter, findServerGroup, hrefOf, hrefOfGroup, inGroup, linkCount, proxiesIn, to } from "./store.js";
+import { pictureFrom } from "./world/view.js";
 
 function vital(id, label, value, note, series, { tone = "machine", alert = false, ...scale }) {
   return h(
@@ -120,6 +121,21 @@ function setup(x) {
   );
 }
 
+function world(x) {
+  const picture = pictureFrom(app.ns, x.name);
+  return h(
+    "section",
+    { class: "panel world-panel", "data-key": "world" },
+    h("h2", null, "World"),
+    h(
+      "a",
+      { class: `peek${picture ? "" : " blank"}`, href: to("world", x.name), "data-key": `peek-${picture?.at ?? ""}` },
+      picture ? picture.map : h("span", { class: "dim" }, "See the world from above and who is where. It is only read while you look at it."),
+      h("span", { class: "peek-foot" }, picture ? h("span", { class: "peek-when" }, `as of ${picture.taken}`) : null, h("span", { class: "button" }, "Fly in"))
+    )
+  );
+}
+
 export function instancePage(x) {
   const proxy = isProxy(x);
   const siblings = proxy ? proxiesIn(x.group) : inGroup(x.group);
@@ -135,6 +151,7 @@ export function instancePage(x) {
     h(
       "div",
       { class: "under", "data-key": "under" },
+      !proxy && canEnter(x) ? world(x) : null,
       paths(x),
       playersHere(x),
       matches.length ? h("section", { class: "panel", "data-key": "matches" }, h("h2", null, "Matches", h("span", { class: "dim" }, ` ${x.matches ?? 0} of ${x.matchPlaces ?? 0} places`)), matches.map((m) => matchRow(m, { server: false }))) : null,

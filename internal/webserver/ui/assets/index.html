@@ -18,6 +18,11 @@
   </header>
   <p class="banner" id="banner" role="status" hidden></p>
   <main id="page" tabindex="-1"></main>
+  <section class="world" id="world" aria-label="World" hidden>
+    <canvas class="world-land" aria-hidden="true"></canvas>
+    <canvas class="world-names" tabindex="0" role="application" aria-label="The world. Arrow keys move, plus and minus zoom, Q and E turn, Escape goes back."></canvas>
+    <div class="world-hud"></div>
+  </section>
 
   <div class="tip" id="tip" hidden></div>
   <div class="toasts" id="toasts" role="status"></div>

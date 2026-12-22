@@ -64,6 +64,7 @@ private static final long serialVersionUID = 0L;
     END_MATCH(8),
     SEAT_PLAYER(9),
     RELEASE_SEAT(10),
+    WATCH_WORLD(11),
     MESSAGE_NOT_SET(0);
     private final int value;
     private MessageCase(int value) {
@@ -91,6 +92,7 @@ private static final long serialVersionUID = 0L;
         case 8: return END_MATCH;
         case 9: return SEAT_PLAYER;
         case 10: return RELEASE_SEAT;
+        case 11: return WATCH_WORLD;
         case 0: return MESSAGE_NOT_SET;
         default: return null;
       }
@@ -416,6 +418,37 @@ private static final long serialVersionUID = 0L;
     return cloud.spawnery.agent.pb.ReleaseSeat.getDefaultInstance();
   }
 
+  public static final int WATCH_WORLD_FIELD_NUMBER = 11;
+  /**
+   * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+   * @return Whether the watchWorld field is set.
+   */
+  @java.lang.Override
+  public boolean hasWatchWorld() {
+    return messageCase_ == 11;
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+   * @return The watchWorld.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.WatchWorld getWatchWorld() {
+    if (messageCase_ == 11) {
+       return (cloud.spawnery.agent.pb.WatchWorld) message_;
+    }
+    return cloud.spawnery.agent.pb.WatchWorld.getDefaultInstance();
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.WatchWorldOrBuilder getWatchWorldOrBuilder() {
+    if (messageCase_ == 11) {
+       return (cloud.spawnery.agent.pb.WatchWorld) message_;
+    }
+    return cloud.spawnery.agent.pb.WatchWorld.getDefaultInstance();
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -460,6 +493,9 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 10) {
       output.writeMessage(10, (cloud.spawnery.agent.pb.ReleaseSeat) message_);
     }
+    if (messageCase_ == 11) {
+      output.writeMessage(11, (cloud.spawnery.agent.pb.WatchWorld) message_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -503,6 +539,10 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 10) {
       size += com.google.protobuf.CodedOutputStream
         .computeMessageSize(10, (cloud.spawnery.agent.pb.ReleaseSeat) message_);
+    }
+    if (messageCase_ == 11) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(11, (cloud.spawnery.agent.pb.WatchWorld) message_);
     }
     return size;
   }
@@ -570,6 +610,10 @@ private static final long serialVersionUID = 0L;
         if (!getReleaseSeat()
             .equals(other.getReleaseSeat())) return false;
         break;
+      case 11:
+        if (!getWatchWorld()
+            .equals(other.getWatchWorld())) return false;
+        break;
       case 0:
       default:
     }
@@ -624,6 +668,10 @@ private static final long serialVersionUID = 0L;
       case 10:
         hash = (37 * hash) + RELEASE_SEAT_FIELD_NUMBER;
         hash = (53 * hash) + getReleaseSeat().hashCode();
+        break;
+      case 11:
+        hash = (37 * hash) + WATCH_WORLD_FIELD_NUMBER;
+        hash = (53 * hash) + getWatchWorld().hashCode();
         break;
       case 0:
       default:
@@ -789,6 +837,9 @@ private static final long serialVersionUID = 0L;
       if (releaseSeatBuilder_ != null) {
         releaseSeatBuilder_.clear();
       }
+      if (watchWorldBuilder_ != null) {
+        watchWorldBuilder_.clear();
+      }
       messageCase_ = 0;
       message_ = null;
       return this;
@@ -870,6 +921,10 @@ private static final long serialVersionUID = 0L;
           releaseSeatBuilder_ != null) {
         result.message_ = releaseSeatBuilder_.build();
       }
+      if (messageCase_ == 11 &&
+          watchWorldBuilder_ != null) {
+        result.message_ = watchWorldBuilder_.build();
+      }
     }
 
     @java.lang.Override
@@ -923,6 +978,10 @@ private static final long serialVersionUID = 0L;
         }
         case RELEASE_SEAT: {
           mergeReleaseSeat(other.getReleaseSeat());
+          break;
+        }
+        case WATCH_WORLD: {
+          mergeWatchWorld(other.getWatchWorld());
           break;
         }
         case MESSAGE_NOT_SET: {
@@ -1025,6 +1084,13 @@ private static final long serialVersionUID = 0L;
               messageCase_ = 10;
               break;
             } // case 82
+            case 90: {
+              input.readMessage(
+                  internalGetWatchWorldFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              messageCase_ = 11;
+              break;
+            } // case 90
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2475,6 +2541,148 @@ private static final long serialVersionUID = 0L;
       messageCase_ = 10;
       onChanged();
       return releaseSeatBuilder_;
+    }
+
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.WatchWorld, cloud.spawnery.agent.pb.WatchWorld.Builder, cloud.spawnery.agent.pb.WatchWorldOrBuilder> watchWorldBuilder_;
+    /**
+     * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+     * @return Whether the watchWorld field is set.
+     */
+    @java.lang.Override
+    public boolean hasWatchWorld() {
+      return messageCase_ == 11;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+     * @return The watchWorld.
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.WatchWorld getWatchWorld() {
+      if (watchWorldBuilder_ == null) {
+        if (messageCase_ == 11) {
+          return (cloud.spawnery.agent.pb.WatchWorld) message_;
+        }
+        return cloud.spawnery.agent.pb.WatchWorld.getDefaultInstance();
+      } else {
+        if (messageCase_ == 11) {
+          return watchWorldBuilder_.getMessage();
+        }
+        return cloud.spawnery.agent.pb.WatchWorld.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+     */
+    public Builder setWatchWorld(cloud.spawnery.agent.pb.WatchWorld value) {
+      if (watchWorldBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        message_ = value;
+        onChanged();
+      } else {
+        watchWorldBuilder_.setMessage(value);
+      }
+      messageCase_ = 11;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+     */
+    public Builder setWatchWorld(
+        cloud.spawnery.agent.pb.WatchWorld.Builder builderForValue) {
+      if (watchWorldBuilder_ == null) {
+        message_ = builderForValue.build();
+        onChanged();
+      } else {
+        watchWorldBuilder_.setMessage(builderForValue.build());
+      }
+      messageCase_ = 11;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+     */
+    public Builder mergeWatchWorld(cloud.spawnery.agent.pb.WatchWorld value) {
+      if (watchWorldBuilder_ == null) {
+        if (messageCase_ == 11 &&
+            message_ != cloud.spawnery.agent.pb.WatchWorld.getDefaultInstance()) {
+          message_ = cloud.spawnery.agent.pb.WatchWorld.newBuilder((cloud.spawnery.agent.pb.WatchWorld) message_)
+              .mergeFrom(value).buildPartial();
+        } else {
+          message_ = value;
+        }
+        onChanged();
+      } else {
+        if (messageCase_ == 11) {
+          watchWorldBuilder_.mergeFrom(value);
+        } else {
+          watchWorldBuilder_.setMessage(value);
+        }
+      }
+      messageCase_ = 11;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+     */
+    public Builder clearWatchWorld() {
+      if (watchWorldBuilder_ == null) {
+        if (messageCase_ == 11) {
+          messageCase_ = 0;
+          message_ = null;
+          onChanged();
+        }
+      } else {
+        if (messageCase_ == 11) {
+          messageCase_ = 0;
+          message_ = null;
+        }
+        watchWorldBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+     */
+    public cloud.spawnery.agent.pb.WatchWorld.Builder getWatchWorldBuilder() {
+      return internalGetWatchWorldFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.WatchWorldOrBuilder getWatchWorldOrBuilder() {
+      if ((messageCase_ == 11) && (watchWorldBuilder_ != null)) {
+        return watchWorldBuilder_.getMessageOrBuilder();
+      } else {
+        if (messageCase_ == 11) {
+          return (cloud.spawnery.agent.pb.WatchWorld) message_;
+        }
+        return cloud.spawnery.agent.pb.WatchWorld.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.WatchWorld, cloud.spawnery.agent.pb.WatchWorld.Builder, cloud.spawnery.agent.pb.WatchWorldOrBuilder> 
+        internalGetWatchWorldFieldBuilder() {
+      if (watchWorldBuilder_ == null) {
+        if (!(messageCase_ == 11)) {
+          message_ = cloud.spawnery.agent.pb.WatchWorld.getDefaultInstance();
+        }
+        watchWorldBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.WatchWorld, cloud.spawnery.agent.pb.WatchWorld.Builder, cloud.spawnery.agent.pb.WatchWorldOrBuilder>(
+                (cloud.spawnery.agent.pb.WatchWorld) message_,
+                getParentForChildren(),
+                isClean());
+        message_ = null;
+      }
+      messageCase_ = 11;
+      onChanged();
+      return watchWorldBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.OperatorToServer)

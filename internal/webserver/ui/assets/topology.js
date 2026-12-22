@@ -3,7 +3,7 @@ import { aftermath, linksOf, struck } from "./failure.js";
 import { num, places, plural, shortName } from "./format.js";
 import { tile } from "./parts.js";
 import { health } from "./state.js";
-import { app, findInstance, findProxyGroup, findServer, hrefOf, hrefOfGroup, inGroup, linkCount, redraw, ui } from "./store.js";
+import { app, findInstance, findProxyGroup, findServer, hrefInto, hrefOf, hrefOfGroup, inGroup, linkCount, redraw, ui } from "./store.js";
 
 const FAN = 8;
 const PORT = 4;
@@ -112,7 +112,7 @@ function serverRow(s) {
   const short = shortName(s);
   return h(
     "a",
-    { class: `topo-server ${level(s)}`, href: hrefOf(s), "data-key": s.name, "data-at": `x:${s.name}`, "data-tip": s.name, ...pick(marked(s)) },
+    { class: `topo-server ${level(s)}`, href: hrefInto(s), "data-key": s.name, "data-at": `x:${s.name}`, "data-tip": s.name, ...pick(marked(s)) },
     h("span", { class: "topo-name" }, /^\d+$/.test(short) ? s.name : short),
     amount(s),
     state(s) || h("span", { class: "topo-on" }, s.node)
@@ -126,7 +126,7 @@ function cluster(g, members) {
     "div",
     { class: "topo-cluster", "data-at": `c:${g.name}` },
     members.filter(isLoud).map(serverRow),
-    h("div", { class: "tiles", "data-key": "tiles" }, members.filter((s) => !isLoud(s)).map((s) => tile(s, { players: m.count(s), dead: marked(s), attrs: pick(marked(s)) })))
+    h("div", { class: "tiles", "data-key": "tiles" }, members.filter((s) => !isLoud(s)).map((s) => tile(s, { players: m.count(s), dead: marked(s), href: hrefInto(s), attrs: pick(marked(s)) })))
   );
 }
 

@@ -39,6 +39,8 @@ export const can = (role) => access()?.capabilities.includes(role) ?? false;
 
 export const to = (page, name = "") => href({ ns: app.ns, page, name });
 export const hrefOf = (x) => to(isProxy(x) ? "proxy" : "server", x.name);
+export const canEnter = (s) => Boolean(can("watch") && s.ready && s.worldView);
+export const hrefInto = (s) => (canEnter(s) ? to("world", s.name) : hrefOf(s));
 export const hrefOfGroup = (g) => to(groupPageOf(g), g.name);
 
 export const findServer = (name) => app.snap.servers.find((s) => s.name === name);

@@ -18,6 +18,7 @@ import cloud.spawnery.agent.pb.ReleaseSeat
 import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.ServerMessage
 import cloud.spawnery.agent.pb.StartMatch
+import cloud.spawnery.agent.pb.WatchWorld
 import io.grpc.CallCredentials
 import io.grpc.ManagedChannel
 import io.grpc.stub.StreamObserver
@@ -35,6 +36,8 @@ class ServerRole(
     private val reportMatches: () -> Unit = {},
     private val seatPlayer: (SeatPlayer) -> Unit = {},
     private val releaseSeat: (ReleaseSeat) -> Unit = {},
+    private val worldView: () -> Boolean = { false },
+    private val watchWorld: (WatchWorld) -> Unit = {},
 ) : AgentRole<ServerMessage, OperatorToServer> {
     override fun open(
         channel: ManagedChannel,
@@ -49,7 +52,8 @@ class ServerRole(
                 Hello.newBuilder()
                     .setVersion(version)
                     .setReady(state.ready)
-                    .setServerVersion(serverVersion),
+                    .setServerVersion(serverVersion)
+                    .setWorldView(worldView()),
             )
             .build()
 
@@ -110,6 +114,10 @@ class ServerRole(
             }
             OperatorToServer.MessageCase.RELEASE_SEAT -> {
                 releaseSeat(message.releaseSeat)
+                Directive.None
+            }
+            OperatorToServer.MessageCase.WATCH_WORLD -> {
+                watchWorld(message.watchWorld)
                 Directive.None
             }
             else -> Directive.None

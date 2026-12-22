@@ -175,6 +175,16 @@ export async function whyRefused(url) {
   }
 }
 
+// Without x and z the server's spawn is in the middle.
+export function worldStreamURL(ns, name, { world, x, z, radius }) {
+  const params = new URLSearchParams(x === undefined ? { world, radius } : { world, x, z, radius });
+  return `/api/v1/networks/${encode(ns)}/servers/${encode(name)}/world?${params}`;
+}
+
+export function moveWorldView(ns, name, view, area) {
+  return apiFetch("POST", `/api/v1/networks/${encode(ns)}/servers/${encode(name)}/world/view`, { view, ...area });
+}
+
 export function logsStreamURL(ns, name, { tail = 250, previous = false } = {}) {
   const params = new URLSearchParams({
     tail: String(tail),

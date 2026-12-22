@@ -139,7 +139,7 @@ All text from players, servers and events enters the page through `textContent`.
 
 ### 6.1 Use
 
-Clicking a ready server in the topology flies into its world. Far away the view is a map from above, and it tilts as the user zooms in. Clicking a player follows them, also to another server. Zooming all the way out or pressing Escape returns to the topology. The server's page shows a small map with the same entry. Without the `watch` role, or when the agent does not support it, the click opens the server's page.
+Clicking a ready server in the topology flies into its world. Far away the view is a map from above, and it tilts as the user zooms in. Clicking a player follows them, also to another server. Zooming all the way out or pressing Escape returns to the topology. The server's page shows the last picture taken in this browser tab as a small map, with the same entry; it does not open a view of its own. A player under a roof or in a cave is drawn through it. Without the `watch` role, or when the agent does not support it, the click opens the server's page.
 
 ### 6.2 Permission
 
@@ -149,7 +149,7 @@ A new role `watch` implies `view` and grants the world view. No other role impli
 
 `Hello` gains `world_view`, so an older agent is recognised. `OperatorToServer` gains `WatchWorld`, which names a world and an area of chunks, or none to stop. `ServerMessage` gains `WorldInfo` (worlds, time, spawn), `WorldChunks` and `WorldPlayers`.
 
-A watch is a lease. The operator repeats it every 10 seconds and the agent stops 30 seconds after the last one, so a lost operator cannot leave a server working. The agent also stops when its stream changes, and the operator asks again on the new one.
+A watch is a lease. The operator repeats it every 10 seconds and the agent stops 30 seconds after the last one, so a lost operator cannot leave a server working. Every watch has a number that is never used again. When the agent's stream changes, the operator asks again under a new number, and the agent then sends the whole area once more. The agent does not stop on its own when the stream changes, because a token renewal overlaps two streams and the new watch may arrive before the old stream ends.
 
 A chunk is 256 columns of surface height (2 bytes), top colour and side colour (1 byte each, into a palette sent with the chunk) and light (4 bits). Columns under leaves add the ground's height and colour and the lower edge of the leaves. That is about 1.1 KB for a bare chunk and up to 2.3 KB under a forest, before protobuf.
 
@@ -157,21 +157,52 @@ A chunk is 256 columns of surface height (2 bytes), top colour and side colour (
 
 - Only chunks that are already loaded are read. A chunk is never loaded or generated for a viewer.
 - `Chunk.getChunkSnapshot` runs on the thread that owns the chunk. Everything after it (finding surfaces, colours, leaves, light) runs on one background thread.
-- Copying is limited to 1 ms per tick. It pauses while the server is above 45 ms per tick, and the interface says so.
-- After the first pass the agent keeps reading the watched area in turn within the same limit, and sends a chunk only when its hash has changed. This also finds changes that fire no block event, such as a world edit.
+- Copying is limited to 1 ms per tick for chunks the viewer has not seen yet, and to 0.25 ms per tick for reading the area again. It pauses while the server is above 45 ms per tick, and the interface says so.
+- After the first pass the agent keeps reading the watched area in turn and sends a chunk only when its hash has changed. This also finds changes that fire no block event, such as a world edit. A change shows up within about 6 seconds in the largest area and within half a second in one of 9 by 9 chunks.
+- The agent reads no further chunk while the stream to the operator has not taken what was sent before.
 - In a world with a ceiling the surface is searched from the first air below the roof.
 - Player positions are sent four times a second.
 - All of it is wrapped in the agent's `Features` guard: a failure ends the world view and leaves the agent running.
 
 ### 6.5 In the operator
 
-`GET /api/v1/networks/{ns}/servers/{name}/world` (`watch`, `text/event-stream`) opens a view, and `POST .../world/view` moves it. An area is at most 33 by 33 chunks. Viewers of one server share one watch over the area that covers them all. The operator keeps the chunks of a watched server in memory so that a second viewer starts at once, and drops them with the last viewer. At most 8 servers are watched at a time and 16 views open, which bounds this at about 20 MB.
+`GET /api/v1/networks/{ns}/servers/{name}/world` (`watch`, `text/event-stream`) opens a view, and `POST .../world/view` moves it. An area is at most 33 by 33 chunks. Viewers of one server share one watch over the area that covers them all. If they are too far apart for that, or in different worlds, the server follows the one that opened or moved last, and the others are told that somebody else is looking elsewhere. The operator keeps the chunks of a watched server in memory so that a second viewer starts at once, and drops them with the last viewer. At most 8 servers are watched at a time and 16 views open, which bounds this at about 20 MB.
+
+The stream's events are `view` (the number that `POST .../world/view` names), `info` (worlds, time, spawn, paused), `state` (looking elsewhere), `chunks`, `players` and `lost` (the agent is gone). `info` and `chunks` name the world of the viewer they go to, which need not be the one the server is reading for somebody else. A move with `fresh` set gives the viewer every chunk again; the browser sets it when another world is entered, because it has thrown its chunks away by then. A viewer that reads slowly gets the newest state of each chunk instead of every change, so it does not hold up the others. One that reads nothing for 20 seconds is cut off.
+
+A view that follows a player moves by itself. It stops asking once somebody else has taken the server elsewhere, and asks again when its user does something. Otherwise two such views would take the server from each other with every step.
 
 Opening a world view is logged with the user's name.
 
 ### 6.6 Measurement before building
 
-Stage 2 starts with a measurement on real Paper and Canvas servers: the time of one `getChunkSnapshot` on the tick thread, the time of the background work, the bytes per chunk, and the tick time with and without a viewer at 30 bots. If a snapshot takes more than 0.5 ms, the reading in turn of §6.4 is replaced by reading only chunks whose block events marked them, and this section is updated with the numbers before anything else is built.
+Stage 2 started with a measurement of what reading a world costs. The limit was 0.5 ms for one `getChunkSnapshot` on the tick thread; above it, the reading in turn of §6.4 would have given way to reading only chunks marked by block events.
+
+Measured on 2026-12-22 on `dev` (6 CPUs, 3 GB heap, G1) with a throwaway plugin: 30 bots moving in 33 by 33 loaded chunks, 45 seconds per phase, 1 ms per tick for reading, a phase without reading before and after each phase with it. On Canvas one region held the whole area.
+
+| | Paper 26.3 build 271 | Canvas 26.3 build 991 |
+|---|---|---|
+| `getChunkSnapshot` with heightmap, mean | 24 µs | 25 µs |
+| the same, 99th percentile | 53 µs | 53 µs |
+| background work per chunk, mean | 33 µs | 33 µs |
+| one pass over 1089 chunks | 1.3 s | 1.4 s |
+| average tick without reading, three phases | 23.6, 21.0, 20.0 ms | 22.3, 20.1, 20.7 ms |
+| average tick with reading | 21.2 ms | 21.5 ms |
+| garbage collection in 45 s without reading | 35 to 65 ms | 26 to 75 ms |
+| garbage collection in 45 s with reading | 114 ms | 167 ms |
+
+A chunk came to 1.8 KB on average and 2.2 KB at most, or 0.3 KB deflated. Reading the blocks directly on the tick thread without a snapshot took 47 µs per chunk, twice as long.
+
+A snapshot is 20 times below the limit, so the reading in turn stays. The garbage it makes is why the limit drops to a quarter after the first pass.
+
+The finished view was measured the same day on the same machine, on a kind cluster: a Purpur 26.3 build 2661 server with 18 bots, and in every other minute one viewer who opened the largest area.
+
+| | tick, average over the minute | CPU |
+|---|---|---|
+| nobody | 15.6, 17.6, 13.3 ms | 0.40, 0.46, 0.34 cores |
+| one viewer | 20.0, 15.3 ms | 0.56, 0.43 cores |
+
+That is about 0.1 cores for a viewer, no more than the minutes without one differ among themselves. The tick time shows no clear effect. The browser got 1089 chunks (2.5 MB before compression) on opening and less than 0.5 KB of chunks per second after that.
 
 ## 7. Testing
 

@@ -8,7 +8,7 @@ import { setWhatIf } from "./topology.js";
 
 const TOAST_MS = 5000;
 
-function toast(text, kind = "") {
+export function toast(text, kind = "") {
   const node = h("div", { class: `toast ${kind}` }, text);
   $("toasts").append(node);
   setTimeout(() => node.remove(), TOAST_MS);

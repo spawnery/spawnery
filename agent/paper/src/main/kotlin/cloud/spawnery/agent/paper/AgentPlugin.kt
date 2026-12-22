@@ -165,11 +165,33 @@ class AgentPlugin : JavaPlugin(), Listener {
         reportMatches = matchMessages::report,
         seatPlayer = matchMessages::seat,
         releaseSeat = matchHosts::release,
+        worldView = { features.available(WORLD_VIEW) },
+        watchWorld = { worldWatch.onWatch(it) },
     )
 
     // Not around the session loop, readiness or the player count: without
     // them the operator never sees this server, so they fail the enable.
     private val features = Features { logger.warning(it) }
+
+    private val viewedWorlds by lazy { BukkitViewedWorlds(this) { features.guard(WORLD_VIEW, block = it) } }
+    private val worldWatch: WorldWatch by lazy {
+        WorldWatch(viewedWorlds, System::nanoTime, state::mspt, { loop?.ready() ?: false }) { loop?.send(it) }
+    }
+
+    private fun startWorldView() {
+        viewedWorlds.probe()
+        server.globalRegionScheduler.runAtFixedRate(this, {
+            features.guard(WORLD_VIEW) {
+                try {
+                    worldWatch.tick()
+                } catch (e: Exception) {
+                    // The operator's next message starts it again, so this is not logged every tick.
+                    worldWatch.rest()
+                    logger.log(Level.WARNING, "spawnery could not read the world somebody is looking at", e)
+                }
+            }
+        }, 1L, 1L)
+    }
 
     private fun execute(command: ExecuteCommand) {
         scheduleCommand(
@@ -413,6 +435,9 @@ class AgentPlugin : JavaPlugin(), Listener {
                 // would announce zero free slots.
                 state.sample(Bukkit.getOnlinePlayers().size, Bukkit.getMaxPlayers())
 
+                // Before the session: its Hello says whether this server can show its worlds.
+                features.guard(WORLD_VIEW) { startWorldView() }
+
                 session.start()
                 logger.info("spawnery agent connecting to ${env.endpoint}")
                 features.guard(WORLD_SNAPSHOTS) { startSnapshots() }
@@ -501,6 +526,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         if (::scheduler.isInitialized) {
             scheduler.shutdownNow()
             scheduler.awaitTermination(2, TimeUnit.SECONDS)
+            viewedWorlds.shutDown()
         }
     }
 
@@ -560,6 +586,7 @@ class AgentPlugin : JavaPlugin(), Listener {
 
         const val SNAPSHOT_WAIT_MILLIS = 60 * 1000L
 
+        const val WORLD_VIEW = "the world view"
         const val WORLD_SNAPSHOTS = "world snapshots"
         const val CLOUD_COMMAND = "the /cloud command"
         const val DEFAULT_SNAPSHOT_MILLIS = 5 * 60 * 1000L

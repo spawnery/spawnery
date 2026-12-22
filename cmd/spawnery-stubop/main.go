@@ -183,6 +183,10 @@ func run(args []string, stdout, stderr io.Writer, stop <-chan os.Signal) int {
 			"agent's Ready, each next one after the previous outcome, every command once "+
 			"per process")
 
+	watchWorld := fs.Bool("watch-world", false,
+		"answer the Hello of a backend that can show its worlds with a WatchWorld for "+
+			"33 by 33 chunks around chunk 0,0, a new watch for every stream")
+
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
@@ -285,6 +289,7 @@ func run(args []string, stdout, stderr io.Writer, stop <-chan os.Signal) int {
 		setReadyAfter:  *setReadyAfter,
 		voice:          voice,
 		execute:        execute,
+		watchWorld:     *watchWorld,
 		token:          material.Token,
 		streamOpened:   startDeafening,
 	}
@@ -535,6 +540,9 @@ type stub struct {
 	fullSyncAfter time.Duration
 	setReadyAfter time.Duration
 	voice         *voiceFixture
+
+	watchWorld bool
+	watches    atomic.Uint64
 
 	execute     []string
 	executeMu   sync.Mutex
@@ -915,6 +923,13 @@ func (s *stub) observeServer(of func(map[string]any) map[string]any, message *ag
 	switch body := message.Message.(type) {
 	case *agentpb.ServerMessage_Hello:
 		s.hello(of, body.Hello)
+		return s.watch(body.Hello)
+	case *agentpb.ServerMessage_WorldInfo:
+		s.worldInfo(of, body.WorldInfo)
+	case *agentpb.ServerMessage_WorldChunks:
+		s.worldChunks(of, body.WorldChunks)
+	case *agentpb.ServerMessage_WorldPlayers:
+		s.events.record("world_players", of(map[string]any{"players": len(body.WorldPlayers.GetPlayers())}))
 	case *agentpb.ServerMessage_Ready:
 		s.events.record("ready", of(map[string]any{}))
 		return s.nextCommand()
@@ -1010,6 +1025,7 @@ func (s *stub) hello(of func(map[string]any) map[string]any, hello *agentpb.Hell
 		"version":       hello.GetVersion(),
 		"ready":         hello.GetReady(),
 		"serverVersion": hello.GetServerVersion(),
+		"worldView":     hello.GetWorldView(),
 		// Only a real Velocity with a real velocity.toml can show this.
 		"readTimeoutMillis": hello.GetReadTimeoutMillis(),
 	}))

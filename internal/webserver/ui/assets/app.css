@@ -454,6 +454,53 @@ dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 .tile.dead { background: repeating-linear-gradient(135deg, var(--red) 0 3px, color-mix(in srgb, var(--red) 35%, var(--base)) 3px 6px); }
 .topo-lines .idle.dead { stroke: var(--red); }
 
+/* Inside a world */
+
+.in-world { overflow: hidden; }
+.world { position: fixed; inset: 0; z-index: 15; overflow: hidden; background: var(--crust); }
+.world[hidden] { display: none; }
+.world canvas { display: block; }
+.world-land, .world-names { position: absolute; inset: 0; width: 100%; height: 100%; }
+.world-names { cursor: grab; touch-action: none; }
+.world-names:active { cursor: grabbing; }
+.world-names.on-player { cursor: pointer; }
+.world-names:focus-visible { outline-offset: -3px; }
+.world-hud { position: absolute; inset: 0; pointer-events: none; }
+.world-hud > * { position: absolute; pointer-events: auto; }
+.world-card, .world-people, .world-hint { background: color-mix(in srgb, var(--mantle) 90%, transparent); border-radius: var(--r-lg); }
+.world-card { top: 16px; left: 24px; width: 260px; padding: 14px 16px 16px; }
+.world-card h1 { margin: 12px 0 4px; font-size: 20px; overflow-wrap: anywhere; }
+.world-card .status { margin: 0 0 14px; }
+.world-card select { width: 100%; margin-bottom: 8px; padding: 9px 10px; background: var(--surface0); text-overflow: ellipsis; }
+.world-card .button { width: 100%; text-align: center; }
+.world-note { margin: 0 0 12px; font-size: 14px; }
+.world-note:empty { display: none; }
+.world-note button { display: block; margin-top: 8px; }
+.world-back { display: inline-flex; align-items: center; gap: 5px; margin-left: -4px; padding: 0; background: none; color: var(--muted); font-weight: 400; }
+.world-back:hover { background: none; color: var(--text); }
+.world-people { top: 16px; right: 24px; display: flex; flex-direction: column; width: 220px; max-height: calc(100% - 100px); padding: 14px 8px 8px; }
+.world-people h2, .world-people .empty { margin: 0 8px 8px; }
+.world-people ul { margin: 0; padding: 0; list-style: none; overflow: auto; scrollbar-width: thin; }
+.world-people button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 8px; background: none; text-align: left; font-weight: 400; }
+.world-people button:hover { background: var(--surface0); }
+.world-people button[aria-pressed="true"] { background: var(--text); color: var(--on-solid); }
+.world-people button[aria-pressed="true"] .dim { color: inherit; }
+.world-people canvas { width: 16px; height: 16px; flex: none; border-radius: 2px; image-rendering: pixelated; }
+.world-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.world-people .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.world-tools { right: 24px; bottom: 16px; display: flex; gap: 6px; }
+.world-tools button { min-width: 38px; min-height: 38px; }
+.world-hint { left: 24px; bottom: 16px; display: flex; align-items: center; gap: 14px; margin: 0; padding: 9px 14px; font-size: 14px; color: var(--muted); }
+.world-hint b { color: var(--text); }
+.world-hint button { padding: 5px 10px; }
+.peek { position: relative; display: block; border-radius: var(--r-md); overflow: hidden; background: var(--crust); }
+.peek canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.peek.blank { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }
+.peek:not(.blank) .peek-foot { position: absolute; inset: auto 12px 12px; display: flex; align-items: center; justify-content: space-between; }
+.peek .button { white-space: nowrap; }
+.peek:hover .button { background: var(--surface1); }
+.peek-when { padding: 3px 8px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--mantle) 88%, transparent); font-size: 13px; }
+
 @media (max-width: 1180px) {
   .cockpit { grid-template-columns: minmax(0, 1fr); }
   .find { min-width: 0; }
@@ -503,6 +550,17 @@ dialog::backdrop { background: rgb(0 0 0 / 0.5); }
   .topo-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .topo-card { min-height: 50px !important; }
   .topo-server { min-height: 40px; }
+  .world-card { top: 10px; left: 10px; width: auto; max-width: min(300px, calc(100% - 20px)); padding: 10px 12px; }
+  .world-card h1 { margin: 6px 0 2px; font-size: 17px; }
+  .world-card .status { margin-bottom: 8px; }
+  .world-people { top: auto; bottom: 10px; left: 10px; right: 76px; width: auto; max-height: 30%; padding: 8px 4px 4px; }
+  .world-people h2 { margin-bottom: 2px; font-size: 14px; }
+  .world-people ul { display: flex; overflow: auto hidden; }
+  .world-people button { white-space: nowrap; }
+  .world-who { max-width: 130px; }
+  .world-tools { right: 10px; bottom: 10px; flex-direction: column; align-items: stretch; width: 58px; }
+  .world-tools button { padding-inline: 4px; }
+  .world-hint { left: 10px; right: 76px; bottom: 92px; width: fit-content; }
 }
 
 @media (prefers-reduced-motion: reduce) {

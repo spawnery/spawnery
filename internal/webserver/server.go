@@ -34,6 +34,7 @@ import (
 
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/agentserver"
+	"github.com/spawnery/spawnery/internal/worldview"
 )
 
 const (
@@ -62,16 +63,19 @@ type Options struct {
 	Matches   MatchController
 	Logs      LogOpener
 	Stdin     *StdinPool
-	Lease     LeaseChecker
-	Recorder  events.EventRecorder
-	StaticFS  fs.FS
-	Clock     func() time.Time
+	// Worlds nil refuses the world view as unavailable.
+	Worlds   *worldview.Registry
+	Lease    LeaseChecker
+	Recorder events.EventRecorder
+	StaticFS fs.FS
+	Clock    func() time.Time
 }
 
 type Server struct {
 	opts        Options
 	reader      client.Reader
 	logStreamer *LogStreamer
+	worldViews  worldViews
 	handler     http.Handler
 
 	streamCtx    context.Context

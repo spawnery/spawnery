@@ -246,8 +246,10 @@ test("routes survive a round trip, with one network or several", () => {
       assert.deepEqual(parse(href(route), namespaces), route);
     }
     for (const name of ["lobby-1", "a/b", "100%", "zwei wörter"]) {
-      const route = { ns: "players", page: "proxygroup", name };
-      assert.deepEqual(parse(href(route), namespaces), route);
+      for (const page of ["proxygroup", "world"]) {
+        const route = { ns: "players", page, name };
+        assert.deepEqual(parse(href(route), namespaces), route);
+      }
     }
   }
 });

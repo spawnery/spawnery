@@ -93,6 +93,8 @@ type Snapshot struct {
 	// ServerVersion is what the agent's Hello said the platform runs; empty
 	// from an agent older than the field.
 	ServerVersion string
+	// WorldView is whether a server agent's Hello said it answers a WatchWorld.
+	WorldView bool
 }
 
 // VoiceRelayState is a proxy's own account of its voice relay.
@@ -167,6 +169,7 @@ type entry struct {
 	voiceTotals map[string]int64
 
 	serverVersion string
+	worldView     bool
 }
 
 // VoiceReasons are the only label values spawnery_voice_packets_total takes;
@@ -628,6 +631,16 @@ func (r *Registry) ReportServerVersion(key, version string) {
 	}
 }
 
+// ReportWorldView records whether a server agent's Hello said it can show its
+// worlds.
+func (r *Registry) ReportWorldView(key string, supported bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.entries[key]; ok && e.role == RoleServer {
+		e.worldView = supported
+	}
+}
+
 func (r *Registry) ReportVoiceRelay(key string, state VoiceRelayState) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -760,6 +773,7 @@ func (r *Registry) Lookup(key string) Snapshot {
 		VoicePluginLoaded: e.voicePlugin,
 		VoiceRelay:        e.voiceRelay,
 		ServerVersion:     e.serverVersion,
+		WorldView:         e.worldView,
 	}
 	if !e.connected {
 		snap.StreamDownFor = now.Sub(e.disconnectedAt)

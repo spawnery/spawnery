@@ -218,6 +218,23 @@ class SessionLoopTest {
     }
 
     @Test
+    fun `is ready while it has a stream`(@TempDir dir: Path) {
+        FakeOperator("stream-ready").use { operator ->
+            loopAgainst(operator, FakeRole(), dir).use { loop ->
+                assertFalse(loop.ready())
+                loop.start()
+                operator.awaitStream(0).awaitMessage { it.messageCase == ServerMessage.MessageCase.HELLO }
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                while (!loop.ready() && System.nanoTime() < deadline) Thread.sleep(5)
+
+                assertTrue(loop.ready())
+                loop.stop()
+                assertFalse(loop.ready())
+            }
+        }
+    }
+
+    @Test
     fun `sends Ready when readiness arrives after the greeting`(@TempDir dir: Path) {
         FakeOperator("ready-later").use { operator ->
             val role = FakeRole()

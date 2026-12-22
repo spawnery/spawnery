@@ -2,7 +2,7 @@ import { readout } from "./charts.js";
 import { $, h } from "./dom.js";
 import { age, bytes, cores, perTick, places } from "./format.js";
 import { badge } from "./parts.js";
-import { findInstance } from "./store.js";
+import { canEnter, findInstance } from "./store.js";
 import { afterwards, pointAt } from "./topology.js";
 
 let hot = null;
@@ -38,6 +38,7 @@ function describe(target) {
     x.tps ? h("div", null, `${x.tps.toFixed(1)} TPS, ${perTick(x.mspt)}`) : null,
     x.usage.podsMeasured ? h("div", null, `${cores(x.usage.cpuUsedMillicores)}, ${bytes(x.usage.memoryUsedBytes)}`) : null,
     h("div", { class: "dim" }, x.node ? `${x.node}, up for ${age(x.ageSeconds)}` : `waiting for ${age(x.ageSeconds)}`),
+    target.closest("#topo") && canEnter(x) ? h("div", { class: "dim" }, "Click to fly into its world") : null,
   ];
 }
 
