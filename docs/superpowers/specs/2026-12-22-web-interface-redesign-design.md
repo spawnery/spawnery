@@ -46,7 +46,9 @@ Stage 1 ships on its own and does not wait for stage 2.
 
 `PlayerView` gains `proxy`, the name of the proxy pod the player is connected through. `agent.Registry` already knows it, because every roster arrives from one proxy. It is resolved with the rule `Roster` uses, newest report wins. The browser counts players per proxy and server from this field, so the snapshot carries no separate table of links.
 
-`ServerView` and `ProxyView` gain `silent`: the pod is ready, but its agent has not reported for two report intervals. The existing `stale` is something else, a pod from an earlier spec of its group. A new leader starts without any reports, so a pod it has not heard from yet counts as silent only after a minute.
+`ServerView` and `ProxyView` gain `silent`: the agent of a pod that is or was ready has not reported for two report intervals. The existing `stale` is something else, a pod from an earlier spec of its group. A new leader starts without any reports, so a pod it has not heard from yet counts as silent only after a minute.
+
+`ServerView` also gains `lostReady`. A server whose agent goes silent falls back to the phase `Starting`, and so does one that stops being ready, which looks the same as a first start. `lostReady` tells them apart: the phase is `Starting` and `status.wasRegistered` is set. `ServerGroupView` gains `enforcePlayableSlots`, which the failure view needs to know when a server is full.
 
 ### 4.2 History
 
@@ -76,13 +78,15 @@ The Kubernetes `Event` objects are not read. That would need a new cluster-wide 
 
 | Address | Page |
 |---|---|
-| `#/` | **Network.** Totals, a list of what needs attention, one row per group: players against slots over the last hour with its servers beside it. |
-| `#/topology` | **Topology.** Address, proxies, groups and servers from left to right, joined by ribbons as wide as the players they carry. |
-| `#/matches`, `#/players`, `#/events` | Live matches with start and end, the online roster, the event feed. |
-| `#/server/<name>`, `#/proxy/<name>` | One instance: state, console, 15 minutes of readings, where its players come from or go to, its players, matches, facts and events, and its actions. |
-| `#/group/<name>` | One group: its hour, its instances, scaling, members and worlds for `OnDemand`, and its events. |
+| `#/<namespace>` | **Network.** Totals, a list of what needs attention, one row per group: players against slots over the last hour with its servers beside it. |
+| `…/topology` | **Topology.** Address, proxies, groups and servers from left to right, joined by ribbons as wide as the players they carry. |
+| `…/matches`, `…/players`, `…/events` | Live matches with start and end, the online roster with UUIDs, the event feed with a text filter. |
+| `…/server/<name>`, `…/proxy/<name>` | One instance: state, console, 15 minutes of readings, where its players come from or go to, its players, matches, facts and events, and its actions. |
+| `…/group/<name>`, `…/proxygroup/<name>` | One group: its hour, its instances, scaling, members and worlds for `OnDemand`, and its events. A `ServerGroup` and a `ProxyGroup` may share a name, so each kind has its own address. |
 
-With access to more than one network, the address starts with the namespace (`#/<namespace>/server/<name>`) and the top bar shows a selector.
+Every link carries the namespace (`#/<namespace>/server/<name>`), so it opens the same page for a colleague who sees other networks. An address without one still opens in the network used last. With access to more than one network, the top bar shows a selector.
+
+Two buttons of the 0.43.0 interface are gone: `Clear feed` and `Clear console`. The feed now comes from the operator and would fill again on the next reconnect, and the console has a line filter.
 
 ### 5.2 State
 
@@ -93,8 +97,12 @@ One function decides the state of an instance, and every page uses it. The first
 | no node has room | red | No node fits |
 | phase `Failed` | red | Failed |
 | `silent` | yellow | No report |
+| phase `Terminating` | neutral | Stopping |
+| phase `Finished` | neutral | Finished |
 | retiring or draining | neutral | Retiring |
-| not ready | neutral | Starting |
+| `lostReady` | yellow | Not ready |
+| a proxy that is not ready | neutral | Not ready |
+| a server that is not ready | neutral | Starting |
 | TPS below 15 | red | the TPS |
 | TPS below 18 | yellow | the TPS |
 | heap at 90 % or more | yellow | Heap and the share |
@@ -109,7 +117,12 @@ Conditions of a group or the network that report a problem join the attention li
 
 - Pointing at a proxy, group or server highlights the paths through it and says in a sentence what they carry. The sentence has a fixed height so that the map does not move under the pointer.
 - When a player's server changes between two snapshots, a dot travels along the path. At most 80 dots are in flight, and none with `prefers-reduced-motion`.
-- "What if it fails?" lets the user mark proxies and servers as failed and shows where their players would end up. It changes nothing in the cluster. The rules are the velocity agent's (`Router.kt`, `Rescue.kt`): a failed proxy disconnects its players, players of a failed server go down `fallbackGroups` past match groups and closed doors, and whoever finds no slot is disconnected. `Spread` groups take the emptiest server and `Fill` groups the fullest with room. The page says that join permissions are not considered.
+- "What if it fails?" lets the user mark nodes, groups, proxies and servers as failed and shows where their players would end up. It changes nothing in the cluster. The rules are the velocity agent's (`Router.kt`, `Rescue.kt`, `Fill.kt`):
+  - A failed proxy disconnects its players. Only proxies of the same group can take them back, because they share its address.
+  - Players of a failed server go down `fallbackGroups`, past match groups and closed doors, to servers in the proxies' list. A full server refuses a player, and the search goes on to the next server and the next group. Whoever finds no place is disconnected.
+  - A server is full at `slots`, or at `playableSlots` where the group sets `enforcePlayableSlots`. A server that reports no slots has no limit.
+  - A `Spread` group takes the server with the fewest players of the same proxy. A `Fill` group takes the fullest server below its line, then the one with the most free places, then the lowest number.
+  - The page says that join permissions are not considered.
 - Large groups collapse into tiles. Every map stays usable at 130 servers and 910 px width.
 
 ### 5.4 Permissions

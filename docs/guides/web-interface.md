@@ -165,13 +165,14 @@ words, and links to the place. The number on the tab, the page title and the
 browser tab's icon carry the same signal, so a tab in the background shows it
 too.
 
-**A server, proxy or group** has a page of its own. Its address can be shared
-and survives a reload. The page of a server or proxy shows the console next to
-the last 15 minutes of players, TPS, CPU, memory and heap, and below them who
-is online, how players reached it, its matches and its events. The console
-reads `pods/log` of managed servers and proxies only. It can filter lines and
-show the log from before the last restart. The page of a group holds the
-controls for its size, its on-demand members and its games.
+**A server, proxy or group** has a page of its own. Its address names the
+network's namespace, can be shared and survives a reload. The page of a server
+or proxy shows the console next to the last 15 minutes of players, TPS, CPU,
+memory and heap, and below them who is online, how players reached it, its
+matches and its events. The console reads `pods/log` of managed servers and
+proxies only. It can filter lines and show the log from before the last
+restart. The page of a group holds the controls for its size, its on-demand
+members and its games.
 
 **Topology** draws how players get from the entry address through the proxies
 to the servers. Thicker lines carry more players, and a player who changes
@@ -185,19 +186,20 @@ and the free slots of the moment. Join permissions are not part of it, so a
 fallback group that turns some players away takes fewer than it says.
 
 **Matches**, **Players** and **Events** list the whole network. Events can be
-narrowed to one group or to warnings.
+filtered by text and narrowed to one group or to warnings.
 
-`Ctrl+K` or `/` searches servers, proxies, groups and players, the keys `1` to
-`5` switch pages, and `Escape` goes back.
+`Ctrl+K` or `/` searches servers, proxies, groups and players, and the keys `1`
+to `5` switch pages. `Escape` shrinks an enlarged console, and otherwise goes
+from the page of a server, proxy or group to **Network**.
 
 ### What the colours mean
 
 | Colour | Meaning |
 |---|---|
 | green | runs as it should |
-| yellow | worth watching: below 18 TPS, heap at 90 % or more, CPU at 97 % of its limit or more, an agent that stopped reporting, or a condition that reports a problem which does not stop the group |
-| red | needs someone: below 15 TPS, no node has room, a failed server, or a group that is `Degraded` or not accepted |
-| grey | neither good nor bad: starting, retiring, held, closed to joins, or `Outdated`, a pod from before the last change to its group |
+| yellow | worth watching: below 18 TPS, heap at 90 % or more, CPU at 97 % of its limit or more, an agent that stopped reporting, a server that was ready and no longer is, or a condition that reports a problem which does not stop the group |
+| red | needs someone: below 15 TPS, no node has room, a failed server, a group that is `Degraded` or not accepted, or a forwarding secret that cannot be read (`ForwardingSecretResolved` is `False`) |
+| grey | neither good nor bad: starting, stopping, finished, retiring, held, closed to joins, or `Outdated`, a pod from before the last change to its group |
 
 ### What it remembers
 
