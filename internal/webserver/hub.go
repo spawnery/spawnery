@@ -25,6 +25,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
+	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/cloudevent"
 	"github.com/spawnery/spawnery/internal/statepush"
@@ -35,6 +36,7 @@ const (
 	DefaultRefreshInterval = 5 * time.Second
 	subscriberBufferSize   = 16
 	MaxRecentEvents        = 500
+	forgetInterval         = time.Minute
 )
 
 var ErrTooManyClients = errors.New("too many open event streams")
@@ -171,12 +173,16 @@ func (h *Hub) SendState(ctx context.Context, namespace string) {
 func (h *Hub) Start(ctx context.Context) error {
 	ticker := time.NewTicker(h.refresh)
 	defer ticker.Stop()
+	forget := time.NewTicker(forgetInterval)
+	defer forget.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			h.closeAll()
 			return nil
+		case <-forget.C:
+			h.forgetDeleted(ctx)
 		case <-ticker.C:
 			for _, ns := range h.activeNamespaces() {
 				if ctx.Err() != nil {
@@ -185,6 +191,37 @@ func (h *Hub) Start(ctx context.Context) error {
 				h.broadcastSnapshot(ctx, ns)
 			}
 		}
+	}
+}
+
+// forgetDeleted drops the events of namespaces that no longer have a network.
+func (h *Hub) forgetDeleted(ctx context.Context) {
+	if h.snapshots == nil {
+		return
+	}
+	// Collected before the list, which may not show a network created since.
+	h.mu.Lock()
+	gone := make(map[string]bool, len(h.recent))
+	for ns := range h.recent {
+		gone[ns] = true
+	}
+	h.mu.Unlock()
+	if len(gone) == 0 {
+		return
+	}
+
+	var networks spawneryv1alpha1.NetworkList
+	if err := h.snapshots.Reader.List(ctx, &networks); err != nil {
+		return
+	}
+	for i := range networks.Items {
+		delete(gone, networks.Items[i].Namespace)
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ns := range gone {
+		delete(h.recent, ns)
 	}
 }
 

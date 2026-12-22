@@ -30,12 +30,12 @@ func historySnapshot(players int32) map[string]*Snapshot {
 		ServerGroups: []ServerGroupView{{Name: "lobby", OnlinePlayers: players}},
 		ProxyGroups:  []ProxyGroupView{{Name: "edge", ConnectedPlayers: players}},
 		Servers: []ServerView{
-			{Name: "lobby-1", Group: "lobby", Ready: true, Players: players, Slots: 60, PlayableSlots: 50, TPS: 19.5, MSPT: 12, HeapUsedBytes: 7,
+			{Name: "lobby-1", Group: "lobby", Ready: true, Players: players, Slots: 60, PlayableSlots: 50, TPS: 19.5, MSPT: 12, HeapUsedBytes: 7, reported: true,
 				Usage: ResourceUsageView{PodsMeasured: 1, CPUUsedMillicores: 300, MemoryUsedBytes: 900}},
 			{Name: "lobby-2", Group: "lobby", Ready: true, Retiring: true, Players: 3, Slots: 60, Silent: true},
 			{Name: "lobby-3", Group: "lobby", Slots: 60},
 		},
-		Proxies: []ProxyView{{Name: "edge-1", Group: "edge", Ready: true, Players: players, Slots: 200}},
+		Proxies: []ProxyView{{Name: "edge-1", Group: "edge", Ready: true, Players: players, Slots: 200, reported: true}},
 	}}
 }
 
@@ -65,8 +65,8 @@ func TestHistoryKeepsAnHourPerGroupAndAQuarterHourPerInstance(t *testing.T) {
 		t.Errorf("group step = %d s, want 60", groups.StepSeconds)
 	}
 	players := numbers(t, groups.Groups["lobby"].Players)
-	if len(players) != 60 || players[0] != 4 || players[59] != 240 {
-		t.Errorf("lobby players = %v, want 60 points from 4 to 240", players)
+	if len(players) != 60 || players[0] != 7 || players[59] != 243 {
+		t.Errorf("lobby players = %v, want the last sample of each minute, from 7 to 243", players)
 	}
 	if got := numbers(t, groups.Groups["lobby"].Slots)[59]; got != 50 {
 		t.Errorf("lobby slots = %d, want only the ready server that is staying, 50", got)
@@ -121,6 +121,22 @@ func TestHistoryLeavesAGapWhereASampleIsMissing(t *testing.T) {
 	inst, _ := h.Instance("net-a", "lobby-1")
 	if len(inst.Players) != 4 || inst.Players[1] != nil || inst.Players[2] != nil || *inst.Players[0] != 1 || *inst.Players[3] != 4 {
 		t.Errorf("players = %v, want 1, null, null, 4", inst.Players)
+	}
+}
+
+func TestHistoryReplacesASampleThatFallsIntoTheSameStep(t *testing.T) {
+	h := NewHistory(nil, nil, "")
+	start := time.Unix(1000, 0)
+	h.record(start, historySnapshot(1))
+	h.record(start.Add(29*time.Second), historySnapshot(2))
+	h.record(start.Add(31*time.Second), historySnapshot(3))
+
+	inst, _ := h.Instance("net-a", "lobby-1")
+	if len(inst.Players) != 3 || *inst.Players[0] != 1 || inst.Players[1] != nil || *inst.Players[2] != 3 {
+		t.Errorf("players = %v, want 1, null, 3", inst.Players)
+	}
+	if got := numbers(t, h.Groups("net-a").Groups["lobby"].Players); !slices.Equal(got, []int64{3}) {
+		t.Errorf("lobby players = %v, want [3]", got)
 	}
 }
 

@@ -783,10 +783,12 @@ func TestSnapshotTellsASilentAgentFromAFreshLeader(t *testing.T) {
 	clock := func() time.Time { return now }
 	srv := makeServer(ns, "lobby-1")
 	srv.Status = spawneryv1alpha1.ServerStatus{Phase: string(phase.Ready), PodName: "lobby-1", PodUID: "srv-1"}
+	lost := makeServer(ns, "lobby-3")
+	lost.Status = spawneryv1alpha1.ServerStatus{Phase: string(phase.Starting), WasRegistered: true, PodName: "lobby-3", PodUID: "srv-3"}
 	starting := makeServer(ns, "lobby-2")
 	starting.Status = spawneryv1alpha1.ServerStatus{Phase: string(phase.Pending), PodName: "lobby-2", PodUID: "srv-2"}
 	cl := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(
-		makeNetwork(ns, "alpha", false), srv, starting,
+		makeNetwork(ns, "alpha", false), srv, starting, lost,
 		testPod(ns, "lobby-1", podspec.RoleServer, "lobby", "srv-1", "node-a", now),
 		testPod(ns, "edge-1", podspec.RoleProxy, "edge", "proxy-1", "node-a", now),
 	).Build()
@@ -819,18 +821,18 @@ func TestSnapshotTellsASilentAgentFromAFreshLeader(t *testing.T) {
 		}
 	}
 
-	expect("a leader that has just taken over", map[string]bool{"lobby-1": false, "lobby-2": false, "edge-1": false})
+	expect("a leader that has just taken over", map[string]bool{"lobby-1": false, "lobby-2": false, "lobby-3": false, "edge-1": false})
 	now = now.Add(2 * time.Minute)
-	expect("two minutes later, still no report", map[string]bool{"lobby-1": true, "lobby-2": false, "edge-1": true})
+	expect("two minutes later, still no report", map[string]bool{"lobby-1": true, "lobby-2": false, "lobby-3": true, "edge-1": true})
 
-	for uid, role := range map[string]agent.Role{"srv-1": agent.RoleServer, "proxy-1": agent.RoleProxy} {
+	for uid, role := range map[string]agent.Role{"srv-1": agent.RoleServer, "srv-3": agent.RoleServer, "proxy-1": agent.RoleProxy} {
 		agents.Connect(uid, role)
 		agents.MarkReady(uid)
 		if err := agents.ReportPlayers(uid, 0, 10); err != nil {
 			t.Fatal(err)
 		}
 	}
-	expect("both reported", map[string]bool{"lobby-1": false, "lobby-2": false, "edge-1": false})
+	expect("all reported", map[string]bool{"lobby-1": false, "lobby-2": false, "lobby-3": false, "edge-1": false})
 	now = now.Add(time.Minute)
-	expect("then nothing for a minute", map[string]bool{"lobby-1": true, "lobby-2": false, "edge-1": true})
+	expect("then nothing for a minute", map[string]bool{"lobby-1": true, "lobby-2": false, "lobby-3": true, "edge-1": true})
 }

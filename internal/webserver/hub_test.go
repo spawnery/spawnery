@@ -216,6 +216,17 @@ func TestHubTellsANewSubscriberWhatHappenedBefore(t *testing.T) {
 	}
 }
 
+func TestHubForgetsTheEventsOfADeletedNetwork(t *testing.T) {
+	src, _ := newTestSnapshotSource(t, "ns-a", "ns-b")
+	hub := NewHub(src, time.Hour)
+	hub.Publish("ns-a", &agentpb.CloudEvent{Kind: "Scaled"})
+	hub.Publish("ns-gone", &agentpb.CloudEvent{Kind: "Scaled"})
+	hub.forgetDeleted(context.Background())
+	if len(hub.recent["ns-a"]) != 1 || len(hub.recent) != 1 {
+		t.Errorf("kept events of %d networks, want only those of ns-a", len(hub.recent))
+	}
+}
+
 func TestHubNeitherLosesNorRepeatsAnEventAroundASubscribe(t *testing.T) {
 	src, _ := newTestSnapshotSource(t, "ns-a")
 	const total = 10

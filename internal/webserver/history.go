@@ -78,6 +78,10 @@ type series[T any] struct {
 }
 
 func (s *series[T]) put(slot int64, point T) {
+	if len(s.points) > 0 && slot <= s.last {
+		s.points[len(s.points)-1] = point
+		return
+	}
 	s.points = append(s.upTo(slot-1), point)
 	s.points = s.points[max(0, len(s.points)-HistoryPoints):]
 	s.last = slot
@@ -144,6 +148,7 @@ func (h *History) Start(ctx context.Context) error {
 }
 
 func (h *History) sample(ctx context.Context) {
+	now := h.snapshots.now()
 	logger := log.FromContext(ctx).WithName("webhistory")
 
 	var networks spawneryv1alpha1.NetworkList
@@ -169,7 +174,7 @@ func (h *History) sample(ctx context.Context) {
 		}
 		snaps[ns] = snap
 	}
-	h.record(h.snapshots.now(), snaps)
+	h.record(now, snaps)
 }
 
 func (h *History) record(now time.Time, snaps map[string]*Snapshot) {
@@ -205,7 +210,7 @@ func (h *History) recordLocked(ns string, snap *Snapshot) {
 			mspt: positive(srv.MSPT),
 			heap: positive(srv.HeapUsedBytes),
 		}
-		if !srv.Silent {
+		if srv.reported {
 			point.players = ptrTo(int64(srv.Players))
 		}
 		point.cpu, point.memory = measured(srv.Usage)
@@ -214,16 +219,13 @@ func (h *History) recordLocked(ns string, snap *Snapshot) {
 	for i := range snap.Proxies {
 		p := &snap.Proxies[i]
 		point := instancePoint{heap: positive(p.HeapUsedBytes)}
-		if !p.Silent {
+		if p.reported {
 			point.players = ptrTo(int64(p.Players))
 		}
 		point.cpu, point.memory = measured(p.Usage)
 		put(net.instances, p.Name, h.slot, point)
 	}
 
-	if h.slot%slotsPerGroupPoint != 0 {
-		return
-	}
 	minute := h.slot / slotsPerGroupPoint
 	for i := range snap.ServerGroups {
 		g := &snap.ServerGroups[i]
