@@ -7,7 +7,8 @@
 # knows from the mirror. Each phase is described where it starts.
 #
 # AGENT_TEST_ONLY=voice runs the voice phase alone, AGENT_TEST_ONLY=snapshot
-# the snapshot phase. SOFTWARE_DIR and VELOCITY_SOFTWARE_DIR are server trees
+# the snapshot phase, and AGENT_TEST_ONLY=world stops after the world view in
+# phase one. SOFTWARE_DIR and VELOCITY_SOFTWARE_DIR are server trees
 # mounted at /opt/server, for the generic images (hack/generic-agent-test.sh).
 set -euo pipefail
 
@@ -824,14 +825,66 @@ if [ "${AGENT_TEST_ONLY:-}" = snapshot ]; then
 	exit 0
 fi
 
-# Canvas reports the worst of its regions, and an idle server has none: the
-# forceload gives it one to read.
-CANVAS_FORCELOAD="forceload add 0 0 15 15"
-canvas_flags=()
+# An idle server has no chunk loaded: this gives the world view four to read,
+# and Canvas, which reports the worst of its regions, one region.
+FORCELOAD="forceload add 0 0 31 31"
 if [ -n "$CANVAS_BUILD" ]; then
 	echo "$IMAGE is Canvas build $CANVAS_BUILD"
-	canvas_flags=(--execute "$CANVAS_FORCELOAD")
 fi
+
+# world_check - a watched world arrives, again on every stream, and reading it
+# loads nothing: the area is 1089 chunks and only the forceloaded four and the
+# two rings the game loads around them may come.
+WORLD_CHUNKS_BOUND=64
+world_check() {
+	local start=$SECONDS per_watch
+	if ! jq -e 'select(.kind == "hello") | select(.worldView == true)' <"$EVENTS" >/dev/null; then
+		echo "the agent did not say it can show its worlds" >&2
+		"$CONTAINER" logs "$NAME" 2>&1 | grep -i 'world view' >&2 || true
+		exit 1
+	fi
+	echo "waiting for the four forceloaded chunks on three streams..."
+	until per_watch="$(jq -cs '
+		[.[] | select(.kind == "world_chunks")] | group_by(.watch)
+		| map({
+			watch: .[0].watch,
+			chunks: ([.[].chunks[] | [.x, .z]] | unique | length),
+			forced: ([.[].chunks[] | select(.x >= 0 and .x <= 1 and .z >= 0 and .z <= 1 and .high > .low) | [.x, .z]] | unique | length)
+		})' <"$EVENTS" 2>/dev/null)" &&
+		[ "$(jq '[.[] | select(.forced == 4)] | length' <<<"$per_watch")" -ge 3 ]; do
+		alive "$NAME" "the watched chunks"
+		if [ $((SECONDS - start)) -gt 60 ]; then
+			echo "the watched chunks did not arrive within 60s: $per_watch" >&2
+			jq -c 'select(.kind | startswith("world_"))' <"$EVENTS" | cut -c1-300 | head -20 >&2
+			"$CONTAINER" logs "$NAME" 2>&1 | grep -A 15 'somebody is looking at\|world view' >&2 || true
+			exit 1
+		fi
+		sleep 1
+	done
+	if [ "$(jq '[.[].chunks] | max' <<<"$per_watch")" -gt "$WORLD_CHUNKS_BOUND" ]; then
+		echo "more chunks came than were loaded, so looking at the world loads it: $per_watch" >&2
+		exit 1
+	fi
+	local bad
+	until bad="$(jq -cs '[.[] | select(.kind == "world_chunks") | .chunks[] | select(.malformed)] | first // empty' <"$EVENTS" 2>/dev/null)"; do
+		sleep 1
+	done
+	if [ -n "$bad" ]; then
+		echo "a chunk came malformed: $bad" >&2
+		exit 1
+	fi
+	if ! jq -es 'any(.[]; .kind == "world_info" and .world == "minecraft:overworld" and (.worlds | length) == 3)' <"$EVENTS" >/dev/null; then
+		echo "the worlds were not named:" >&2
+		jq -c 'select(.kind == "world_info")' <"$EVENTS" >&2
+		exit 1
+	fi
+	if log_has "$NAME" 'could not read the world somebody is looking at'; then
+		echo "reading the world threw:" >&2
+		"$CONTAINER" logs "$NAME" 2>&1 | grep -A 15 'could not read the world somebody is looking at' >&2
+		exit 1
+	fi
+	echo "a watched world arrives and is not loaded by looking at it: $per_watch"
+}
 
 STUB_PID="$(start_stub "$EVENTS" "$WORK/stub.log" "passive" \
 	--dir "$WORK/agent" \
@@ -840,7 +893,8 @@ STUB_PID="$(start_stub "$EVENTS" "$WORK/stub.log" "passive" \
 	--report-interval 1 \
 	--renew-after "$RENEW_AFTER" \
 	--hard-deadline 20 \
-	"${canvas_flags[@]}")"
+	--watch-world \
+	--execute "$FORCELOAD")"
 
 # -i on this container only: a pod runs with stdin closed, and this is the one
 # phase that drives the server console (Paper runs `java ... --nogui`).
@@ -923,6 +977,12 @@ echo "authorization header is exact"
 await_event ready
 echo "the agent reported readiness"
 
+world_check
+if [ "${AGENT_TEST_ONLY:-}" = world ]; then
+	echo "agent-test: ok (world view only)"
+	exit 0
+fi
+
 # The stub has already sent a NetworkState this jar has no branch for: every
 # phase from here proves an agent keeps its session on an unknown message.
 await_event player_count
@@ -999,11 +1059,11 @@ if [ -n "$CANVAS_BUILD" ]; then
 		sleep 1
 	done
 	if [ "$(jq -r '.ok' <<<"$outcome")" != true ]; then
-		echo "'$CANVAS_FORCELOAD' failed, so no region is alive and the reports below would be the global tick's: $outcome" >&2
+		echo "'$FORCELOAD' failed, so no region is alive and the reports below would be the global tick's: $outcome" >&2
 		exit 1
 	fi
 	outcome_seq="$(jq -r '.seq' <<<"$outcome")"
-	echo "'$CANVAS_FORCELOAD': $(jq -c '.output' <<<"$outcome")"
+	echo "'$FORCELOAD': $(jq -c '.output' <<<"$outcome")"
 
 	CANVAS_REPORTS=10
 	start=$SECONDS
