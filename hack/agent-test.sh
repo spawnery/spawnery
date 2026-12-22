@@ -834,7 +834,8 @@ fi
 
 # world_check - a watched world arrives, again on every stream, and reading it
 # loads nothing: the area is 1089 chunks and only the forceloaded four and the
-# two rings the game loads around them may come.
+# two rings the game loads around them may come. The world is a random one, so
+# the four may be flat sea: they need heights an overworld has, not relief.
 WORLD_CHUNKS_BOUND=64
 world_check() {
 	local start=$SECONDS per_watch
@@ -849,7 +850,7 @@ world_check() {
 		| map({
 			watch: .[0].watch,
 			chunks: ([.[].chunks[] | [.x, .z]] | unique | length),
-			forced: ([.[].chunks[] | select(.x >= 0 and .x <= 1 and .z >= 0 and .z <= 1 and .high > .low) | [.x, .z]] | unique | length)
+			forced: ([.[].chunks[] | select(.x >= 0 and .x <= 1 and .z >= 0 and .z <= 1 and .low >= -64 and .high > 32 and .high < 320) | [.x, .z]] | unique | length)
 		})' <"$EVENTS" 2>/dev/null)" &&
 		[ "$(jq '[.[] | select(.forced == 4)] | length' <<<"$per_watch")" -ge 3 ]; do
 		alive "$NAME" "the watched chunks"
