@@ -157,8 +157,9 @@ A chunk is 256 columns of surface height (2 bytes), top colour and side colour (
 
 - Only chunks that are already loaded are read. A chunk is never loaded or generated for a viewer.
 - `Chunk.getChunkSnapshot` runs on the thread that owns the chunk. Everything after it (finding surfaces, colours, leaves, light) runs on one background thread.
-- Copying is limited to 1 ms per tick. It pauses while the server is above 45 ms per tick, and the interface says so.
-- After the first pass the agent keeps reading the watched area in turn within the same limit, and sends a chunk only when its hash has changed. This also finds changes that fire no block event, such as a world edit.
+- Copying is limited to 1 ms per tick for chunks the viewer has not seen yet, and to 0.25 ms per tick for reading the area again. It pauses while the server is above 45 ms per tick, and the interface says so.
+- After the first pass the agent keeps reading the watched area in turn and sends a chunk only when its hash has changed. This also finds changes that fire no block event, such as a world edit. A change shows up within about 6 seconds in the largest area and within half a second in one of 9 by 9 chunks.
+- The agent reads no further chunk while the stream to the operator has not taken what was sent before.
 - In a world with a ceiling the surface is searched from the first air below the roof.
 - Player positions are sent four times a second.
 - All of it is wrapped in the agent's `Features` guard: a failure ends the world view and leaves the agent running.
@@ -171,7 +172,24 @@ Opening a world view is logged with the user's name.
 
 ### 6.6 Measurement before building
 
-Stage 2 starts with a measurement on real Paper and Canvas servers: the time of one `getChunkSnapshot` on the tick thread, the time of the background work, the bytes per chunk, and the tick time with and without a viewer at 30 bots. If a snapshot takes more than 0.5 ms, the reading in turn of §6.4 is replaced by reading only chunks whose block events marked them, and this section is updated with the numbers before anything else is built.
+Stage 2 started with a measurement of what reading a world costs. The limit was 0.5 ms for one `getChunkSnapshot` on the tick thread; above it, the reading in turn of §6.4 would have given way to reading only chunks marked by block events.
+
+Measured on 2026-12-22 on `dev` (6 CPUs, 3 GB heap, G1) with a throwaway plugin: 30 bots moving in 33 by 33 loaded chunks, 45 seconds per phase, 1 ms per tick for reading, a phase without reading before and after each phase with it. On Canvas one region held the whole area.
+
+| | Paper 26.3 build 271 | Canvas 26.3 build 991 |
+|---|---|---|
+| `getChunkSnapshot` with heightmap, mean | 24 µs | 25 µs |
+| the same, 99th percentile | 53 µs | 53 µs |
+| background work per chunk, mean | 33 µs | 33 µs |
+| one pass over 1089 chunks | 1.3 s | 1.4 s |
+| average tick without reading, three phases | 23.6, 21.0, 20.0 ms | 22.3, 20.1, 20.7 ms |
+| average tick with reading | 21.2 ms | 21.5 ms |
+| garbage collection in 45 s without reading | 35 to 65 ms | 26 to 75 ms |
+| garbage collection in 45 s with reading | 114 ms | 167 ms |
+
+A chunk came to 1.8 KB on average and 2.2 KB at most, or 0.3 KB deflated. Reading the blocks directly on the tick thread without a snapshot took 47 µs per chunk, twice as long.
+
+A snapshot is 20 times below the limit, so the reading in turn stays. The garbage it makes is why the limit drops to a quarter after the first pass.
 
 ## 7. Testing
 
