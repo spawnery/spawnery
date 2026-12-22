@@ -44,6 +44,8 @@ type Options struct {
 	// Servers receive those a change of matches asks for; nil leaves the
 	// backends to their resync.
 	Servers Target
+	// Web receives every push when non-nil.
+	Web Target
 	// Interval is the shortest time between two pushes for one namespace;
 	// DefaultInterval when zero.
 	Interval time.Duration
@@ -56,6 +58,7 @@ type Options struct {
 type Notifier struct {
 	proxies  Target
 	servers  Target
+	web      Target
 	interval time.Duration
 
 	mu      sync.Mutex
@@ -82,6 +85,7 @@ func New(opts Options) *Notifier {
 	return &Notifier{
 		proxies:  opts.Proxies,
 		servers:  opts.Servers,
+		web:      opts.Web,
 		interval: interval,
 		ctx:      context.Background(),
 		states:   map[string]*namespaceState{},
@@ -141,6 +145,9 @@ func (n *Notifier) push(ctx context.Context, namespace string, backends bool) {
 	n.proxies.SendState(ctx, namespace)
 	if backends && n.servers != nil {
 		n.servers.SendState(ctx, namespace)
+	}
+	if n.web != nil {
+		n.web.SendState(ctx, namespace)
 	}
 }
 

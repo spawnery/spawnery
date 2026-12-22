@@ -18,6 +18,7 @@ package main
 
 import (
 	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -36,6 +37,7 @@ import (
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
 	"github.com/spawnery/spawnery/internal/testenv"
+	"github.com/spawnery/spawnery/internal/webserver"
 )
 
 // certs.ServingDNSNames issues exactly this name among its four.
@@ -397,5 +399,169 @@ func TestTheRescueWindowThresholdIsTheResyncInterval(t *testing.T) {
 	}
 	if got := rescueWindowWarning(ok + time.Second); got == "" {
 		t.Errorf("said nothing at a report interval of %s, one second past the boundary", ok+time.Second)
+	}
+}
+
+func TestValidateWebFlags(t *testing.T) {
+	validAuth := webserver.AuthConfig{
+		UserHeader:      "X-authentik-username",
+		GroupsHeader:    "X-authentik-groups",
+		GroupsSeparator: "|",
+		Grants:          []webserver.Grant{{Role: webserver.RoleView, Group: "viewers"}},
+	}
+
+	tests := []struct {
+		name     string
+		bindAddr string
+		auth     webserver.AuthConfig
+		wantPort int32
+		wantErr  bool
+	}{
+		{
+			name:     "empty bind address allows empty roles",
+			bindAddr: "",
+			auth:     webserver.AuthConfig{},
+			wantPort: 0,
+		},
+		{
+			name:     "valid bind address and auth",
+			bindAddr: ":8082",
+			auth:     validAuth,
+			wantPort: 8082,
+		},
+		{
+			name:     "host and port bind address",
+			bindAddr: "127.0.0.1:9090",
+			auth:     validAuth,
+			wantPort: 9090,
+		},
+		{
+			name:     "bind address without roles",
+			bindAddr: ":8082",
+			auth: webserver.AuthConfig{
+				UserHeader:   "X-authentik-username",
+				GroupsHeader: "X-authentik-groups",
+			},
+			wantErr: true,
+		},
+		{
+			name:     "bind address with empty user header",
+			bindAddr: ":8082",
+			auth: webserver.AuthConfig{
+				UserHeader:   "",
+				GroupsHeader: "X-authentik-groups",
+				Grants:       validAuth.Grants,
+			},
+			wantErr: true,
+		},
+		{
+			name:     "bind address with empty groups header",
+			bindAddr: ":8082",
+			auth: webserver.AuthConfig{
+				UserHeader:   "X-authentik-username",
+				GroupsHeader: "",
+				Grants:       validAuth.Grants,
+			},
+			wantErr: true,
+		},
+		{
+			name:     "bind address without port",
+			bindAddr: "127.0.0.1",
+			auth:     validAuth,
+			wantErr:  true,
+		},
+		{
+			name:     "bind address with out-of-range port",
+			bindAddr: ":70000",
+			auth:     validAuth,
+			wantErr:  true,
+		},
+		{
+			name:     "bind address with port zero",
+			bindAddr: ":0",
+			auth:     validAuth,
+			wantErr:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			port, err := validateWebFlags(tc.bindAddr, tc.auth)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validateWebFlags(%q) = (%d, %v), wantErr %v", tc.bindAddr, port, err, tc.wantErr)
+			}
+			if !tc.wantErr && port != tc.wantPort {
+				t.Errorf("port = %d, want %d", port, tc.wantPort)
+			}
+		})
+	}
+}
+
+func TestRoleGrantsFlag(t *testing.T) {
+	var grants roleGrants
+	if err := grants.Set("view:viewers"); err != nil {
+		t.Fatalf("Set valid grant: %v", err)
+	}
+	if err := grants.Set("console@prod:admins"); err != nil {
+		t.Fatalf("Set namespaced grant: %v", err)
+	}
+	if err := grants.Set("bogus:admins"); err == nil {
+		t.Error("Set invalid role returned nil error")
+	}
+	if len(grants) != 2 {
+		t.Fatalf("got %d grants, want 2: %+v", len(grants), grants)
+	}
+	if grants[1].Namespace != "prod" || grants[1].Role != webserver.RoleConsole || grants[1].Group != "admins" {
+		t.Errorf("grants[1] = %+v, want console@prod:admins", grants[1])
+	}
+	if got := grants.String(); got != "view:viewers,console@prod:admins" {
+		t.Errorf("String() = %q, want %q", got, "view:viewers,console@prod:admins")
+	}
+}
+
+func TestCIDRListFlag(t *testing.T) {
+	var cidrs cidrList
+	if err := cidrs.Set("10.0.0.1"); err != nil {
+		t.Fatalf("Set IPv4 address: %v", err)
+	}
+	if err := cidrs.Set("fd00::1"); err != nil {
+		t.Fatalf("Set IPv6 address: %v", err)
+	}
+	if err := cidrs.Set("10.244.0.0/16"); err != nil {
+		t.Fatalf("Set CIDR: %v", err)
+	}
+	if err := cidrs.Set("not-an-ip"); err == nil {
+		t.Error("Set invalid CIDR returned nil error")
+	}
+	want := []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.1/32"),
+		netip.MustParsePrefix("fd00::1/128"),
+		netip.MustParsePrefix("10.244.0.0/16"),
+	}
+	if !reflect.DeepEqual([]netip.Prefix(cidrs), want) {
+		t.Errorf("cidrs = %v, want %v", cidrs, want)
+	}
+	if got := cidrs.String(); got != "10.0.0.1/32,fd00::1/128,10.244.0.0/16" {
+		t.Errorf("String() = %q", got)
+	}
+}
+
+func TestWebPublisherMatchesServiceAndLease(t *testing.T) {
+	opts := managerOptions(managerFlags{leaderElect: true, operatorNamespace: "spawnery-system"})
+	p := webPublisher(nil, "spawnery-system", 8082, agentendpoint.Identity{}, nil, true)
+	if p.Service != podspec.WebServiceName {
+		t.Errorf("Service = %q, want %q", p.Service, podspec.WebServiceName)
+	}
+	if p.PortName != "web" {
+		t.Errorf("PortName = %q, want %q", p.PortName, "web")
+	}
+	if p.Port != 8082 {
+		t.Errorf("Port = %d, want 8082", p.Port)
+	}
+	if p.Lease != opts.LeaderElectionID {
+		t.Errorf("Lease = %q, want %q", p.Lease, opts.LeaderElectionID)
+	}
+	if p2 := webPublisher(nil, "spawnery-system", 8082, agentendpoint.Identity{}, nil, false); p2.Lease != "" {
+		t.Errorf("Lease with leaderElect=false = %q, want empty", p2.Lease)
 	}
 }

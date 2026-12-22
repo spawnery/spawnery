@@ -20,8 +20,11 @@ package main
 import (
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,6 +70,8 @@ import (
 	"github.com/spawnery/spawnery/internal/software"
 	"github.com/spawnery/spawnery/internal/statepush"
 	"github.com/spawnery/spawnery/internal/version"
+	"github.com/spawnery/spawnery/internal/webserver"
+	"github.com/spawnery/spawnery/internal/webserver/ui"
 	"github.com/spawnery/spawnery/internal/worldsync"
 )
 
@@ -153,6 +158,78 @@ func (t *taintKeys) Set(value string) error {
 	return nil
 }
 
+type roleGrants []webserver.Grant
+
+func (g *roleGrants) String() string {
+	parts := make([]string, 0, len(*g))
+	for _, grant := range *g {
+		if grant.Namespace != "" {
+			parts = append(parts, fmt.Sprintf("%s@%s:%s", grant.Role, grant.Namespace, grant.Group))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s:%s", grant.Role, grant.Group))
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
+func (g *roleGrants) Set(value string) error {
+	grant, err := webserver.ParseGrant(value)
+	if err != nil {
+		return err
+	}
+	*g = append(*g, grant)
+	return nil
+}
+
+type cidrList []netip.Prefix
+
+func (c *cidrList) String() string {
+	parts := make([]string, 0, len(*c))
+	for _, p := range *c {
+		parts = append(parts, p.String())
+	}
+	return strings.Join(parts, ",")
+}
+
+func (c *cidrList) Set(value string) error {
+	raw := strings.TrimSpace(value)
+	if raw == "" {
+		return fmt.Errorf("trusted proxy entry must not be empty")
+	}
+	if strings.Contains(raw, "/") {
+		p, err := netip.ParsePrefix(raw)
+		if err != nil {
+			return fmt.Errorf("invalid trusted proxy CIDR %q: %w", value, err)
+		}
+		*c = append(*c, p)
+		return nil
+	}
+	addr, err := netip.ParseAddr(raw)
+	if err != nil {
+		return fmt.Errorf("invalid trusted proxy address %q: %w", value, err)
+	}
+	*c = append(*c, netip.PrefixFrom(addr, addr.BitLen()))
+	return nil
+}
+
+func validateWebFlags(bindAddr string, auth webserver.AuthConfig) (int32, error) {
+	if bindAddr == "" {
+		return 0, nil
+	}
+	if err := auth.Validate(); err != nil {
+		return 0, fmt.Errorf("--web-bind-address %q: %w", bindAddr, err)
+	}
+	_, portStr, err := net.SplitHostPort(bindAddr)
+	if err != nil {
+		return 0, fmt.Errorf("--web-bind-address %q: %w", bindAddr, err)
+	}
+	port, err := strconv.ParseInt(portStr, 10, 32)
+	if err != nil || port < 1 || port > 65535 {
+		return 0, fmt.Errorf("--web-bind-address %q: port must be between 1 and 65535", bindAddr)
+	}
+	return int32(port), nil
+}
+
 const (
 	leaderElectionID = "spawnery-operator.spawnery.cloud"
 	// Below the chart's terminationGracePeriodSeconds: 10, so the lease is
@@ -197,6 +274,23 @@ func agentPublisher(c client.Client, namespace string, pod agentendpoint.Identit
 		Namespace: namespace,
 		Service:   podspec.AgentServiceName,
 		Port:      agentserver.DefaultPort,
+		Pod:       pod,
+		Serving:   serving,
+		Interval:  agentendpoint.DefaultInterval,
+	}
+	if leaderElect {
+		p.Lease = leaderElectionID
+	}
+	return p
+}
+
+func webPublisher(c client.Client, namespace string, port int32, pod agentendpoint.Identity, serving <-chan struct{}, leaderElect bool) *agentendpoint.Publisher {
+	p := &agentendpoint.Publisher{
+		Client:    c,
+		Namespace: namespace,
+		Service:   podspec.WebServiceName,
+		PortName:  "web",
+		Port:      port,
 		Pod:       pod,
 		Serving:   serving,
 		Interval:  agentendpoint.DefaultInterval,
@@ -359,6 +453,12 @@ func main() {
 		upstreamFill            string
 		upstreamPurpur          string
 		upstreamCanvas          string
+		webBindAddress          string
+		webUserHeader           string
+		webGroupsHeader         string
+		webGroupsSeparator      string
+		webRoles                roleGrants
+		webTrustedProxies       cidrList
 	)
 
 	flag.StringVar(&metricsAddr, "metrics-bind-address", ":8080", "address the metrics endpoint binds to")
@@ -450,6 +550,20 @@ func main() {
 	flag.StringVar(&upstreamPurpur, "upstream-purpur", upstream.Purpur, "the Purpur API")
 	flag.StringVar(&upstreamCanvas, "upstream-canvas", upstream.Canvas, "the Canvas API")
 
+	flag.StringVar(&webBindAddress, "web-bind-address", "",
+		"address the web interface binds to (e.g. :8082); empty disables it")
+	flag.StringVar(&webUserHeader, "web-user-header", "X-authentik-username",
+		"request header carrying the authenticated username from ForwardAuth")
+	flag.StringVar(&webGroupsHeader, "web-groups-header", "X-authentik-groups",
+		"request header carrying the user's group memberships from ForwardAuth")
+	flag.StringVar(&webGroupsSeparator, "web-groups-separator", "|",
+		"separator splitting --web-groups-header into group names; empty treats each header line as one group")
+	flag.Var(&webRoles, "web-role",
+		"grant a web interface role to a group as <role>[@<namespace>]:<group>; repeatable. "+
+			"Roles are view, logs, operate, and console. Required when --web-bind-address is set")
+	flag.Var(&webTrustedProxies, "web-trusted-proxy",
+		"IP or CIDR allowed to connect to the web interface; repeatable. When set, peers outside every prefix receive 403")
+
 	opts := zap.Options{Development: false}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -465,6 +579,19 @@ func main() {
 	depotSet := false
 	flag.Visit(func(f *flag.Flag) { depotSet = depotSet || f.Name == "depot-endpoint" })
 	depotEndpoint, err := softwareFlags(depotEndpoint, depotSet, operatorNamespace, serverImage, proxyImage, softwareRefresh)
+	if err != nil {
+		setupLog.Error(err, "refusing to start")
+		os.Exit(1)
+	}
+	webAuth := webserver.AuthConfig{
+		UserHeader:      webUserHeader,
+		GroupsHeader:    webGroupsHeader,
+		GroupsSeparator: webGroupsSeparator,
+		Grants:          webRoles,
+		TrustedProxies:  webTrustedProxies,
+		WatchNamespace:  watchNamespace,
+	}
+	webPort, err := validateWebFlags(webBindAddress, webAuth)
 	if err != nil {
 		setupLog.Error(err, "refusing to start")
 		os.Exit(1)
@@ -535,6 +662,14 @@ func main() {
 	// One Source for both fan-outs, so backends and proxies get the same
 	// picture.
 	state := netstate.Source{Reader: mgr.GetClient(), Agents: registry, Matches: matches}
+	statusSource := netstatus.Source{
+		Reader:  mgr.GetClient(),
+		Agents:  registry,
+		Matches: matches,
+		Metrics: netstatus.APIMetrics{REST: clientset.Discovery().RESTClient()},
+		Clock:   time.Now,
+		Log:     ctrl.Log.WithName("netstatus"),
+	}
 
 	proxies := proxyreg.New(proxyreg.Options{Reader: mgr.GetClient(), State: state})
 
@@ -548,9 +683,34 @@ func main() {
 		os.Exit(1)
 	}
 
-	cloudEvents := cloudevent.Fanout{Backends: servers, Proxies: proxies}
+	var (
+		webSnapshots *webserver.SnapshotSource
+		webHub       *webserver.Hub
+	)
+	if webBindAddress != "" {
+		webSnapshots = &webserver.SnapshotSource{
+			Reader:  mgr.GetClient(),
+			Agents:  registry,
+			Matches: matches,
+			State:   state,
+			Status:  statusSource,
+			Clock:   time.Now,
+		}
+		webHub = webserver.NewHub(webSnapshots, webserver.DefaultRefreshInterval)
+		if err := mgr.Add(webHub); err != nil {
+			setupLog.Error(err, "unable to add the web interface hub")
+			os.Exit(1)
+		}
+	}
 
-	statePush := statepush.New(statepush.Options{Proxies: proxies, Servers: servers})
+	cloudEvents := cloudevent.Fanout{Backends: servers, Proxies: proxies}
+	statePushOpts := statepush.Options{Proxies: proxies, Servers: servers}
+	if webHub != nil {
+		cloudEvents.Web = webHub
+		statePushOpts.Web = webHub
+	}
+
+	statePush := statepush.New(statePushOpts)
 	if err := mgr.Add(statePush); err != nil {
 		setupLog.Error(err, "unable to add the state push")
 		os.Exit(1)
@@ -609,6 +769,11 @@ func main() {
 		}
 	}
 
+	kubeWriter := agentserver.KubeWriter{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Clock: time.Now,
+		Worlds: worlds, History: history, Lease: guard,
+	}
+
 	agentServer := agentserver.New(agentserver.Options{
 		Addr:     agentBindAddress,
 		Provider: provider,
@@ -625,18 +790,8 @@ func main() {
 		Proxies:        proxies,
 		Servers:        servers,
 		State:          state,
-		Writer: agentserver.KubeWriter{
-			Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Clock: time.Now,
-			Worlds: worlds, History: history, Lease: guard,
-		},
-		Status: netstatus.Source{
-			Reader:  mgr.GetClient(),
-			Agents:  registry,
-			Matches: matches,
-			Metrics: netstatus.APIMetrics{REST: clientset.Discovery().RESTClient()},
-			Clock:   time.Now,
-			Log:     ctrl.Log.WithName("netstatus"),
-		},
+		Writer:         kubeWriter,
+		Status:         statusSource,
 		Recorder:       mgr.GetEventRecorder("agentserver"),
 		Fleet:          fleet.Size,
 		ReportInterval: reportInterval,
@@ -663,6 +818,41 @@ func main() {
 		os.Exit(1)
 	}
 
+	var webServer *webserver.Server
+	if webBindAddress != "" {
+		var webLease webserver.LeaseChecker
+		if guard != nil {
+			webLease = guard
+		}
+		webStdin := webserver.NewStdinPool(webserver.KubeAttacher{
+			Config:    restConfig,
+			Clientset: clientset,
+		})
+		webServer, err = webserver.New(webserver.Options{
+			Addr:      webBindAddress,
+			Auth:      webAuth,
+			Reader:    mgr.GetClient(),
+			Snapshots: webSnapshots,
+			Hub:       webHub,
+			Writer:    kubeWriter,
+			Matches:   agentServer,
+			Logs:      webserver.KubeLogOpener{Clientset: clientset},
+			Stdin:     webStdin,
+			Lease:     webLease,
+			Recorder:  mgr.GetEventRecorder("webserver"),
+			StaticFS:  ui.FS(),
+			Clock:     time.Now,
+		})
+		if err != nil {
+			setupLog.Error(err, "unable to build the web interface")
+			os.Exit(1)
+		}
+		if err := mgr.Add(webServer); err != nil {
+			setupLog.Error(err, "unable to add the web interface")
+			os.Exit(1)
+		}
+	}
+
 	if publishAgentEndpoint {
 		pod, err := podIdentity(os.Getenv)
 		if err != nil {
@@ -672,6 +862,12 @@ func main() {
 		if err := mgr.Add(agentPublisher(directClient, operatorNamespace, pod, agentServer.Serving(), leaderElect)); err != nil {
 			setupLog.Error(err, "unable to add the agent endpoint publisher")
 			os.Exit(1)
+		}
+		if webServer != nil {
+			if err := mgr.Add(webPublisher(directClient, operatorNamespace, webPort, pod, webServer.Serving(), leaderElect)); err != nil {
+				setupLog.Error(err, "unable to add the web endpoint publisher")
+				os.Exit(1)
+			}
 		}
 	}
 

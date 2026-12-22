@@ -29,4 +29,5 @@ const (
 	// address agents dial. internal/rbacaudit checks config/deploy/service.yaml
 	// against it.
 	AgentServiceName = "spawnery-operator"
+	WebServiceName   = "spawnery-operator-web"
 )

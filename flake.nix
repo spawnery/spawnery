@@ -135,7 +135,7 @@
             pname = "spawnery-slp";
             version = "0.1.0";
             src = ./.;
-            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
             subPackages = [ "cmd/spawnery-slp" ];
             # Static, because the image carries no libc of its own for it.
             env.CGO_ENABLED = 0;
@@ -147,7 +147,7 @@
             pname = "spawnery-stubop";
             version = "0.2.0";
             src = ./.;
-            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
             subPackages = [ "cmd/spawnery-stubop" "cmd/spawnery-voiceprobe" ];
             env.CGO_ENABLED = 0;
           };
@@ -173,7 +173,7 @@
             pname = "spawnery-join";
             version = "0.2.0";
             src = ./.;
-            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
             subPackages = [ "cmd/spawnery-join" ];
             env.CGO_ENABLED = 0;
           };
@@ -182,7 +182,7 @@
             pname = "spawnery-config";
             version = "0.1.0";
             src = ./.;
-            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
             subPackages = [ "cmd/spawnery-config" ];
             # Static, because neither image carries a libc of its own for it.
             env.CGO_ENABLED = 0;
@@ -193,7 +193,7 @@
             pname = "spawnery-software";
             version = "0.1.0";
             src = ./.;
-            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
             subPackages = [ "cmd/spawnery-software" ];
             env.CGO_ENABLED = 0;
             ldflags = [ "-s" "-w" ];
@@ -207,10 +207,10 @@
             pname = "spawnery-operator";
             version = operatorVersion;
             src = ./.;
-            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
             subPackages = [ "cmd/spawnery-operator" ];
             # The build sandbox has no envtest control plane; make test runs it.
-            checkFlags = [ "-skip=^(TestTheProductionManagerReconcilesEveryNamespace|TestAServersLifecycleReachesTheProxiesWithoutWaitingForTheResync|TestAStandbyTakesOverTheAgentEndpoint|TestWithoutLeaderElectionTheAgentEndpointIsPublished|TestAReplicaIsReadyOnceItsCachesHaveSynced)$" ];
+            checkFlags = [ "-skip=^(TestTheProductionManagerReconcilesEveryNamespace|TestAServersLifecycleReachesTheProxiesWithoutWaitingForTheResync|TestAStandbyTakesOverTheAgentEndpoint|TestWithoutLeaderElectionTheAgentEndpointIsPublished|TestAReplicaIsReadyOnceItsCachesHaveSynced|TestWebEndpointFollowsTheLeader)$" ];
             # Static, because the image carries no libc of its own for it.
             env.CGO_ENABLED = 0;
             ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
@@ -221,7 +221,7 @@
             # Ships with the operator: the two agree on the bucket layout.
             version = operatorVersion;
             src = ./.;
-            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
             subPackages = [ "cmd/spawnery-worldsync" ];
             env.CGO_ENABLED = 0;
             ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
@@ -232,7 +232,7 @@
             # Ships with the operator: the two agree on the retain call.
             version = operatorVersion;
             src = ./.;
-            vendorHash = "sha256-OmwQKY8ZdBx4c64WfuTbLapIIEnEWj/SdrWENk5O69g=";
+            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
             subPackages = [ "cmd/spawnery-depot" ];
             env.CGO_ENABLED = 0;
             ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];

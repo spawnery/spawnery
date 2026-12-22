@@ -183,3 +183,29 @@ worldSync:
       memory: 64Mi
     limits:
       memory: 512Mi
+
+# Opt-in web interface served by the leader behind a ForwardAuth reverse proxy.
+web:
+  enabled: false
+  port: 8082
+  auth:
+    userHeader: X-authentik-username
+    groupsHeader: X-authentik-groups
+    groupsSeparator: "|"
+    trustedProxies: []
+    roles: []
+    # - role: console
+    #   groups: ["admins"]
+    #   namespaces: []
+  networkPolicy:
+    # Required when web.enabled and networkPolicy.enabled are both true.
+    from: []
+    # - namespaceSelector:
+    #     matchLabels:
+    #       kubernetes.io/metadata.name: traefik
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts: []
+    tls: []

@@ -1404,4 +1404,112 @@ func TestAnEntryWithNoSecretsIsRefused(t *testing.T) {
 	}
 }
 
+func TestWebObjectsLandInTheReleaseNamespaceAndSelectOnlyTheLeader(t *testing.T) {
+	docs := renderChartWith(t,
+		`web.enabled=true`,
+		`web.auth.trustedProxies=["10.42.0.0/16"]`,
+		`web.auth.roles=[{"role":"console","groups":["admins"]},{"role":"view","groups":["helpers","mods"],"namespaces":["minecraft"]}]`,
+		`web.networkPolicy.from=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"traefik"}}}]`,
+		`web.ingress.enabled=true`,
+		`web.ingress.className="traefik"`,
+		`web.ingress.annotations={"traefik.ingress.kubernetes.io/router.middlewares":"traefik-authentik@kubernetescrd"}`,
+		`web.ingress.hosts=["panel.example.com"]`,
+	)
+
+	var svc corev1.Service
+	svcDoc, ok := docs["Service/spawnery-operator-web"]
+	if !ok {
+		t.Fatal("Service/spawnery-operator-web was not rendered")
+	}
+	if err := yaml.UnmarshalStrict(svcDoc, &svc); err != nil {
+		t.Fatalf("decode Service/spawnery-operator-web: %v", err)
+	}
+	if svc.Namespace != renderNamespace {
+		t.Errorf("Service namespace = %q, want %q", svc.Namespace, renderNamespace)
+	}
+	if len(svc.Spec.Selector) != 0 {
+		t.Errorf("Service/spawnery-operator-web selects %v; must be selectorless so only the leader serves", svc.Spec.Selector)
+	}
+	if len(svc.Spec.Ports) != 1 || svc.Spec.Ports[0].Name != "web" || svc.Spec.Ports[0].Port != 8082 || svc.Spec.Ports[0].TargetPort.StrVal != "web" {
+		t.Errorf("Service ports = %+v, want web/8082 -> targetPort web", svc.Spec.Ports)
+	}
+
+	var np networkingv1.NetworkPolicy
+	npDoc, ok := docs["NetworkPolicy/spawnery-operator-web"]
+	if !ok {
+		t.Fatal("NetworkPolicy/spawnery-operator-web was not rendered")
+	}
+	if err := yaml.UnmarshalStrict(npDoc, &np); err != nil {
+		t.Fatalf("decode NetworkPolicy/spawnery-operator-web: %v", err)
+	}
+	if np.Namespace != renderNamespace {
+		t.Errorf("NetworkPolicy namespace = %q, want %q", np.Namespace, renderNamespace)
+	}
+	wantSelector := podspec.OperatorPodLabels()
+	if !maps.Equal(np.Spec.PodSelector.MatchLabels, wantSelector) {
+		t.Errorf("NetworkPolicy podSelector = %v, want %v", np.Spec.PodSelector.MatchLabels, wantSelector)
+	}
+	if len(np.Spec.PolicyTypes) != 1 || np.Spec.PolicyTypes[0] != networkingv1.PolicyTypeIngress {
+		t.Errorf("NetworkPolicy policyTypes = %v, want [Ingress]", np.Spec.PolicyTypes)
+	}
+	if len(np.Spec.Ingress) != 1 {
+		t.Fatalf("NetworkPolicy ingress rules = %d, want 1", len(np.Spec.Ingress))
+	}
+	rule := np.Spec.Ingress[0]
+	if len(rule.Ports) != 1 || rule.Ports[0].Port == nil || rule.Ports[0].Port.IntValue() != 8082 {
+		t.Errorf("NetworkPolicy ports = %+v, want port 8082", rule.Ports)
+	}
+	if len(rule.From) != 1 || rule.From[0].NamespaceSelector == nil ||
+		rule.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "traefik" {
+		t.Errorf("NetworkPolicy from = %+v, want traefik namespaceSelector", rule.From)
+	}
+
+	var ing networkingv1.Ingress
+	ingDoc, ok := docs["Ingress/spawnery-operator-web"]
+	if !ok {
+		t.Fatal("Ingress/spawnery-operator-web was not rendered")
+	}
+	if err := yaml.UnmarshalStrict(ingDoc, &ing); err != nil {
+		t.Fatalf("decode Ingress/spawnery-operator-web: %v", err)
+	}
+	if ing.Namespace != renderNamespace {
+		t.Errorf("Ingress namespace = %q, want %q", ing.Namespace, renderNamespace)
+	}
+	if ing.Spec.IngressClassName == nil || *ing.Spec.IngressClassName != "traefik" {
+		t.Errorf("Ingress className = %v, want traefik", ing.Spec.IngressClassName)
+	}
+	if len(ing.Spec.Rules) != 1 || ing.Spec.Rules[0].Host != "panel.example.com" {
+		t.Fatalf("Ingress rules = %+v, want host panel.example.com", ing.Spec.Rules)
+	}
+	paths := ing.Spec.Rules[0].HTTP.Paths
+	if len(paths) != 1 || paths[0].Path != "/" || paths[0].Backend.Service == nil ||
+		paths[0].Backend.Service.Name != "spawnery-operator-web" ||
+		paths[0].Backend.Service.Port.Name != "web" {
+		t.Errorf("Ingress paths = %+v, want / -> spawnery-operator-web:web", paths)
+	}
+
+	var deploy appsv1.Deployment
+	if err := yaml.UnmarshalStrict(docs["Deployment/spawnery-operator"], &deploy); err != nil {
+		t.Fatalf("decode Deployment/spawnery-operator: %v", err)
+	}
+	c := operatorContainer(t, &deploy)
+	if got := declaredPorts(c)["web"]; got != 8082 {
+		t.Errorf("operator container web port = %d, want 8082", got)
+	}
+	for _, wantArg := range []string{
+		"--web-bind-address=:8082",
+		"--web-user-header=X-authentik-username",
+		"--web-groups-header=X-authentik-groups",
+		"--web-groups-separator=|",
+		"--web-trusted-proxy=10.42.0.0/16",
+		"--web-role=console:admins",
+		"--web-role=view@minecraft:helpers",
+		"--web-role=view@minecraft:mods",
+	} {
+		if !slices.Contains(c.Args, wantArg) {
+			t.Errorf("operator container args %v missing %q", c.Args, wantArg)
+		}
+	}
+}
+
 func labelsSet(m map[string]string) labels.Set { return labels.Set(m) }

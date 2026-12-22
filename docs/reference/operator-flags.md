@@ -353,3 +353,59 @@ The Purpur API.
 Default: `https://canvasmc.io/api/v2`
 
 The Canvas API.
+
+## Web interface
+
+The web interface is off until `--web-bind-address` is set. It runs on the
+leader beside the agent server and reads identity from ForwardAuth headers
+set by an authenticating reverse proxy in front of it.
+
+### `--web-bind-address`
+
+Default: empty, which turns the web interface off
+
+Address the web interface HTTP server listens on, such as `:8082`. Requires
+at least one `--web-role` and non-empty user and groups headers. With
+`--publish-agent-endpoint` on, the leader also publishes its address into
+the `spawnery-operator-web` Service's EndpointSlices on this port.
+
+### `--web-user-header`
+
+Default: `X-authentik-username`
+
+Request header carrying the authenticated username from ForwardAuth. Requests
+without it receive `401`. Refused if empty while `--web-bind-address` is set.
+
+### `--web-groups-header`
+
+Default: `X-authentik-groups`
+
+Request header carrying the user's group memberships from ForwardAuth.
+Refused if empty while `--web-bind-address` is set.
+
+### `--web-groups-separator`
+
+Default: `|`
+
+Separator used to split `--web-groups-header` into group names. Authentik's
+ForwardAuth outpost joins groups with `|`, so group names containing spaces
+or commas stay intact. Installations using `oauth2-proxy` set `,`. Empty
+treats each header line as a single group.
+
+### `--web-role`
+
+Default: none
+
+Maps a group to a role as `<role>[@<namespace>]:<group>`; repeatable. Roles
+are `view`, `logs`, `operate`, and `console`. Omitting `@<namespace>` grants
+the role across every watched `Network` namespace. At least one grant is
+required when `--web-bind-address` is set.
+
+### `--web-trusted-proxy`
+
+Default: none
+
+Optional IP address or CIDR allowed to connect to the web interface;
+repeatable. Bare IP addresses are treated as `/32` or `/128`. When set,
+requests from peers outside every prefix receive `403` before any header is
+read.

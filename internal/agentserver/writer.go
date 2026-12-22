@@ -31,6 +31,7 @@ import (
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/boost"
 	"github.com/spawnery/spawnery/internal/instance"
+	"github.com/spawnery/spawnery/internal/leaseguard"
 	"github.com/spawnery/spawnery/internal/netstate"
 	"github.com/spawnery/spawnery/internal/phase"
 	"github.com/spawnery/spawnery/internal/podspec"
@@ -51,6 +52,10 @@ var ErrNoSuchGroup = errors.New("no such group")
 
 // ErrNotAServer is a server verb aimed at a proxy.
 var ErrNotAServer = errors.New("that is a proxy, not a server")
+
+var ErrNoSuchProxy = errors.New("no proxy by that name")
+
+var ErrNotLeader = leaseguard.ErrNotHolder
 
 // ErrGroupNotScalable: only an ephemeral group with spec.scaling adds boosts
 // to its floor; on any other group a boost would exist and change nothing.
@@ -134,6 +139,8 @@ type ClusterWriter interface {
 	// ForceStop sets spec.forceStop on a server; ErrNotAServer for a proxy's
 	// name, ErrNoSuchServer for anything else unknown.
 	ForceStop(ctx context.Context, namespace, name string) error
+
+	ForceStopProxy(ctx context.Context, namespace, name string) error
 
 	// StopBoosts deletes every boost on a group and says how many there were.
 	StopBoosts(ctx context.Context, namespace, group string) (int, error)
@@ -393,6 +400,31 @@ func (w KubeWriter) ForceStop(ctx context.Context, namespace, name string) error
 	patch := client.MergeFrom(srv.DeepCopy())
 	srv.Spec.ForceStop = true
 	return w.Client.Patch(ctx, &srv, patch)
+}
+
+func (w KubeWriter) ForceStopProxy(ctx context.Context, namespace, name string) error {
+	if w.Lease != nil && !w.Lease.Fresh() {
+		return ErrNotLeader
+	}
+	var pod corev1.Pod
+	if err := w.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &pod); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ErrNoSuchProxy
+		}
+		return err
+	}
+	if pod.Labels[podspec.LabelManagedBy] != podspec.ManagedByValue || pod.Labels[podspec.LabelRole] != podspec.RoleProxy {
+		return ErrNoSuchProxy
+	}
+	// Grace 1 s rather than 0 so kubelet stops the container before the object
+	// disappears.
+	if err := w.Client.Delete(ctx, &pod, client.GracePeriodSeconds(1)); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ErrNoSuchProxy
+		}
+		return err
+	}
+	return nil
 }
 
 // StopBoosts removes expired boosts too, so its count matches what an admin

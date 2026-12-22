@@ -57,6 +57,8 @@ spec:
   routing:
     fallbackGroups:
       - lobby
+  config:
+    onlineMode: false
 ---
 apiVersion: spawnery.cloud/v1alpha1
 kind: ServerGroup

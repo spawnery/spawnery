@@ -169,6 +169,24 @@ and it matches the container port *named* `agent` rather than the number 9443,
 so it survives a port change. The most dangerous mutation of all, adding 9443 to
 the peerless rule, is caught.
 
+## The web interface trust boundary
+
+The optional web server (`spawnery-operator-web`, port `8082`) trusts
+ForwardAuth headers (`X-authentik-username` and `X-authentik-groups` by
+default) to identify the caller. Any pod that can reach port `8082` directly
+can forge those headers and act as any configured group.
+
+That is why the chart refuses `web.enabled: true` with `networkPolicy.enabled:
+true` unless `web.networkPolicy.from` names at least one peer, typically the
+ingress controller. Because a cluster's CNI may not enforce `NetworkPolicy`,
+`--web-trusted-proxy` (`web.auth.trustedProxies`) adds an in-process check
+against the TCP peer address (`r.RemoteAddr`) and rejects connections outside
+those CIDRs with `403` before any auth header is read.
+
+ForwardAuth cookies are sent automatically by browsers, so every mutating
+request under `/api/v1/` also passes Go's `http.CrossOriginProtection` check
+and must carry `X-Spawnery-UI: 1`.
+
 ## How many agents may reach the operator
 
 **The NetworkPolicy beside the operator says who may open a connection to the

@@ -148,6 +148,21 @@ func TestAMatchChangeWithoutABackendTargetReachesTheProxies(t *testing.T) {
 	target.waitFor(t, "a", 1)
 }
 
+func TestWebReceivesBothLifecycleAndMatchChanges(t *testing.T) {
+	proxies, servers, web := &recordingTarget{}, &recordingTarget{}, &recordingTarget{}
+	n := New(Options{Proxies: proxies, Servers: servers, Web: web, Interval: testInterval})
+
+	n.Changed("a")
+	web.waitFor(t, "a", 1)
+	if servers.count("a") != 0 {
+		t.Errorf("servers got %d pushes on lifecycle change, want 0", servers.count("a"))
+	}
+
+	n.MatchesChanged("a")
+	web.waitFor(t, "a", 2)
+	servers.waitFor(t, "a", 1)
+}
+
 func TestAPushThatBlocksDoesNotBlockTheCaller(t *testing.T) {
 	release := make(chan struct{})
 	target := &blockingTarget{release: release, entered: make(chan struct{}, 1)}

@@ -178,3 +178,59 @@ func TestTheChartRefusesStandbysWithoutLeaderElection(t *testing.T) {
 		t.Errorf("helm refused one replica with leader election off, which is meant to work:\n%s", out)
 	}
 }
+
+func TestWebValuesValidationAndFailGuards(t *testing.T) {
+	validRole := `--set-json=web.auth.roles=[{"role":"console","groups":["admins"]}]`
+	validFrom := `--set-json=web.networkPolicy.from=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"traefik"}}}]`
+
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		names string
+	}{
+		{
+			name:  "web enabled without roles",
+			args:  []string{"--set", "web.enabled=true", validFrom},
+			names: "web.auth.roles",
+		},
+		{
+			name:  "web enabled with networkPolicy on and empty from",
+			args:  []string{"--set", "web.enabled=true", validRole},
+			names: "web.networkPolicy.from",
+		},
+		{
+			name:  "web ingress enabled without hosts",
+			args:  []string{"--set", "web.enabled=true", validRole, validFrom, "--set", "web.ingress.enabled=true"},
+			names: "web.ingress.hosts",
+		},
+		{
+			name:  "invalid role name",
+			args:  []string{"--set", "web.enabled=true", `--set-json=web.auth.roles=[{"role":"admin","groups":["admins"]}]`, validFrom},
+			names: "role",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, ok := helmTemplate(t, tc.args...)
+			if ok {
+				t.Fatalf("helm accepted invalid web configuration")
+			}
+			if !strings.Contains(out, tc.names) {
+				t.Errorf("helm refused without naming %q:\n%s", tc.names, out)
+			}
+		})
+	}
+
+	if out, ok := helmTemplate(t, "--set", "web.enabled=true", validRole, "--set", "networkPolicy.enabled=false"); !ok {
+		t.Errorf("helm refused web.enabled=true with networkPolicy.enabled=false:\n%s", out)
+	}
+
+	out, ok := helmTemplate(t)
+	if !ok {
+		t.Fatalf("helm failed on defaults:\n%s", out)
+	}
+	for _, absent := range []string{"spawnery-operator-web", "--web-bind-address"} {
+		if strings.Contains(out, absent) {
+			t.Errorf("default render (web.enabled=false) contains %q", absent)
+		}
+	}
+}

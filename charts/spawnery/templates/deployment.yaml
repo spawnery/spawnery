@@ -55,6 +55,28 @@ spec:
             - --software-refresh={{ .Values.software.refresh }}
             - --metrics-bind-address=:8080
             - --health-probe-bind-address=:8081
+            {{- if .Values.web.enabled }}
+            - --web-bind-address=:{{ .Values.web.port }}
+            - {{ printf "--web-user-header=%s" .Values.web.auth.userHeader | quote }}
+            - {{ printf "--web-groups-header=%s" .Values.web.auth.groupsHeader | quote }}
+            - {{ printf "--web-groups-separator=%s" .Values.web.auth.groupsSeparator | quote }}
+            {{- range $cidr := .Values.web.auth.trustedProxies }}
+            - {{ printf "--web-trusted-proxy=%s" $cidr | quote }}
+            {{- end }}
+            {{- range $entry := .Values.web.auth.roles }}
+            {{- if empty $entry.namespaces }}
+            {{- range $g := $entry.groups }}
+            - {{ printf "--web-role=%s:%s" $entry.role $g | quote }}
+            {{- end }}
+            {{- else }}
+            {{- range $ns := $entry.namespaces }}
+            {{- range $g := $entry.groups }}
+            - {{ printf "--web-role=%s@%s:%s" $entry.role $ns $g | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
           env:
             # The default for --operator-namespace; the serving certificate's
             # SANs and the agents' dial address derive from it.
@@ -96,6 +118,10 @@ spec:
               containerPort: 8081
             - name: agent
               containerPort: 9443
+            {{- if .Values.web.enabled }}
+            - name: web
+              containerPort: {{ .Values.web.port }}
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

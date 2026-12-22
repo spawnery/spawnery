@@ -1,0 +1,83 @@
+{{- if .Values.web.enabled }}
+{{- if empty .Values.web.auth.roles }}
+{{- fail "web.enabled=true requires at least one entry in web.auth.roles" }}
+{{- end }}
+{{- if and .Values.networkPolicy.enabled (empty .Values.web.networkPolicy.from) }}
+{{- fail "web.enabled=true with networkPolicy.enabled=true requires web.networkPolicy.from (for example the ingress controller's namespace and pod selector): ForwardAuth headers are trusted only because nothing else can reach the web port" }}
+{{- end }}
+{{- if and .Values.web.ingress.enabled (empty .Values.web.ingress.hosts) }}
+{{- fail "web.enabled=true with web.ingress.enabled=true requires at least one host in web.ingress.hosts" }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: spawnery-operator-web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.labels" . | nindent 4 }}
+spec:
+  # No selector: the leader writes this Service's EndpointSlice itself, so
+  # only the leader serves the web interface while every replica is Ready.
+  ports:
+    - name: web
+      port: {{ .Values.web.port }}
+      targetPort: web
+      protocol: TCP
+{{- if .Values.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: spawnery-operator-web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "spawnery.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- toYaml .Values.web.networkPolicy.from | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.web.port }}
+{{- end }}
+{{- if .Values.web.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: spawnery-operator-web
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "spawnery.labels" . | nindent 4 }}
+  {{- with .Values.web.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.web.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.web.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $host := .Values.web.ingress.hosts }}
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: spawnery-operator-web
+                port:
+                  name: web
+    {{- end }}
+{{- end }}
+{{- end }}
