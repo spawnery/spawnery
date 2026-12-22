@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The world-sync run: one private server whose world lives in an object store
-# (MinIO on kind), started, stopped, resumed on another node and deleted over
-# a real agent session, with the real Purpur image, or Canvas's under
-# GAME=canvas. Not part of `make e2e`: it needs three kind nodes and a real
-# game image. Runs nightly.
+# (MinIO on kind), started, stopped, resumed on another node, attached on a
+# match server and deleted over a real agent session, with the real Purpur
+# image, or Canvas's under GAME=canvas. Not part of `make e2e`: it needs three
+# kind nodes and a real game image. Runs nightly.
 #
 # Under rootless podman:
 #
@@ -161,4 +161,4 @@ kubectl -n "$WORLDSYNC_NAMESPACE" rollout status daemonset/spawnery-worldsync --
 
 # 60m: a real world is generated once and downloaded to a second node.
 SPAWNERY_E2E_WORLDSYNC=1 SPAWNERY_E2E_GAME_IMAGE="${game_repo}:${game_tag}" go test -tags e2e -count=1 -v -timeout 60m \
-	-run "TestAnObjectStoreWorld|TestAPersistentObjectStoreWorld" ./test/e2e/...
+	-run "TestAnObjectStoreWorld|TestAPersistentObjectStoreWorld|TestAMatchServerAttaches" ./test/e2e/...
