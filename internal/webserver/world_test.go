@@ -178,7 +178,7 @@ func TestTheWorldReachesTheBrowser(t *testing.T) {
 	f := newWorldFixture(t)
 	s := f.open("alice", "?world=minecraft:overworld&x=3&z=-2&radius=1")
 	var opened struct{ View string }
-	s.next("open", &opened)
+	s.next("view", &opened)
 	if opened.View == "" {
 		t.Fatal("the stream did not name its view")
 	}
@@ -229,7 +229,7 @@ func TestOnlyTheUserWhoOpenedAViewMovesIt(t *testing.T) {
 	f := newWorldFixture(t)
 	s := f.open("alice", "")
 	var opened struct{ View string }
-	s.next("open", &opened)
+	s.next("view", &opened)
 	body := `{"view":"` + opened.View + `","world":"minecraft:the_nether","x":50,"z":0,"radius":2}`
 
 	if rr := doReq(t, f.srv.Handler(), http.MethodPost, worldPath+"/view", "bob", "watchers", body); rr.Code != http.StatusNotFound {

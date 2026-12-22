@@ -1,4 +1,4 @@
-import { ACTIONS, closeDialogs, FORMS } from "./actions.js";
+import { ACTIONS, closeDialogs, FORMS, toast } from "./actions.js";
 import { getHistory, getInstanceHistory, getMe, openNetworkEvents } from "./api.js";
 import { closeConsole, shrinkConsole } from "./console.js";
 import { $, h, icon, mergeChildren } from "./dom.js";
@@ -12,8 +12,9 @@ import { gone, tip } from "./parts.js";
 import { parse } from "./routes.js";
 import { openSearch, setUpSearch } from "./search.js";
 import { issuesOf, worst } from "./state.js";
-import { app, findProxy, findProxyGroup, findServer, findServerGroup, namespaces, onRedraw, redraw, to, ui } from "./store.js";
+import { app, canEnter, findProxy, findProxyGroup, findServer, findServerGroup, hrefOf, namespaces, onRedraw, redraw, to, ui } from "./store.js";
 import { drawTopology, focusAt, setWhatIf, showMoves, toggleFailure, topologyPage } from "./topology.js";
+import { makeWorldView } from "./world/view.js";
 
 const THEME = "spawnery.ui.theme";
 const NETWORK = "spawnery.ui.network";
@@ -73,8 +74,75 @@ function content({ page, name }) {
   }
 }
 
+/* Inside a world */
+
+// The page underneath stays as it was, so the way out ends where it began.
+let under = { page: "topology", name: "" };
+const beneath = () => (app.route.page === "world" ? under : app.route);
+let toFollow = "";
+let leaving = false;
+
+const world = makeWorldView({
+  server: findServer,
+  details: hrefOf,
+  backName: () => (under.page === "topology" ? "Topology" : "Back"),
+  leave() {
+    location.hash = to(under.page, under.name);
+  },
+  lost(name) {
+    toast(`${name} is no longer running`);
+    location.hash = to("topology");
+  },
+  chase(player) {
+    const s = findServer(player.server);
+    const ok = Boolean(s) && canEnter(s);
+    toast(ok ? `${player.name} moved to ${player.server}` : `${player.name} moved to ${player.server}, whose world cannot be shown`);
+    if (ok) {
+      toFollow = player.uuid;
+      location.replace(to("world", s.name));
+    }
+    return ok;
+  },
+});
+
+const wayInto = (name) => document.querySelector(`#topo [data-tip="${CSS.escape(name)}"]`) || document.querySelector(".peek");
+
+function placeOf(name) {
+  const r = wayInto(name)?.getBoundingClientRect();
+  return r?.width && r.bottom > 60 && r.top < innerHeight ? r : null;
+}
+
+function visitWorld() {
+  const { page, name } = app.route;
+  const zooming = under.page === "topology";
+  if (page !== "world") {
+    if (!world.name || leaving) return;
+    leaving = true;
+    const from = world.name;
+    world.close(placeOf(from), zooming).then((closed) => {
+      leaving = false;
+      if (closed && document.activeElement === document.body) (wayInto(from) ?? $("page")).focus({ preventScroll: true });
+    });
+    return;
+  }
+  if (world.name === name && !leaving) {
+    world.update(app.snap.players);
+    return;
+  }
+  const s = findServer(name);
+  if (s && canEnter(s)) {
+    leaving = false;
+    world.open(app.ns, s, { rect: placeOf(name), zooming, player: toFollow });
+    toFollow = "";
+  } else {
+    if (!s) toast(`${name} is not running`);
+    location.replace(s ? hrefOf(s) : to("topology"));
+  }
+}
+
 function drawBar(issues) {
-  const active = TABS.some(([t]) => t === app.route.page) ? app.route.page : "network";
+  const { page } = beneath();
+  const active = TABS.some(([t]) => t === page) ? page : "network";
   mergeChildren(
     $("tabs"),
     h(
@@ -112,9 +180,9 @@ let drawn = "";
 function render() {
   drawBanner();
   if (!app.snap) return;
-  const { page, name } = app.route;
+  const { page, name } = beneath();
   const id = `${app.ns}/${page}/${name}`;
-  const next = h("main", null, h("div", { class: `page p-${page}`, "data-key": id }, content(app.route)));
+  const next = h("main", null, h("div", { class: `page p-${page}`, "data-key": id }, content({ page, name })));
   const moved = drawn !== id;
   const hadFocus = $("page").contains(document.activeElement);
   mergeChildren($("page"), next);
@@ -128,6 +196,7 @@ function render() {
   drawBar(issues);
   drawSignal(issues);
   drawTopology();
+  visitWorld();
 }
 
 // Shown in place of a page when there is nothing to draw one from.
@@ -145,6 +214,8 @@ function openNetwork(ns) {
   stream?.close();
   closeConsole();
   closeDialogs();
+  world.end();
+  under = { page: "topology", name: "" };
   if (ui.whatif) setWhatIf(false);
   Object.assign(app, { ns, connection: "connecting", snap: null, events: [], groupHistory: null, instanceHistory: { name: "", data: null }, opened: { name: "", group: "" } });
   Object.assign(ui, { node: "", playerFilter: "", eventGroup: "", eventFilter: "", scalePick: {} });
@@ -202,6 +273,7 @@ async function loadInstanceHistory() {
 function follow() {
   const before = app.route;
   const { ns, page, name } = parse(location.hash, namespaces());
+  if (page === "world" && before.page !== "world") under = before;
   app.route = { page, name };
   hideTip();
   if (page !== "topology" && ui.whatif) setWhatIf(false);
@@ -273,6 +345,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && !document.querySelector("dialog[open]") && shrinkConsole()) return;
   if (!app.snap || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, select, textarea") || document.querySelector("dialog[open]")) return;
+  if (app.route.page === "world" && world.key(e)) return;
   if (e.key === "/") {
     e.preventDefault();
     openSearch();

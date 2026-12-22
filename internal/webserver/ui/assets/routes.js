@@ -1,5 +1,5 @@
 const LISTS = ["topology", "matches", "players", "events"];
-const DETAILS = ["server", "proxy", "group", "proxygroup"];
+const DETAILS = ["server", "proxy", "group", "proxygroup", "world"];
 
 function decode(part) {
   try {

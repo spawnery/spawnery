@@ -240,7 +240,8 @@ func (s *Server) handleWorld(w http.ResponseWriter, r *http.Request) {
 		}
 		return writeSSEFrame(w, flusher, event, data)
 	}
-	if err := send("open", struct {
+	// Not "open": an EventSource fires an event of that name itself.
+	if err := send("view", struct {
 		View string `json:"view"`
 	}{id}); err != nil {
 		return

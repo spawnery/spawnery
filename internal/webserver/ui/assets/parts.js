@@ -9,7 +9,7 @@ export function badge(x) {
 }
 
 // A small square per instance, filled by its players.
-export function tile(x, { players = x.players, current = false, dead = false, attrs = {} } = {}) {
+export function tile(x, { players = x.players, current = false, dead = false, href = hrefOf(x), attrs = {} } = {}) {
   const s = health(x);
   const word = dead ? "failed" : s.word;
   return h(
@@ -17,7 +17,7 @@ export function tile(x, { players = x.players, current = false, dead = false, at
     {
       ...attrs,
       class: `tile ${s.level}${current ? " current" : ""}${dead ? " dead" : ""}`,
-      href: hrefOf(x),
+      href,
       "data-key": x.name,
       "data-tip": x.name,
       "aria-current": current ? "page" : null,
