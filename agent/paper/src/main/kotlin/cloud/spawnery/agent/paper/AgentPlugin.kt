@@ -186,7 +186,7 @@ class AgentPlugin : JavaPlugin(), Listener {
                     worldWatch.tick()
                 } catch (e: Exception) {
                     // The operator's next message starts it again, so this is not logged every tick.
-                    worldWatch.drop()
+                    worldWatch.rest()
                     logger.log(Level.WARNING, "spawnery could not read the world somebody is looking at", e)
                 }
             }

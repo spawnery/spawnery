@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
 class BukkitViewedWorlds(private val plugin: Plugin, private val guard: (() -> Unit) -> Unit) : ViewedWorlds {
     private val server = plugin.server
     private val looks = BlockLooks()
+    private val failures = WarnOnce(plugin.logger)
     private val found = ConcurrentHashMap<UUID, WorldPlayer>()
 
     // Ends when nobody has been watching for a minute.
@@ -72,8 +73,8 @@ class BukkitViewedWorlds(private val plugin: Plugin, private val guard: (() -> U
                     null
                 }
             } catch (e: Exception) {
-                done(null, System.nanoTime() - start)
-                throw e
+                failed(e)
+                null
             }
             val nanos = System.nanoTime() - start
             if (columns == null) return@execute done(null, nanos)
@@ -83,6 +84,8 @@ class BukkitViewedWorlds(private val plugin: Plugin, private val guard: (() -> U
                     var chunk: WorldChunk? = null
                     try {
                         guard { chunk = WorldColumns.encode(x, z, columns, roofed) }
+                    } catch (e: Exception) {
+                        failed(e)
                     } finally {
                         done(chunk, nanos)
                     }
@@ -92,6 +95,10 @@ class BukkitViewedWorlds(private val plugin: Plugin, private val guard: (() -> U
             }
         }
     }
+
+    // Every chunk of an area may fail in the same way, several times a second.
+    private fun failed(e: Exception) =
+        failures.warn(e.toString(), "spawnery could not read a chunk of the world somebody is looking at", e)
 
     override fun locate() {
         val online = server.onlinePlayers

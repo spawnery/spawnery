@@ -26,6 +26,7 @@ private class FakeWorld : ViewedWorlds {
     var people = listOf<WorldPlayer>()
     var located = 0
     var held: ArrayList<() -> Unit>? = null
+    var broken = false
 
     fun load(xs: IntRange, zs: IntRange) = xs.forEach { x -> zs.forEach { z -> loaded += x to z } }
 
@@ -38,7 +39,7 @@ private class FakeWorld : ViewedWorlds {
         reads += x to z
         val chunk = WorldChunk.newBuilder().setX(x).setZ(z)
             .setHeights(ByteString.copyFrom(ByteArray(chunkBytes) { (versions[x to z] ?: 0).toByte() })).build()
-        val answer = { done(chunk, cost) }
+        val answer = { done(chunk.takeUnless { broken }, cost) }
         held?.add(answer) ?: answer()
     }
 
@@ -224,7 +225,7 @@ class WorldWatchTest {
     }
 
     @Test
-    fun `a new watch and a dropped one forget what was sent`() {
+    fun `a new watch forgets what was sent`() {
         world.load(0..2, 0..2)
         ask(1, 0..2, 0..2)
         ticks(10)
@@ -233,17 +234,66 @@ class WorldWatchTest {
         ticks(10)
         assertEquals(9, chunks().size)
         assertEquals(setOf(2L), batches().map { it.watch }.toSet())
+    }
 
+    @Test
+    fun `after a failure the next message sends everything again and what has gone meanwhile`() {
+        world.load(0..2, 0..2)
+        ask(1, 0..2, 0..2)
+        ticks(10)
         sent.clear()
         world.reads.clear()
-        watch.drop()
+        watch.rest()
         ticks(10)
         assertTrue(world.reads.isEmpty())
         assertTrue(sent.isEmpty())
 
-        ask(2, 0..2, 0..2)
+        world.loaded -= 1 to 1
+        ask(1, 0..2, 0..2)
         ticks(10)
-        assertEquals(9, chunks().size)
+        assertEquals(world.loaded, chunks().toSet())
+        assertEquals(listOf(1 to 1), gone())
+        assertEquals(1, infos().size)
+    }
+
+    @Test
+    fun `a read that is never answered is made again`() {
+        world.load(0..0, 0..0)
+        world.held = ArrayList()
+        ask(1, 0..0, 0..0)
+        ticks(40)
+        assertEquals(1, world.reads.size)
+
+        world.held = null
+        ticks(300)
+        assertEquals(listOf(0 to 0), chunks())
+    }
+
+    @Test
+    fun `a chunk unloaded right after it was read is not sent as if it were there`() {
+        world.load(0..0, 0..0)
+        world.held = ArrayList()
+        ask(1, 0..0, 0..0)
+        ticks(1)
+        world.held!!.single()()
+        world.loaded.clear()
+        ticks(20)
+
+        assertTrue(chunks().isEmpty())
+    }
+
+    @Test
+    fun `a chunk that cannot be read is left alone for a while`() {
+        world.load(0..0, 0..0)
+        world.broken = true
+        ask(1, 0..0, 0..0)
+        ticks(100)
+        assertEquals(1, world.reads.size)
+
+        world.broken = false
+        ask(1, 0..0, 0..0)
+        ticks(150)
+        assertEquals(listOf(0 to 0), chunks())
     }
 
     @Test

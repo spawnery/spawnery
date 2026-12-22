@@ -35,7 +35,8 @@ class SnapshotColumns(
     override val minY: Int,
     override val maxY: Int,
 ) : BlockColumns {
-    override fun top(x: Int, z: Int): Int = snapshot.getHighestBlockYAt(x, z)
+    // In a world that starts above 0 the game throws on being asked for the highest block (26.3).
+    override fun top(x: Int, z: Int): Int = if (minY > 0) maxY - 1 else snapshot.getHighestBlockYAt(x, z)
 
     override fun look(x: Int, y: Int, z: Int): BlockLook = looks.of(snapshot.getBlockData(x, y, z))
 }

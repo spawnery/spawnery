@@ -48,9 +48,15 @@ class WorldWatch(
         var order = listOf<Pos>()
         var inside = setOf<Pos>()
         var renewed = 0L
+        var resting = false
         var world = ""
         val hashes = HashMap<Pos, Long>()
-        val reading = HashSet<Pos>()
+
+        // When each unanswered read was asked for.
+        val reading = HashMap<Pos, Long>()
+
+        // When a read last gave nothing although the chunk is loaded.
+        val failed = HashMap<Pos, Long>()
         val out = ArrayList<WorldChunk>()
         val gone = ArrayList<Pos>()
         var scan = 0
@@ -77,20 +83,31 @@ class WorldWatch(
         }
         val next = if (current?.id == message.watch && current.asked == message.world) current else Watch(message.watch, message.world)
         next.renewed = clockNanos()
+        next.resting = false
         val order = area(message)
         if (order != next.order) {
             next.order = order
             next.inside = order.toHashSet()
             next.scan = 0
             next.hashes.keys.retainAll(next.inside)
+            next.failed.keys.retainAll(next.inside)
             next.gone.retainAll(next.inside)
             next.out.removeIf { Pos(it.x, it.z) !in next.inside }
         }
         watch = next
     }
 
-    /** The operator's next message starts from nothing. */
-    fun drop(): Unit = synchronized(lock) { watch = null }
+    /**
+     * Does nothing until the operator's next message and then sends everything again. What was sent
+     * stays known, or a chunk that is unloaded meanwhile would never be reported as gone.
+     */
+    fun rest(): Unit = synchronized(lock) {
+        val watch = watch ?: return
+        watch.resting = true
+        watch.hashes.replaceAll { _, _ -> NO_HASH }
+        watch.info = null
+        watch.players = null
+    }
 
     fun tick() {
         synchronized(lock) {
@@ -99,6 +116,9 @@ class WorldWatch(
                 this.watch = null
                 return
             }
+            if (watch.resting) return
+            // A server drops what it was asked to run in a world that is being unloaded.
+            watch.reading.values.removeIf { clockNanos() - it > ANSWER_NANOS }
             val paused = mspt() > BUSY_MSPT
             if (watch.ticks % INFO_TICKS == 0 || watch.info?.paused != paused) info(watch, paused)
             if (watch.ticks % PLAYER_TICKS == 0) ops.locate()
@@ -143,8 +163,12 @@ class WorldWatch(
         repeat(minOf(SCAN_PER_TICK, watch.order.size)) {
             val pos = watch.order[watch.scan % watch.order.size]
             if (!ops.loaded(watch.world, pos.x, pos.z)) {
-                if (watch.hashes.remove(pos) != null) watch.gone += pos
-            } else if (pos !in watch.hashes && pos !in watch.reading) {
+                watch.failed -= pos
+                if (watch.hashes.remove(pos) != null) {
+                    watch.gone += pos
+                    watch.out.removeIf { it.x == pos.x && it.z == pos.z }
+                }
+            } else if (pos !in watch.hashes && pos !in watch.reading && !watch.failed.within(pos, RETRY_NANOS)) {
                 watch.rate = FRESH_NANOS
                 if (watch.owed >= FRESH_NANOS || watch.reading.size >= MAX_IN_FLIGHT) return
                 read(watch, pos)
@@ -152,6 +176,8 @@ class WorldWatch(
             watch.scan = (watch.scan + 1) % watch.order.size
         }
     }
+
+    private fun HashMap<Pos, Long>.within(pos: Pos, nanos: Long): Boolean = this[pos]?.let { clockNanos() - it < nanos } ?: false
 
     private fun reread(watch: Watch) {
         repeat(watch.order.size) {
@@ -165,7 +191,7 @@ class WorldWatch(
     private fun read(watch: Watch, pos: Pos) {
         val expected = watch.estimate
         watch.owed += expected
-        watch.reading += pos
+        watch.reading[pos] = clockNanos()
         ops.read(watch.world, pos.x, pos.z) { chunk, nanos ->
             val hash = chunk?.let { CRC32C().apply { update(it.toByteArray()) }.value }
             synchronized(lock) {
@@ -174,7 +200,11 @@ class WorldWatch(
                 val cost = nanos.coerceIn(0, FRESH_NANOS)
                 watch.owed = maxOf(0, watch.owed + cost - expected)
                 watch.estimate = maxOf(MIN_ESTIMATE_NANOS, (watch.estimate * 9 + cost) / 10)
-                if (chunk == null || hash == null || pos !in watch.inside) return@synchronized
+                if (pos !in watch.inside) return@synchronized
+                if (chunk == null || hash == null) {
+                    watch.failed[pos] = clockNanos()
+                    return@synchronized
+                }
                 if (watch.hashes.put(pos, hash) != hash) {
                     watch.gone -= pos
                     watch.out += chunk
@@ -187,7 +217,6 @@ class WorldWatch(
         while (watch.out.isNotEmpty() || watch.gone.isNotEmpty()) {
             val batch = WorldChunks.newBuilder().setWatch(watch.id).setWorld(watch.world)
             watch.gone.forEach { batch.addGone(ChunkPosition.newBuilder().setX(it.x).setZ(it.z)) }
-            watch.gone.clear()
             var size = batch.build().serializedSize
             var taken = 0
             for (chunk in watch.out) {
@@ -196,8 +225,9 @@ class WorldWatch(
                 batch.addChunks(chunk)
                 taken++
             }
-            watch.out.subList(0, taken).clear()
             send(ServerMessage.newBuilder().setWorldChunks(batch).build())
+            watch.out.subList(0, taken).clear()
+            watch.gone.clear()
         }
     }
 
@@ -222,7 +252,12 @@ class WorldWatch(
         const val MAX_IN_FLIGHT = 128
         private const val MAX_SIDE = 33
         private const val LEASE_NANOS = 30_000_000_000L
+        private const val ANSWER_NANOS = 15_000_000_000L
+        private const val RETRY_NANOS = 10_000_000_000L
         private const val BUSY_MSPT = 45.0
+
+        // No CRC32C is negative.
+        private const val NO_HASH = -1L
 
         // Copying a chunk took 24 us on Paper and 25 us on Canvas (26.3, measured 2026-12-22).
         private const val FIRST_ESTIMATE_NANOS = 50_000L
