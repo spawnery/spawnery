@@ -45,10 +45,12 @@ const (
 	WorldsDir  = "worlds"
 	RefusedDir = "refused"
 
-	// maxAttached bounds a volume's attached worlds, and its refusals.
-	maxAttached = 64
+	// maxAttached bounds a volume's attached worlds: the node agent keeps the
+	// file list of each in memory.
+	maxAttached = 8
+	maxRefused  = 64
 	// maxWantNames bounds the names read of a want/ the pod fills at will.
-	maxWantNames = 4 * maxAttached
+	maxWantNames = 4 * maxRefused
 
 	// lostShown is how long a lost world's failed file stays although the pod
 	// wants the world no more: without it the pod would take a loss just then
@@ -271,7 +273,7 @@ func (n *Node) syncVolume(ctx context.Context, v *Volume) {
 		if err == nil && strings.HasPrefix(string(last), attempt+" ") {
 			continue
 		}
-		if err != nil && len(refused) >= maxAttached {
+		if err != nil && len(refused) >= maxRefused {
 			continue
 		}
 		err = fmt.Errorf("%w: this server has %d worlds attached already", ErrUnavailable, len(held))

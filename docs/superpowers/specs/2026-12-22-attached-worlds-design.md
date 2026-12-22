@@ -122,8 +122,9 @@ untrusted:
 - Files are read through descriptors that follow no symlink and are regular
   files, up to 128 bytes.
 - A `want` file that cannot be read attaches nothing and detaches nothing.
-- One world is attached per volume and poll, at most 64 at once, with at most
-  64 refusals kept.
+- One world is attached per volume and poll, at most 8 at once, because the
+  node agent keeps the file list of each in memory. At most 64 refusals are
+  kept.
 - `worlds/` and `refused/` belong to root and are not writable by the pod, so
   it cannot swap a world's directory for a link.
 - A directory is renamed into the trash before it is deleted, and deleted

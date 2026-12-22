@@ -625,16 +625,16 @@ func TestAWantFileSwappedForASymlinkKeepsTheWorldAttached(t *testing.T) {
 func TestAVolumesWorldsAreBounded(t *testing.T) {
 	h := newHarness(t)
 	vol := h.volume("a", "v1")
-	for i := range 3 * maxAttached {
+	for i := range 2 * maxRefused {
 		h.want(vol, fmt.Sprintf("k%03d", i), "one")
 	}
-	for range 3 * maxAttached {
+	for range 2 * maxRefused {
 		h.node("a").Settle(context.Background())
 	}
 	attached, _ := os.ReadDir(filepath.Join(vol, "worlds"))
 	refused, _ := os.ReadDir(filepath.Join(vol, "refused"))
-	if len(attached) != maxAttached || len(refused) != maxAttached {
-		t.Fatalf("%d attached and %d refused, want %d of each", len(attached), len(refused), maxAttached)
+	if len(attached) != maxAttached || len(refused) != maxRefused {
+		t.Fatalf("%d attached and %d refused, want %d and %d", len(attached), len(refused), maxAttached, maxRefused)
 	}
 }
 

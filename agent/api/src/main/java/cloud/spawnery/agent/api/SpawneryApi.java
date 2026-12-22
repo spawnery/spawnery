@@ -522,7 +522,7 @@ public interface SpawneryApi {
      *       from, and for a key no member of that group could have.</li>
      *   <li>{@code UNAVAILABLE} while a member with this key or another server
      *       has the world, while its last upload still runs, while the world
-     *       is being deleted or restored, when this server has 64 worlds
+     *       is being deleted or restored, when this server has 8 worlds
      *       attached, and when the download failed. Asking again later is
      *       safe.</li>
      * </ul>

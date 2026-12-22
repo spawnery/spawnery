@@ -375,6 +375,8 @@ field, and editing `storage.keep` of the named group, restarts the match
 servers through a rolling update. Their image has to be 0.44.0 or later, and
 so does the node agent's: update both before setting the field.
 
+A server attaches at most 8 worlds at a time.
+
 ## The `/cloud match` commands
 
 Servers and proxies both have them. Each node below is granted on its own,
