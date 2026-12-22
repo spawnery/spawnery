@@ -594,6 +594,94 @@ func TestMiddlewareCSRFProtection(t *testing.T) {
 			t.Fatalf("status = %d, want 204 (body: %s)", rec.Code, rec.Body.String())
 		}
 	})
+
+	t.Run("POST without Sec-Fetch-Site matching X-Forwarded-Host is allowed", func(t *testing.T) {
+		req := authedReq(http.MethodPost, "/api/v1/networks/prod/instances/lobby-1/retire")
+		req.Host = "spawnery-operator-web.spawnery-system.svc:8082"
+		req.Header.Set("Origin", "http://100.68.70.202:8082")
+		req.Header.Set("X-Forwarded-Host", "100.68.70.202:8082, internal-proxy.local")
+		req.Header.Set("X-Spawnery-UI", "1")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("status = %d, want 204 (body: %s)", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("POST without Sec-Fetch-Site matching X-Forwarded-Host plus X-Forwarded-Port is allowed", func(t *testing.T) {
+		cases := []struct {
+			name   string
+			origin string
+			xfh    string
+			xfp    string
+		}{
+			{
+				name:   "hostname",
+				origin: "http://panel.internal:8082",
+				xfh:    "panel.internal",
+				xfp:    "8082",
+			},
+			{
+				name:   "bracketed IPv6",
+				origin: "http://[fd00::1]:8082",
+				xfh:    "[fd00::1]",
+				xfp:    "8082",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				req := authedReq(http.MethodPost, "/api/v1/networks/prod/instances/lobby-1/retire")
+				req.Host = "127.0.0.1:8082"
+				req.Header.Set("Origin", tc.origin)
+				req.Header.Set("X-Forwarded-Host", tc.xfh)
+				req.Header.Set("X-Forwarded-Port", tc.xfp)
+				req.Header.Set("X-Spawnery-UI", "1")
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+
+				if rec.Code != http.StatusNoContent {
+					t.Fatalf("status = %d, want 204 (body: %s)", rec.Code, rec.Body.String())
+				}
+			})
+		}
+	})
+
+	t.Run("POST without Sec-Fetch-Site mismatched against X-Forwarded-Host is rejected", func(t *testing.T) {
+		for _, origin := range []string{"http://127.0.0.1:18082", "http://evil.example:8082"} {
+			t.Run(origin, func(t *testing.T) {
+				req := authedReq(http.MethodPost, "/api/v1/networks/prod/instances/lobby-1/retire")
+				req.Host = "127.0.0.1:18082"
+				req.Header.Set("X-Forwarded-Host", "100.68.70.202:8082")
+				req.Header.Set("Origin", origin)
+				req.Header.Set("X-Spawnery-UI", "1")
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+
+				if rec.Code != http.StatusForbidden {
+					t.Fatalf("status = %d, want 403 (body: %s)", rec.Code, rec.Body.String())
+				}
+				assertSecurityHeaders(t, rec)
+				assertJSONError(t, rec)
+			})
+		}
+	})
+
+	t.Run("POST with cross-site Sec-Fetch-Site is rejected even when Origin matches X-Forwarded-Host", func(t *testing.T) {
+		req := authedReq(http.MethodPost, "/api/v1/networks/prod/instances/lobby-1/retire")
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		req.Header.Set("Origin", "http://100.68.70.202:8082")
+		req.Header.Set("X-Forwarded-Host", "100.68.70.202:8082")
+		req.Header.Set("X-Spawnery-UI", "1")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("status = %d, want 403 (body: %s)", rec.Code, rec.Body.String())
+		}
+		assertSecurityHeaders(t, rec)
+		assertJSONError(t, rec)
+	})
 }
 
 func assertSecurityHeaders(t *testing.T, rec *httptest.ResponseRecorder) {

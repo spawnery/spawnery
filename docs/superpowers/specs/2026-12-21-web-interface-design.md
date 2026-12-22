@@ -88,7 +88,7 @@ Effective capabilities for a user in namespace `N` are the union of every matchi
 
 ### 4.3 CSRF and browser headers
 
-Because ForwardAuth relies on cookies sent automatically by the browser, `/api/v1/` is wrapped with Go's standard `http.NewCrossOriginProtection()` and every non-`GET`/`HEAD` request must also carry `X-Spawnery-UI: 1`. The server emits no `Access-Control-Allow-*` headers, so cross-origin `fetch` calls fail preflight and HTML `<form>` submissions cannot set the header.
+Because ForwardAuth relies on cookies sent automatically by the browser, `/api/v1/` is wrapped with Go's standard `http.NewCrossOriginProtection()` and every non-`GET`/`HEAD` request must also carry `X-Spawnery-UI: 1`. When `Sec-Fetch-Site` is absent (for example over plain HTTP on a private network), `Origin` is matched against `X-Forwarded-Host` (plus `X-Forwarded-Port` when omitted) before falling back to `Host`. The server emits no `Access-Control-Allow-*` headers, so cross-origin `fetch` calls fail preflight and HTML `<form>` submissions cannot set the header.
 
 HTML and static responses carry:
 - `Content-Security-Policy: default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`

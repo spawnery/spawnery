@@ -58,7 +58,10 @@ The default header names match Authentik's ForwardAuth outpost:
 (so group names with spaces or commas parse intact). For `oauth2-proxy` or
 another proxy, override `web.auth.userHeader`, `web.auth.groupsHeader`, and
 `web.auth.groupsSeparator` (for example `,`). Setting `groupsSeparator` to an
-empty string treats each header line as one group.
+empty string treats each header line as one group. When `Sec-Fetch-Site` is
+absent (for example over plain HTTP on a private network), cross-origin checks
+match `Origin` against `X-Forwarded-Host` (plus `X-Forwarded-Port` when
+omitted) before falling back to `Host`.
 
 ### Traefik and Authentik ForwardAuth
 

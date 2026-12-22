@@ -122,6 +122,43 @@ func TestWebInterface(t *testing.T) {
 		if resp.StatusCode != http.StatusForbidden {
 			t.Fatalf("POST without X-Spawnery-UI: got %d, want 403", resp.StatusCode)
 		}
+
+		for _, tc := range []struct {
+			name   string
+			origin string
+			want   int
+		}{
+			{
+				name:   "POST matching X-Forwarded-Host",
+				origin: "http://panel.example.test:8082",
+				want:   http.StatusNotFound,
+			},
+			{
+				name:   "POST mismatched against X-Forwarded-Host",
+				origin: "http://evil.example.test:8082",
+				want:   http.StatusForbidden,
+			},
+		} {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+				baseURL+"/api/v1/networks/"+softwareNamespace+"/instances/anything/retire", nil)
+			if err != nil {
+				t.Fatalf("%s: build request: %v", tc.name, err)
+			}
+			req.Host = "spawnery-operator-web.spawnery-system.svc:8082"
+			req.Header.Set("X-authentik-username", "ops")
+			req.Header.Set("X-authentik-groups", "operators")
+			req.Header.Set("X-Spawnery-UI", "1")
+			req.Header.Set("Origin", tc.origin)
+			req.Header.Set("X-Forwarded-Host", "panel.example.test:8082")
+			resp, err := httpClient.Do(req)
+			if err != nil {
+				t.Fatalf("%s: %v", tc.name, err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != tc.want {
+				t.Fatalf("%s: got %d, want %d", tc.name, resp.StatusCode, tc.want)
+			}
+		}
 	})
 
 	t.Run("viewers read me, snapshot, and SSE, and cannot read logs or retire", func(t *testing.T) {

@@ -239,7 +239,7 @@ func (c AuthConfig) Middleware(next http.Handler) http.Handler {
 		}
 
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			if err := cop.Check(r); err != nil {
+			if err := checkCrossOrigin(cop, r); err != nil {
 				writeAuthError(w, r, http.StatusForbidden, "cross-origin request rejected")
 				return
 			}
@@ -251,6 +251,38 @@ func (c AuthConfig) Middleware(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), principal)))
 	})
+}
+
+func checkCrossOrigin(cop *http.CrossOriginProtection, r *http.Request) error {
+	xfh := firstForwardedValue(r, "X-Forwarded-Host")
+	if xfh == "" {
+		return cop.Check(r)
+	}
+	r2 := *r
+	r2.Host = xfh
+	err := cop.Check(&r2)
+	if err == nil {
+		return nil
+	}
+	if _, _, splitErr := net.SplitHostPort(xfh); splitErr != nil {
+		if xfp := firstForwardedValue(r, "X-Forwarded-Port"); xfp != "" {
+			host := strings.TrimSuffix(strings.TrimPrefix(xfh, "["), "]")
+			r2.Host = net.JoinHostPort(host, xfp)
+			return cop.Check(&r2)
+		}
+	}
+	return err
+}
+
+func firstForwardedValue(r *http.Request, header string) string {
+	for _, line := range r.Header.Values(header) {
+		for part := range strings.SplitSeq(line, ",") {
+			if v := strings.TrimSpace(part); v != "" {
+				return v
+			}
+		}
+	}
+	return ""
 }
 
 func isTrustedPeer(remoteAddr string, prefixes []netip.Prefix) bool {
