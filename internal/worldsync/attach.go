@@ -41,14 +41,19 @@ import (
 // worlds/<key>, or refused/<key> with that id and the reason. Only want/ and
 // what lies below worlds/<key>/ is the pod's to write.
 const (
-	wantDir    = "want"
-	worldsDir  = "worlds"
-	refusedDir = "refused"
+	WantDir    = "want"
+	WorldsDir  = "worlds"
+	RefusedDir = "refused"
 
 	// maxAttached bounds a volume's attached worlds, and its refusals.
 	maxAttached = 64
 	// maxWantNames bounds the names read of a want/ the pod fills at will.
 	maxWantNames = 4 * maxAttached
+
+	// lostShown is how long a lost world's failed file stays although the pod
+	// wants the world no more: without it the pod would take a loss just then
+	// for a finished detach. A server that hangs for a minute ends itself.
+	lostShown = 2 * time.Minute
 )
 
 var (
@@ -147,7 +152,7 @@ func (n *Node) PublishVolume(ctx context.Context, v Volume) error {
 	}
 	defer unlock()
 	mount := n.mountDir(v.ID)
-	for _, d := range []string{mount, filepath.Join(mount, worldsDir), filepath.Join(mount, refusedDir)} {
+	for _, d := range []string{mount, filepath.Join(mount, WorldsDir), filepath.Join(mount, RefusedDir)} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
@@ -155,7 +160,7 @@ func (n *Node) PublishVolume(ctx context.Context, v Volume) error {
 			return err
 		}
 	}
-	if err := shareDir(mount, wantDir, v.gid()); err != nil {
+	if err := shareDir(mount, WantDir, v.gid()); err != nil {
 		return err
 	}
 	if err := writeJSON(filepath.Join(n.volumeDir(v.ID), "state.json"), v); err != nil {
@@ -239,17 +244,17 @@ func (n *Node) syncVolume(ctx context.Context, v *Volume) {
 			}
 		}
 	}
-	refused, err := namesIn(mount, refusedDir, maxWantNames)
+	refused, err := namesIn(mount, RefusedDir, maxWantNames)
 	if err != nil {
 		n.cfg.Log.Error(err, "could not list a volume's refusals", "volume", v.ID)
 		return
 	}
 	for _, key := range refused {
 		if _, err := n.wanted(v, key); errors.Is(err, fs.ErrNotExist) {
-			_ = os.Remove(filepath.Join(mount, refusedDir, key))
+			_ = os.Remove(filepath.Join(mount, RefusedDir, key))
 		}
 	}
-	names, err := namesIn(mount, wantDir, maxWantNames)
+	names, err := namesIn(mount, WantDir, maxWantNames)
 	if err != nil {
 		n.cfg.Log.Error(err, "could not list the worlds a pod wants", "volume", v.ID)
 		return
@@ -262,7 +267,7 @@ func (n *Node) syncVolume(ctx context.Context, v *Volume) {
 		if err != nil {
 			continue
 		}
-		last, err := readSmall(mount, refusedDir+"/"+key, 128)
+		last, err := readSmall(mount, RefusedDir+"/"+key, 128)
 		if err == nil && strings.HasPrefix(string(last), attempt+" ") {
 			continue
 		}
@@ -281,13 +286,13 @@ func (n *Node) syncVolume(ctx context.Context, v *Volume) {
 }
 
 func (n *Node) wanted(v *Volume, key string) (string, error) {
-	b, err := readSmall(n.mountDir(v.ID), wantDir+"/"+key, 128)
+	b, err := readSmall(n.mountDir(v.ID), WantDir+"/"+key, 128)
 	if err != nil {
 		return "", err
 	}
 	id := strings.TrimSpace(string(b))
 	if !attemptID.MatchString(id) {
-		return "", fmt.Errorf("worldsync: %s/%s holds no attempt id", wantDir, key)
+		return "", fmt.Errorf("worldsync: %s/%s holds no attempt id", WantDir, key)
 	}
 	return id, nil
 }
@@ -314,7 +319,7 @@ func (n *Node) refuse(v *Volume, key, attempt string, cause error) {
 		code = "REFUSED"
 	}
 	answer := fmt.Sprintf("%s %s: %v", attempt, code, cause)
-	if err := place(n.mountDir(v.ID), refusedDir+"/"+key, strings.NewReader(answer), 0o644, time.Now().UnixNano(), -1); err != nil {
+	if err := place(n.mountDir(v.ID), RefusedDir+"/"+key, strings.NewReader(answer), 0o644, time.Now().UnixNano(), -1); err != nil {
 		n.cfg.Log.Error(err, "could not refuse to attach a world", "world", v.Source+"/"+key)
 	}
 }
@@ -355,7 +360,7 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 		return err
 	}
 	n.discard(leftover)
-	if err := shareDir(filepath.Join(n.mountDir(v.ID), worldsDir), key, v.gid()); err != nil {
+	if err := shareDir(filepath.Join(n.mountDir(v.ID), WorldsDir), key, v.gid()); err != nil {
 		return err
 	}
 	if err := n.hold(ctx, s); err != nil {
@@ -400,7 +405,7 @@ func (n *Node) detach(ctx context.Context, world, volume string, podEnded bool) 
 		return nil
 	}
 	if s.lost {
-		if s.Detaching && !podEnded {
+		if !podEnded && n.cfg.Clock().Sub(s.lostAt) < lostShown {
 			return nil
 		}
 		dst, err := n.trash(s)
@@ -443,13 +448,12 @@ func (n *Node) finishDetach(s *worldState) {
 }
 
 // loseAttached is orphan's end for an attached world. While its pod lives the
-// state stays, so that the pod reads failed; for one that was detaching, until
-// the pod ends, since a directory that is gone would tell it all was uploaded.
+// state stays, so that the pod reads failed.
 func (n *Node) loseAttached(s *worldState, why string) {
 	if _, err := os.Lstat(n.dataOf(s)); errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	lost := &worldState{World: s.World, Attach: s.Attach, Attempt: s.Attempt, Detaching: s.Detaching, Group: s.Group, LastRequest: s.LastRequest, lost: true}
+	lost := &worldState{World: s.World, Attach: s.Attach, Attempt: s.Attempt, Group: s.Group, LastRequest: s.LastRequest, lost: true, lostAt: n.cfg.Clock()}
 	n.mu.Lock()
 	n.worlds[s.World] = lost
 	n.mu.Unlock()

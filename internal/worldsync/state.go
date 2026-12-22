@@ -57,6 +57,7 @@ type worldState struct {
 	// lost: the lease is gone and a pod still runs on the copy, which
 	// now lies in lostDir.
 	lost       bool
+	lostAt     time.Time
 	lostDir    string
 	download   *download
 	working    bool
@@ -103,7 +104,7 @@ func (n *Node) snapDir(world string, seq int64) string {
 
 func (n *Node) dataOf(s *worldState) string {
 	if s.Attach != "" {
-		return filepath.Join(n.volumeDir(s.Attach), "mount", worldsDir, path.Base(s.World))
+		return filepath.Join(n.volumeDir(s.Attach), "mount", WorldsDir, path.Base(s.World))
 	}
 	if s.lostDir != "" {
 		return filepath.Join(s.lostDir, "data")

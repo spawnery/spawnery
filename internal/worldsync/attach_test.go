@@ -444,6 +444,7 @@ func TestALostLeaseFailsTheAttachedWorld(t *testing.T) {
 		t.Fatalf("done = %q", got)
 	}
 	h.unwant(vol, "k")
+	h.now = h.now.Add(lostShown)
 	h.settle("a")
 	if !gone(dir) || h.node("a").lookup(w) != nil {
 		t.Fatal("the lost world is still on the node")
