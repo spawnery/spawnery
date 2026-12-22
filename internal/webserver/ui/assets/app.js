@@ -146,12 +146,13 @@ function openNetwork(ns) {
   closeConsole();
   closeDialogs();
   if (ui.whatif) setWhatIf(false);
-  Object.assign(app, { ns, snap: null, events: [], groupHistory: null, instanceHistory: { name: "", data: null }, opened: { name: "", group: "" } });
+  Object.assign(app, { ns, connection: "connecting", snap: null, events: [], groupHistory: null, instanceHistory: { name: "", data: null }, opened: { name: "", group: "" } });
   Object.assign(ui, { node: "", playerFilter: "", eventGroup: "", eventFilter: "", scalePick: {} });
   ui.unfold.clear();
   drawn = "";
   remember(NETWORK, ns);
   $("network").value = ns;
+  drawBanner();
   $("page").replaceChildren(h("div", { class: "page" }, h("p", { class: "empty" }, "Loading the network")));
   stream = openNetworkEvents(ns, {
     onSnapshot(snap) {

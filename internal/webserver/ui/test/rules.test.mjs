@@ -168,17 +168,19 @@ test("a Fill group takes them in the order of the agent", () => {
   const line = { playableSlots: 2 };
   assert.equal(into({ "lobby-1": 3, "lobby-2": 1 }, [server("lobby-1", line), server("lobby-2", line)]), "lobby-2", "below the line before above it");
   assert.equal(into({ "lobby-1": 4, "lobby-2": 3 }, [server("lobby-1", line), server("lobby-2", line)]), "lobby-2", "above the line the one with the most room");
+  assert.equal(into({ "lobby-1": 3, "lobby-2": 1 }, [server("lobby-1", { stale: true }), server("lobby-2")]), "lobby-2", "a current server before an outdated one");
   assert.equal(into({}, [server("lobby-10", { number: 10 }), server("lobby-9", { number: 9 })]), "lobby-9", "the lowest number among equals");
   assert.equal(into({ "lobby-1": 5 }, [server("lobby-1", { slots: 0 })]), "lobby-1", "no slots reported is no limit");
 });
 
 test("the fill line only turns players away where the group enforces it", () => {
-  const lost = (enforcePlayableSlots) => {
-    const snap = fleet([["edge-1", "arena-1"], ["edge-1", "lobby-1"]], { servers: [server("arena-1"), server("lobby-1", { playableSlots: 1 })] });
+  const lost = (enforcePlayableSlots, over) => {
+    const snap = fleet([["edge-1", "arena-1"], ["edge-1", "lobby-1"]], { servers: [server("arena-1"), server("lobby-1", over)] });
     snap.serverGroups[0].enforcePlayableSlots = enforcePlayableSlots;
     return aftermath(snap, new Set(["arena-1"])).lost;
   };
-  assert.deepEqual([lost(false), lost(true)], [0, 1]);
+  assert.deepEqual([lost(false, { playableSlots: 1 }), lost(true, { playableSlots: 1 })], [0, 1]);
+  assert.equal(lost(true, { playableSlots: 9, slots: 1 }), 1, "a line above the slots adds no room");
 });
 
 test("a full group passes players on to the next", () => {

@@ -65,6 +65,7 @@ export function mergeChildren(from, to) {
   for (const want of [...to.childNodes]) {
     const k = keyOf(want);
     const have = k ? keyed.get(k) : cursor;
+    keyed.delete(k);
     if (have && compatible(have, want)) {
       while (k && cursor && cursor !== have && !keyOf(cursor)) {
         const next = cursor.nextSibling;

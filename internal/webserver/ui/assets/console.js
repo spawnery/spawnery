@@ -101,12 +101,16 @@ function makeConsole(name) {
     stream?.close();
     stream = null;
   };
+  // A retry finds the same thing over and over while a pod is down.
+  const note = (text) => out.lastElementChild?.lastChild.textContent !== text && add(text, "note");
+  // The old lines stay until there are new ones: the last words of a container
+  // that crashed are what one came to read.
+  let outdated = false;
   const start = () => {
     stop();
     tried = Date.now();
     ended = "";
-    out.replaceChildren();
-    level = "";
+    outdated = true;
     follow = true;
     const old = isOn(previous);
     state.textContent = "Connecting";
@@ -117,10 +121,17 @@ function makeConsole(name) {
     es.addEventListener("open", () => {
       state.textContent = "";
       // The browser reconnects by itself and gets the tail again.
-      if (dropped) out.replaceChildren();
+      if (dropped) outdated = true;
       dropped = false;
     });
-    es.addEventListener("line", (e) => add(JSON.parse(e.data).text ?? ""));
+    es.addEventListener("line", (e) => {
+      if (outdated) {
+        out.replaceChildren();
+        level = "";
+        outdated = false;
+      }
+      add(JSON.parse(e.data).text ?? "");
+    });
     es.addEventListener("end", () => {
       state.textContent = old ? "" : "Ended";
       ended = "stopped";
@@ -130,7 +141,7 @@ function makeConsole(name) {
     es.addEventListener("error", async (e) => {
       if (e.data) {
         state.textContent = "";
-        add(JSON.parse(e.data).error || "The log cannot be read.", "note");
+        note(JSON.parse(e.data).error || "The log cannot be read.");
         if (stream === es) stop();
         return;
       }
@@ -144,7 +155,7 @@ function makeConsole(name) {
       stop();
       state.textContent = "";
       const none = old ? "This container has not restarted, so there is no earlier log." : "There is no log to read yet.";
-      add(status === 404 || !error ? none : `The log cannot be read: ${error}`, "note");
+      note(status === 404 || !error ? none : `The log cannot be read: ${error}`);
     });
   };
 
@@ -177,7 +188,10 @@ function makeConsole(name) {
     button.addEventListener("click", () => button.setAttribute("aria-pressed", String(!isOn(button))));
   }
   problems.addEventListener("click", refilter);
-  previous.addEventListener("click", start);
+  previous.addEventListener("click", () => {
+    out.replaceChildren();
+    start();
+  });
   large.addEventListener("click", () => {
     node.classList.toggle("large", isOn(large));
     large.textContent = isOn(large) ? "Shrink" : "Enlarge";

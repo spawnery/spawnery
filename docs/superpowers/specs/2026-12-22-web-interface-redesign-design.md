@@ -121,7 +121,7 @@ Conditions of a group or the network that report a problem join the attention li
   - A failed proxy disconnects its players. Only proxies of the same group can take them back, because they share its address.
   - Players of a failed server go down `fallbackGroups`, past match groups and closed doors, to servers in the proxies' list. A full server refuses a player, and the search goes on to the next server and the next group. Whoever finds no place is disconnected.
   - A server is full at `slots`, or at `playableSlots` where the group sets `enforcePlayableSlots`. A server that reports no slots has no limit.
-  - A `Spread` group takes the server with the fewest players of the same proxy. A `Fill` group takes the fullest server below its line, then the one with the most free places, then the lowest number.
+  - A `Spread` group takes the server with the fewest players of the same proxy. A `Fill` group takes current servers before outdated ones, and among them the fullest below its line, then the one with the most free places, then the lowest number.
   - The page says that join permissions are not considered.
 - Large groups collapse into tiles. Every map stays usable at 130 servers and 910 px width.
 

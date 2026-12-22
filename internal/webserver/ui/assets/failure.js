@@ -7,13 +7,15 @@ export function struck(snap, marks) {
 
 const byName = (a, b) => (a.name < b.name ? -1 : 1);
 
-// The order of the velocity agent's Fill.kt: the fullest server below its
-// line, then the one with the most free places.
+// The order of the velocity agent's Fill.kt: a current server before an
+// outdated one, the fullest below its line, then the one with the most free
+// places.
 function byFill(count) {
   const line = (s) => (s.slots ? s.playableSlots || s.slots : Infinity);
   const free = (s) => (s.slots ? s.slots - count(s) : Infinity);
   const number = (s) => s.number || Number.MAX_SAFE_INTEGER;
   return (a, b) => {
+    if (Boolean(a.stale) !== Boolean(b.stale)) return a.stale ? 1 : -1;
     const [x, y] = [count(a) < line(a), count(b) < line(b)];
     if (x !== y) return x ? -1 : 1;
     if (x && count(a) !== count(b)) return count(b) - count(a);
@@ -47,7 +49,7 @@ export function aftermath(snap, dead) {
 
   // The proxy may choose a full server. That one refuses the player, and the
   // rescue goes on to the next.
-  const limit = (s) => (groups.get(s.group)?.enforcePlayableSlots && s.playableSlots) || s.slots || Infinity;
+  const limit = (s) => Math.min((groups.get(s.group)?.enforcePlayableSlots && s.playableSlots) || Infinity, s.slots || Infinity);
   const open = (name) => snap.servers.filter((s) => s.group === name && s.registered && !s.joinsClosed && !dead.has(s.name) && count.get(s.name) < limit(s));
   // A Spread group is even per proxy: each goes by the players it has there.
   const own = new Map();
