@@ -230,9 +230,14 @@ func (h *History) recordLocked(ns string, snap *Snapshot) {
 	for i := range snap.ServerGroups {
 		g := &snap.ServerGroups[i]
 		var slots, ready int64
+		var heard hearing
 		for j := range snap.Servers {
 			srv := &snap.Servers[j]
-			if srv.Group != g.Name || !srv.Ready || srv.Retiring {
+			if srv.Group != g.Name {
+				continue
+			}
+			heard.add(srv.Ready || srv.LostReady, srv.reported)
+			if !srv.Ready || srv.Retiring {
 				continue
 			}
 			ready++
@@ -242,21 +247,42 @@ func (h *History) recordLocked(ns string, snap *Snapshot) {
 				slots += int64(srv.Slots)
 			}
 		}
-		put(net.groups, g.Name, minute, groupPoint{players: ptrTo(int64(g.OnlinePlayers)), slots: &slots, ready: &ready})
+		put(net.groups, g.Name, minute, groupPoint{players: heard.count(g.OnlinePlayers), slots: &slots, ready: &ready})
 	}
 	for i := range snap.ProxyGroups {
 		g := &snap.ProxyGroups[i]
 		var slots, ready int64
+		var heard hearing
 		for j := range snap.Proxies {
 			p := &snap.Proxies[j]
-			if p.Group != g.Name || !p.Ready || p.Retiring || p.Draining {
+			if p.Group != g.Name {
+				continue
+			}
+			heard.add(p.Ready, p.reported)
+			if !p.Ready || p.Retiring || p.Draining {
 				continue
 			}
 			ready++
 			slots += int64(p.Slots)
 		}
-		put(net.proxyGroups, g.Name, minute, groupPoint{players: ptrTo(int64(g.ConnectedPlayers)), slots: &slots, ready: &ready})
+		put(net.proxyGroups, g.Name, minute, groupPoint{players: heard.count(g.ConnectedPlayers), slots: &slots, ready: &ready})
 	}
+}
+
+// hearing tells a group without players from one whose agents all keep silent,
+// which its status shows as 0 as well.
+type hearing struct{ up, reported bool }
+
+func (h *hearing) add(up, reported bool) {
+	h.up = h.up || up
+	h.reported = h.reported || reported
+}
+
+func (h *hearing) count(players int32) *int64 {
+	if h.up && !h.reported {
+		return nil
+	}
+	return ptrTo(int64(players))
 }
 
 func (h *History) expireLocked() {

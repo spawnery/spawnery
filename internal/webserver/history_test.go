@@ -111,6 +111,28 @@ func TestHistorySaysNullForWhatWasNotMeasured(t *testing.T) {
 	}
 }
 
+func TestHistoryCountsNoPlayersWhereNoAgentReports(t *testing.T) {
+	h := NewHistory(nil, nil, "")
+	snap := historySnapshot(0)
+	snap["net-a"].Servers[0].reported = false
+	snap["net-a"].Servers[0].Ready = false
+	snap["net-a"].Servers[0].LostReady = true
+	snap["net-a"].Proxies[0].reported = false
+	snap["net-a"].ServerGroups = append(snap["net-a"].ServerGroups, ServerGroupView{Name: "empty"})
+	h.record(time.Unix(1000, 0), snap)
+
+	groups := h.Groups("net-a")
+	if got := groups.Groups["lobby"].Players[0]; got != nil {
+		t.Errorf("lobby players = %d, want null while its agents are silent", *got)
+	}
+	if got := groups.ProxyGroups["edge"].Players[0]; got != nil {
+		t.Errorf("edge players = %d, want null while its agents are silent", *got)
+	}
+	if got := numbers(t, groups.Groups["empty"].Players)[0]; got != 0 {
+		t.Errorf("players of a group without servers = %d, want 0", got)
+	}
+}
+
 func TestHistoryLeavesAGapWhereASampleIsMissing(t *testing.T) {
 	h := NewHistory(nil, nil, "")
 	start := time.Unix(1000, 0)
