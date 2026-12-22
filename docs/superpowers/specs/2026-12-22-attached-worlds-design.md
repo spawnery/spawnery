@@ -98,6 +98,10 @@ while a plugin may have been in the middle of a copy.
 
 **A restart of the node agent.** Volumes and worlds are read back. A download
 that was cut off fails its attach; a world whose volume is gone is detached.
+A lost world is not read back, but its directory still names the attempt it
+was served to in `ready`, and an attempt is served once: it gets `failed`
+again and a refusal. Its old handle would otherwise save the old copy over
+what somebody else has saved since.
 
 **A lost lease.** The copy is set aside as for a member, the pod sees `failed`
 and every later snapshot fails. The marker stays for two minutes after the

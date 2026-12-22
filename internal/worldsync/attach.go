@@ -330,6 +330,10 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 	if _, err := instance.Name(group, key); err != nil {
 		return err
 	}
+	s := &worldState{World: world, Keep: v.Keep, Pod: v.Pod, Group: v.Group, Attach: v.ID, Attempt: attempt, Incomplete: true}
+	if err := n.refuseServed(s); err != nil {
+		return err
+	}
 	c, cancel := n.call(ctx)
 	defer cancel()
 	unlock, err := n.lockCtx(c, world)
@@ -354,7 +358,6 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 	if old != nil {
 		n.forget(old)
 	}
-	s := &worldState{World: world, Keep: v.Keep, Pod: v.Pod, Group: v.Group, Attach: v.ID, Attempt: attempt, Incomplete: true}
 	leftover, err := n.trash(s)
 	if err != nil {
 		return err
@@ -389,6 +392,26 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 		n.save(s)
 	}
 	return err
+}
+
+// refuseServed refuses an attempt that got its world before. The pod may
+// still write to that copy, and would save it over what others saved since
+// this node lost the world.
+func (n *Node) refuseServed(s *worldState) error {
+	served, err := readSmall(n.dataOf(s), ReadyFile, 128)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && string(served) != s.Attempt {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%w: cannot tell whether the server had the world before: %v", ErrUnavailable, err)
+	}
+	const why = "this node no longer holds the world for the server"
+	if _, err := lstatAt(n.dataOf(s), FailedFile); errors.Is(err, fs.ErrNotExist) {
+		if err := n.control(s, FailedFile, why); err != nil {
+			n.cfg.Log.Error(err, "could not report a lost world", "world", s.World)
+		}
+	}
+	return fmt.Errorf("%w: %s", ErrUnavailable, why)
 }
 
 // detach ends the pod's use of a world; what is queued still uploads, then

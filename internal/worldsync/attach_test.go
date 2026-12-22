@@ -109,6 +109,20 @@ func (h *harness) saved(size int) {
 	h.t.Fatalf("the manifest lists %+v, want %s of %d bytes", m.Files, levelDat, size)
 }
 
+// saveAsMember runs the world as a member on another node, up to its last save.
+func (h *harness) saveAsMember(id string, size int) {
+	h.t.Helper()
+	member, err := h.publish(id, w, "p1")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	h.waitFile(member, ReadyFile)
+	writeFile(h.t, filepath.Join(member, levelDat), size, h.now)
+	h.unpublish(id, member)
+	h.settle(id)
+	h.saved(size)
+}
+
 func (h *harness) neverSaved() {
 	h.t.Helper()
 	if _, _, err := ReadManifest(context.Background(), h.st, WorldPrefix("", w)); !errors.Is(err, ErrNotFound) {
@@ -376,6 +390,9 @@ func TestAnAttachedWorldOutlivesTheNodeAgent(t *testing.T) {
 	writeFile(t, filepath.Join(dir, levelDat), 5, h.now)
 	h.restart("a")
 	h.settle("a")
+	if !gone(filepath.Join(vol, "refused", "k")) || !gone(filepath.Join(dir, FailedFile)) {
+		t.Fatal("the restart took the world from the pod")
+	}
 	if _, err := h.publish("a", w, "p1"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("publish after the restart = %v, want ErrUnavailable", err)
 	}
@@ -448,6 +465,65 @@ func TestALostLeaseFailsTheAttachedWorld(t *testing.T) {
 	h.settle("a")
 	if !gone(dir) || h.node("a").lookup(w) != nil {
 		t.Fatal("the lost world is still on the node")
+	}
+}
+
+// The pod's old handle writes to the path a new attach would fill: were its
+// attempt served again, its next snapshot would replace what others saved.
+func TestAnAttemptIsNotServedAgainAfterTheNodeLostTheWorld(t *testing.T) {
+	for name, lose := range map[string]func(h *harness, dir string){
+		"a lost lease, then a restart": func(h *harness, dir string) {
+			h.now = h.now.Add(StaleAfter + time.Minute)
+			h.saveAsMember("b", 9)
+			h.waitFile(dir, FailedFile)
+		},
+		"a loss that was never reported": func(h *harness, dir string) {
+			h.now = h.now.Add(StaleAfter + time.Minute)
+			h.saveAsMember("b", 9)
+			h.waitFile(dir, FailedFile)
+			if err := os.Remove(filepath.Join(dir, FailedFile)); err != nil {
+				h.t.Fatal(err)
+			}
+		},
+		// It knows no attach volumes, so it takes the world for a stopped one.
+		"an older node agent in between": func(h *harness, _ string) {
+			a := h.node("a")
+			s := a.lookup(w)
+			a.release(context.Background(), s)
+			s.Attach, s.Attempt = "", ""
+			a.save(s)
+			delete(h.nodes, "a")
+			h.saveAsMember("b", 9)
+			h.nodes["a"] = a
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			vol := h.volume("a", "v1")
+			dir := h.attach(vol, "k", "one")
+			writeFile(t, filepath.Join(dir, levelDat), 5, h.now)
+			h.request(dir, "1")
+			h.waitFile(dir, DoneFile)
+			h.settle("a")
+			h.saved(5)
+
+			lose(h, dir)
+			h.restart("a")
+			if got := h.refusal(vol, "k"); !strings.HasPrefix(got, "one UNAVAILABLE: ") {
+				t.Fatalf("refused = %q", got)
+			}
+			if gone(filepath.Join(dir, FailedFile)) {
+				t.Fatal("the pod is not told that its world is lost")
+			}
+			h.request(dir, "2")
+			h.settle("a")
+			h.saved(9)
+
+			dir = h.attach(vol, "k", "two")
+			if b, err := os.ReadFile(filepath.Join(dir, levelDat)); err != nil || len(b) != 9 {
+				t.Fatalf("level.dat = %d bytes, %v; want the 9 the member saved", len(b), err)
+			}
+		})
 	}
 }
 
