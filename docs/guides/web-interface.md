@@ -92,7 +92,7 @@ before reading any auth header. See
 
 ## Roles and namespace scoping
 
-Four roles control what a signed-in user can see and do:
+Five roles control what a signed-in user can see and do:
 
 | Role | Implies | Access |
 |---|---|---|
@@ -100,6 +100,11 @@ Four roles control what a signed-in user can see and do:
 | `logs` | `view` | Live and previous-crash container logs (`pods/log`). |
 | `operate` | `view` | Fleet actions: retire, unretire, scale pin and reset, on-demand start/stop/delete, and match start/end. |
 | `console` | `view`, `logs`, `operate` | Container stdin commands (`pods/attach`) and force-stop for both servers and proxies. |
+| `watch` | `view` | The live 3D view of a server's worlds, with the position of every player in them. |
+
+No other role includes `watch`, not even `console`: seeing where each player
+stands and what they have built is a grant of its own. Add the group to a
+`watch` entry as well if its members should have it.
 
 `operate` does not imply `logs`, and `logs` does not imply `operate`. Moderators
 who retire or scale servers do not automatically see raw logs (which often carry
@@ -191,6 +196,31 @@ filtered by text and narrowed to one group or to warnings.
 `Ctrl+K` or `/` searches servers, proxies, groups and players, and the keys `1`
 to `5` switch pages. `Escape` shrinks an enlarged console, and otherwise goes
 from the page of a server, proxy or group to **Network**.
+
+### Inside a world
+
+With the `watch` role, clicking a ready server in **Topology** flies into its
+world, and the server's page has a `Fly in` button. Scroll or pinch to zoom, drag
+to move, and click a player to follow them, also to another world or server. The
+server's other worlds are in the list at the top left. `Escape` leads back.
+
+The view shows the surface of the chunks the server has loaded, and it never
+loads or generates one. Around players there is something to see; an empty
+server may show nothing at all. A player inside a house or a cave shines
+through it.
+
+The view costs the server nothing until somebody opens it. While it is open, the
+agent spends at most 1 ms of each tick on it, and it pauses while ticks take
+longer than 45 ms. It stops when the last viewer leaves. If the operator goes
+away without saying so, the agent stops 30 seconds after it last heard from it.
+
+At most 8 servers can be watched at once, by at most 16 viewers together.
+Viewers of the same server share one watched area of up to 33 × 33 chunks. If
+two of them look at places too far apart, the server follows whoever moved last
+and the other is told so.
+
+The view needs a browser with WebGL 2 and a server whose agent is new enough to
+send its world. A server running an older image opens its page instead.
 
 ### What the colours mean
 
