@@ -499,14 +499,40 @@ func (r *Registry) Roster(namespace string) ([]RosterEntry, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	type dated struct {
-		entry RosterEntry
-		at    time.Time
+	byPlayer, stale := r.newestRosterLocked(namespace)
+	out := make([]RosterEntry, 0, len(byPlayer))
+	for _, d := range byPlayer {
+		out = append(out, d.entry)
 	}
-	byPlayer := make(map[string]dated)
+	sort.Slice(out, func(i, j int) bool { return out[i].UUID < out[j].UUID })
+	return out, stale
+}
+
+// ProxyOf maps each player in Roster, by UUID, to the pod UID of the proxy
+// whose report Roster believed.
+func (r *Registry) ProxyOf(namespace string) map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	byPlayer, _ := r.newestRosterLocked(namespace)
+	out := make(map[string]string, len(byPlayer))
+	for id, d := range byPlayer {
+		out[id] = d.proxy
+	}
+	return out
+}
+
+type datedRosterEntry struct {
+	entry RosterEntry
+	proxy string
+	at    time.Time
+}
+
+func (r *Registry) newestRosterLocked(namespace string) (map[string]datedRosterEntry, bool) {
+	byPlayer := make(map[string]datedRosterEntry)
 	stale := false
 
-	for _, e := range r.entries {
+	for key, e := range r.entries {
 		if e.role != RoleProxy || e.namespace != namespace {
 			continue
 		}
@@ -521,16 +547,10 @@ func (r *Registry) Roster(namespace string) ([]RosterEntry, bool) {
 			if prev, ok := byPlayer[p.UUID]; ok && prev.at.After(e.rosterAt) {
 				continue
 			}
-			byPlayer[p.UUID] = dated{entry: p, at: e.rosterAt}
+			byPlayer[p.UUID] = datedRosterEntry{entry: p, proxy: key, at: e.rosterAt}
 		}
 	}
-
-	out := make([]RosterEntry, 0, len(byPlayer))
-	for _, d := range byPlayer {
-		out = append(out, d.entry)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UUID < out[j].UUID })
-	return out, stale
+	return byPlayer, stale
 }
 
 // AttachedTo reports how many players the proxies say are on, or heading to,

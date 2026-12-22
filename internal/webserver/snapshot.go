@@ -250,6 +250,7 @@ type PlayerView struct {
 	UUID   string `json:"uuid"`
 	Name   string `json:"name"`
 	Server string `json:"server,omitempty"`
+	Proxy  string `json:"proxy,omitempty"`
 }
 
 type cachedSnapshot struct {
@@ -480,8 +481,10 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 		return nil, fmt.Errorf("list pods in %s: %w", namespace, err)
 	}
 	podByName := make(map[string]*corev1.Pod, len(pods.Items))
+	podNameByUID := make(map[string]string, len(pods.Items))
 	for i := range pods.Items {
 		p := &pods.Items[i]
+		podNameByUID[string(p.UID)] = p.Name
 		if p.Status.Phase == corev1.PodPending || p.Status.Phase == corev1.PodRunning {
 			podByName[p.Name] = p
 		}
@@ -685,6 +688,10 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 		snap.Servers = append(snap.Servers, view)
 	}
 
+	var proxyOf map[string]string
+	if s.Agents != nil {
+		proxyOf = s.Agents.ProxyOf(namespace)
+	}
 	playerByUUID := make(map[string]string, len(netState.Players))
 	for _, p := range netState.Players {
 		playerByUUID[p.Uuid] = p.Name
@@ -692,6 +699,7 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 			UUID:   p.Uuid,
 			Name:   p.Name,
 			Server: p.Server,
+			Proxy:  podNameByUID[proxyOf[p.Uuid]],
 		})
 	}
 

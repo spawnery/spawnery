@@ -517,6 +517,11 @@ func TestSnapshotMergesFleetStateMetricsHeapMatchesAndPlayers(t *testing.T) {
 	if len(snap.Players) != 2 {
 		t.Fatalf("expected 2 players, got %d", len(snap.Players))
 	}
+	for _, p := range snap.Players {
+		if p.Proxy != "gateway-0" {
+			t.Errorf("player %s is on proxy %q, want gateway-0", p.Name, p.Proxy)
+		}
+	}
 
 	raw, err := json.Marshal(snap)
 	if err != nil {
