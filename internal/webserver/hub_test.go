@@ -22,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -219,44 +218,55 @@ func TestHubTellsANewSubscriberWhatHappenedBefore(t *testing.T) {
 
 func TestHubNeitherLosesNorRepeatsAnEventAroundASubscribe(t *testing.T) {
 	src, _ := newTestSnapshotSource(t, "ns-a")
-	for range 200 {
+	const total = 10
+	for range 300 {
 		hub := NewHub(src, time.Hour)
-		const total = 10
 		var wg sync.WaitGroup
 		wg.Go(func() {
 			for i := range total {
 				hub.Publish("ns-a", &agentpb.CloudEvent{Kind: "Scaled", Message: fmt.Sprint(i)})
 			}
 		})
-		ch, unsub, err := hub.Subscribe("ns-a")
-		if err != nil {
-			t.Fatal(err)
+		// Many at once, so that some of them wait for the lock while an event
+		// is on its way.
+		streams := make([]<-chan Event, 16)
+		for i := range streams {
+			wg.Go(func() {
+				ch, _, err := hub.Subscribe("ns-a")
+				if err != nil {
+					t.Error(err)
+				}
+				streams[i] = ch
+			})
 		}
 		wg.Wait()
-		unsub()
-
-		var got []string
-		for ev := range ch {
-			if ev.Type == "recent" {
-				var all []CloudEventPayload
-				if err := json.Unmarshal(ev.Data, &all); err != nil {
-					t.Fatal(err)
-				}
-				for _, e := range all {
-					got = append(got, e.Message)
-				}
-				continue
+		for _, ch := range streams {
+			got := messagesIn(t, ch)
+			if len(got) != total || !slices.IsSorted(got) {
+				t.Fatalf("got %v, want 0 to %d once each, in order", got, total-1)
 			}
-			var one CloudEventPayload
-			if err := json.Unmarshal(ev.Data, &one); err != nil {
-				t.Fatal(err)
-			}
-			got = append(got, one.Message)
-		}
-		if len(got) != total || !slices.IsSortedFunc(got, strings.Compare) {
-			t.Fatalf("got %v, want 0 to %d once each, in order", got, total-1)
 		}
 	}
+}
+
+func messagesIn(t *testing.T, ch <-chan Event) []string {
+	t.Helper()
+	var out []string
+	for len(ch) > 0 {
+		ev := <-ch
+		data := ev.Data
+		if ev.Type != "recent" {
+			data = slices.Concat([]byte("["), data, []byte("]"))
+		}
+		var events []CloudEventPayload
+		if err := json.Unmarshal(data, &events); err != nil {
+			t.Fatalf("unmarshal %s: %v", ev.Type, err)
+		}
+		for _, e := range events {
+			out = append(out, e.Message)
+		}
+	}
+	return out
 }
 
 func TestHubDropsSlowSubscriberWithoutBlockingOthers(t *testing.T) {

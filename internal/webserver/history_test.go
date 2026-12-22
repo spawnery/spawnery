@@ -56,7 +56,7 @@ func TestHistoryKeepsAnHourPerGroupAndAQuarterHourPerInstance(t *testing.T) {
 	start := time.Unix(1000, 0)
 	const samples = 61 * 4
 	for i := range samples {
-		drift := time.Duration(i%3-1) * 40 * time.Millisecond
+		drift := time.Duration(1-i%3) * 40 * time.Millisecond
 		h.record(start.Add(time.Duration(i)*InstanceHistoryStep+drift), historySnapshot(int32(i)))
 	}
 
