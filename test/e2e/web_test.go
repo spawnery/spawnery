@@ -50,21 +50,30 @@ func TestWebInterface(t *testing.T) {
 	}
 
 	sliceName := agentendpoint.SliceNameFor(podspec.WebServiceName, "web", discoveryv1.AddressTypeIPv4)
+	var leaderPod string
 	eventually(t, 2*time.Minute, "EndpointSlice "+sliceName+" with one ready endpoint", func() (bool, string) {
 		var slice discoveryv1.EndpointSlice
 		if err := k8s.Get(ctx, client.ObjectKey{Namespace: operatorNamespace, Name: sliceName}, &slice); err != nil {
 			return false, err.Error()
 		}
 		ready := 0
+		var target string
 		for _, ep := range slice.Endpoints {
 			if ep.Conditions.Ready != nil && *ep.Conditions.Ready && len(ep.Addresses) > 0 {
 				ready++
+				if ep.TargetRef != nil && ep.TargetRef.Kind == "Pod" {
+					target = ep.TargetRef.Name
+				}
 			}
 		}
-		return ready == 1, fmt.Sprintf("%d ready endpoint(s)", ready)
+		if ready == 1 && target != "" {
+			leaderPod = target
+			return true, ""
+		}
+		return false, fmt.Sprintf("%d ready endpoint(s), target=%q", ready, target)
 	})
 
-	baseURL := startWebPortForward(t)
+	baseURL := startWebPortForward(t, leaderPod)
 	httpClient := &http.Client{Timeout: 15 * time.Second}
 
 	eventually(t, 30*time.Second, "web UI index responding on port-forward", func() (bool, string) {
@@ -419,7 +428,10 @@ func TestWebInterface(t *testing.T) {
 	t.Run("the operator was never denied", theOperatorWasNeverDenied)
 }
 
-func startWebPortForward(t *testing.T) string {
+// kubectl port-forward resolves Services via spec.selector, which the
+// leader-published web Service omits; forward directly to the leader Pod
+// named in the EndpointSlice.
+func startWebPortForward(t *testing.T, podName string) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -432,7 +444,7 @@ func startWebPortForward(t *testing.T) string {
 	cmd := exec.CommandContext(pfCtx, "kubectl", "port-forward",
 		"-n", operatorNamespace,
 		"--address", "127.0.0.1",
-		"svc/"+podspec.WebServiceName,
+		"pod/"+podName,
 		fmt.Sprintf("%d:8082", port),
 	)
 	var stderr bytes.Buffer
@@ -444,6 +456,9 @@ func startWebPortForward(t *testing.T) string {
 	t.Cleanup(func() {
 		cancel()
 		_ = cmd.Wait()
+		if t.Failed() && stderr.Len() > 0 {
+			t.Logf("kubectl port-forward stderr:\n%s", stderr.String())
+		}
 	})
 	return fmt.Sprintf("http://127.0.0.1:%d", port)
 }
