@@ -178,8 +178,6 @@ non-empty. That is the one state nothing else catches, because `internal/rbacaud
 `TestTheOperatorImageIsNotAMutableTag` returns early when a digest is set
 instead of failing. Its "already there" refusal is exit 3 too, the ordinary
 outcome here since most tags change nothing under `charts/`.
-When ghcr.io answers "not found" to the tag of a chart it has just taken, the
-script pushes the same file again, up to six times in all.
 `make publish-chart-test` drives twelve cases past it, none against a registry.
 
 `hack/publish-api.sh` publishes `cloud.spawnery:spawnery-api` to Maven Central,
