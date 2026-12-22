@@ -56,6 +56,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/me", s.handleMe)
 	mux.HandleFunc("GET /api/v1/networks/{namespace}/snapshot", s.handleSnapshot)
 	mux.HandleFunc("GET /api/v1/networks/{namespace}/events", s.handleEvents)
+	mux.HandleFunc("GET /api/v1/networks/{namespace}/history", s.handleHistory)
+	mux.HandleFunc("GET /api/v1/networks/{namespace}/instances/{name}/history", s.handleInstanceHistory)
 
 	mux.HandleFunc("POST /api/v1/networks/{namespace}/instances/{name}/retire", s.handleRetire)
 	mux.HandleFunc("POST /api/v1/networks/{namespace}/servers/{name}/unretire", s.handleUnretire)
@@ -131,6 +133,27 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
+	ns := r.PathValue("namespace")
+	if _, ok := s.requireRole(w, r, ns, RoleView); !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.opts.History.Groups(ns))
+}
+
+func (s *Server) handleInstanceHistory(w http.ResponseWriter, r *http.Request) {
+	ns := r.PathValue("namespace")
+	if _, ok := s.requireRole(w, r, ns, RoleView); !ok {
+		return
+	}
+	history, ok := s.opts.History.Instance(ns, r.PathValue("name"))
+	if !ok {
+		writeJSONError(w, http.StatusNotFound, "nothing recorded for this instance")
+		return
+	}
+	writeJSON(w, http.StatusOK, history)
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
