@@ -43,7 +43,7 @@
 - `ServerMessage.world_info = 10`: `WorldInfo { uint64 watch = 1; string world = 2; repeated WorldState worlds = 3; bool paused = 4; }` and `WorldState { string name = 1; int32 min_y = 2; int32 max_y = 3; int32 spawn_x = 4; int32 spawn_y = 5; int32 spawn_z = 6; int64 time = 7; bool sky = 8; int32 players = 9; }`
 - `ServerMessage.world_chunks = 11`: `WorldChunks { uint64 watch = 1; string world = 2; repeated WorldChunk chunks = 3; repeated ChunkPosition gone = 4; }`
 - `WorldChunk { int32 x = 1; int32 z = 2; bytes heights = 3; bytes top = 4; bytes side = 5; bytes light = 6; bytes palette = 7; bytes ground = 8; bytes ground_top = 9; bytes leaves = 10; }` with 512, 256, 256, 128, 3 per colour, and either 0 or 512, 256 and 256 bytes. Heights are big-endian `int16`; `-32768` is a column without blocks. A `leaves` byte is the thickness of the crown, 0 for a column without leaves. Columns run x first.
-- `ServerMessage.world_players = 12`: `WorldPlayers { uint64 watch = 1; repeated WorldPlayer players = 2; }` and `WorldPlayer { string uuid = 1; string name = 2; string world = 3; float x = 4; float y = 5; float z = 6; float yaw = 7; }`. It carries the players of all worlds, so that a followed player can be found again.
+- `ServerMessage.world_players = 12`: `WorldPlayers { uint64 watch = 1; repeated WorldPlayer players = 2; }` and `WorldPlayer { string uuid = 1; string name = 2; string world = 3; double x = 4; double y = 5; double z = 6; float yaw = 7; }`. It carries the players of all worlds, so that a followed player can be found again.
 
 - [ ] Add the messages with comments that name the sizes, run `make proto`, update the golden with `-update`
 - [ ] `nix develop -c go test ./internal/agentpb/` passes and the golden's diff has only additions

@@ -89,4 +89,15 @@ public interface HelloOrBuilder extends
    * @return The confirmsMoves.
    */
   boolean getConfirmsMoves();
+
+  /**
+   * <pre>
+   * Server agents only: the agent answers a WatchWorld. False from an older
+   * agent, and from one on a server without the calls it needs.
+   * </pre>
+   *
+   * <code>bool world_view = 7;</code>
+   * @return The worldView.
+   */
+  boolean getWorldView();
 }

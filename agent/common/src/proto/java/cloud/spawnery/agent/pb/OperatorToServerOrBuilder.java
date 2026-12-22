@@ -160,5 +160,20 @@ public interface OperatorToServerOrBuilder extends
    */
   cloud.spawnery.agent.pb.ReleaseSeatOrBuilder getReleaseSeatOrBuilder();
 
+  /**
+   * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+   * @return Whether the watchWorld field is set.
+   */
+  boolean hasWatchWorld();
+  /**
+   * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+   * @return The watchWorld.
+   */
+  cloud.spawnery.agent.pb.WatchWorld getWatchWorld();
+  /**
+   * <code>.spawnery.agent.v1alpha1.WatchWorld watch_world = 11;</code>
+   */
+  cloud.spawnery.agent.pb.WatchWorldOrBuilder getWatchWorldOrBuilder();
+
   cloud.spawnery.agent.pb.OperatorToServer.MessageCase getMessageCase();
 }

@@ -63,6 +63,9 @@ private static final long serialVersionUID = 0L;
     MATCH_REPORT(7),
     MATCH_OUTCOME(8),
     SEAT_OUTCOME(9),
+    WORLD_INFO(10),
+    WORLD_CHUNKS(11),
+    WORLD_PLAYERS(12),
     MESSAGE_NOT_SET(0);
     private final int value;
     private MessageCase(int value) {
@@ -89,6 +92,9 @@ private static final long serialVersionUID = 0L;
         case 7: return MATCH_REPORT;
         case 8: return MATCH_OUTCOME;
         case 9: return SEAT_OUTCOME;
+        case 10: return WORLD_INFO;
+        case 11: return WORLD_CHUNKS;
+        case 12: return WORLD_PLAYERS;
         case 0: return MESSAGE_NOT_SET;
         default: return null;
       }
@@ -383,6 +389,99 @@ private static final long serialVersionUID = 0L;
     return cloud.spawnery.agent.pb.SeatOutcome.getDefaultInstance();
   }
 
+  public static final int WORLD_INFO_FIELD_NUMBER = 10;
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+   * @return Whether the worldInfo field is set.
+   */
+  @java.lang.Override
+  public boolean hasWorldInfo() {
+    return messageCase_ == 10;
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+   * @return The worldInfo.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.WorldInfo getWorldInfo() {
+    if (messageCase_ == 10) {
+       return (cloud.spawnery.agent.pb.WorldInfo) message_;
+    }
+    return cloud.spawnery.agent.pb.WorldInfo.getDefaultInstance();
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.WorldInfoOrBuilder getWorldInfoOrBuilder() {
+    if (messageCase_ == 10) {
+       return (cloud.spawnery.agent.pb.WorldInfo) message_;
+    }
+    return cloud.spawnery.agent.pb.WorldInfo.getDefaultInstance();
+  }
+
+  public static final int WORLD_CHUNKS_FIELD_NUMBER = 11;
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+   * @return Whether the worldChunks field is set.
+   */
+  @java.lang.Override
+  public boolean hasWorldChunks() {
+    return messageCase_ == 11;
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+   * @return The worldChunks.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.WorldChunks getWorldChunks() {
+    if (messageCase_ == 11) {
+       return (cloud.spawnery.agent.pb.WorldChunks) message_;
+    }
+    return cloud.spawnery.agent.pb.WorldChunks.getDefaultInstance();
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.WorldChunksOrBuilder getWorldChunksOrBuilder() {
+    if (messageCase_ == 11) {
+       return (cloud.spawnery.agent.pb.WorldChunks) message_;
+    }
+    return cloud.spawnery.agent.pb.WorldChunks.getDefaultInstance();
+  }
+
+  public static final int WORLD_PLAYERS_FIELD_NUMBER = 12;
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+   * @return Whether the worldPlayers field is set.
+   */
+  @java.lang.Override
+  public boolean hasWorldPlayers() {
+    return messageCase_ == 12;
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+   * @return The worldPlayers.
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.WorldPlayers getWorldPlayers() {
+    if (messageCase_ == 12) {
+       return (cloud.spawnery.agent.pb.WorldPlayers) message_;
+    }
+    return cloud.spawnery.agent.pb.WorldPlayers.getDefaultInstance();
+  }
+  /**
+   * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+   */
+  @java.lang.Override
+  public cloud.spawnery.agent.pb.WorldPlayersOrBuilder getWorldPlayersOrBuilder() {
+    if (messageCase_ == 12) {
+       return (cloud.spawnery.agent.pb.WorldPlayers) message_;
+    }
+    return cloud.spawnery.agent.pb.WorldPlayers.getDefaultInstance();
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -424,6 +523,15 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 9) {
       output.writeMessage(9, (cloud.spawnery.agent.pb.SeatOutcome) message_);
     }
+    if (messageCase_ == 10) {
+      output.writeMessage(10, (cloud.spawnery.agent.pb.WorldInfo) message_);
+    }
+    if (messageCase_ == 11) {
+      output.writeMessage(11, (cloud.spawnery.agent.pb.WorldChunks) message_);
+    }
+    if (messageCase_ == 12) {
+      output.writeMessage(12, (cloud.spawnery.agent.pb.WorldPlayers) message_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -463,6 +571,18 @@ private static final long serialVersionUID = 0L;
     if (messageCase_ == 9) {
       size += com.google.protobuf.CodedOutputStream
         .computeMessageSize(9, (cloud.spawnery.agent.pb.SeatOutcome) message_);
+    }
+    if (messageCase_ == 10) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(10, (cloud.spawnery.agent.pb.WorldInfo) message_);
+    }
+    if (messageCase_ == 11) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(11, (cloud.spawnery.agent.pb.WorldChunks) message_);
+    }
+    if (messageCase_ == 12) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(12, (cloud.spawnery.agent.pb.WorldPlayers) message_);
     }
     return size;
   }
@@ -526,6 +646,18 @@ private static final long serialVersionUID = 0L;
         if (!getSeatOutcome()
             .equals(other.getSeatOutcome())) return false;
         break;
+      case 10:
+        if (!getWorldInfo()
+            .equals(other.getWorldInfo())) return false;
+        break;
+      case 11:
+        if (!getWorldChunks()
+            .equals(other.getWorldChunks())) return false;
+        break;
+      case 12:
+        if (!getWorldPlayers()
+            .equals(other.getWorldPlayers())) return false;
+        break;
       case 0:
       default:
     }
@@ -576,6 +708,18 @@ private static final long serialVersionUID = 0L;
       case 9:
         hash = (37 * hash) + SEAT_OUTCOME_FIELD_NUMBER;
         hash = (53 * hash) + getSeatOutcome().hashCode();
+        break;
+      case 10:
+        hash = (37 * hash) + WORLD_INFO_FIELD_NUMBER;
+        hash = (53 * hash) + getWorldInfo().hashCode();
+        break;
+      case 11:
+        hash = (37 * hash) + WORLD_CHUNKS_FIELD_NUMBER;
+        hash = (53 * hash) + getWorldChunks().hashCode();
+        break;
+      case 12:
+        hash = (37 * hash) + WORLD_PLAYERS_FIELD_NUMBER;
+        hash = (53 * hash) + getWorldPlayers().hashCode();
         break;
       case 0:
       default:
@@ -738,6 +882,15 @@ private static final long serialVersionUID = 0L;
       if (seatOutcomeBuilder_ != null) {
         seatOutcomeBuilder_.clear();
       }
+      if (worldInfoBuilder_ != null) {
+        worldInfoBuilder_.clear();
+      }
+      if (worldChunksBuilder_ != null) {
+        worldChunksBuilder_.clear();
+      }
+      if (worldPlayersBuilder_ != null) {
+        worldPlayersBuilder_.clear();
+      }
       messageCase_ = 0;
       message_ = null;
       return this;
@@ -815,6 +968,18 @@ private static final long serialVersionUID = 0L;
           seatOutcomeBuilder_ != null) {
         result.message_ = seatOutcomeBuilder_.build();
       }
+      if (messageCase_ == 10 &&
+          worldInfoBuilder_ != null) {
+        result.message_ = worldInfoBuilder_.build();
+      }
+      if (messageCase_ == 11 &&
+          worldChunksBuilder_ != null) {
+        result.message_ = worldChunksBuilder_.build();
+      }
+      if (messageCase_ == 12 &&
+          worldPlayersBuilder_ != null) {
+        result.message_ = worldPlayersBuilder_.build();
+      }
     }
 
     @java.lang.Override
@@ -864,6 +1029,18 @@ private static final long serialVersionUID = 0L;
         }
         case SEAT_OUTCOME: {
           mergeSeatOutcome(other.getSeatOutcome());
+          break;
+        }
+        case WORLD_INFO: {
+          mergeWorldInfo(other.getWorldInfo());
+          break;
+        }
+        case WORLD_CHUNKS: {
+          mergeWorldChunks(other.getWorldChunks());
+          break;
+        }
+        case WORLD_PLAYERS: {
+          mergeWorldPlayers(other.getWorldPlayers());
           break;
         }
         case MESSAGE_NOT_SET: {
@@ -959,6 +1136,27 @@ private static final long serialVersionUID = 0L;
               messageCase_ = 9;
               break;
             } // case 74
+            case 82: {
+              input.readMessage(
+                  internalGetWorldInfoFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              messageCase_ = 10;
+              break;
+            } // case 82
+            case 90: {
+              input.readMessage(
+                  internalGetWorldChunksFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              messageCase_ = 11;
+              break;
+            } // case 90
+            case 98: {
+              input.readMessage(
+                  internalGetWorldPlayersFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              messageCase_ = 12;
+              break;
+            } // case 98
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2267,6 +2465,432 @@ private static final long serialVersionUID = 0L;
       messageCase_ = 9;
       onChanged();
       return seatOutcomeBuilder_;
+    }
+
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.WorldInfo, cloud.spawnery.agent.pb.WorldInfo.Builder, cloud.spawnery.agent.pb.WorldInfoOrBuilder> worldInfoBuilder_;
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+     * @return Whether the worldInfo field is set.
+     */
+    @java.lang.Override
+    public boolean hasWorldInfo() {
+      return messageCase_ == 10;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+     * @return The worldInfo.
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.WorldInfo getWorldInfo() {
+      if (worldInfoBuilder_ == null) {
+        if (messageCase_ == 10) {
+          return (cloud.spawnery.agent.pb.WorldInfo) message_;
+        }
+        return cloud.spawnery.agent.pb.WorldInfo.getDefaultInstance();
+      } else {
+        if (messageCase_ == 10) {
+          return worldInfoBuilder_.getMessage();
+        }
+        return cloud.spawnery.agent.pb.WorldInfo.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+     */
+    public Builder setWorldInfo(cloud.spawnery.agent.pb.WorldInfo value) {
+      if (worldInfoBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        message_ = value;
+        onChanged();
+      } else {
+        worldInfoBuilder_.setMessage(value);
+      }
+      messageCase_ = 10;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+     */
+    public Builder setWorldInfo(
+        cloud.spawnery.agent.pb.WorldInfo.Builder builderForValue) {
+      if (worldInfoBuilder_ == null) {
+        message_ = builderForValue.build();
+        onChanged();
+      } else {
+        worldInfoBuilder_.setMessage(builderForValue.build());
+      }
+      messageCase_ = 10;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+     */
+    public Builder mergeWorldInfo(cloud.spawnery.agent.pb.WorldInfo value) {
+      if (worldInfoBuilder_ == null) {
+        if (messageCase_ == 10 &&
+            message_ != cloud.spawnery.agent.pb.WorldInfo.getDefaultInstance()) {
+          message_ = cloud.spawnery.agent.pb.WorldInfo.newBuilder((cloud.spawnery.agent.pb.WorldInfo) message_)
+              .mergeFrom(value).buildPartial();
+        } else {
+          message_ = value;
+        }
+        onChanged();
+      } else {
+        if (messageCase_ == 10) {
+          worldInfoBuilder_.mergeFrom(value);
+        } else {
+          worldInfoBuilder_.setMessage(value);
+        }
+      }
+      messageCase_ = 10;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+     */
+    public Builder clearWorldInfo() {
+      if (worldInfoBuilder_ == null) {
+        if (messageCase_ == 10) {
+          messageCase_ = 0;
+          message_ = null;
+          onChanged();
+        }
+      } else {
+        if (messageCase_ == 10) {
+          messageCase_ = 0;
+          message_ = null;
+        }
+        worldInfoBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+     */
+    public cloud.spawnery.agent.pb.WorldInfo.Builder getWorldInfoBuilder() {
+      return internalGetWorldInfoFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.WorldInfoOrBuilder getWorldInfoOrBuilder() {
+      if ((messageCase_ == 10) && (worldInfoBuilder_ != null)) {
+        return worldInfoBuilder_.getMessageOrBuilder();
+      } else {
+        if (messageCase_ == 10) {
+          return (cloud.spawnery.agent.pb.WorldInfo) message_;
+        }
+        return cloud.spawnery.agent.pb.WorldInfo.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldInfo world_info = 10;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.WorldInfo, cloud.spawnery.agent.pb.WorldInfo.Builder, cloud.spawnery.agent.pb.WorldInfoOrBuilder> 
+        internalGetWorldInfoFieldBuilder() {
+      if (worldInfoBuilder_ == null) {
+        if (!(messageCase_ == 10)) {
+          message_ = cloud.spawnery.agent.pb.WorldInfo.getDefaultInstance();
+        }
+        worldInfoBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.WorldInfo, cloud.spawnery.agent.pb.WorldInfo.Builder, cloud.spawnery.agent.pb.WorldInfoOrBuilder>(
+                (cloud.spawnery.agent.pb.WorldInfo) message_,
+                getParentForChildren(),
+                isClean());
+        message_ = null;
+      }
+      messageCase_ = 10;
+      onChanged();
+      return worldInfoBuilder_;
+    }
+
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.WorldChunks, cloud.spawnery.agent.pb.WorldChunks.Builder, cloud.spawnery.agent.pb.WorldChunksOrBuilder> worldChunksBuilder_;
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+     * @return Whether the worldChunks field is set.
+     */
+    @java.lang.Override
+    public boolean hasWorldChunks() {
+      return messageCase_ == 11;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+     * @return The worldChunks.
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.WorldChunks getWorldChunks() {
+      if (worldChunksBuilder_ == null) {
+        if (messageCase_ == 11) {
+          return (cloud.spawnery.agent.pb.WorldChunks) message_;
+        }
+        return cloud.spawnery.agent.pb.WorldChunks.getDefaultInstance();
+      } else {
+        if (messageCase_ == 11) {
+          return worldChunksBuilder_.getMessage();
+        }
+        return cloud.spawnery.agent.pb.WorldChunks.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+     */
+    public Builder setWorldChunks(cloud.spawnery.agent.pb.WorldChunks value) {
+      if (worldChunksBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        message_ = value;
+        onChanged();
+      } else {
+        worldChunksBuilder_.setMessage(value);
+      }
+      messageCase_ = 11;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+     */
+    public Builder setWorldChunks(
+        cloud.spawnery.agent.pb.WorldChunks.Builder builderForValue) {
+      if (worldChunksBuilder_ == null) {
+        message_ = builderForValue.build();
+        onChanged();
+      } else {
+        worldChunksBuilder_.setMessage(builderForValue.build());
+      }
+      messageCase_ = 11;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+     */
+    public Builder mergeWorldChunks(cloud.spawnery.agent.pb.WorldChunks value) {
+      if (worldChunksBuilder_ == null) {
+        if (messageCase_ == 11 &&
+            message_ != cloud.spawnery.agent.pb.WorldChunks.getDefaultInstance()) {
+          message_ = cloud.spawnery.agent.pb.WorldChunks.newBuilder((cloud.spawnery.agent.pb.WorldChunks) message_)
+              .mergeFrom(value).buildPartial();
+        } else {
+          message_ = value;
+        }
+        onChanged();
+      } else {
+        if (messageCase_ == 11) {
+          worldChunksBuilder_.mergeFrom(value);
+        } else {
+          worldChunksBuilder_.setMessage(value);
+        }
+      }
+      messageCase_ = 11;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+     */
+    public Builder clearWorldChunks() {
+      if (worldChunksBuilder_ == null) {
+        if (messageCase_ == 11) {
+          messageCase_ = 0;
+          message_ = null;
+          onChanged();
+        }
+      } else {
+        if (messageCase_ == 11) {
+          messageCase_ = 0;
+          message_ = null;
+        }
+        worldChunksBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+     */
+    public cloud.spawnery.agent.pb.WorldChunks.Builder getWorldChunksBuilder() {
+      return internalGetWorldChunksFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.WorldChunksOrBuilder getWorldChunksOrBuilder() {
+      if ((messageCase_ == 11) && (worldChunksBuilder_ != null)) {
+        return worldChunksBuilder_.getMessageOrBuilder();
+      } else {
+        if (messageCase_ == 11) {
+          return (cloud.spawnery.agent.pb.WorldChunks) message_;
+        }
+        return cloud.spawnery.agent.pb.WorldChunks.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldChunks world_chunks = 11;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.WorldChunks, cloud.spawnery.agent.pb.WorldChunks.Builder, cloud.spawnery.agent.pb.WorldChunksOrBuilder> 
+        internalGetWorldChunksFieldBuilder() {
+      if (worldChunksBuilder_ == null) {
+        if (!(messageCase_ == 11)) {
+          message_ = cloud.spawnery.agent.pb.WorldChunks.getDefaultInstance();
+        }
+        worldChunksBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.WorldChunks, cloud.spawnery.agent.pb.WorldChunks.Builder, cloud.spawnery.agent.pb.WorldChunksOrBuilder>(
+                (cloud.spawnery.agent.pb.WorldChunks) message_,
+                getParentForChildren(),
+                isClean());
+        message_ = null;
+      }
+      messageCase_ = 11;
+      onChanged();
+      return worldChunksBuilder_;
+    }
+
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.WorldPlayers, cloud.spawnery.agent.pb.WorldPlayers.Builder, cloud.spawnery.agent.pb.WorldPlayersOrBuilder> worldPlayersBuilder_;
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+     * @return Whether the worldPlayers field is set.
+     */
+    @java.lang.Override
+    public boolean hasWorldPlayers() {
+      return messageCase_ == 12;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+     * @return The worldPlayers.
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.WorldPlayers getWorldPlayers() {
+      if (worldPlayersBuilder_ == null) {
+        if (messageCase_ == 12) {
+          return (cloud.spawnery.agent.pb.WorldPlayers) message_;
+        }
+        return cloud.spawnery.agent.pb.WorldPlayers.getDefaultInstance();
+      } else {
+        if (messageCase_ == 12) {
+          return worldPlayersBuilder_.getMessage();
+        }
+        return cloud.spawnery.agent.pb.WorldPlayers.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+     */
+    public Builder setWorldPlayers(cloud.spawnery.agent.pb.WorldPlayers value) {
+      if (worldPlayersBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        message_ = value;
+        onChanged();
+      } else {
+        worldPlayersBuilder_.setMessage(value);
+      }
+      messageCase_ = 12;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+     */
+    public Builder setWorldPlayers(
+        cloud.spawnery.agent.pb.WorldPlayers.Builder builderForValue) {
+      if (worldPlayersBuilder_ == null) {
+        message_ = builderForValue.build();
+        onChanged();
+      } else {
+        worldPlayersBuilder_.setMessage(builderForValue.build());
+      }
+      messageCase_ = 12;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+     */
+    public Builder mergeWorldPlayers(cloud.spawnery.agent.pb.WorldPlayers value) {
+      if (worldPlayersBuilder_ == null) {
+        if (messageCase_ == 12 &&
+            message_ != cloud.spawnery.agent.pb.WorldPlayers.getDefaultInstance()) {
+          message_ = cloud.spawnery.agent.pb.WorldPlayers.newBuilder((cloud.spawnery.agent.pb.WorldPlayers) message_)
+              .mergeFrom(value).buildPartial();
+        } else {
+          message_ = value;
+        }
+        onChanged();
+      } else {
+        if (messageCase_ == 12) {
+          worldPlayersBuilder_.mergeFrom(value);
+        } else {
+          worldPlayersBuilder_.setMessage(value);
+        }
+      }
+      messageCase_ = 12;
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+     */
+    public Builder clearWorldPlayers() {
+      if (worldPlayersBuilder_ == null) {
+        if (messageCase_ == 12) {
+          messageCase_ = 0;
+          message_ = null;
+          onChanged();
+        }
+      } else {
+        if (messageCase_ == 12) {
+          messageCase_ = 0;
+          message_ = null;
+        }
+        worldPlayersBuilder_.clear();
+      }
+      return this;
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+     */
+    public cloud.spawnery.agent.pb.WorldPlayers.Builder getWorldPlayersBuilder() {
+      return internalGetWorldPlayersFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+     */
+    @java.lang.Override
+    public cloud.spawnery.agent.pb.WorldPlayersOrBuilder getWorldPlayersOrBuilder() {
+      if ((messageCase_ == 12) && (worldPlayersBuilder_ != null)) {
+        return worldPlayersBuilder_.getMessageOrBuilder();
+      } else {
+        if (messageCase_ == 12) {
+          return (cloud.spawnery.agent.pb.WorldPlayers) message_;
+        }
+        return cloud.spawnery.agent.pb.WorldPlayers.getDefaultInstance();
+      }
+    }
+    /**
+     * <code>.spawnery.agent.v1alpha1.WorldPlayers world_players = 12;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        cloud.spawnery.agent.pb.WorldPlayers, cloud.spawnery.agent.pb.WorldPlayers.Builder, cloud.spawnery.agent.pb.WorldPlayersOrBuilder> 
+        internalGetWorldPlayersFieldBuilder() {
+      if (worldPlayersBuilder_ == null) {
+        if (!(messageCase_ == 12)) {
+          message_ = cloud.spawnery.agent.pb.WorldPlayers.getDefaultInstance();
+        }
+        worldPlayersBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            cloud.spawnery.agent.pb.WorldPlayers, cloud.spawnery.agent.pb.WorldPlayers.Builder, cloud.spawnery.agent.pb.WorldPlayersOrBuilder>(
+                (cloud.spawnery.agent.pb.WorldPlayers) message_,
+                getParentForChildren(),
+                isClean());
+        message_ = null;
+      }
+      messageCase_ = 12;
+      onChanged();
+      return worldPlayersBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:spawnery.agent.v1alpha1.ServerMessage)
