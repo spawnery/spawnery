@@ -25,6 +25,7 @@ import java.util.Optional
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CompletionStage
+import java.util.function.Function
 
 /** Shared by both platforms: nothing here may ask which side it is on. */
 class MirrorApi(
@@ -74,6 +75,8 @@ class MirrorApi(
         connector.endMatch(id)
 
     override fun hostGame(game: String, host: MatchHost): GameHosting = hosting().host(game, host)
+
+    override fun holdSwitches(hold: Function<UUID, Duration>): AutoCloseable = hosting().holdSwitches(hold)
 
     override fun matchOf(player: UUID): Optional<Match> = Optional.ofNullable(hosting().matchOf(player))
 

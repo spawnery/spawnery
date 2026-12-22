@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
 
 /**
  * What a plugin can ask the cloud, from either side of the proxy.
@@ -38,8 +39,8 @@ import java.util.concurrent.CompletionStage;
  * and announcements arrive with the operator's 30 second resync, and a
  * backend's mirror is refreshed by that resync and by such a change of
  * matches. Each stage-returning method says
- * how it can fail; {@link #holdReadiness}, {@link #hostGame} and
- * {@link #matchOf} and {@link #matchOfWorld} are local and throw on a proxy.
+ * how it can fail; {@link #holdReadiness}, {@link #hostGame},
+ * {@link #holdSwitches}, {@link #matchOf} and {@link #matchOfWorld} are local and throw on a proxy.
  *
  * <p><b>Consume this interface; do not implement it.</b> New methods break
  * implementors but no caller. The agent supplies the implementation; a plugin
@@ -588,6 +589,38 @@ public interface SpawneryApi {
      *     server
      */
     GameHosting hostGame(String game, MatchHost host);
+
+    /**
+     * Holds each switch of a player between two matches on this server, for
+     * as long as {@code hold} answers for that player: time to fade a screen
+     * in before they are taken out of the old world. Any plugin may ask, not
+     * only the one that hosts a game.
+     *
+     * <p>{@code hold} is called on the player's region, before the first step
+     * {@link MatchHost#onJoin} describes, while the player still plays in the
+     * old match, or waits in the server's main world after one that ended. It
+     * is not called for a player who arrives from another server. A switch
+     * waits for the longest answer of all plugins, rounded up to a tick and
+     * at most 5 seconds; for {@link Duration#ZERO} it does not wait.
+     *
+     * <p><b>A held switch may still not happen.</b> The player can quit or be
+     * seated back in the old match meanwhile, and nothing tells {@code hold},
+     * so a screen shown here has to end on its own as well.
+     *
+     * <p>An answer above the limit is cut to it with a warning in the log. A
+     * {@code hold} that throws or answers null is logged and not waited for.
+     *
+     * <p>Closing the handle is idempotent; a switch already held stays so for
+     * the time given. Close it on disable, or {@code hold} outlives the
+     * plugin's classloader.
+     *
+     * <p>Local, with no stage to wait for. Servers only.
+     *
+     * @param hold told the player's UUID, answers how long to hold their
+     *     switch. It must not block.
+     * @throws UnsupportedOperationException on a proxy
+     */
+    AutoCloseable holdSwitches(Function<UUID, Duration> hold);
 
     /**
      * The match this player is in on this server. Empty for a player without a

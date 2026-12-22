@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.time.Duration
 import java.util.Random
 import java.util.UUID
 import java.util.concurrent.Callable
@@ -27,6 +28,7 @@ import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.function.Function
 
 class MatchHostsTest {
     private val global = ArrayDeque<Runnable>()
@@ -37,7 +39,7 @@ class MatchHostsTest {
     private var freeHeap = 4L shl 30
     private var changes = 0
     private var doorOpen = true
-    private val warnings = mutableListOf<Pair<String, Throwable>>()
+    private val warnings = mutableListOf<Pair<String, Throwable?>>()
     private val heard = mutableListOf<String>()
     private val told = mutableListOf<String>()
     private var whenTold: () -> Unit = {}
@@ -62,12 +64,18 @@ class MatchHostsTest {
 
     private val dead = HashSet<UUID>()
     private val untilRespawn = ArrayDeque<Pair<UUID, Runnable>>()
+    private val holding = ArrayDeque<Pair<Long, Runnable>>()
 
     private val switching = object : Switching {
         override fun whenAlive(player: UUID, then: Runnable) {
             if (throwIn == "whenAlive") throw IllegalStateException("no scheduler")
             if (player in dead) untilRespawn.addLast(player to then) else then.run()
             if (throwIn == "whenAlive after") throw IllegalStateException("a scheduler broke after the run")
+        }
+
+        override fun after(player: UUID, ticks: Long, then: Runnable) {
+            if (throwIn == "after") throw IllegalStateException("no scheduler")
+            holding.addLast(ticks to then)
         }
 
         override fun replayQuit(player: UUID) {
@@ -2499,6 +2507,303 @@ class MatchHostsTest {
         assertTrue(untilRespawn.isEmpty())
     }
 
+    private fun twoMatches(whenHeld: (UUID) -> Duration = { Duration.ofMillis(500) }): AutoCloseable {
+        openMatch()
+        openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1)
+        return hosts.holdSwitches(whenHeld)
+    }
+
+    private fun endHolds() {
+        while (holding.isNotEmpty()) holding.removeFirst().second.run()
+    }
+
+    @Test
+    fun `a held switch leaves the player in the old match until the hold is over`() {
+        val asked = mutableListOf<Pair<UUID, String?>>()
+        twoMatches { player ->
+            asked += player to hosts.seatOf(player)
+            Duration.ofMillis(501)
+        }
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        assertTrue(asked.isEmpty(), "the hold was asked off the player's region")
+        runPlayers()
+
+        assertEquals(listOf<Pair<UUID, String?>>(ALICE to SKYDUEL_1), asked)
+        assertEquals(listOf(11L), holding.map { it.first })
+        assertEquals(emptyList<String>(), steps)
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+
+        endHolds()
+        runPlayers()
+
+        assertEquals(SWITCHED, steps)
+        assertEquals(TOWER_1, hosts.seatOf(ALICE))
+        assertTrue(warnings.isEmpty(), "warnings: $warnings")
+    }
+
+    @Test
+    fun `a switch waits once, for the longest hold`() {
+        twoMatches()
+        hosts.holdSwitches { Duration.ofSeconds(1) }
+        hosts.holdSwitches { Duration.ZERO }
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+
+        assertEquals(listOf(20L), holding.map { it.first })
+    }
+
+    @Test
+    fun `a closed hold, or one of no time, does not delay the switch`() {
+        var asked = 0
+        val closed = twoMatches { asked++; Duration.ofSeconds(1) }
+        closed.close()
+        closed.close()
+        hosts.holdSwitches { Duration.ZERO }
+        hosts.holdSwitches { Duration.ofSeconds(-1) }
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+
+        assertEquals(0, asked)
+        assertTrue(holding.isEmpty())
+        assertEquals(SWITCHED, steps)
+    }
+
+    @Test
+    fun `closing one of two registrations of the same hold leaves the other`() {
+        val hold = Function<UUID, Duration> { Duration.ofMillis(500) }
+        twoMatches().close()
+        hosts.holdSwitches(hold)
+        hosts.holdSwitches(hold).run { close(); close() }
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+
+        assertEquals(1, holding.size)
+    }
+
+    @Test
+    fun `a hold past the limit is cut to 5 seconds and warned about once`() {
+        twoMatches { Duration.ofSeconds(Long.MAX_VALUE) }
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        assertEquals(listOf(100L), holding.map { it.first })
+        endHolds()
+        runPlayers()
+        assertEquals(TOWER_1, hosts.seatOf(ALICE))
+
+        hosts.seat(seat(ALICE, matchId = SKYDUEL_1, id = 23))
+        runPlayers()
+        assertEquals(listOf(100L), holding.map { it.first })
+        assertEquals(1, warnings.size, "warnings: $warnings")
+    }
+
+    @Test
+    fun `a hold that throws is warned about and the switch goes on at once`() {
+        val failure = NoClassDefFoundError("the plugin is disabled")
+        twoMatches { throw failure }
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+
+        assertEquals(SWITCHED, steps)
+        assertEquals(failure, warnings.single().second)
+    }
+
+    @Test
+    fun `a wait for the hold that throws is warned about and the switch goes on`() {
+        twoMatches()
+        throwIn = "after"
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+
+        assertEquals(SWITCHED, steps)
+        assertTrue("after" in warnings.single().first, "warnings: $warnings")
+    }
+
+    @Test
+    fun `a first join and a quit are not held`() {
+        openMatch()
+        hosts.holdSwitches { throw AssertionError("asked") }
+        onServerIn(SKYDUEL_1)
+
+        hosts.leaving(ALICE)
+
+        assertEquals(listOf("skyduel-1 leave alice"), heard)
+        assertTrue(warnings.isEmpty(), "warnings: $warnings")
+    }
+
+    @Test
+    fun `a player waiting in the holding world after their match is held too`() {
+        twoMatches()
+        assertTrue(hosts.end(end(SKYDUEL_1)).ok)
+        runGlobal()
+        steps.clear()
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        assertEquals(1, holding.size)
+        assertEquals(emptyList<String>(), steps)
+
+        endHolds()
+        runPlayers()
+        assertEquals(TOWER_1, hosts.seatOf(ALICE))
+    }
+
+    @Test
+    fun `a seat taken back during the hold leaves no trace`() {
+        twoMatches()
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+
+        assertTrue(hosts.seat(seat(ALICE, matchId = SKYDUEL_1, id = 23)).ok)
+        endHolds()
+        runPlayers()
+
+        assertEquals(emptyList<String>(), steps)
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 24))
+        runPlayers()
+        assertEquals(1, holding.size, "the hold taken back left a mark that stops the next switch")
+        endHolds()
+        runPlayers()
+        assertEquals(TOWER_1, hosts.seatOf(ALICE))
+    }
+
+    @Test
+    fun `a seat in a third match during the hold is asked about once and switched once`() {
+        val host = RecordingHost()
+        openMatch(host)
+        openMatch(game = "tower", matchId = TOWER_1)
+        assertTrue(hosts.start(order(id = 13, matchId = SKYDUEL_2, number = 2)).ok)
+        runGlobal()
+        host.started.last().open()
+        onServerIn(SKYDUEL_1)
+        hosts.holdSwitches { Duration.ofMillis(500) }
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+
+        assertTrue(hosts.seat(seat(ALICE, matchId = SKYDUEL_2, id = 23)).ok)
+        runPlayers()
+        assertEquals(1, holding.size)
+        assertEquals(emptyList<String>(), steps)
+
+        endHolds()
+        runPlayers()
+
+        assertEquals(SWITCHED.dropLast(1) + "skyduel-2 join alice", steps)
+        assertEquals(SKYDUEL_2, hosts.seatOf(ALICE))
+    }
+
+    @Test
+    fun `the new match ending during the hold replays nothing`() {
+        twoMatches()
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        assertTrue(hosts.end(end(TOWER_1)).ok)
+        runGlobal()
+        steps.clear()
+
+        endHolds()
+        runPlayers()
+
+        assertEquals(listOf("skyduel-1 leave alice", "toHolding alice"), steps)
+    }
+
+    @Test
+    fun `the old match ending during the hold switches without onLeave`() {
+        twoMatches()
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        assertTrue(hosts.end(end(SKYDUEL_1)).ok)
+        runGlobal()
+        steps.clear()
+
+        endHolds()
+        runPlayers()
+
+        assertEquals(listOf("replayQuit alice", "toHolding alice", "seats [alice]", "replayJoin alice", "tower-1 join alice"), steps)
+    }
+
+    @Test
+    fun `a player who dies during the hold is switched after the respawn, held once`() {
+        twoMatches()
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        dead += ALICE
+
+        endHolds()
+        runPlayers()
+        assertEquals(emptyList<String>(), steps, "a step ran for a dead player")
+
+        respawn(ALICE)
+        runPlayers()
+        assertTrue(holding.isEmpty())
+        assertEquals(SWITCHED, steps)
+    }
+
+    @Test
+    fun `a dead player is held after the respawn, not before`() {
+        twoMatches()
+        dead += ALICE
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        assertTrue(holding.isEmpty())
+
+        respawn(ALICE)
+        runPlayers()
+        assertEquals(1, holding.size)
+    }
+
+    @Test
+    fun `a hold that outlives a quit does not touch the player who returned`() {
+        twoMatches()
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        hosts.leaving(ALICE)
+        assertEquals(listOf("skyduel-1 leave alice"), heard)
+        assertTrue(hosts.arrived(ALICE) != null)
+        hosts.joined(ALICE)
+        assertEquals(TOWER_1, hosts.seatOf(ALICE))
+
+        hosts.seat(seat(ALICE, matchId = SKYDUEL_1, id = 23))
+        runPlayers()
+        steps.clear()
+        assertEquals(2, holding.size, "the quit left a mark that stops the next switch")
+        holding.removeFirst().second.run()
+        runPlayers()
+        assertEquals(emptyList<String>(), steps, "the hold of the first session began the switch of the second")
+
+        endHolds()
+        runPlayers()
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+    }
+
+    @Test
+    fun `a player kicked while the hold is asked is not switched, and their next switch is not blocked`() {
+        var kick = true
+        twoMatches { player ->
+            if (kick) hosts.leaving(player)
+            Duration.ZERO
+        }
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        assertEquals(listOf("skyduel-1 leave alice"), heard)
+
+        kick = false
+        assertTrue(hosts.arrived(ALICE) != null)
+        hosts.joined(ALICE)
+        hosts.seat(seat(ALICE, matchId = SKYDUEL_1, id = 23))
+        runPlayers()
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+    }
+
     @Test
     fun `the games come from a comma-separated variable`() {
         assertEquals(setOf("skyduel", "tower"), MatchHosts.gamesFrom("skyduel,tower"))
@@ -2507,6 +2812,16 @@ class MatchHostsTest {
     }
 
     private companion object {
+        val SWITCHED = listOf(
+            "replayQuit alice",
+            "seats [alice]",
+            "skyduel-1 leave alice",
+            "toHolding alice",
+            "seats [alice]",
+            "replayJoin alice",
+            "tower-1 join alice",
+        )
+
         const val SKYDUEL_1 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e01"
         const val SKYDUEL_2 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e02"
         const val TOWER_1 = "7a3b5d1e-9c2f-4e6a-8b10-2d4f6a8c0e01"

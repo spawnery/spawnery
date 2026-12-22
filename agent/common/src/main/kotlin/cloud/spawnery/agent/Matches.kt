@@ -5,11 +5,15 @@ import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
 import cloud.spawnery.agent.pb.MatchState
+import java.time.Duration
 import java.util.UUID
+import java.util.function.Function
 
-/** The server platform's side of the plugin API's `hostGame`, `matchOf` and `matchOfWorld`. */
+/** The server platform's side of the plugin API's `hostGame`, `holdSwitches`, `matchOf` and `matchOfWorld`. */
 interface MatchHosting {
     fun host(game: String, host: MatchHost): GameHosting
+
+    fun holdSwitches(hold: Function<UUID, Duration>): AutoCloseable
 
     fun matchOf(player: UUID): Match?
 

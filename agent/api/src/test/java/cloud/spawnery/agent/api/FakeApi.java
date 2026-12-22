@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Function;
 
 /** An implementation that answers nothing, for tests about the holder. */
 class FakeApi implements SpawneryApi {
@@ -61,6 +62,7 @@ class FakeApi implements SpawneryApi {
     public GameHosting hostGame(String game, MatchHost host) {
         return () -> { };
     }
+    @Override public AutoCloseable holdSwitches(Function<UUID, Duration> hold) { return () -> { }; }
     @Override public Optional<Match> matchOf(UUID player) { return Optional.empty(); }
     @Override public Optional<Match> matchOfWorld(String worldName) { return Optional.empty(); }
     @Override public boolean arrivedByTransfer(UUID player) { return false; }

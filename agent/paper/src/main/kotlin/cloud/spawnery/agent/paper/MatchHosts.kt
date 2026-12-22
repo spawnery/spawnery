@@ -14,8 +14,11 @@ import cloud.spawnery.agent.pb.ReportedMatch
 import cloud.spawnery.agent.pb.SeatOutcome
 import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.StartMatch
+import java.time.Duration
 import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.function.Function
 
 /**
  * The games this server's plugins host and the matches it runs. Host code is
@@ -45,7 +48,7 @@ class MatchHosts(
     private val onGlobal: (Runnable) -> Unit,
     private val onPlayer: (UUID, Runnable) -> Unit,
     private val changed: () -> Unit,
-    private val warn: (String, Throwable) -> Unit,
+    private val warn: (String, Throwable?) -> Unit,
     private val acceptsJoins: () -> Boolean = { true },
     private val worldsOf: (matchId: String) -> List<String> = { emptyList() },
     private val seatChanges: SeatChanges = SeatChanges.NONE,
@@ -60,6 +63,8 @@ class MatchHosts(
     private val here = HashSet<UUID>()
     private val heardJoin = HashMap<UUID, Hosted>()
     private val inFlight = HashMap<UUID, Any>()
+    private val held = HashMap<UUID, Any>()
+    private val switchHolds = CopyOnWriteArrayList<SwitchHold>()
 
     val listsGames: Boolean get() = games.isNotEmpty()
 
@@ -72,6 +77,12 @@ class MatchHosts(
         }
         changed()
         return registration
+    }
+
+    override fun holdSwitches(hold: Function<UUID, Duration>): AutoCloseable {
+        val registration = SwitchHold(hold)
+        switchHolds += registration
+        return AutoCloseable { switchHolds -= registration }
     }
 
     override fun matchOf(player: UUID): Match? = synchronized(lock) { seats.presentIn(player)?.let(live::get) }
@@ -231,6 +242,7 @@ class MatchHosts(
         val gone = synchronized(lock) {
             here -= player
             inFlight.remove(player)
+            held.remove(player)
             present = seats.presentIn(player) != null
             val seat = seats.heldHere(player)
             val match = seat?.let(live::get)
@@ -271,17 +283,38 @@ class MatchHosts(
      * seat left moving, a host the player was taken from still hears `onLeave`,
      * and a player left without any seat goes to the holding world. For a dead
      * player all of it waits for the respawn, and reads the seats as they are
-     * then.
+     * then. The plugins' holds come after the respawn and before the first
+     * step; the seats are read once more after them.
      */
-    private fun switch(player: UUID) {
+    private fun switch(player: UUID) = whenAlive(player) {
+        val token = Any()
+        val ask = synchronized(lock) {
+            if (player in held) return@whenAlive
+            (switchHolds.isNotEmpty() && seats.moving(player) && player !in inFlight).also { if (it) held[player] = token }
+        }
+        if (!ask) return@whenAlive switchAlive(player)
+        val ticks = switchHolds.maxOfOrNull { it.ticks(player) } ?: 0L
+        val goOn = { if (synchronized(lock) { held.remove(player, token) }) switchAlive(player) }
+        if (ticks > 0) {
+            waiting(player, "after", { switching.after(player, ticks, it) }) { whenAlive(player, goOn) }
+        } else {
+            goOn()
+        }
+    }
+
+    private fun whenAlive(player: UUID, then: () -> Unit) =
+        waiting(player, "whenAlive", { switching.whenAlive(player, it) }, then)
+
+    /** Runs [then] now if [wait] throws before it has. */
+    private fun waiting(player: UUID, step: String, wait: (Runnable) -> Unit, then: () -> Unit) {
         var ran = false
-        val waits = callSwitching(player, "whenAlive") {
-            switching.whenAlive(player) {
+        val waits = callSwitching(player, step) {
+            wait {
                 ran = true
-                switchAlive(player)
+                then()
             }
         }
-        if (!waits && !ran) switchAlive(player)
+        if (!waits && !ran) then()
     }
 
     private fun switchAlive(player: UUID) {
@@ -513,6 +546,24 @@ class MatchHosts(
         }
     }
 
+    private inner class SwitchHold(private val hold: Function<UUID, Duration>) {
+        @Volatile
+        private var warned = false
+
+        fun ticks(player: UUID): Long =
+            try {
+                val asked = hold.apply(player)
+                if (asked > MAX_SWITCH_HOLD && !warned) {
+                    warned = true
+                    warn("${hold.javaClass.name} holds a match switch for $asked; $MAX_SWITCH_HOLD is the most, logged once", null)
+                }
+                Math.ceilDiv(asked.coerceIn(Duration.ZERO, MAX_SWITCH_HOLD).toMillis(), MILLIS_PER_TICK)
+            } catch (e: Throwable) {
+                warn("${hold.javaClass.name} failed to say how long it holds the match switch of player $player; it is not held", e)
+                0L
+            }
+    }
+
     private inner class Hosted(
         val reported: ReportedMatch,
         val host: MatchHost,
@@ -565,6 +616,10 @@ class MatchHosts(
         const val ENV_GAMES = "SPAWNERY_GAMES"
 
         const val STARTING_LIMIT_MILLIS = 60_000L
+
+        val MAX_SWITCH_HOLD: Duration = Duration.ofSeconds(5)
+
+        private const val MILLIS_PER_TICK = 50L
 
         fun gamesFrom(value: String?): Set<String> =
             value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
