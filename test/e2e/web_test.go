@@ -40,6 +40,7 @@ import (
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agentendpoint"
+	"github.com/spawnery/spawnery/internal/mcjoin"
 	"github.com/spawnery/spawnery/internal/podspec"
 	"github.com/spawnery/spawnery/internal/webserver"
 )
@@ -73,7 +74,7 @@ func TestWebInterface(t *testing.T) {
 		return false, fmt.Sprintf("%d ready endpoint(s), target=%q", ready, target)
 	})
 
-	baseURL := startWebPortForward(t, leaderPod)
+	baseURL := fmt.Sprintf("http://127.0.0.1:%d", startPodPortForward(t, operatorNamespace, leaderPod, 8082))
 	httpClient := &http.Client{Timeout: 15 * time.Second}
 
 	eventually(t, 30*time.Second, "web UI index responding on port-forward", func() (bool, string) {
@@ -303,39 +304,77 @@ func TestWebInterface(t *testing.T) {
 			return hasInfo && hasList, fmt.Sprintf("info=%t list=%t tail=%q", hasInfo, hasList, tail)
 		})
 
+		// k8s.io/client-go/tools/events aggregates rapid Eventf calls with the same
+		// (Regarding, Reason, Action) into a Series on the first Event, keeping the
+		// first Note and incrementing Series.Count.
 		eventually(t, 15*time.Second, "CommandExecuted events for server and proxy", func() (bool, string) {
 			evList, err := clientset.EventsV1().Events(softwareNamespace).List(ctx, metav1.ListOptions{})
 			if err != nil {
 				return false, err.Error()
 			}
-			want := map[string]bool{
-				"Server/" + lobbyPod + ":say web-check-one": false,
-				"Server/" + lobbyPod + ":say web-check-two": false,
-				"Pod/" + gatewayPod + ":velocity info":      false,
-				"Pod/" + gatewayPod + ":cloud list":         false,
-			}
+			var serverEvents, proxyEvents int32
+			var serverHasFirst, proxyHasFirst bool
 			for _, ev := range evList.Items {
 				if ev.Reason != "CommandExecuted" {
 					continue
 				}
-				prefix := ev.Regarding.Kind + "/" + ev.Regarding.Name + ":"
-				for k := range want {
-					if strings.HasPrefix(k, prefix) && strings.Contains(ev.Note, strings.TrimPrefix(k, prefix)) {
-						want[k] = true
+				count := int32(1)
+				if ev.Series != nil && ev.Series.Count > count {
+					count = ev.Series.Count
+				}
+				if ev.Regarding.Kind == "Server" && ev.Regarding.Name == lobbyPod {
+					serverEvents += count
+					if strings.Contains(ev.Note, "say web-check-one") {
+						serverHasFirst = true
+					}
+				}
+				if ev.Regarding.Kind == "Pod" && ev.Regarding.Name == gatewayPod {
+					proxyEvents += count
+					if strings.Contains(ev.Note, "velocity info") {
+						proxyHasFirst = true
 					}
 				}
 			}
-			var missing []string
-			for k, ok := range want {
-				if !ok {
-					missing = append(missing, k)
-				}
-			}
-			return len(missing) == 0, strings.Join(missing, ", ")
+			return serverHasFirst && serverEvents >= 2 && proxyHasFirst && proxyEvents >= 2,
+				fmt.Sprintf("server=(first=%t count=%d) proxy=(first=%t count=%d)",
+					serverHasFirst, serverEvents, proxyHasFirst, proxyEvents)
 		})
 	})
 
 	t.Run("operators retire and unretire the lobby server", func(t *testing.T) {
+		// An empty server drains straight from Retiring to Terminating; keep one
+		// player connected so the server stays in Retiring until unretired.
+		proxyPort := startPodPortForward(t, softwareNamespace, gatewayPod, 25565)
+		var player *mcjoin.Client
+		eventually(t, 30*time.Second, "player connects to lobby via gateway port-forward", func() (bool, string) {
+			joinCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			c, err := mcjoin.Connect(joinCtx, "127.0.0.1", proxyPort, "webplayer")
+			if err != nil {
+				return false, err.Error()
+			}
+			player = c
+			return true, ""
+		})
+		t.Cleanup(func() {
+			if player != nil {
+				player.Close()
+			}
+		})
+
+		eventually(t, 30*time.Second, "snapshot reports webplayer on lobby server", func() (bool, string) {
+			s, err := fetchSnapshot(httpClient, baseURL, "dave", "operators")
+			if err != nil {
+				return false, err.Error()
+			}
+			for _, srv := range s.Servers {
+				if srv.Name == lobbyPod {
+					return srv.Players >= 1, fmt.Sprintf("players=%d", srv.Players)
+				}
+			}
+			return false, lobbyPod + " not in snapshot"
+		})
+
 		resp, body, err := webDo(httpClient, http.MethodPost,
 			baseURL+"/api/v1/networks/"+softwareNamespace+"/instances/"+lobbyPod+"/retire",
 			"dave", "operators", true, nil)
@@ -429,9 +468,8 @@ func TestWebInterface(t *testing.T) {
 }
 
 // kubectl port-forward resolves Services via spec.selector, which the
-// leader-published web Service omits; forward directly to the leader Pod
-// named in the EndpointSlice.
-func startWebPortForward(t *testing.T, podName string) string {
+// leader-published web Service omits; forward directly to the target Pod.
+func startPodPortForward(t *testing.T, namespace, podName string, remotePort int) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -442,25 +480,25 @@ func startWebPortForward(t *testing.T, podName string) string {
 
 	pfCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(pfCtx, "kubectl", "port-forward",
-		"-n", operatorNamespace,
+		"-n", namespace,
 		"--address", "127.0.0.1",
 		"pod/"+podName,
-		fmt.Sprintf("%d:8082", port),
+		fmt.Sprintf("%d:%d", port, remotePort),
 	)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {
 		cancel()
-		t.Fatalf("start kubectl port-forward: %v", err)
+		t.Fatalf("start kubectl port-forward to %s/%s:%d: %v", namespace, podName, remotePort, err)
 	}
 	t.Cleanup(func() {
 		cancel()
 		_ = cmd.Wait()
 		if t.Failed() && stderr.Len() > 0 {
-			t.Logf("kubectl port-forward stderr:\n%s", stderr.String())
+			t.Logf("kubectl port-forward (%s/%s:%d) stderr:\n%s", namespace, podName, remotePort, stderr.String())
 		}
 	})
-	return fmt.Sprintf("http://127.0.0.1:%d", port)
+	return port
 }
 
 func webDo(c *http.Client, method, url, user, groups string, uiHeader bool, body any) (*http.Response, string, error) {
