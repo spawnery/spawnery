@@ -146,6 +146,16 @@ class AttachedWorldsTest {
     }
 
     @Test
+    fun `a snapshot of a lost world fails without a request`() {
+        val world = attached()
+        Files.writeString(control.resolve("failed"), "the lease is lost")
+        val start = now
+        assertEquals("UNAVAILABLE: the lease is lost", failure(world.snapshot()))
+        assertEquals(start, now)
+        assertFalse(Files.exists(control.resolve("snapshot.request")))
+    }
+
+    @Test
     fun `detach ends when the directory is gone, however long that takes`() {
         val world = attached()
         val start = now
@@ -165,6 +175,14 @@ class AttachedWorldsTest {
         val world = attached()
         Files.writeString(control.resolve("failed"), "the lease is lost")
         assertEquals("UNAVAILABLE: the lease is lost", failure(world.detach()))
+        assertFalse(Files.exists(want))
+    }
+
+    @Test
+    fun `detach lets go of a world whose state cannot be read`() {
+        val world = attached()
+        Files.createDirectory(control.resolve("failed"))
+        assertTrue(failure(world.detach()).startsWith("UNAVAILABLE: "))
         assertFalse(Files.exists(want))
     }
 

@@ -93,6 +93,7 @@ class AttachedWorlds(
         override fun snapshot(): CompletionStage<Void> {
             if (detached != null) return refused("UNAVAILABLE: the world is detached")
             return next {
+                failIfLost()
                 val seq = sync.nextSequence()
                 sync.requestSnapshot(seq, SNAPSHOT_TIMEOUT_MILLIS)
                 when (val outcome = sync.awaitSnapshot(seq, SNAPSHOT_TIMEOUT_MILLIS)) {
@@ -108,17 +109,23 @@ class AttachedWorlds(
             try {
                 // Before the want file goes: the node agent may then remove
                 // the directory, and failed with it.
-                val failed = read(control.resolve(WorldSync.FAILED_FILE))
-                Files.deleteIfExists(want(root, key))
-                failed?.let { unavailable(it) }
+                try {
+                    failIfLost()
+                } finally {
+                    Files.deleteIfExists(want(root, key))
+                }
                 while (Files.exists(directory)) {
-                    read(control.resolve(WorldSync.FAILED_FILE))?.let { unavailable(it) }
+                    failIfLost()
                     sleep(WorldSync.POLL_MILLIS)
                 }
             } finally {
                 taken.remove(key)
             }
         }.also { detached = it }
+
+        private fun failIfLost() {
+            read(control.resolve(WorldSync.FAILED_FILE))?.let { unavailable(it) }
+        }
 
         private fun next(work: () -> Unit): CompletionStage<Void> {
             last = last.handle { _, _ -> }.thenRunAsync({
