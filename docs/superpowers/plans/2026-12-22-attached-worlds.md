@@ -18,4 +18,4 @@
 - [x] **Agent** (`agent/api`, `agent/common`, `agent/paper`): `attachWorld`, `AttachedWorld`, `AttachedWorlds`.
 - [x] **End to end and docs**: `test/e2e/attachworlds_test.go` under `hack/e2e-worldsync.sh`, the guides, the plugin API page.
 - [x] **Version**: 0.44.0 for the images, the operator and the chart.
-- [ ] **Run `hack/e2e-worldsync.sh`** on a machine with nix and kind.
+- [x] **Run `hack/e2e-worldsync.sh`** on a machine with nix and kind.
