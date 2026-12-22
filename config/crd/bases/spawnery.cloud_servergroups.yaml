@@ -441,6 +441,17 @@ spec:
                   ships matches or a later one; a server on an older image is never given
                   one.
                 properties:
+                  attachWorldsOf:
+                    description: |-
+                      AttachWorldsOf names an OnDemand group of the same network with
+                      storage.backend ObjectStore. A plugin on this group's servers may then
+                      attach that group's saved worlds by key, one server at a time, with
+                      SpawneryApi.attachWorld. It needs the operator to run with --world-sync
+                      and a game image of 0.44.0 or later. Setting, changing or removing it
+                      restarts the group's servers through a rolling update, and so does a
+                      change to the named group's storage.keep.
+                    maxLength: 63
+                    type: string
                   games:
                     description: |-
                       Games is what this group may host. A game belongs to one group of a

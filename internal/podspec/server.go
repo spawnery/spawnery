@@ -189,11 +189,14 @@ func matchEnv(group *spawneryv1alpha1.ServerGroup) []corev1.EnvVar {
 }
 
 // BuildServerPod's pod is owned by the Server, so deleting the Server cascades.
+// worldsOf is the group spec.matches.attachWorldsOf names; a group that sets
+// the field is not rendered without it.
 func BuildServerPod(
 	net *spawneryv1alpha1.Network,
 	group *spawneryv1alpha1.ServerGroup,
 	srv *spawneryv1alpha1.Server,
 	agentEndpoint string,
+	worldsOf ...*spawneryv1alpha1.ServerGroup,
 ) (*corev1.Pod, error) {
 	sw, err := resolvedSoftware(group.Spec.Software, group.Status.Software)
 	if err != nil {
@@ -300,6 +303,18 @@ func BuildServerPod(
 			MountPath: FileSourceMountPath,
 			ReadOnly:  true,
 		})
+	}
+
+	if group.AttachesWorldsOf() != "" {
+		var source *spawneryv1alpha1.ServerGroup
+		if len(worldsOf) > 0 {
+			source = worldsOf[0]
+		}
+		if err := CheckAttachWorlds(group, source); err != nil {
+			return nil, fmt.Errorf("server group %q: %w", group.Name, err)
+		}
+		volumes = append(volumes, attachVolume(source))
+		mounts = append(mounts, corev1.VolumeMount{Name: AttachVolumeName, MountPath: AttachMountPath})
 	}
 
 	container := corev1.Container{

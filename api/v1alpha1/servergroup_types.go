@@ -191,6 +191,17 @@ type MatchesSpec struct {
 	// +kubebuilder:validation:items:Pattern=`^[A-Za-z0-9_.-]+$`
 	// +optional
 	SwitchSkipPlugins []string `json:"switchSkipPlugins,omitempty"`
+
+	// AttachWorldsOf names an OnDemand group of the same network with
+	// storage.backend ObjectStore. A plugin on this group's servers may then
+	// attach that group's saved worlds by key, one server at a time, with
+	// SpawneryApi.attachWorld. It needs the operator to run with --world-sync
+	// and a game image of 0.44.0 or later. Setting, changing or removing it
+	// restarts the group's servers through a rolling update, and so does a
+	// change to the named group's storage.keep.
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	AttachWorldsOf string `json:"attachWorldsOf,omitempty"`
 }
 
 // GameSpec describes one game a group hosts matches of.
@@ -921,6 +932,14 @@ func (g *ServerGroup) IsOnDemand() bool {
 
 func (g *ServerGroup) HostsMatches() bool {
 	return g.IsEphemeral() && g.Spec.Matches != nil
+}
+
+// AttachesWorldsOf is spec.matches.attachWorldsOf, or "".
+func (g *ServerGroup) AttachesWorldsOf() string {
+	if !g.HostsMatches() {
+		return ""
+	}
+	return g.Spec.Matches.AttachWorldsOf
 }
 
 func (g *ServerGroup) UsesObjectStore() bool {

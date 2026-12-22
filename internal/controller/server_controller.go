@@ -345,6 +345,19 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 		}
 	}
 
+	var worldsOf *spawneryv1alpha1.ServerGroup
+	if createPod {
+		source, reason, message, err := attachSource(ctx, r, group, r.WorldSync)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if reason != "" {
+			setAccepted(srv, false, reason, message)
+			createPod = false
+		}
+		worldsOf = source
+	}
+
 	// Not waiting for Bound: under WaitForFirstConsumer a volume binds only once
 	// a pod demands it. An existing claim is never created again; growClaim grows
 	// it.
@@ -368,7 +381,7 @@ func (r *ServerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	}
 
 	if createPod {
-		built, err := podspec.BuildServerPod(network, group, srv, r.AgentEndpoint)
+		built, err := podspec.BuildServerPod(network, group, srv, r.AgentEndpoint, worldsOf)
 		if errors.Is(err, podspec.ErrSoftwareUnresolved) {
 			logger.Info("no pod yet: the group's software is not resolved", "group", group.Name)
 			return ctrl.Result{RequeueAfter: ResyncInterval}, nil

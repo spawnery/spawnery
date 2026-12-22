@@ -264,6 +264,7 @@ func newServerGroupReconciler(mgr ctrl.Manager, opts Options) *ServerGroupReconc
 		AllowFileVolumes:   opts.AllowFileVolumes,
 		AllowMountVolumes:  opts.AllowMountVolumes,
 		ClaimReader:        mgr.GetAPIReader(),
+		WorldSync:          opts.WorldSync,
 		Retention:          opts.Retention,
 		Matches:            opts.Matches,
 		OpenMatches:        opts.OpenMatches,
