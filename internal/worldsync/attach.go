@@ -58,6 +58,8 @@ const (
 	lostShown = 2 * time.Minute
 )
 
+var errNotKept = errors.New("this server's storage.keep leaves out files of the saved world")
+
 var (
 	volumeID  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
 	attemptID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
@@ -222,9 +224,7 @@ func (n *Node) syncVolumes(ctx context.Context) {
 		go func() {
 			defer n.workers.Done()
 			defer unlock()
-			if n.hasVolume(v.ID) {
-				n.syncVolume(ctx, v)
-			}
+			n.syncVolume(ctx, v)
 		}()
 	}
 }
@@ -232,6 +232,9 @@ func (n *Node) syncVolumes(ctx context.Context) {
 // syncVolume brings a volume in line with its want/. It attaches one world at
 // most per run: every new name costs store calls and a lock kept in memory.
 func (n *Node) syncVolume(ctx context.Context, v *Volume) {
+	if !n.hasVolume(v.ID) {
+		return
+	}
 	mount := n.mountDir(v.ID)
 	held := map[string]bool{}
 	for _, s := range n.attachedTo(v.ID) {
@@ -317,7 +320,7 @@ func namesIn(root, dir string, limit int) ([]string, error) {
 func (n *Node) refuse(v *Volume, key, attempt string, cause error) {
 	n.cfg.Log.Info("refused to attach a world", "world", v.Source+"/"+key, "pod", v.Pod, "reason", cause.Error())
 	code := "UNAVAILABLE"
-	if errors.Is(cause, instance.ErrBadKey) {
+	if errors.Is(cause, instance.ErrBadKey) || errors.Is(cause, errNotKept) {
 		code = "REFUSED"
 	}
 	answer := fmt.Sprintf("%s %s: %v", attempt, code, cause)
@@ -346,7 +349,7 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 	// The lease admits this node again, so only the local state keeps two
 	// writers on one node apart.
 	old := n.lookup(world)
-	if old != nil && !idle(old) {
+	if old != nil && !idle(old) || n.uploadOf(world) != nil {
 		return fmt.Errorf("%w: a server on this node has the world, or its last upload still runs", ErrUnavailable)
 	}
 	if err := n.refuseDeleted(ctx, world); err != nil {
@@ -383,7 +386,9 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 		fetch, metag, err = n.settleContent(ctx, s)
 	}
 	if err == nil && fetch != nil {
-		n.startDownload(s, *fetch, metag)
+		if err = checkKept(*fetch, v.Keep); err == nil {
+			n.startDownload(s, *fetch, metag)
+		}
 	}
 	if err == nil {
 		err = n.saveState(s)
@@ -394,6 +399,20 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 		n.save(s)
 	}
 	return err
+}
+
+// checkKept refuses a world of which the next snapshot would drop a file.
+func checkKept(m Manifest, entries []string) error {
+	keep, err := prune.ParseKeep(entries)
+	if err != nil {
+		return err
+	}
+	for _, f := range m.Files {
+		if !keep.Holds(f.Path) {
+			return fmt.Errorf("%w: %s", errNotKept, f.Path)
+		}
+	}
+	return nil
 }
 
 // refuseServed refuses an attempt that got its world before. The pod may

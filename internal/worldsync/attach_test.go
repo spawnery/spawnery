@@ -26,6 +26,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/go-logr/logr/funcr"
 )
 
 const levelDat = "worlds/world/level.dat"
@@ -272,6 +274,142 @@ func TestAWorldInUseIsNotAttached(t *testing.T) {
 	}
 }
 
+func TestAWorldWhoseCancelledUploadStillRunsIsNotAttached(t *testing.T) {
+	h := newHarness(t)
+	n := h.node("a")
+	n.uploads[w] = &upload{cancel: func() {}, done: make(chan struct{})}
+	vol := h.volume("a", "v1")
+	h.want(vol, "k", "one")
+	if got := h.refusal(vol, "k"); !strings.HasPrefix(got, "one UNAVAILABLE: ") {
+		t.Fatalf("refused = %q", got)
+	}
+}
+
+func TestAWorldWithFilesTheVolumeDoesNotKeepIsRefused(t *testing.T) {
+	h := newHarness(t)
+	member := filepath.Join(t.TempDir(), "mount")
+	if err := h.node("b").Publish(context.Background(), PublishRequest{World: w, Keep: []string{"worlds/world", "plugins/x"}, Target: member}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(member, levelDat), 5, h.now)
+	writeFile(t, filepath.Join(member, "plugins/x/data.yml"), 5, h.now)
+	h.unpublish("b", member)
+	h.settle("b")
+
+	vol := h.volume("a", "v1")
+	h.want(vol, "k", "one")
+	if got := h.refusal(vol, "k"); !strings.HasPrefix(got, "one REFUSED: ") || !strings.HasSuffix(got, " plugins/x/data.yml") {
+		t.Fatalf("refused = %q", got)
+	}
+	h.settle("a")
+	if !gone(filepath.Join(vol, "worlds", "k")) || h.node("a").lookup(w) != nil {
+		t.Fatal("the refused world is still on the node")
+	}
+	h.leaseFree()
+	h.saved(5)
+
+	wide := filepath.Join(t.TempDir(), "mount")
+	if err := h.node("a").PublishVolume(context.Background(), Volume{ID: "v2", Source: "ns/g", Keep: []string{"worlds/world", "plugins"}, Target: wide}); err != nil {
+		t.Fatal(err)
+	}
+	dir := h.attach(wide, "k", "two")
+	if _, err := os.Stat(filepath.Join(dir, "plugins/x/data.yml")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAnAttachThatFailedGivesTheLeaseBack(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.st.Put(context.Background(), WorldPrefix("", w)+ManifestName, strings.NewReader("no manifest"), PutCondition{}); err != nil {
+		t.Fatal(err)
+	}
+	vol := h.volume("a", "v1")
+	h.want(vol, "k", "one")
+	if got := h.refusal(vol, "k"); !strings.HasPrefix(got, "one UNAVAILABLE: ") {
+		t.Fatalf("refused = %q", got)
+	}
+	h.settle("a")
+	h.leaseFree()
+	if !gone(filepath.Join(vol, "worlds", "k")) || h.node("a").lookup(w) != nil {
+		t.Fatal("the node still holds the world")
+	}
+}
+
+func TestADetachEndsOnlyOnceTheLeaseIsReleased(t *testing.T) {
+	h := newHarness(t)
+	vol := h.volume("a", "v1")
+	dir := h.attach(vol, "k", "one")
+	h.st.SetOutage(errors.New("down"))
+	h.unwant(vol, "k")
+	h.settle("a")
+	if gone(dir) || h.node("a").lookup(w) == nil {
+		t.Fatal("the pod was told of a finished detach while the lease is held")
+	}
+	h.st.SetOutage(nil)
+	h.now = h.now.Add(2 * time.Minute)
+	h.settle("a")
+	h.leaseFree()
+	if !gone(dir) {
+		t.Fatal("the detach never finished")
+	}
+}
+
+func TestADetachStopsTheDownload(t *testing.T) {
+	h := newHarness(t)
+	g := h.gate(func(op, key string) bool { return op == "get" && strings.Contains(key, PacksDir) }, false)
+	h.saveAsMember("b", 5)
+	vol := h.volume("a", "v1")
+	g.armed.Store(true)
+	h.want(vol, "k", "one")
+	h.node("a").Settle(context.Background())
+	<-g.held
+	d := h.node("a").lookup(w).download
+	h.unwant(vol, "k")
+	h.settle("a")
+	select {
+	case <-d.done:
+	default:
+		t.Fatal("the download still writes")
+	}
+	h.leaseFree()
+	if !gone(filepath.Join(vol, "worlds", "k")) {
+		t.Fatal("the detached world is still in the volume")
+	}
+}
+
+func TestAnAttachStartsInAnEmptyDirectory(t *testing.T) {
+	h := newHarness(t)
+	vol := h.volume("a", "v1")
+	dir := h.attach(vol, "k", "one")
+	writeFile(t, filepath.Join(dir, "scratch/notes.txt"), 5, h.now)
+	h.now = h.now.Add(StaleAfter + time.Minute)
+	h.saveAsMember("b", 9)
+	h.waitFile(dir, FailedFile)
+	h.restart("a")
+	h.attach(vol, "k", "two")
+	if !gone(filepath.Join(dir, "scratch")) {
+		t.Fatal("the second attempt got what the first one left")
+	}
+}
+
+func TestAVolumeThatIsBusyOrEndedIsNotSynced(t *testing.T) {
+	h := newHarness(t)
+	target := h.volume("a", "v1")
+	h.want(target, "k", "one")
+	n := h.node("a")
+	v := n.volumes[target]
+	unlock := n.lock(volumeLock("v1"))
+	h.settle("a")
+	if n.lookup(w) != nil {
+		t.Fatal("a second worker ran on the volume")
+	}
+	unlock()
+
+	h.unpublish("a", target)
+	n.cfg.Log = funcr.New(func(_, args string) { t.Errorf("logged %s", args) }, funcr.Options{})
+	n.syncVolume(context.Background(), v)
+}
+
 func TestARefusalEndsWithItsAttempt(t *testing.T) {
 	h := newHarness(t)
 	member, _ := h.publish("a", w, "p1")
@@ -375,6 +513,9 @@ func TestTheNodeKeepsNothingOfAnEndedVolume(t *testing.T) {
 	h.attach(vol, "k", "one")
 	h.attach(vol, "l", "one")
 	h.unpublish("a", vol)
+	if len(h.mnt["a"].binds) != 0 {
+		t.Fatal("the volume is still mounted")
+	}
 	h.unpublish("a", vol)
 	h.settle("a")
 	n := h.node("a")

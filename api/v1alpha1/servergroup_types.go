@@ -198,7 +198,9 @@ type MatchesSpec struct {
 	// SpawneryApi.attachWorld. It needs the operator to run with --world-sync
 	// and a game image of 0.44.0 or later. Setting, changing or removing it
 	// restarts the group's servers through a rolling update, and so does a
-	// change to the named group's storage.keep.
+	// change to the named group's storage.keep. A server refuses to attach a
+	// world that holds a file outside the storage.keep it started with, since
+	// its next snapshot would drop that file.
 	// +kubebuilder:validation:MaxLength=63
 	// +optional
 	AttachWorldsOf string `json:"attachWorldsOf,omitempty"`

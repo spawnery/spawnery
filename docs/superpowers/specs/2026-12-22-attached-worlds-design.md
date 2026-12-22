@@ -84,8 +84,11 @@ that a slow bucket holds up only the pod that waits for it.
 
 **Attach.** Under the world's lock: refuse unless this node has no state for
 the key, or only a cache; refuse a key marked for deletion; drop the cache;
-take the lease; download. The local check is needed because the lease admits
-the node that holds it.
+take the lease; refuse a world that holds a file outside the volume's `keep`;
+download. The local check is needed because the lease admits the node that
+holds it. The `keep` check is needed because a snapshot lists only what `keep`
+covers: a server that started before the list got longer would drop the added
+paths from the next generation.
 
 **Detach.** When `want/<key>` is gone or names another attempt. A snapshot
 already requested is still taken, by the rules of a running world, deadline
@@ -103,8 +106,9 @@ was served to in `ready`, and an attempt is served once: it gets `failed`
 again and a refusal. Its old handle would otherwise save the old copy over
 what somebody else has saved since.
 
-**A lost lease.** The copy is set aside as for a member, the pod sees `failed`
-and every later snapshot fails. The marker stays for two minutes after the
+**A lost lease.** The snapshots still queued go to `orphans/`. The directory
+stays in the pod, which sees `failed`, and every later snapshot fails; it is
+deleted once the pod has given the world up, or at its end. The marker stays for two minutes after the
 loss even when the pod is detaching, so that a loss in that moment is not
 read as a finished detach.
 
@@ -140,7 +144,9 @@ untrusted:
 | The lease is lost | `snapshot()` and `detach()` fail; the snapshots not uploaded are in `orphans/` |
 | The server crashes | the world is as of the last snapshot |
 | The node dies | as of the last uploaded snapshot; free after 10 minutes |
-| An agent or node agent older than this | `UnsupportedOperationException`, or a pod that stays in `ContainerCreating` |
+| The world holds a file outside the server's `keep` | `REFUSED` |
+| An agent older than this | `NoSuchMethodError` |
+| A node agent older than this | nothing: the pod stays in `ContainerCreating` |
 
 ## 8. Tests
 

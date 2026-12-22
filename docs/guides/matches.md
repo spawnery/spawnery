@@ -377,6 +377,18 @@ so does the node agent's: update both before setting the field.
 
 A server attaches at most 8 worlds at a time.
 
+A server knows the `storage.keep` it started with, and a snapshot holds only
+what that list covers. So that no file is dropped unseen, the attach of a world
+that holds any other file fails with `REFUSED:` and names the first one:
+
+- After `keep` got longer, this happens on servers the rolling update has not
+  replaced yet. New servers attach the world.
+- After `keep` got shorter, it happens on every server, for each world saved
+  with a path that is no longer listed. List the path again, or start the
+  member once: its start deletes what `keep` leaves out, and its next save goes
+  without those files. A path that holds a world [stops the member's
+  start](object-store-worlds.md#what-the-group-needs) instead.
+
 ## The `/cloud match` commands
 
 Servers and proxies both have them. Each node below is granted on its own,
