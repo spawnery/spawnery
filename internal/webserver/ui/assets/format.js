@@ -5,6 +5,8 @@ export const plural = (n, one, many = `${one}s`) => `${num(n)} ${n === 1 ? one :
 export const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 export const sentence = (s) => `${s[0].toUpperCase()}${s.slice(1)}.`;
 
+export const perTick = (ms) => `${ms.toFixed(ms < 10 ? 1 : 0)} ms per tick`;
+
 export function cores(millicores) {
   return `${(millicores / 1000).toFixed(millicores >= 995 ? 1 : 2)} cores`;
 }

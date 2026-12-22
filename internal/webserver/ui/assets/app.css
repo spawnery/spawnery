@@ -109,7 +109,7 @@ input::placeholder { color: var(--muted); opacity: 1; }
 
 .bar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px 20px; padding: 8px 24px; background: var(--mantle); }
 .brand { display: flex; align-items: center; gap: 9px; font: 700 15px var(--mono); letter-spacing: -0.02em; }
-.bar select { max-width: 220px; padding: 8px 10px; font: 500 13px var(--mono); }
+.bar select { flex: 0 1 auto; min-width: 90px; max-width: 340px; text-overflow: ellipsis; padding: 8px 10px; font: 500 13px var(--mono); }
 .tabs { display: flex; gap: 2px; margin-right: auto; }
 .tabs a { display: flex; align-items: center; gap: 8px; padding: 8px 13px; border-radius: var(--r-sm); color: var(--muted); font: 500 13px var(--mono); }
 .tabs a:hover { color: var(--text); }
@@ -457,7 +457,11 @@ dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 @media (max-width: 1180px) {
   .cockpit { grid-template-columns: minmax(0, 1fr); }
   .find { min-width: 0; }
-  .find-text, .find kbd { display: none; }
+  .find-text, .find kbd, .tab-num { display: none; }
+  .bar { gap: 8px 14px; }
+  .bar > :not(select) { flex: none; }
+  .tabs a { padding: 8px 10px; }
+  .user { max-width: 110px; }
   .room-head, .room-row { grid-template-columns: 200px minmax(0, 1fr) 220px; gap: 0 22px; }
   .room-axis { gap: 6px; font-size: 12.5px; }
   .room-axis .key { gap: 5px; }
@@ -471,7 +475,6 @@ dialog::backdrop { background: rgb(0 0 0 / 0.5); }
   .banner { top: 0; padding: 9px 14px; }
   .tabs { order: 5; width: 100%; overflow-x: auto; }
   .tabs a { padding: 9px 11px; }
-  .tab-num { display: none; }
   .brand { margin-right: auto; }
   .bar select { max-width: 130px; }
   .user { max-width: 90px; }

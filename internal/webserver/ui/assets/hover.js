@@ -1,6 +1,6 @@
 import { readout } from "./charts.js";
 import { $, h } from "./dom.js";
-import { age, bytes, cores, places } from "./format.js";
+import { age, bytes, cores, perTick, places } from "./format.js";
 import { badge } from "./parts.js";
 import { findInstance } from "./store.js";
 import { afterwards, pointAt } from "./topology.js";
@@ -35,7 +35,7 @@ function describe(target) {
     h("b", { class: "mono" }, x.name),
     badge(x) && h("div", null, badge(x)),
     h("div", null, `${x.players} of ${places(x)} players`),
-    x.tps ? h("div", null, `${x.tps.toFixed(1)} TPS, ${x.mspt.toFixed(0)} ms per tick`) : null,
+    x.tps ? h("div", null, `${x.tps.toFixed(1)} TPS, ${perTick(x.mspt)}`) : null,
     x.usage.podsMeasured ? h("div", null, `${cores(x.usage.cpuUsedMillicores)}, ${bytes(x.usage.memoryUsedBytes)}`) : null,
     h("div", { class: "dim" }, x.node ? `${x.node}, up for ${age(x.ageSeconds)}` : `waiting for ${age(x.ageSeconds)}`),
   ];

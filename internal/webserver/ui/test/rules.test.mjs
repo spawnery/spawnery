@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { age, bytes, clock, cores, shortName } from "../assets/format.js";
+import { age, bytes, clock, cores, perTick, shortName } from "../assets/format.js";
 import { aftermath, linksOf, struck } from "../assets/failure.js";
 import { href, parse } from "../assets/routes.js";
 import { health, issuesOf, problems, worst } from "../assets/state.js";
@@ -262,6 +262,7 @@ test("addresses that lead nowhere show the network", () => {
 test("words and numbers", () => {
   assert.deepEqual([age(-1), age(59.9), age(60), age(3660), age(90000)], ["0s", "59s", "1m", "1h 1m", "1d 1h"]);
   assert.deepEqual([cores(0), cores(250), cores(995), cores(12000)], ["0.00 cores", "0.25 cores", "1.0 cores", "12.0 cores"]);
+  assert.deepEqual([perTick(0.34), perTick(26.7)], ["0.3 ms per tick", "27 ms per tick"]);
   assert.deepEqual([bytes(300 * 1024 ** 2), bytes(1536 * 1024 ** 2)], ["300 MiB", "1.5 GiB"]);
   assert.deepEqual([shortName({ name: "bed-wars-3", group: "bed-wars" }), shortName({ name: "p-x", group: "p", key: "mossfox" }), shortName({ name: "odd", group: "p" })], ["3", "mossfox", "odd"]);
   const now = new Date(2026, 11, 22, 12, 0, 0);

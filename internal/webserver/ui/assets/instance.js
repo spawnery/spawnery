@@ -1,7 +1,7 @@
 import { spark } from "./charts.js";
 import { consoleFor } from "./console.js";
 import { h, icon, levelIcon } from "./dom.js";
-import { age, bytes, cores, num, places, plural, sentence } from "./format.js";
+import { age, bytes, cores, num, perTick, places, plural, sentence } from "./format.js";
 import { card, eventRows, facts, matchRow, tile, tip } from "./parts.js";
 import { cpuShare, health, heapShare, isProxy } from "./state.js";
 import { app, can, findServerGroup, hrefOf, hrefOfGroup, inGroup, linkCount, proxiesIn, to } from "./store.js";
@@ -27,7 +27,7 @@ function vitals(x) {
     "section",
     { class: "vitals", "aria-label": "Load" },
     vital("players", "Players", num(x.players), `of ${num(cap)}`, series("players"), { step, tone: "people", max: cap > 200 ? 0 : cap, fmt: (v) => plural(v, "player") }),
-    isProxy(x) ? null : vital("tps", "TPS", x.tps ? x.tps.toFixed(1) : "none", x.mspt ? `${x.mspt.toFixed(0)} ms per tick` : "not reported", series("tps"), { step, max: 20, alert: x.tps > 0 && x.tps < 18, fmt: (v) => `${v.toFixed(1)} TPS` }),
+    isProxy(x) ? null : vital("tps", "TPS", x.tps ? x.tps.toFixed(1) : "none", x.mspt ? perTick(x.mspt) : "not reported", series("tps"), { step, max: 20, alert: x.tps > 0 && x.tps < 18, fmt: (v) => `${v.toFixed(1)} TPS` }),
     vital("cpu", "CPU", measured ? cores(u.cpuUsedMillicores) : "none", measured ? of(u.cpuLimitMillicores, (m) => m / 1000) : "not measured", series("cpuMillicores"), { step, max: u.cpuLimitMillicores, alert: cpuShare(x) >= 97, fmt: cores }),
     vital("memory", "Memory", measured ? bytes(u.memoryUsedBytes) : "none", measured ? of(u.memoryLimitBytes, bytes) : "not measured", series("memoryBytes"), { step, max: u.memoryLimitBytes, fmt: bytes }),
     vital("heap", "Heap", x.heapMaxBytes ? bytes(x.heapUsedBytes) : "none", x.heapMaxBytes ? of(x.heapMaxBytes, bytes) : "not reported", series("heapBytes"), { step, max: x.heapMaxBytes, alert: heapShare(x) >= 90, fmt: bytes }),
