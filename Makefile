@@ -59,8 +59,12 @@ vet:
 .PHONY: test
 # -race unconditionally: a separate test-race target would go unrun. envtest
 # startup dominates the suite, so it costs about 20% rather than 2-10x.
-test: manifests generate fmt vet chart-lint toolchain-lint image-tag-lint chart-version-lint chart-version-lint-test docs-length-lint crd-docs-test chart-values-docs-test chart-worldsync-test chart-depot-test metrics-docs-test software-policy-test software-tree-test image-version-bump-test paper-pin-test purpur-pin-test canvas-pin-test
+test: manifests generate fmt vet chart-lint toolchain-lint image-tag-lint chart-version-lint chart-version-lint-test docs-length-lint crd-docs-test chart-values-docs-test chart-worldsync-test chart-depot-test metrics-docs-test software-policy-test software-tree-test image-version-bump-test paper-pin-test purpur-pin-test canvas-pin-test ui-test
 	go test -race ./... -coverprofile cover.out
+
+.PHONY: ui-test
+ui-test:
+	node --test 'internal/webserver/ui/test/*.test.mjs'
 
 # protoc and protoc-gen-grpc-java against the Gradle pins; see flake.nix.
 .PHONY: toolchain-lint
