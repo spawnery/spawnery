@@ -215,8 +215,11 @@ func TestTheWorldReachesTheBrowser(t *testing.T) {
 			Light: make([]byte, 128), Palette: []byte{10, 20, 30},
 		}},
 	}}})
+	// The reset of a new view may come on its own, before or after the info.
 	var chunks worldChunksJSON
-	s.next("chunks", &chunks)
+	for len(chunks.Chunks) == 0 {
+		s.next("chunks", &chunks)
+	}
 	if len(chunks.Chunks) != 1 || chunks.Chunks[0].X != 3 || chunks.Chunks[0].Z != -2 ||
 		len(chunks.Chunks[0].Heights) != 512 || chunks.Chunks[0].Heights[1] != 64 || string(chunks.Chunks[0].Palette) != "\x0a\x14\x1e" {
 		t.Errorf("chunks = %+v", chunks)
