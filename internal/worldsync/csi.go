@@ -41,6 +41,9 @@ const (
 	AttrWorld       = "world"
 	AttrKeep        = "keep"
 	AttrReplace     = "replace"
+	// AttrAttach names the <namespace>/<group> whose worlds a volume without
+	// AttrWorld lets its pod attach.
+	AttrAttach = "attach"
 )
 
 type CSIServer struct {
@@ -102,7 +105,13 @@ func (s *CSIServer) NodePublishVolume(ctx context.Context, req *csi.NodePublishV
 		return nil, status.Error(codes.InvalidArgument, "only inline ephemeral volumes are served")
 	}
 	world, ns := vc[AttrWorld], vc[ctxPodNamespace]
-	if err := checkWorld(world); err != nil {
+	attach, attaches := vc[AttrAttach]
+	if attaches {
+		if _, ok := vc[AttrWorld]; ok {
+			return nil, status.Error(codes.InvalidArgument, "the world and attach attributes exclude each other")
+		}
+		world = attach
+	} else if err := checkWorld(world); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	if strings.Split(world, "/")[0] != ns {
@@ -126,7 +135,15 @@ func (s *CSIServer) NodePublishVolume(ctx context.Context, req *csi.NodePublishV
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	err = s.node.Publish(ctx, PublishRequest{World: world, Keep: keep, Replace: replace, Target: req.GetTargetPath(), Pod: ns + "/" + vc[ctxPodName], Group: group})
+	if attaches {
+		v := Volume{ID: req.GetVolumeId(), Source: attach, Keep: keep, Target: req.GetTargetPath(), Pod: ns + "/" + vc[ctxPodName], Group: group}
+		if err := checkVolume(v); err != nil {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+		err = s.node.PublishVolume(ctx, v)
+	} else {
+		err = s.node.Publish(ctx, PublishRequest{World: world, Keep: keep, Replace: replace, Target: req.GetTargetPath(), Pod: ns + "/" + vc[ctxPodName], Group: group})
+	}
 	switch {
 	case errors.Is(err, ErrUnavailable):
 		return nil, status.Error(codes.Unavailable, err.Error())

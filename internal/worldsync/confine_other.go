@@ -30,6 +30,8 @@ import (
 
 func openDir(string, []string, bool, int) (int, error) { return -1, errors.ErrUnsupported }
 
+func shareDir(string, string, int) error { return errors.ErrUnsupported }
+
 func openRegular(string, string) (*os.File, error) { return nil, errors.ErrUnsupported }
 
 func lstatAt(string, string) (unix.Stat_t, error) { return unix.Stat_t{}, errors.ErrUnsupported }
