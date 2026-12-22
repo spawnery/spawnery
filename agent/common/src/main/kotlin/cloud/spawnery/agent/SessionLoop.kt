@@ -75,6 +75,8 @@ internal class Session<Req>(val channel: ManagedChannel, replaces: Session<Req>?
         toOperator.get()?.onNext(message)
     }
 
+    fun ready(): Boolean = (toOperator.get() as? ClientCallStreamObserver<Req>)?.isReady ?: false
+
     /**
      * A no-op once retired: a `ReportInterval` racing retirement would
      * otherwise leave a timer firing forever against a dead channel.
@@ -381,6 +383,12 @@ class SessionLoop<Req, Resp>(
         val session = current.get() ?: return
         send(session, message)
     }
+
+    /**
+     * Whether the network has taken what was sent. gRPC keeps the rest in
+     * memory without a bound, so whoever sends a lot asks first.
+     */
+    fun ready(): Boolean = current.get()?.ready() ?: false
 
     fun stop() {
         // Set first, so a reconnect or renewal already sitting on the scheduler

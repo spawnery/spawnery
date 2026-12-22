@@ -61,7 +61,8 @@ private static final long serialVersionUID = 0L;
    * <pre>
    * The same number renews the lease or moves the area, and the agent sends
    * only what is new or has changed. A new number makes it forget what it has
-   * sent. Every answer carries it.
+   * sent, so the operator takes one for every stream and never uses one twice,
+   * not even after a restart. Every answer carries it.
    * </pre>
    *
    * <code>uint64 watch = 1;</code>
@@ -632,7 +633,8 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The same number renews the lease or moves the area, and the agent sends
      * only what is new or has changed. A new number makes it forget what it has
-     * sent. Every answer carries it.
+     * sent, so the operator takes one for every stream and never uses one twice,
+     * not even after a restart. Every answer carries it.
      * </pre>
      *
      * <code>uint64 watch = 1;</code>
@@ -646,7 +648,8 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The same number renews the lease or moves the area, and the agent sends
      * only what is new or has changed. A new number makes it forget what it has
-     * sent. Every answer carries it.
+     * sent, so the operator takes one for every stream and never uses one twice,
+     * not even after a restart. Every answer carries it.
      * </pre>
      *
      * <code>uint64 watch = 1;</code>
@@ -664,7 +667,8 @@ private static final long serialVersionUID = 0L;
      * <pre>
      * The same number renews the lease or moves the area, and the agent sends
      * only what is new or has changed. A new number makes it forget what it has
-     * sent. Every answer carries it.
+     * sent, so the operator takes one for every stream and never uses one twice,
+     * not even after a restart. Every answer carries it.
      * </pre>
      *
      * <code>uint64 watch = 1;</code>
