@@ -256,6 +256,31 @@ mount on. The delete marks it, and the sweep removes the upload once it lands.
 Without `--world-sync`, `startServer` refuses every key of an `ObjectStore`
 group.
 
+## Worlds attached by match servers
+
+A group with `spec.matches.attachWorldsOf` gets one more volume of the same
+driver, at `/spawnery/worlds`, through which its plugins
+[attach worlds](matches.md#rounds-on-a-saved-world) of an on-demand group
+while they run. An attached world has the lease, the manifest, the history and
+the `keep` list it has under its member, and it differs in this:
+
+- Nothing is uploaded that the plugin did not ask for. A member's stop always
+  saves; a match server's end saves only a snapshot already requested, because
+  files a plugin was still writing may be half written.
+- While a world is attached, and until its last upload is done, a member with
+  the same key waits in `ContainerCreating`, on the same node too. While a
+  member has the world, an attach fails.
+- The node keeps no cache of a detached world, and an attach drops the cache a
+  member left there, so each attach downloads the world.
+- `replace` has no effect: the plugin gets the files as they were saved.
+
+`deleteServer` and `restoreWorld` treat the key as they treat a running
+member's: the sweep waits for the lease, and a restore answers `UNAVAILABLE`.
+
+If the lease is lost, because the bucket was out of reach for more than 10
+minutes and another node took the world, the plugin's next snapshot fails and
+the snapshots not yet uploaded go to `orphans/`.
+
 ## Older generations
 
 Each upload of a member's world makes a new generation: about every five

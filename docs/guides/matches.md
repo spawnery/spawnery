@@ -342,6 +342,39 @@ themselves, the move of a kicked player included; [Closing this server to new
 players](../plugin-api/what-a-plugin-can-do.md#closing-this-server-to-new-players)
 has the rule.
 
+## Rounds on a saved world
+
+A match's worlds are deleted when it ends. For rounds that go on another day,
+let the group attach the saved worlds of an on-demand group that keeps them
+[in an object store](object-store-worlds.md):
+
+```yaml
+spec:
+  matches:
+    perServer: 4
+    attachWorldsOf: saved-rounds
+    games:
+      - name: skyduel
+        maxPlayers: 8
+        openMatches: 0
+```
+
+`saved-rounds` is a group of the same network, of `type: OnDemand` with
+`storage.backend: ObjectStore`. The host plugin then calls
+[`attachWorld(key)`](../plugin-api/what-a-plugin-can-do.md#keeping-a-matchs-world)
+and gets the files the member `saved-rounds-<key>` would start on. The same
+world can so be played as a match today and as a server of its own tomorrow,
+one of them at a time: whoever comes second waits or is refused.
+
+The group's servers reach the worlds of that one group and no other. Without
+world sync, the group is `Accepted=False` with reason `WorldSyncOff`; when
+`attachWorldsOf` names no such group, or one of the group's own mounts lies at
+`/spawnery/worlds`, with reason `AttachWorldsInvalid`. It then creates no
+server until that is fixed; servers that run stay. Setting or changing the
+field, and editing `storage.keep` of the named group, restarts the match
+servers through a rolling update. Their image has to be 0.44.0 or later, and
+so does the node agent's: update both before setting the field.
+
 ## The `/cloud match` commands
 
 Servers and proxies both have them. Each node below is granted on its own,

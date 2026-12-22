@@ -800,6 +800,52 @@ plugin that cancels `WorldUnloadEvent` for a match world keeps the agent
 retrying: after 30 seconds of refusals it logs one warning ("could not unload
 world … for 30 s") and from then on tries again every 30 seconds.
 
+### Keeping a match's world
+
+On a server whose group sets
+[`spec.matches.attachWorldsOf`](../guides/matches.md#rounds-on-a-saved-world),
+`attachWorld(key)` brings one saved world of that group to the server as a
+directory. The server cannot load a world from there, so copy it into the
+match's world before you create it, and back before you save:
+
+```java
+api.attachWorld(key).thenAccept(saved -> {
+    // On a thread of the agent. A key nobody saved yet gives an empty directory.
+    Path world = saved.directory().resolve("world");
+    copyIfPresent(world, folderOf(match));
+    onGlobalRegion(() -> startRound(match, saved));
+});
+
+// Later, with the match's worlds saved and nothing writing to them:
+copy(folderOf(match), world);
+saved.snapshot().thenRun(() -> logger.info("saved"));
+
+// At the end, after the last snapshot:
+saved.detach();
+```
+
+- **Nothing is saved without `snapshot()`**, not at `detach()` and not when
+  the server stops or crashes. Only what the group's `storage.keep` lists is
+  saved, in the layout of a member's `/data`.
+- Write nothing below `directory()` until the snapshot's stage completes. By
+  then the node has its own copy, and the upload outlives the server.
+- Every stage completes on a thread of the agent. Go back to the server's
+  thread before touching the Bukkit API.
+- `attachWorld` fails with an `IllegalStateException` starting with
+  `UNAVAILABLE:` while a member or another server has the world, while an
+  earlier upload of it still runs, and when the download failed; ask again
+  later. `REFUSED:` means the key or the group's configuration is wrong.
+- A failed `snapshot()` whose reason is a lost lease is final: somebody else
+  has the world by now, so end the round.
+- `detach()` completes when everything is uploaded and the world is free. With
+  the bucket out of reach that takes until it is back, so do not hold up the
+  match's end for it.
+- After a restart of the server process every world it had attached is given
+  back, and has to be attached again.
+
+On a proxy `attachWorld` throws `UnsupportedOperationException`. Agents older
+than 0.44.0 do not have it.
+
 ### When a match ends
 
 Whoever ends a match, the server then works through these steps:
