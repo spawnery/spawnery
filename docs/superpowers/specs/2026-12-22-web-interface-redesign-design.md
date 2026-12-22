@@ -1,0 +1,170 @@
+# Web interface redesign
+
+**Status:** design, 2026-12-22
+**Builds on:** `2026-12-21-web-interface-design.md`, `2026-08-08-agent-channel-design.md`
+
+## 1. Why
+
+The interface shipped in 0.43.0 is one long page of tables. It answers "what is the memory use of this pod" and makes an operator work for the questions that come first: is anything wrong, is there room for more players, and how do players get to a server. A server has no page of its own. The tables overflow at 1440 px, and every snapshot rebuilds the whole panel, so focus, hover and scroll position are lost every few seconds.
+
+A clickable prototype settled the replacement. This spec carries it into the operator in two stages:
+
+1. **The new interface:** a network overview, a topology, a page for every server, proxy and group, and the data they need from the operator.
+2. **The world view:** a live 3D view of a running server's world with the players walking in it, opened from the topology.
+
+Stage 1 ships on its own and does not wait for stage 2.
+
+## 2. Goals and non-goals
+
+### Goals
+
+- The first page says whether the network needs someone, and how full each group is against its slots over the last hour.
+- Every server, proxy and group has an address of its own (`#/server/<name>`) that survives a reload and can be sent to a colleague.
+- Colour carries state only: green runs, yellow should be watched, red needs someone. Players are drawn in neutral grey, machine load in blue. The peach accent appears in the logo and the active tab.
+- A snapshot updates the page in place. Focus, hover, scroll position, open dialogs and typed text survive it.
+- Everything the 0.43.0 interface can do stays possible, under the same roles.
+- Stage 2 costs a game server nothing while nobody is watching its world.
+
+### Non-goals
+
+- History that survives a change of leader, or reaches back further than an hour. Prometheus does that.
+- A build step for the frontend. It stays plain ES modules embedded with `//go:embed`.
+- Editing the world, moving players or seeing chat from the world view.
+- Real player skins. A skin lives on Mojang's texture server, which neither the browser (`img-src 'self' data:`) nor every game pod can reach. Heads are drawn from the player's UUID.
+
+## 3. Approaches
+
+**Where history comes from.** Reading it from Prometheus would give any range, but the operator would depend on a Prometheus that many installations do not run. Recording it in the browser needs no server work, but a chart would start empty in every new tab. The operator therefore keeps a short history in the leader's memory, and a new leader starts with an empty one.
+
+**How the world gets to the browser.** Rendering the map on the game server, as map plugins do, writes tiles to disk and costs CPU all day. Sending every block would let the browser show caves, at about a hundred times the data. The agent sends the surface: for each column a height, two colours and a light level. Caves and interiors stay invisible.
+
+**Which connection carries it.** A third RPC beside `ProxySession` and `ServerSession` would keep bulk data away from player counts, at the price of a second authenticated stream with its own renewal. The agent uses the existing `ServerSession` and limits itself to 256 KiB/s of chunk data, so a player count waits for at most one 64 KiB message.
+
+## 4. Stage 1: data from the operator
+
+### 4.1 Snapshot
+
+`PlayerView` gains `proxy`, the name of the proxy pod the player is connected through. `agent.Registry` already knows it, because every roster arrives from one proxy. It is resolved with the rule `Roster` uses, newest report wins. The browser counts players per proxy and server from this field, so the snapshot carries no separate table of links.
+
+### 4.2 History
+
+`webserver.History` is a leader-only runnable that takes one snapshot of every `Network` namespace each 15 seconds and keeps, in memory:
+
+| Series | Step | Points | Values |
+|---|---|---|---|
+| per server group and proxy group | 60 s | 60 | players, slots, ready instances |
+| per server and proxy | 15 s | 60 | players, TPS, MSPT, CPU, memory, heap |
+
+It goes through `SnapshotSource.Snapshot`, so an open browser and the recorder share one read of `metrics.k8s.io`. A value that was not measured is `null`, and the chart shows a gap. A series is dropped when its object has been gone for as long as the series reaches back. At 130 instances this is about 1 MB.
+
+- `GET /api/v1/networks/{ns}/history` (`view`) returns every group's series.
+- `GET /api/v1/networks/{ns}/instances/{name}/history` (`view`) returns one instance's readings, and `404` when nothing was recorded.
+
+The recorder runs only while `--web-bind-address` is set. With it, the operator reads pod metrics every 15 seconds even when no browser is open.
+
+### 4.3 Events
+
+Today a cloud event reaches only the browsers that are open when it happens. The hub now keeps the last 500 events of each network in memory and sends them as `event: recent` when a stream opens, before any later `cloudevent`. A subscriber is registered and handed the list under one lock, so no event is missed or sent twice. The browser replaces its list on `recent`, which also covers a reconnect. Pages for a server, proxy or group filter this list by subject and group.
+
+The Kubernetes `Event` objects are not read. That would need a new cluster-wide `list` permission for events which mostly repeat these.
+
+## 5. Stage 1: the interface
+
+### 5.1 Pages
+
+| Address | Page |
+|---|---|
+| `#/` | **Network.** Totals, a list of what needs attention, one row per group: players against slots over the last hour with its servers beside it. |
+| `#/topology` | **Topology.** Address, proxies, groups and servers from left to right, joined by ribbons as wide as the players they carry. |
+| `#/matches`, `#/players`, `#/events` | Live matches with start and end, the online roster, the event feed. |
+| `#/server/<name>`, `#/proxy/<name>` | One instance: state, console, 15 minutes of readings, where its players come from or go to, its players, matches, facts and events, and its actions. |
+| `#/group/<name>` | One group: its hour, its instances, scaling, members and worlds for `OnDemand`, and its events. |
+
+With access to more than one network, the address starts with the namespace (`#/<namespace>/server/<name>`) and the top bar shows a selector.
+
+### 5.2 State
+
+One function decides the state of an instance, and every page uses it. The first matching rule wins:
+
+| Condition | Level | Words |
+|---|---|---|
+| no node has room | red | No node fits |
+| phase `Failed` | red | Failed |
+| no recent report | yellow | No report |
+| retiring or draining | neutral | Retiring |
+| not ready | neutral | Starting |
+| TPS below 15 | red | the TPS |
+| TPS below 18 | yellow | the TPS |
+| heap at 90 % or more | yellow | Heap and the share |
+| CPU at 97 % of its limit or more | yellow | CPU and the share |
+| closed for joins | neutral | Closed |
+| held | neutral | Held |
+
+Conditions of a group or the network that report a problem join the attention list. The tab icon and title show the worst level and the number of issues.
+
+### 5.3 Topology
+
+- Pointing at a proxy, group or server highlights the paths through it and says in a sentence what they carry. The sentence has a fixed height so that the map does not move under the pointer.
+- When a player's server changes between two snapshots, a dot travels along the path. At most 80 dots are in flight, and none with `prefers-reduced-motion`.
+- "What if it fails?" lets the user mark proxies and servers as failed and shows where their players would end up. It changes nothing in the cluster. The rules are the velocity agent's (`Router.kt`, `Rescue.kt`): a failed proxy disconnects its players, players of a failed server go down `fallbackGroups` past match groups and closed doors, and whoever finds no slot is disconnected. The page says that join permissions are not considered.
+- Large groups collapse into tiles. Every map stays usable at 130 servers and 910 px width.
+
+### 5.4 Permissions
+
+Actions the user's roles do not allow are hidden. The console shows logs to `logs`, and explains why its input is disabled when the user lacks `console` or `spec.commands.execute` is off. Destructive actions ask first and name the target and the players on it.
+
+### 5.5 Code
+
+`internal/webserver/ui/assets/` is split by page and concern. Pure rules (state, failure outcome, formatting, routes) live in modules without DOM access and are tested with `node --test`. `nodejs` joins the development shell for these tests alone; nothing from npm is installed and nothing Node produces is shipped.
+
+All text from players, servers and events enters the page through `textContent`. The Content-Security-Policy does not change.
+
+## 6. Stage 2: the world view
+
+### 6.1 Use
+
+Clicking a ready server in the topology flies into its world. Far away the view is a map from above, and it tilts as the user zooms in. Clicking a player follows them, also to another server. Zooming all the way out or pressing Escape returns to the topology. The server's page shows a small map with the same entry. Without the `watch` role, or when the agent does not support it, the click opens the server's page.
+
+### 6.2 Permission
+
+A new role `watch` implies `view` and grants the world view. No other role implies it, `console` included: seeing where every player stands is a decision of its own.
+
+### 6.3 Protocol
+
+`Hello` gains `world_view`, so an older agent is recognised. `OperatorToServer` gains `WatchWorld`, which names a world and an area of chunks, or none to stop. `ServerMessage` gains `WorldInfo` (worlds, time, spawn), `WorldChunks` and `WorldPlayers`.
+
+A watch is a lease. The operator repeats it every 10 seconds and the agent stops 30 seconds after the last one, so a lost operator cannot leave a server working. The agent also stops when its stream changes, and the operator asks again on the new one.
+
+A chunk is 256 columns of surface height (2 bytes), top colour and side colour (1 byte each, into a palette sent with the chunk) and light (4 bits). Columns under leaves add the ground's height and colour and the lower edge of the leaves. That is about 1.1 KB for a bare chunk and up to 2.3 KB under a forest, before protobuf.
+
+### 6.4 In the game server
+
+- Only chunks that are already loaded are read. A chunk is never loaded or generated for a viewer.
+- `Chunk.getChunkSnapshot` runs on the thread that owns the chunk. Everything after it (finding surfaces, colours, leaves, light) runs on one background thread.
+- Copying is limited to 1 ms per tick. It pauses while the server is above 45 ms per tick, and the interface says so.
+- After the first pass the agent keeps reading the watched area in turn within the same limit, and sends a chunk only when its hash has changed. This also finds changes that fire no block event, such as a world edit.
+- In a world with a ceiling the surface is searched from the first air below the roof.
+- Player positions are sent four times a second.
+- All of it is wrapped in the agent's `Features` guard: a failure ends the world view and leaves the agent running.
+
+### 6.5 In the operator
+
+`GET /api/v1/networks/{ns}/servers/{name}/world` (`watch`, `text/event-stream`) opens a view, and `POST .../world/view` moves it. An area is at most 33 by 33 chunks. Viewers of one server share one watch over the area that covers them all. The operator keeps the chunks of a watched server in memory so that a second viewer starts at once, and drops them with the last viewer. At most 8 servers are watched at a time and 16 views open, which bounds this at about 20 MB.
+
+Opening a world view is logged with the user's name.
+
+### 6.6 Measurement before building
+
+Stage 2 starts with a measurement on real Paper and Canvas servers: the time of one `getChunkSnapshot` on the tick thread, the time of the background work, the bytes per chunk, and the tick time with and without a viewer at 30 bots. If a snapshot takes more than 0.5 ms, the reading in turn of §6.4 is replaced by reading only chunks whose block events marked them, and this section is updated with the numbers before anything else is built.
+
+## 7. Testing
+
+- **Go:** proxy per player including a handover between two proxies; history steps, gaps, expiry and roles; recent events in order, bounded, and neither lost nor doubled around a subscribe; embedded assets.
+- **JavaScript:** `node --test` over state rules, failure outcomes, routes and formatting.
+- **Browser:** a scripted run against a real operator in kind with real Paper and Velocity pods. It visits every page at 390, 910 and 1440 px in both themes, checks for horizontal overflow and script errors, and uses the console, scaling, retiring and the failure view.
+- **e2e:** `test/e2e/web_test.go` gains the history endpoints and the proxy of a joined player.
+- **Stage 2:** surface extraction against built chunks, the lease running out, an old agent, and an agent test on Paper and Canvas.
+
+## 8. Versions
+
+Stage 1 changes the operator and the chart (minor). Nothing in `internal/podspec`, `agent.proto` or the images changes, so no server rolls. Stage 2 changes the agents as well and moves `imageVersion`.
