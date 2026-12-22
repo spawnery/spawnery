@@ -5444,7 +5444,8 @@ type WorldChunk struct {
 	// column without blocks.
 	Heights []byte `protobuf:"bytes,3,opt,name=heights,proto3" json:"heights,omitempty"`
 	// 256 bytes each: the topmost block's colour and that of the block below it,
-	// as places in the palette.
+	// as places in the palette. Below leaves, side is the colour of the trunk
+	// if one stands on the ground there, and that of the leaves otherwise.
 	Top  []byte `protobuf:"bytes,4,opt,name=top,proto3" json:"top,omitempty"`
 	Side []byte `protobuf:"bytes,5,opt,name=side,proto3" json:"side,omitempty"`
 	// 128 bytes: the light the topmost block gives off, 0 to 15, the first of

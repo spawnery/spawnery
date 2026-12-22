@@ -36,7 +36,8 @@ public interface WorldChunkOrBuilder extends
   /**
    * <pre>
    * 256 bytes each: the topmost block's colour and that of the block below it,
-   * as places in the palette.
+   * as places in the palette. Below leaves, side is the colour of the trunk
+   * if one stands on the ground there, and that of the leaves otherwise.
    * </pre>
    *
    * <code>bytes top = 4;</code>

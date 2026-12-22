@@ -932,7 +932,8 @@ message WorldChunk {
   // column without blocks.
   bytes heights = 3;
   // 256 bytes each: the topmost block's colour and that of the block below it,
-  // as places in the palette.
+  // as places in the palette. Below leaves, side is the colour of the trunk
+  // if one stands on the ground there, and that of the leaves otherwise.
   bytes top = 4;
   bytes side = 5;
   // 128 bytes: the light the topmost block gives off, 0 to 15, the first of
