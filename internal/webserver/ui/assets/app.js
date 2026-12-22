@@ -216,12 +216,33 @@ function fmtUntil(unixSec) {
   return `for ${fmtAge(diff)}`;
 }
 
-function usageRatio(used, limit, requested) {
-  const denom = limit > 0 ? limit : requested;
-  if (!denom || denom <= 0) {
-    return 0;
+function isMeasured(metricsAvailable, u) {
+  return Boolean(metricsAvailable && u && u.podsMeasured > 0);
+}
+
+function hasHardLimit(limit, unlimited) {
+  return Boolean(!unlimited && limit > 0);
+}
+
+function usageTooltip({ used, requested, limit, unlimited, pods, podsMeasured }, metricsAvailable, fmt) {
+  const parts = [];
+  if (!metricsAvailable) {
+    parts.push("metrics.k8s.io unavailable");
+  } else if (!(podsMeasured > 0)) {
+    parts.push("waiting for first metrics sample");
+  } else {
+    const partial = pods > 0 && podsMeasured < pods ? ` (${podsMeasured}/${pods} pods measured)` : "";
+    parts.push(`${fmt(used)} used${partial}`);
   }
-  return Math.min(100, Math.round((used / denom) * 100));
+  if (hasHardLimit(limit, unlimited)) {
+    parts.push(`limit ${fmt(limit)}`);
+  } else if (unlimited) {
+    parts.push("no limit");
+  }
+  if (requested > 0) {
+    parts.push(`requested ${fmt(requested)}`);
+  }
+  return parts.join(" · ");
 }
 
 function barTone(pct) {
@@ -234,16 +255,44 @@ function barTone(pct) {
   return "";
 }
 
-function makeBarCell(usedText, maxText, pct, greenDefault = false) {
-  const fill = el("div", { className: `bar-fill ${barTone(pct) || (greenDefault ? "green" : "")}` });
+function makeBarCell(usedText, maxText, pct, { greenDefault = false, allowAlarm = true, title = "" } = {}) {
+  const tone = allowAlarm ? barTone(pct) || (greenDefault ? "green" : "") : greenDefault ? "green" : "";
+  const fill = el("div", { className: `bar-fill ${tone}`.trim() });
   fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
   const label = maxText ? `${usedText} / ${maxText}` : usedText;
   return el(
     "div",
-    { className: "bar-cell" },
+    { className: "bar-cell", title: title || undefined },
     el("span", { className: "bar-text", text: label }),
     el("div", { className: "bar-track" }, fill)
   );
+}
+
+function renderResourceCell(u, metricsAvailable, kind) {
+  const isCPU = kind === "cpu";
+  const used = (isCPU ? u?.cpuUsedMillicores : u?.memoryUsedBytes) || 0;
+  const requested = (isCPU ? u?.cpuRequestedMillicores : u?.memoryRequestedBytes) || 0;
+  const limit = (isCPU ? u?.cpuLimitMillicores : u?.memoryLimitBytes) || 0;
+  const unlimited = Boolean(isCPU ? u?.cpuUnlimited : u?.memoryUnlimited);
+  const pods = u?.pods || 0;
+  const podsMeasured = u?.podsMeasured || 0;
+  const fmt = isCPU ? fmtCPU : fmtBytes;
+
+  const hard = hasHardLimit(limit, unlimited);
+  const measured = isMeasured(metricsAvailable, u);
+  const title = usageTooltip({ used, requested, limit, unlimited, pods, podsMeasured }, metricsAvailable, fmt);
+
+  if (measured && hard) {
+    const pct = Math.min(100, Math.round((used / limit) * 100));
+    return makeBarCell(fmt(used), fmt(limit), pct, { allowAlarm: true, title });
+  }
+  if (measured) {
+    const pct = requested > 0 ? Math.min(100, Math.round((used / requested) * 100)) : 0;
+    const label = requested > 0 ? `${fmt(used)} (req ${fmt(requested)})` : fmt(used);
+    return makeBarCell(label, "", pct, { allowAlarm: false, title });
+  }
+  const label = hard ? `– / ${fmt(limit)}` : requested > 0 ? `– (req ${fmt(requested)})` : "–";
+  return makeBarCell(label, "", 0, { allowAlarm: false, title });
 }
 
 function makePill(text, tone = "muted") {
@@ -656,6 +705,14 @@ function renderTopbar() {
     els.totalMemText.textContent = "-";
     els.totalCpuFill.style.width = "0%";
     els.totalMemFill.style.width = "0%";
+    els.totalCpuFill.className = "mini-bar-fill";
+    els.totalMemFill.className = "mini-bar-fill";
+    if (els.totalCpuText.parentElement) {
+      els.totalCpuText.parentElement.title = "";
+    }
+    if (els.totalMemText.parentElement) {
+      els.totalMemText.parentElement.title = "";
+    }
     return;
   }
 
@@ -663,29 +720,60 @@ function renderTopbar() {
   els.totalServers.textContent = `${snap.totals.readyServers}/${snap.totals.servers}`;
   els.totalProxies.textContent = `${snap.totals.readyProxies}/${snap.totals.proxies}`;
 
-  if (snap.metricsAvailable && snap.total) {
-    const cpuPct = usageRatio(
-      snap.total.cpuUsedMillicores,
-      snap.total.cpuLimitMillicores,
-      snap.total.cpuRequestedMillicores
-    );
-    const memPct = usageRatio(
-      snap.total.memoryUsedBytes,
-      snap.total.memoryLimitBytes,
-      snap.total.memoryRequestedBytes
-    );
-    els.totalCpuFill.style.width = `${cpuPct}%`;
-    els.totalCpuFill.className = `mini-bar-fill ${barTone(cpuPct)}`.trim();
-    els.totalCpuText.textContent = fmtCPU(snap.total.cpuUsedMillicores);
+  const total = snap.total || {};
+  const measured = isMeasured(snap.metricsAvailable, snap.total);
+  const pods = total.pods || 0;
+  const podsMeasured = total.podsMeasured || 0;
 
-    els.totalMemFill.style.width = `${memPct}%`;
-    els.totalMemFill.className = `mini-bar-fill ${barTone(memPct)}`.trim();
-    els.totalMemText.textContent = fmtBytes(snap.total.memoryUsedBytes);
-  } else {
-    els.totalCpuFill.style.width = "0%";
-    els.totalMemFill.style.width = "0%";
-    els.totalCpuText.textContent = "n/a";
-    els.totalMemText.textContent = "n/a";
+  const topResources = [
+    {
+      fill: els.totalCpuFill,
+      text: els.totalCpuText,
+      used: total.cpuUsedMillicores || 0,
+      req: total.cpuRequestedMillicores || 0,
+      lim: total.cpuLimitMillicores || 0,
+      unlim: Boolean(total.cpuUnlimited),
+      fmt: fmtCPU,
+    },
+    {
+      fill: els.totalMemFill,
+      text: els.totalMemText,
+      used: total.memoryUsedBytes || 0,
+      req: total.memoryRequestedBytes || 0,
+      lim: total.memoryLimitBytes || 0,
+      unlim: Boolean(total.memoryUnlimited),
+      fmt: fmtBytes,
+    },
+  ];
+
+  for (const r of topResources) {
+    const hard = hasHardLimit(r.lim, r.unlim);
+    if (measured) {
+      const denom = hard ? r.lim : r.req;
+      const pct = denom > 0 ? Math.min(100, Math.round((r.used / denom) * 100)) : 0;
+      const tone = hard ? barTone(pct) : "";
+      r.fill.style.width = `${pct}%`;
+      r.fill.className = `mini-bar-fill ${tone}`.trim();
+      r.text.textContent = hard ? `${r.fmt(r.used)} / ${r.fmt(r.lim)}` : r.fmt(r.used);
+    } else {
+      r.fill.style.width = "0%";
+      r.fill.className = "mini-bar-fill";
+      r.text.textContent = snap.metricsAvailable ? "–" : "n/a";
+    }
+    if (r.text.parentElement) {
+      r.text.parentElement.title = usageTooltip(
+        {
+          used: r.used,
+          requested: r.req,
+          limit: r.lim,
+          unlimited: r.unlim,
+          pods,
+          podsMeasured,
+        },
+        snap.metricsAvailable,
+        r.fmt
+      );
+    }
   }
 }
 
@@ -731,7 +819,7 @@ function renderProxyGroupCard(group, proxies, metricsAvailable) {
     el("div", { className: "stat-item" }, el("span", { className: "stat-k", text: "ready" }), el("span", { className: "stat-v", text: `${group.readyReplicas}/${group.replicas}` })),
     el("div", { className: "stat-item" }, el("span", { className: "stat-k", text: "players" }), el("span", { className: "stat-v", text: String(group.connectedPlayers) }))
   );
-  if (metricsAvailable && group.usage) {
+  if (isMeasured(metricsAvailable, group.usage)) {
     stats.appendChild(
       el("div", { className: "stat-item" }, el("span", { className: "stat-k", text: "cpu" }), el("span", { className: "stat-v", text: fmtCPU(group.usage.cpuUsedMillicores) }))
     );
@@ -819,8 +907,6 @@ function renderProxyGroupCard(group, proxies, metricsAvailable) {
       );
     }
 
-    const cpuPct = usageRatio(p.usage?.cpuUsedMillicores, p.usage?.cpuLimitMillicores, p.usage?.cpuRequestedMillicores);
-    const memPct = usageRatio(p.usage?.memoryUsedBytes, p.usage?.memoryLimitBytes, p.usage?.memoryRequestedBytes);
     const heapPct = p.heapMaxBytes > 0 ? Math.min(100, Math.round((p.heapUsedBytes / p.heapMaxBytes) * 100)) : 0;
 
     tbody.appendChild(
@@ -835,9 +921,9 @@ function renderProxyGroupCard(group, proxies, metricsAvailable) {
         ),
         el("td", null, el("div", { className: "pills" }, pills)),
         el("td", { text: p.slots > 0 ? `${p.players}/${p.slots}` : String(p.players) }),
-        el("td", null, metricsAvailable ? makeBarCell(fmtCPU(p.usage?.cpuUsedMillicores), p.usage?.cpuLimitMillicores ? fmtCPU(p.usage.cpuLimitMillicores) : "", cpuPct) : el("span", { className: "bar-text", text: "n/a" })),
-        el("td", null, metricsAvailable ? makeBarCell(fmtBytes(p.usage?.memoryUsedBytes), p.usage?.memoryLimitBytes ? fmtBytes(p.usage.memoryLimitBytes) : "", memPct) : el("span", { className: "bar-text", text: "n/a" })),
-        el("td", null, p.heapMaxBytes > 0 ? makeBarCell(fmtBytes(p.heapUsedBytes), fmtBytes(p.heapMaxBytes), heapPct, true) : el("span", { className: "bar-text", text: "-" })),
+        el("td", null, renderResourceCell(p.usage, metricsAvailable, "cpu")),
+        el("td", null, renderResourceCell(p.usage, metricsAvailable, "mem")),
+        el("td", null, p.heapMaxBytes > 0 ? makeBarCell(fmtBytes(p.heapUsedBytes), fmtBytes(p.heapMaxBytes), heapPct, { greenDefault: true }) : el("span", { className: "bar-text", text: "-" })),
         el("td", { text: p.node || "-" }),
         el("td", { text: fmtAge(p.ageSeconds) }),
         el("td", null, actions)
@@ -994,7 +1080,7 @@ function renderServerGroupCard(group, servers, metricsAvailable) {
       el("div", { className: "stat-item" }, el("span", { className: "stat-k", text: "matches" }), el("span", { className: "stat-v", text: `${group.matches} (${group.freeMatchPlaces} free)` }))
     );
   }
-  if (metricsAvailable && group.usage) {
+  if (isMeasured(metricsAvailable, group.usage)) {
     stats.appendChild(
       el("div", { className: "stat-item" }, el("span", { className: "stat-k", text: "cpu" }), el("span", { className: "stat-v", text: fmtCPU(group.usage.cpuUsedMillicores) }))
     );
@@ -1158,8 +1244,6 @@ function renderServerGroupCard(group, servers, metricsAvailable) {
     const playersText = slotDenom > 0 ? `${s.players}/${slotDenom}` : String(s.players);
     const tpsText = s.tps > 0 ? `${s.tps.toFixed(1)} / ${s.mspt.toFixed(1)}ms` : "-";
     const matchesText = s.matchPlaces > 0 ? `${s.matches || 0}/${s.matchPlaces}` : "-";
-    const cpuPct = usageRatio(s.usage?.cpuUsedMillicores, s.usage?.cpuLimitMillicores, s.usage?.cpuRequestedMillicores);
-    const memPct = usageRatio(s.usage?.memoryUsedBytes, s.usage?.memoryLimitBytes, s.usage?.memoryRequestedBytes);
     const heapPct = s.heapMaxBytes > 0 ? Math.min(100, Math.round((s.heapUsedBytes / s.heapMaxBytes) * 100)) : 0;
 
     const metaBits = [];
@@ -1186,9 +1270,9 @@ function renderServerGroupCard(group, servers, metricsAvailable) {
         el("td", null, el("div", { className: "pills" }, pills)),
         el("td", { text: playersText }),
         el("td", { text: tpsText }),
-        el("td", null, metricsAvailable ? makeBarCell(fmtCPU(s.usage?.cpuUsedMillicores), s.usage?.cpuLimitMillicores ? fmtCPU(s.usage.cpuLimitMillicores) : "", cpuPct) : el("span", { className: "bar-text", text: "n/a" })),
-        el("td", null, metricsAvailable ? makeBarCell(fmtBytes(s.usage?.memoryUsedBytes), s.usage?.memoryLimitBytes ? fmtBytes(s.usage.memoryLimitBytes) : "", memPct) : el("span", { className: "bar-text", text: "n/a" })),
-        el("td", null, s.heapMaxBytes > 0 ? makeBarCell(fmtBytes(s.heapUsedBytes), fmtBytes(s.heapMaxBytes), heapPct, true) : el("span", { className: "bar-text", text: "-" })),
+        el("td", null, renderResourceCell(s.usage, metricsAvailable, "cpu")),
+        el("td", null, renderResourceCell(s.usage, metricsAvailable, "mem")),
+        el("td", null, s.heapMaxBytes > 0 ? makeBarCell(fmtBytes(s.heapUsedBytes), fmtBytes(s.heapMaxBytes), heapPct, { greenDefault: true }) : el("span", { className: "bar-text", text: "-" })),
         el("td", { text: matchesText }),
         el("td", { text: s.node || "-" }),
         el("td", { text: fmtAge(s.ageSeconds) }),

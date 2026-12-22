@@ -442,6 +442,7 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 	if statusSrc.Clock == nil {
 		statusSrc.Clock = s.now
 	}
+	statusSrc.Log = statusSrc.Log.V(1)
 	statusSrc.Metrics = captured
 
 	netStatus, err := statusSrc.Status(ctx, namespace, netstate.ForProxies, "")

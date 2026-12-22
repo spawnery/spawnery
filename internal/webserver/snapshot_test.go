@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr/funcr"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -695,5 +696,77 @@ func TestAccessibleNetworksFiltersAndSortsByRoleAndWatchNamespace(t *testing.T) 
 	}
 	if len(got) != 1 || got[0].Namespace != "zeta" {
 		t.Fatalf("expected only zeta under WatchNamespace, got %+v", got)
+	}
+}
+
+func TestSnapshotDemotesMetricsUnavailableLogToDebug(t *testing.T) {
+	const ns = "demo"
+	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	netObj := &spawneryv1alpha1.Network{
+		ObjectMeta: metav1.ObjectMeta{Name: "main", Namespace: ns},
+		Spec:       spawneryv1alpha1.NetworkSpec{ForwardingSecretRef: spawneryv1alpha1.ObjectRef{Name: "fwd"}},
+	}
+	cl := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(netObj).Build()
+	agents := agent.New(clock, 15*time.Second)
+	metrics := &countingMetrics{err: errors.New("metrics.k8s.io unavailable")}
+
+	var infoLines []string
+	infoLog := funcr.New(func(prefix, args string) {
+		infoLines = append(infoLines, prefix+" "+args)
+	}, funcr.Options{Verbosity: 0})
+
+	srcInfo := &SnapshotSource{
+		Reader: cl,
+		Agents: agents,
+		Status: netstatus.Source{
+			Reader:  cl,
+			Agents:  agents,
+			Metrics: metrics,
+			Clock:   clock,
+			Log:     infoLog,
+		},
+		Clock: clock,
+	}
+
+	snap, err := srcInfo.Snapshot(context.Background(), ns)
+	if err != nil {
+		t.Fatalf("Snapshot() at verbosity 0 error = %v", err)
+	}
+	if snap.MetricsAvailable {
+		t.Fatalf("expected MetricsAvailable=false when metrics fail")
+	}
+	if len(infoLines) != 0 {
+		t.Fatalf("expected zero log lines at verbosity 0, got %d: %v", len(infoLines), infoLines)
+	}
+
+	var debugLines []string
+	debugLog := funcr.New(func(prefix, args string) {
+		debugLines = append(debugLines, prefix+" "+args)
+	}, funcr.Options{Verbosity: 1})
+
+	srcDebug := &SnapshotSource{
+		Reader: cl,
+		Agents: agents,
+		Status: netstatus.Source{
+			Reader:  cl,
+			Agents:  agents,
+			Metrics: metrics,
+			Clock:   clock,
+			Log:     debugLog,
+		},
+		Clock: clock,
+	}
+
+	snap, err = srcDebug.Snapshot(context.Background(), ns)
+	if err != nil {
+		t.Fatalf("Snapshot() at verbosity 1 error = %v", err)
+	}
+	if snap.MetricsAvailable {
+		t.Fatalf("expected MetricsAvailable=false at verbosity 1 when metrics fail")
+	}
+	if len(debugLines) == 0 {
+		t.Fatalf("expected at least one log line at verbosity 1, got none")
 	}
 }
