@@ -20,6 +20,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -166,6 +170,92 @@ func TestHubEnforcesMaxSSEClients(t *testing.T) {
 
 	for _, u := range unsubs[1:] {
 		u()
+	}
+}
+
+func recentOf(t *testing.T, ch <-chan Event) []CloudEventPayload {
+	t.Helper()
+	select {
+	case ev := <-ch:
+		if ev.Type != "recent" {
+			t.Fatalf("first event is %q, want recent", ev.Type)
+		}
+		var out []CloudEventPayload
+		if err := json.Unmarshal(ev.Data, &out); err != nil {
+			t.Fatalf("unmarshal recent: %v", err)
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func TestHubTellsANewSubscriberWhatHappenedBefore(t *testing.T) {
+	src, _ := newTestSnapshotSource(t, "ns-a", "ns-b")
+	hub := NewHub(src, time.Hour)
+	for i := range MaxRecentEvents + 1 {
+		hub.Publish("ns-a", &agentpb.CloudEvent{Kind: "Scaled", Subject: "lobby", Message: fmt.Sprint(i)})
+	}
+
+	ch, unsub, err := hub.Subscribe("ns-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsub()
+	got := recentOf(t, ch)
+	if len(got) != MaxRecentEvents || got[0].Message != "1" || got[len(got)-1].Message != fmt.Sprint(MaxRecentEvents) {
+		t.Fatalf("%d recent events, want the newest %d, oldest first", len(got), MaxRecentEvents)
+	}
+
+	other, unsubOther, err := hub.Subscribe("ns-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubOther()
+	if got := recentOf(t, other); got != nil {
+		t.Errorf("ns-b was told about another network: %+v", got)
+	}
+}
+
+func TestHubNeitherLosesNorRepeatsAnEventAroundASubscribe(t *testing.T) {
+	src, _ := newTestSnapshotSource(t, "ns-a")
+	for range 200 {
+		hub := NewHub(src, time.Hour)
+		const total = 10
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for i := range total {
+				hub.Publish("ns-a", &agentpb.CloudEvent{Kind: "Scaled", Message: fmt.Sprint(i)})
+			}
+		})
+		ch, unsub, err := hub.Subscribe("ns-a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wg.Wait()
+		unsub()
+
+		var got []string
+		for ev := range ch {
+			if ev.Type == "recent" {
+				var all []CloudEventPayload
+				if err := json.Unmarshal(ev.Data, &all); err != nil {
+					t.Fatal(err)
+				}
+				for _, e := range all {
+					got = append(got, e.Message)
+				}
+				continue
+			}
+			var one CloudEventPayload
+			if err := json.Unmarshal(ev.Data, &one); err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, one.Message)
+		}
+		if len(got) != total || !slices.IsSortedFunc(got, strings.Compare) {
+			t.Fatalf("got %v, want 0 to %d once each, in order", got, total-1)
+		}
 	}
 }
 

@@ -34,6 +34,7 @@ const (
 	MaxSSEClients          = 64
 	DefaultRefreshInterval = 5 * time.Second
 	subscriberBufferSize   = 16
+	MaxRecentEvents        = 500
 )
 
 var ErrTooManyClients = errors.New("too many open event streams")
@@ -64,6 +65,7 @@ type Hub struct {
 
 	mu     sync.Mutex
 	subs   map[string]map[*subscriber]struct{}
+	recent map[string][]json.RawMessage
 	total  int
 	closed bool
 }
@@ -83,11 +85,14 @@ func NewHub(snapshots *SnapshotSource, refresh time.Duration) *Hub {
 		snapshots: snapshots,
 		refresh:   refresh,
 		subs:      make(map[string]map[*subscriber]struct{}),
+		recent:    make(map[string][]json.RawMessage),
 	}
 }
 
 func (h *Hub) NeedLeaderElection() bool { return true }
 
+// Subscribe puts what the hub remembers of the namespace's cloud events, if
+// any, into the channel first, as one "recent" event.
 func (h *Hub) Subscribe(namespace string) (<-chan Event, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -102,6 +107,13 @@ func (h *Hub) Subscribe(namespace string) (<-chan Event, func(), error) {
 	}
 
 	sub := &subscriber{ch: make(chan Event, subscriberBufferSize)}
+	if recent := h.recent[namespace]; len(recent) > 0 {
+		data, err := json.Marshal(recent)
+		if err != nil {
+			return nil, nil, err
+		}
+		sub.ch <- Event{Type: "recent", Data: data}
+	}
 	set := h.subs[namespace]
 	if set == nil {
 		set = make(map[*subscriber]struct{})
@@ -119,7 +131,7 @@ func (h *Hub) Subscribe(namespace string) (<-chan Event, func(), error) {
 }
 
 func (h *Hub) Publish(namespace string, ev *agentpb.CloudEvent) {
-	if ev == nil || !h.hasSubscribers(namespace) {
+	if ev == nil {
 		return
 	}
 
@@ -140,7 +152,12 @@ func (h *Hub) Publish(namespace string, ev *agentpb.CloudEvent) {
 	if err != nil {
 		return
 	}
-	h.fanout(namespace, Event{Type: "cloudevent", Data: data})
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	recent := append(h.recent[namespace], data)
+	h.recent[namespace] = recent[max(0, len(recent)-MaxRecentEvents):]
+	h.fanoutLocked(namespace, Event{Type: "cloudevent", Data: data})
 }
 
 func (h *Hub) SendState(ctx context.Context, namespace string) {
@@ -207,7 +224,10 @@ func (h *Hub) activeNamespaces() []string {
 func (h *Hub) fanout(namespace string, ev Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.fanoutLocked(namespace, ev)
+}
 
+func (h *Hub) fanoutLocked(namespace string, ev Event) {
 	set := h.subs[namespace]
 	for sub := range set {
 		select {
