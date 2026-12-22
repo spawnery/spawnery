@@ -73,6 +73,7 @@ import (
 	"github.com/spawnery/spawnery/internal/webserver"
 	"github.com/spawnery/spawnery/internal/webserver/ui"
 	"github.com/spawnery/spawnery/internal/worldsync"
+	"github.com/spawnery/spawnery/internal/worldview"
 )
 
 var scheme = runtime.NewScheme()
@@ -560,7 +561,7 @@ func main() {
 		"separator splitting --web-groups-header into group names; empty treats each header line as one group")
 	flag.Var(&webRoles, "web-role",
 		"grant a web interface role to a group as <role>[@<namespace>]:<group>; repeatable. "+
-			"Roles are view, logs, operate, and console. Required when --web-bind-address is set")
+			"Roles are view, logs, operate, console, and watch. Required when --web-bind-address is set")
 	flag.Var(&webTrustedProxies, "web-trusted-proxy",
 		"IP or CIDR allowed to connect to the web interface; repeatable. When set, peers outside every prefix receive 403")
 
@@ -687,6 +688,8 @@ func main() {
 		webSnapshots *webserver.SnapshotSource
 		webHub       *webserver.Hub
 		webHistory   *webserver.History
+		webWorlds    *worldview.Registry
+		worldViews   agentserver.WorldViews
 	)
 	if webBindAddress != "" {
 		webSnapshots = &webserver.SnapshotSource{
@@ -705,6 +708,16 @@ func main() {
 		webHistory = webserver.NewHistory(webSnapshots, mgr.GetClient(), webAuth.WatchNamespace)
 		if err := mgr.Add(webHistory); err != nil {
 			setupLog.Error(err, "unable to add the web interface history")
+			os.Exit(1)
+		}
+		webWorlds = worldview.New(worldview.Options{
+			Sender: servers,
+			Down:   func(podUID string) time.Duration { return registry.Lookup(podUID).StreamDownFor },
+			Clock:  time.Now,
+		})
+		worldViews = webWorlds
+		if err := mgr.Add(webWorlds); err != nil {
+			setupLog.Error(err, "unable to add the world view")
 			os.Exit(1)
 		}
 	}
@@ -798,6 +811,7 @@ func main() {
 		State:          state,
 		Writer:         kubeWriter,
 		Status:         statusSource,
+		WorldViews:     worldViews,
 		Recorder:       mgr.GetEventRecorder("agentserver"),
 		Fleet:          fleet.Size,
 		ReportInterval: reportInterval,
@@ -845,6 +859,7 @@ func main() {
 			Matches:   agentServer,
 			Logs:      webserver.KubeLogOpener{Clientset: clientset},
 			Stdin:     webStdin,
+			Worlds:    webWorlds,
 			Lease:     webLease,
 			Recorder:  mgr.GetEventRecorder("webserver"),
 			StaticFS:  ui.FS(),

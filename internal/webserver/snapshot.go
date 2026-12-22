@@ -230,6 +230,7 @@ type ServerView struct {
 	HeapUsedBytes int64                `json:"heapUsedBytes"`
 	HeapMaxBytes  int64                `json:"heapMaxBytes"`
 	ServerVersion string               `json:"serverVersion,omitempty"`
+	WorldView     bool                 `json:"worldView"`
 	Matches       int32                `json:"matches,omitempty"`
 	MatchPlaces   int32                `json:"matchPlaces,omitempty"`
 	Node          string               `json:"node,omitempty"`
@@ -709,6 +710,7 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 				view.HeapMaxBytes = agentSnap.HeapMax
 			}
 			view.ServerVersion = agentSnap.ServerVersion
+			view.WorldView = agentSnap.WorldView && agentSnap.Connected
 		}
 		if view.Ready {
 			readyServers++

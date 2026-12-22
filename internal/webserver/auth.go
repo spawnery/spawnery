@@ -38,6 +38,8 @@ const (
 	RoleLogs    Role = "logs"
 	RoleOperate Role = "operate"
 	RoleConsole Role = "console"
+	// RoleWatch shows where every player stands, so no other role implies it.
+	RoleWatch Role = "watch"
 )
 
 const contentSecurityPolicy = "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
@@ -49,6 +51,7 @@ const (
 	capLogs
 	capOperate
 	capConsole
+	capWatch
 )
 
 func roleCaps(r Role) CapSet {
@@ -61,6 +64,8 @@ func roleCaps(r Role) CapSet {
 		return capView | capOperate
 	case RoleConsole:
 		return capView | capLogs | capOperate | capConsole
+	case RoleWatch:
+		return capView | capWatch
 	default:
 		return 0
 	}
@@ -76,13 +81,15 @@ func (c CapSet) Has(r Role) bool {
 		return c&capOperate != 0
 	case RoleConsole:
 		return c&capConsole != 0
+	case RoleWatch:
+		return c&capWatch != 0
 	default:
 		return false
 	}
 }
 
 func (c CapSet) List() []Role {
-	roles := make([]Role, 0, 4)
+	roles := make([]Role, 0, 5)
 	if c&capView != 0 {
 		roles = append(roles, RoleView)
 	}
@@ -94,6 +101,9 @@ func (c CapSet) List() []Role {
 	}
 	if c&capConsole != 0 {
 		roles = append(roles, RoleConsole)
+	}
+	if c&capWatch != 0 {
+		roles = append(roles, RoleWatch)
 	}
 	return roles
 }

@@ -76,6 +76,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/networks/{namespace}/instances/{name}/logs", s.handleLogs)
 	mux.HandleFunc("POST /api/v1/networks/{namespace}/instances/{name}/console", s.handleConsole)
 
+	mux.HandleFunc("GET /api/v1/networks/{namespace}/servers/{name}/world", s.handleWorld)
+	mux.HandleFunc("POST /api/v1/networks/{namespace}/servers/{name}/world/view", s.handleWorldView)
+
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "not found")
 	})
