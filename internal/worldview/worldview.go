@@ -22,6 +22,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -74,11 +75,16 @@ type View struct {
 	AtSpawn bool
 	X, Z    int32
 	Radius  int32
+	// Fresh asks for every chunk again, given before or not.
+	Fresh bool
 }
 
 // Update is what a viewer has not been given yet. It applies in the order of
 // its fields.
 type Update struct {
+	// World is the one this view is in, which need not be the one the server
+	// reads for another viewer. Empty until the worlds are known.
+	World string
 	// Reset means that every chunk given before is void.
 	Reset bool
 	Info  *agentpb.WorldInfo
@@ -124,6 +130,10 @@ type watched struct {
 	watch  uint64
 	asked  string
 	area   box
+	// sent is the area the agent knows of. Chunks are kept and taken for this
+	// one: it sends none twice, not even if the area returns before the next
+	// message.
+	sent box
 	// viewers has the one that opened or moved last at its end; the area
 	// follows that one when they are too far apart.
 	viewers []*Viewer
@@ -193,7 +203,7 @@ func (r *Registry) stop() {
 	defer r.mu.Unlock()
 	r.stopped = true
 	for _, s := range r.servers {
-		r.endLocked(s)
+		r.endLocked(s, false)
 	}
 }
 
@@ -203,7 +213,7 @@ func (r *Registry) tick() {
 	now := r.opts.Clock()
 	for _, s := range r.servers {
 		if r.opts.Down(s.podUID) > lostAfter {
-			r.endLocked(s)
+			r.endLocked(s, true)
 			continue
 		}
 		if len(s.unconfirmed) > 0 && now.After(s.confirmBy) {
@@ -223,8 +233,9 @@ func (r *Registry) tick() {
 }
 
 // endLocked ends every view of a server without telling its agent.
-func (r *Registry) endLocked(s *watched) {
+func (r *Registry) endLocked(s *watched, lost bool) {
 	for _, v := range s.viewers {
+		v.lost = lost
 		close(v.done)
 	}
 	r.views -= len(s.viewers)
@@ -238,6 +249,16 @@ func (r *Registry) sendLocked(s *watched) {
 		Watch: s.watch, World: s.asked,
 		MinX: s.area.minX, MinZ: s.area.minZ, MaxX: s.area.maxX, MaxZ: s.area.maxZ,
 	}))
+	if s.dirty || s.sent == s.area {
+		return
+	}
+	s.sent = s.area
+	for pos := range s.kept {
+		if !s.sent.has(pos) {
+			delete(s.kept, pos)
+			delete(s.unconfirmed, pos)
+		}
+	}
 }
 
 func watchMessage(m *agentpb.WatchWorld) *agentpb.OperatorToServer {
@@ -321,12 +342,6 @@ func (r *Registry) planLocked(s *watched) {
 	if area != s.area {
 		s.area = area
 		s.dirty = true
-		for pos := range s.kept {
-			if !area.has(pos) {
-				delete(s.kept, pos)
-				delete(s.unconfirmed, pos)
-			}
-		}
 	}
 
 	for _, v := range s.viewers {
@@ -411,6 +426,10 @@ func (r *Registry) Deliver(podUID string, msg *agentpb.ServerMessage) {
 	switch m := msg.GetMessage().(type) {
 	case *agentpb.ServerMessage_WorldInfo:
 		if m.WorldInfo.GetWatch() == s.watch && validInfo(m.WorldInfo) {
+			strip(m.WorldInfo)
+			for _, world := range m.WorldInfo.GetWorlds() {
+				strip(world)
+			}
 			s.info = m.WorldInfo
 			for _, v := range s.viewers {
 				v.info = true
@@ -439,9 +458,10 @@ func (s *watched) take(batch *agentpb.WorldChunks) {
 	}
 	for _, chunk := range batch.GetChunks() {
 		pos := Pos{chunk.GetX(), chunk.GetZ()}
-		if !s.area.has(pos) || !validChunk(chunk) {
+		if !s.sent.has(pos) || !validChunk(chunk) {
 			continue
 		}
+		strip(chunk)
 		delete(s.unconfirmed, pos)
 		if old := s.kept[pos]; old != nil && proto.Equal(old, chunk) {
 			continue
@@ -454,6 +474,10 @@ func (s *watched) take(batch *agentpb.WorldChunks) {
 		}
 	}
 }
+
+// strip removes the fields this version does not know. They pass every check of
+// a length and would be kept with the message.
+func strip(m proto.Message) { m.ProtoReflect().SetUnknown(nil) }
 
 func validInfo(info *agentpb.WorldInfo) bool {
 	if len(info.GetWorlds()) > maxWorlds || len(info.GetWorld()) > maxNameBytes {
@@ -473,11 +497,19 @@ func validPlayers(players []*agentpb.WorldPlayer) []*agentpb.WorldPlayer {
 		if len(out) == maxPlayers {
 			break
 		}
-		if max(len(p.GetUuid()), len(p.GetName()), len(p.GetWorld())) <= maxNameBytes {
-			out = append(out, p)
+		if max(len(p.GetUuid()), len(p.GetName()), len(p.GetWorld())) > maxNameBytes ||
+			!finite(p.GetX(), p.GetY(), p.GetZ(), float64(p.GetYaw())) {
+			continue
 		}
+		strip(p)
+		out = append(out, p)
 	}
 	return out
+}
+
+// finite tells what JSON can carry.
+func finite(values ...float64) bool {
+	return !slices.ContainsFunc(values, func(v float64) bool { return math.IsNaN(v) || math.IsInf(v, 0) })
 }
 
 func validChunk(c *agentpb.WorldChunk) bool {
@@ -496,6 +528,7 @@ type Viewer struct {
 	server   *watched
 	wake     chan struct{}
 	done     chan struct{}
+	lost     bool // written before done is closed
 
 	// The rest is guarded by the registry's mutex.
 	view      View
@@ -514,6 +547,9 @@ func (v *Viewer) Wake() <-chan struct{} { return v.wake }
 
 // Done is closed when the server is lost or the operator stops.
 func (v *Viewer) Done() <-chan struct{} { return v.done }
+
+// Lost says which of the two it was, once Done is closed.
+func (v *Viewer) Lost() bool { return v.lost }
 
 func (v *Viewer) signal() {
 	select {
@@ -564,9 +600,11 @@ func (v *Viewer) Move(view View) {
 	}
 	s.viewers = append(slices.Delete(s.viewers, i, i+1), v)
 	before := s.resolve(v.view.World)
+	fresh := view.Fresh
+	view.Fresh = false
 	v.view = view.bounded()
 	s.settle(v)
-	if s.resolve(v.view.World) != before {
+	if fresh || s.resolve(v.view.World) != before {
 		r.planLocked(s)
 		v.restart()
 		return
@@ -617,7 +655,7 @@ func (v *Viewer) Take() Update {
 	v.registry.mu.Lock()
 	defer v.registry.mu.Unlock()
 
-	u := Update{Reset: v.reset}
+	u := Update{World: s.resolve(v.view.World), Reset: v.reset}
 	if v.info {
 		u.Info = s.info
 	}

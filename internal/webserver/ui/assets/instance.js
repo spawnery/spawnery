@@ -122,7 +122,7 @@ function setup(x) {
 }
 
 function world(x) {
-  const picture = pictureFrom(x);
+  const picture = pictureFrom(app.ns, x.name);
   return h(
     "section",
     { class: "panel world-panel", "data-key": "world" },

@@ -36,6 +36,9 @@ import (
 
 const defaultWorldRadius = 8
 
+// A variable for the test.
+var worldWriteTimeout = 20 * time.Second
+
 type openView struct {
 	user   string
 	viewer *worldview.Viewer
@@ -82,6 +85,7 @@ type worldStateJSON struct {
 }
 
 type worldInfoJSON struct {
+	// World is the viewer's, not the one the server reads for somebody else.
 	World  string           `json:"world"`
 	Worlds []worldStateJSON `json:"worlds"`
 	Paused bool             `json:"paused"`
@@ -102,6 +106,7 @@ type worldChunkJSON struct {
 }
 
 type worldChunksJSON struct {
+	World  string           `json:"world"`
 	Reset  bool             `json:"reset"`
 	Gone   [][2]int32       `json:"gone"`
 	Chunks []worldChunkJSON `json:"chunks"`
@@ -117,9 +122,9 @@ type worldPlayerJSON struct {
 	Yaw   float32 `json:"yaw"`
 }
 
-func worldInfoView(info *agentpb.WorldInfo) worldInfoJSON {
-	out := worldInfoJSON{World: info.GetWorld(), Worlds: []worldStateJSON{}, Paused: info.GetPaused()}
-	for _, w := range info.GetWorlds() {
+func worldInfoView(u worldview.Update) worldInfoJSON {
+	out := worldInfoJSON{World: u.World, Worlds: []worldStateJSON{}, Paused: u.Info.GetPaused()}
+	for _, w := range u.Info.GetWorlds() {
 		out.Worlds = append(out.Worlds, worldStateJSON{
 			Name: w.GetName(), MinY: w.GetMinY(), MaxY: w.GetMaxY(),
 			Spawn: [3]int32{w.GetSpawnX(), w.GetSpawnY(), w.GetSpawnZ()},
@@ -130,7 +135,7 @@ func worldInfoView(info *agentpb.WorldInfo) worldInfoJSON {
 }
 
 func worldChunksView(u worldview.Update) worldChunksJSON {
-	out := worldChunksJSON{Reset: u.Reset, Gone: [][2]int32{}, Chunks: []worldChunkJSON{}}
+	out := worldChunksJSON{World: u.World, Reset: u.Reset, Gone: [][2]int32{}, Chunks: []worldChunkJSON{}}
 	for _, pos := range u.Gone {
 		out.Gone = append(out.Gone, [2]int32{pos.X, pos.Z})
 	}
@@ -233,11 +238,15 @@ func (s *Server) handleWorld(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	// A browser that is there but reads nothing would keep the server working.
+	conn := http.NewResponseController(w)
+	defer func() { _ = conn.SetWriteDeadline(time.Time{}) }()
 	send := func(event string, v any) error {
 		data, err := json.Marshal(v)
 		if err != nil {
 			return err
 		}
+		_ = conn.SetWriteDeadline(time.Now().Add(worldWriteTimeout))
 		return writeSSEFrame(w, flusher, event, data)
 	}
 	// Not "open": an EventSource fires an event of that name itself.
@@ -256,24 +265,29 @@ func (s *Server) handleWorld(w http.ResponseWriter, r *http.Request) {
 		case <-s.streamCtx.Done():
 			return
 		case <-viewer.Done():
-			_ = send("lost", struct{}{})
+			if viewer.Lost() {
+				_ = send("lost", struct{}{})
+			}
 			return
 		case <-viewer.Wake():
 			if err := sendWorldUpdate(viewer.Take(), send); err != nil {
 				return
 			}
 		case <-ticker.C:
+			_ = conn.SetWriteDeadline(time.Now().Add(worldWriteTimeout))
 			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
 				return
 			}
-			flusher.Flush()
+			if err := conn.Flush(); err != nil {
+				return
+			}
 		}
 	}
 }
 
 func sendWorldUpdate(u worldview.Update, send func(string, any) error) error {
 	if u.Info != nil {
-		if err := send("info", worldInfoView(u.Info)); err != nil {
+		if err := send("info", worldInfoView(u)); err != nil {
 			return err
 		}
 	}
@@ -306,6 +320,7 @@ func (s *Server) handleWorldView(w http.ResponseWriter, r *http.Request) {
 		X      *int32 `json:"x"`
 		Z      *int32 `json:"z"`
 		Radius int32  `json:"radius"`
+		Fresh  bool   `json:"fresh"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
@@ -316,7 +331,7 @@ func (s *Server) handleWorldView(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "no such world view")
 		return
 	}
-	view := worldview.View{World: body.World, Radius: body.Radius, AtSpawn: body.X == nil || body.Z == nil}
+	view := worldview.View{World: body.World, Radius: body.Radius, AtSpawn: body.X == nil || body.Z == nil, Fresh: body.Fresh}
 	if !view.AtSpawn {
 		view.X, view.Z = *body.X, *body.Z
 	}

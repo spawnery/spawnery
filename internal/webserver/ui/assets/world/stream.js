@@ -12,11 +12,11 @@ export class WorldStream {
   // on: view, info, chunks, players, state, and broken(text), where the text
   // is empty while it tries again by itself.
   constructor(ns, name, on) {
-    Object.assign(this, { ns, name, on, id: "", source: null, asked: null, wanted: null, timer: 0, wait: 1000, moving: false, closed: false });
+    Object.assign(this, { ns, name, on, id: "", source: null, asked: null, wanted: null, timer: 0, wait: 1000, moving: false, due: false, fresh: false, closed: false });
     this.seen = () => {
       clearTimeout(this.hiding);
       if (document.hidden) this.hiding = setTimeout(() => this.disconnect(), HIDDEN_MS);
-      else if (!this.source && !this.timer) this.connect();
+      else if (this.wanted && !this.source && !this.timer) this.connect();
     };
     document.addEventListener("visibilitychange", this.seen);
   }
@@ -32,6 +32,7 @@ export class WorldStream {
     this.disconnect();
     if (this.closed) return;
     this.asked = this.wanted;
+    this.due = this.fresh = false;
     const url = worldStreamURL(this.ns, this.name, this.asked);
     const source = new EventSource(url);
     this.source = source;
@@ -75,18 +76,25 @@ export class WorldStream {
     Object.assign(this, { source: null, id: "", timer: 0, again: null });
   }
 
+  // The next look asks for every chunk, also for those that were sent before.
+  renew() {
+    this.due = this.fresh = true;
+  }
+
   // Called on every picture. force asks even for an area the server has.
   look(area, force = false) {
     this.wanted = area;
     this.due ||= force;
     if (!this.id || this.moving || (!this.due && !worthAsking(this.asked, area))) return;
-    const { id } = this;
-    this.due = false;
+    const { id, fresh } = this;
+    this.due = this.fresh = false;
     this.moving = true;
     this.asked = area;
-    moveWorldView(this.ns, this.name, id, area)
+    moveWorldView(this.ns, this.name, id, { ...area, fresh })
       .catch(() => {
-        if (this.id === id) this.asked = null;
+        if (this.id !== id) return;
+        this.due = true;
+        this.fresh ||= fresh;
       })
       .finally(() => setTimeout(() => (this.moving = false), ASK_EVERY_MS));
   }

@@ -20,9 +20,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/spawnery/spawnery/internal/agentpb"
 )
@@ -319,11 +323,102 @@ func TestAViewMovesOntoWhatAnotherOneKeeps(t *testing.T) {
 	r := newRig(t)
 	a := r.open("pod", View{World: overworld, Radius: 1})
 	r.open("pod", View{World: overworld, X: 5, Radius: 1})
+	r.after(sendEvery)
 	r.chunks("pod", r.last().GetWatch(), nil, chunkAt(5, 0, 1), chunkAt(-1, 0, 1))
 	a.Take()
 	a.Move(View{World: overworld, X: 4, Radius: 1})
 	same(t, "from what is kept", at(a.Take()), "5,0 ")
+	r.after(sendEvery)
 	same(t, "kept", len(r.reg.servers["pod"].kept), 1)
+}
+
+func TestAnAreaThatReturnsBeforeTheAgentHearsOfItLosesNothing(t *testing.T) {
+	r := newRig(t)
+	a := r.open("pod", View{World: overworld, Radius: 1})
+	w := r.last().GetWatch()
+	r.chunks("pod", w, nil, chunkAt(0, 0, 1))
+	a.Take()
+
+	b := r.open("pod", View{World: overworld, X: 100, Radius: 1})
+	r.chunks("pod", w, nil, chunkAt(1, 0, 1))
+	b.Close()
+	u := a.Take()
+	same(t, "after a second viewer came and went", at(u), "0,0 1,0 ")
+	same(t, "elsewhere", u.Elsewhere != nil && *u.Elsewhere, false)
+	r.after(sendEvery)
+	same(t, "watch", r.last().GetWatch(), w)
+	same(t, "area", area(r.last()), "-1..1 -1..1")
+
+	b = r.open("pod", View{World: overworld, X: 100, Radius: 1})
+	r.after(sendEvery)
+	r.chunks("pod", w, nil, chunkAt(100, 0, 1), chunkAt(101, 0, 1))
+	b.Take()
+	a.Move(View{World: overworld, X: 1, Radius: 1})
+	b.Move(View{World: overworld, X: 101, Radius: 1})
+	same(t, "after both moved", at(b.Take()), "101,0 100,0 ")
+}
+
+func TestAViewCanAskForEverythingAgain(t *testing.T) {
+	r := newRig(t)
+	v := r.open("pod", View{World: overworld, Radius: 1})
+	r.chunks("pod", r.last().GetWatch(), nil, chunkAt(0, 0, 1))
+	v.Take()
+	v.Move(View{World: overworld, Radius: 1})
+	same(t, "moved to where it was", at(v.Take()), "")
+	v.Move(View{World: overworld, Radius: 1, Fresh: true})
+	u := v.Take()
+	same(t, "asked again", at(u), "0,0 ")
+	same(t, "reset", u.Reset, true)
+}
+
+func TestEveryViewerIsToldItsOwnWorld(t *testing.T) {
+	r := newRig(t)
+	a := r.open("pod", View{World: nether, Radius: 1})
+	r.info("pod", nil)
+	b := r.open("pod", View{Radius: 1})
+	same(t, "the first viewer's world", a.Take().World, nether)
+	same(t, "the second viewer's world", b.Take().World, overworld)
+}
+
+func TestWhatAnAgentAddsToItsMessagesIsNotKept(t *testing.T) {
+	r := newRig(t)
+	v := r.open("pod", View{World: overworld, Radius: 1})
+	w := r.last().GetWatch()
+	extra := protowire.AppendBytes(protowire.AppendTag(nil, 900, protowire.BytesType), make([]byte, 1<<20))
+	chunk := chunkAt(0, 0, 1)
+	chunk.ProtoReflect().SetUnknown(extra)
+	r.chunks("pod", w, nil, chunk)
+	r.info("pod", func(i *agentpb.WorldInfo) {
+		i.ProtoReflect().SetUnknown(extra)
+		i.Worlds[0].ProtoReflect().SetUnknown(extra)
+	})
+	player := &agentpb.WorldPlayer{Uuid: "u"}
+	player.ProtoReflect().SetUnknown(extra)
+	r.reg.Deliver("pod", &agentpb.ServerMessage{Message: &agentpb.ServerMessage_WorldPlayers{WorldPlayers: &agentpb.WorldPlayers{
+		Watch: w, Players: []*agentpb.WorldPlayer{player},
+	}}})
+	u := v.Take()
+	if len(u.Chunks) != 1 || len(u.Players) != 1 || u.Info == nil {
+		t.Fatalf("not taken: %+v", u)
+	}
+	if size := proto.Size(u.Chunks[0]) + proto.Size(u.Info) + proto.Size(u.Players[0]); size > 4096 {
+		t.Errorf("%d bytes are kept", size)
+	}
+}
+
+func TestAPlayerWithoutAPlaceIsLeftOut(t *testing.T) {
+	r := newRig(t)
+	v := r.open("pod", View{World: overworld, Radius: 1})
+	r.reg.Deliver("pod", &agentpb.ServerMessage{Message: &agentpb.ServerMessage_WorldPlayers{WorldPlayers: &agentpb.WorldPlayers{
+		Watch: r.last().GetWatch(),
+		Players: []*agentpb.WorldPlayer{
+			{Uuid: "a", X: math.NaN()}, {Uuid: "b", Z: math.Inf(1)}, {Uuid: "c", Yaw: float32(math.NaN())}, {Uuid: "d", X: 1},
+		},
+	}}})
+	got := v.Take().Players
+	if len(got) != 1 || got[0].GetUuid() != "d" {
+		t.Errorf("players = %v", got)
+	}
 }
 
 func TestARenewedStreamConfirmsWhatIsKept(t *testing.T) {
@@ -368,6 +463,7 @@ func TestALostServerEndsItsViews(t *testing.T) {
 	default:
 		t.Fatal("the view outlived its server")
 	}
+	same(t, "lost", v.Lost(), true)
 	v.Move(View{X: 1, Radius: 1})
 	v.Close()
 	same(t, "views", r.reg.views, 0)
@@ -440,6 +536,7 @@ func TestStoppingEndsEveryView(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-v.Done()
+	same(t, "lost", v.Lost(), false)
 	if _, err := r.reg.Open("pod", View{}); !errors.Is(err, ErrStopped) {
 		t.Errorf("a view opened after the stop: %v", err)
 	}

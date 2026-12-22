@@ -20,14 +20,18 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr/funcr"
 	corev1 "k8s.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/agentpb"
@@ -79,6 +83,7 @@ type worldFixture struct {
 	worlds *worldview.Registry
 	agents *agent.Registry
 	http   *httptest.Server
+	stop   func()
 }
 
 func newWorldFixture(t *testing.T) *worldFixture {
@@ -102,10 +107,13 @@ func newWorldFixture(t *testing.T) *worldFixture {
 		defer close(done)
 		_ = f.worlds.Start(ctx)
 	}()
-	f.http = httptest.NewServer(f.srv.Handler())
-	t.Cleanup(func() {
+	f.stop = func() {
 		cancel()
 		<-done
+	}
+	f.http = httptest.NewServer(f.srv.Handler())
+	t.Cleanup(func() {
+		f.stop()
 		f.http.CloseClientConnections()
 		f.http.Close()
 	})
@@ -256,6 +264,70 @@ func TestALostServerEndsTheStreamWithAReason(t *testing.T) {
 	f.server.setDown(time.Minute)
 	var nothing struct{}
 	s.next("lost", &nothing)
+}
+
+func TestAnOperatorThatStopsDoesNotCallTheServerLost(t *testing.T) {
+	f := newWorldFixture(t)
+	s := f.open("alice", "")
+	f.stop()
+	rest, err := io.ReadAll(s.reader)
+	if err != nil {
+		t.Fatalf("the stream did not end cleanly: %v", err)
+	}
+	if strings.Contains(string(rest), "event: lost") {
+		t.Errorf("the browser was told that the server is gone: %s", rest)
+	}
+}
+
+func TestABrowserThatStopsReadingEndsTheWatch(t *testing.T) {
+	was := worldWriteTimeout
+	worldWriteTimeout = 200 * time.Millisecond
+	defer func() { worldWriteTimeout = was }()
+	f := newWorldFixture(t)
+	f.open("alice", "")
+	watch := f.server.last().GetWatch()
+	filler := strings.Repeat("x", 200)
+	n := 0
+	f.eventually("the watch ended", func() bool {
+		n++
+		players := make([]*agentpb.WorldPlayer, 1000)
+		for i := range players {
+			players[i] = &agentpb.WorldPlayer{Uuid: filler, Name: filler, World: filler, X: float64(n)}
+		}
+		f.worlds.Deliver("uid-lobby-1", &agentpb.ServerMessage{Message: &agentpb.ServerMessage_WorldPlayers{WorldPlayers: &agentpb.WorldPlayers{
+			Watch: watch, Players: players,
+		}}})
+		return f.server.last().GetStop()
+	})
+}
+
+func TestOpeningAWorldIsLoggedWithTheUser(t *testing.T) {
+	f := newWorldFixture(t)
+	var mu sync.Mutex
+	var lines []string
+	logger := funcr.New(func(prefix, args string) {
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, prefix+" "+args)
+	}, funcr.Options{})
+	ctx, cancel := context.WithCancel(log.IntoContext(context.Background(), logger))
+	req := httptest.NewRequest(http.MethodGet, worldPath, nil).WithContext(ctx)
+	req.Header.Set("X-authentik-username", "alice")
+	req.Header.Set("X-authentik-groups", "watchers")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f.srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+	}()
+	f.eventually("a line names the user and the server", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.ContainsFunc(lines, func(line string) bool {
+			return strings.Contains(line, "a world view was opened") && strings.Contains(line, `"issuer"="alice"`) && strings.Contains(line, `"server"="lobby-1"`)
+		})
+	})
+	cancel()
+	<-done
 }
 
 func TestWhoAndWhatCannotBeWatched(t *testing.T) {

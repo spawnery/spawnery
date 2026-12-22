@@ -27,9 +27,10 @@ export const worldName = (key) => key.replace(/^minecraft:/, "");
 /* The last picture of each server, for its page */
 
 const pictures = new Map();
+const serverKey = (ns, name) => `${ns}/${name}`;
 
-export function pictureFrom(server) {
-  const last = pictures.get(server.name);
+export function pictureFrom(ns, name) {
+  const last = pictures.get(serverKey(ns, name));
   if (!last) return null;
   const { width, height } = last.map;
   const copy = h("canvas", { width, height, "aria-hidden": "true" });
@@ -39,7 +40,7 @@ export function pictureFrom(server) {
 
 const WIDE = 210;
 const TALL = 74;
-function takePicture(name, land, x, z) {
+function takePicture(key, land, x, z) {
   if (!land.chunks.size) return;
   const map = h("canvas", { width: WIDE, height: TALL });
   const pen = map.getContext("2d");
@@ -54,7 +55,7 @@ function takePicture(name, land, x, z) {
     image.data.set([(c >> 16) * shade, ((c >> 8) & 255) * shade, (c & 255) * shade, 255], i * 4);
   }
   pen.putImageData(image, 0, 0);
-  pictures.set(name, { map, at: Date.now() });
+  pictures.set(key, { map, at: Date.now() });
 }
 
 /* The view */
@@ -112,7 +113,6 @@ export function makeWorldView(about) {
   const on = {
     view() {
       empty();
-      now.waiting = false;
       now.trouble = null;
       now.elsewhere = false;
       now.since = performance.now();
@@ -121,15 +121,14 @@ export function makeWorldView(about) {
     info(info) {
       const first = !now.info;
       now.info = info;
-      if (first) now.world = info.world || info.worlds[0]?.name || "";
-      else if (!info.world && !now.waiting && info.worlds.length) enter(info.worlds[0].name);
+      if (first) now.world = info.world;
+      if (!stateOf(now.world) && info.worlds.length) enter(info.worlds[0].name);
       if (first && now.world) overlook();
       draw();
     },
-    chunks({ reset, gone, chunks }) {
+    chunks({ world, reset, gone, chunks }) {
       // What was on its way when another world was chosen.
-      if (now.waiting && !reset) return;
-      now.waiting = false;
+      if (world && world !== now.world) return;
       if (reset) empty();
       for (const [x, z] of gone) {
         now.land.delete(x, z);
@@ -155,6 +154,7 @@ export function makeWorldView(about) {
     },
     state({ elsewhere }) {
       now.elsewhere = elsewhere;
+      now.claim = false;
       draw();
     },
     broken(text) {
@@ -183,10 +183,18 @@ export function makeWorldView(about) {
 
   /* Where to look */
 
+  // Only a person takes the server from another viewer. A view that follows a
+  // player by itself would take it back with every step.
+  function acted() {
+    now.touched = true;
+    now.claim = true;
+  }
+  const mayAsk = () => !now.elsewhere || now.claim;
+
   function enter(world, at = null) {
     const state = stateOf(world);
     now.world = world;
-    now.waiting = true;
+    now.stream.renew();
     now.since = performance.now();
     empty();
     const [x, y, z] = at ?? state?.spawn ?? [0, 64, 0];
@@ -254,7 +262,7 @@ export function makeWorldView(about) {
   function steer(dt, time) {
     held(dt);
     const hero = now.follow && now.people.all.get(now.follow);
-    if (hero && !hero.gone) {
+    if (hero && !hero.gone && (hero.world === now.world || mayAsk())) {
       if (hero.world !== now.world) enter(hero.world, [hero.x, hero.y, hero.z]);
       Object.assign(goal, { x: hero.x, y: hero.y + 1.4, z: hero.z });
     } else if (!hero) {
@@ -372,7 +380,7 @@ export function makeWorldView(about) {
     mix();
     now.people.step(time);
     steer(dt, time);
-    if (now.info) now.stream.look({ world: now.world, ...areaOf(goal, aspect()) });
+    if (now.info && mayAsk()) now.stream.look({ world: now.world, ...areaOf(goal, aspect()) });
     work();
 
     const base = { x: Math.floor(cam.x / BASE) * BASE, z: Math.floor(cam.z / BASE) * BASE };
@@ -503,11 +511,12 @@ export function makeWorldView(about) {
   hud.addEventListener("click", (e) => {
     const b = e.target.closest("[data-do]");
     if (!b || !now) return;
-    now.touched = true;
+    acted();
     DO[b.dataset.do](b.dataset);
   });
   hud.addEventListener("change", (e) => {
     if (!now || !e.target.matches("select")) return;
+    acted();
     enter(e.target.value);
     home();
   });
@@ -542,7 +551,7 @@ export function makeWorldView(about) {
     if (!fingers.size) travelled = 0;
     fingers.set(e.pointerId, spotOf(e));
     pinch = null;
-    if (now) now.touched = true;
+    if (now) acted();
   });
   over.addEventListener("pointermove", (e) => {
     if (!now || !scene) return;
@@ -586,33 +595,39 @@ export function makeWorldView(about) {
     (e) => {
       e.preventDefault();
       if (!now || !scene || moving) return;
-      now.touched = true;
+      acted();
       zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? 30 : 1), -240, 240) * 0.0016), ...fromMiddle(...spotOf(e)));
     },
     { passive: false }
   );
 
+  // Shift may go down or up while a letter is held.
+  const letter = (e) => (e.key?.length === 1 ? e.key.toLowerCase() : e.key);
+
   // Whether the key was meant for the view.
   function key(e) {
     if (!visiting) return false;
-    if (e.key === "Escape") {
+    const k = letter(e);
+    if (k === "Escape") {
       if (now?.follow) home();
       else about.leave();
       return true;
     }
     if (!now || !scene) return false;
-    if (e.key === "+" || e.key === "=") zoom(0.7);
-    else if (e.key === "-") zoom(1.43);
-    else if (e.key === "Home") home();
-    else if (PAN[e.key] || e.key === "q" || e.key === "e") {
-      if (e.key.startsWith("Arrow") && e.target.closest?.(".world-people")) return false;
-      now.touched = true;
-      down.add(e.key);
+    const pan = PAN[k] || k === "q" || k === "e";
+    if (!pan && !["+", "=", "-", "Home"].includes(k)) return false;
+    if (k.startsWith("Arrow") && e.target.closest?.(".world-people")) return false;
+    acted();
+    if (k === "+" || k === "=") zoom(0.7);
+    else if (k === "-") zoom(1.43);
+    else if (k === "Home") home();
+    else {
+      down.add(k);
       e.preventDefault();
-    } else return false;
+    }
     return true;
   }
-  addEventListener("keyup", (e) => down.delete(e.key));
+  addEventListener("keyup", (e) => down.delete(letter(e)));
   addEventListener("blur", () => down.clear());
   const around = new ResizeObserver(fit);
   around.observe(document.querySelector(".bar"));
@@ -664,7 +679,7 @@ export function makeWorldView(about) {
   function stop() {
     if (!now) return;
     now.stream.close();
-    takePicture(visiting, now.land, Math.round(goal.x), Math.round(goal.z));
+    takePicture(serverKey(now.stream.ns, visiting), now.land, Math.round(goal.x), Math.round(goal.z));
     now = null;
     dirty.clear();
     scene?.clear();
@@ -685,7 +700,7 @@ export function makeWorldView(about) {
     document.documentElement.classList.add("in-world");
     page.inert = true;
     scene ??= Scene.on(canvas);
-    now = { stream: new WorldStream(ns, server.name, on), land: new Land(), people: new People(), info: null, world: "", follow: null, chasing: player, hover: "", trouble: null, elsewhere: false, waiting: false, bare: false, since: performance.now(), opened: performance.now(), touched: false, sorted: null };
+    now = { stream: new WorldStream(ns, server.name, on), land: new Land(), people: new People(), info: null, world: "", follow: null, chasing: player, hover: "", trouble: null, elsewhere: false, claim: false, bare: false, since: performance.now(), opened: performance.now(), touched: false, sorted: null };
     Object.assign(goal, { x: 0, y: 64, z: 0, d: farthest(aspect()) * 0.55, yaw: -0.42, tilt: 0 });
     Object.assign(cam, goal, { d: swap ? goal.d * 1.2 : farthest(aspect()), yaw: 0, lift: 0 });
     draw();
