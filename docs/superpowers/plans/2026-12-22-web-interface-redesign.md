@@ -37,8 +37,8 @@
 
 **Interfaces:** Produces `func (r *Registry) ProxyOf(namespace string) map[string]string` (player UUID to proxy pod UID, same freshness and newest-wins rule as `Roster`) and JSON field `players[].proxy` (pod name, omitted when unknown).
 
-- [ ] Write `TestProxyOfFollowsTheNewestRoster` (two proxies report one player, the later report wins; a stale and a disconnected proxy contribute nothing; another namespace is not seen) and `TestSnapshotNamesThePlayersProxy`. Run them, see them fail.
-- [ ] Share the walk over rosters between `Roster` and `ProxyOf`, map pod UIDs to names in `buildSnapshot`. Run both packages, commit `feat(webserver): name the proxy each player is on`.
+- [x] Write `TestProxyOfFollowsTheNewestRoster` (two proxies report one player, the later report wins; a stale and a disconnected proxy contribute nothing; another namespace is not seen) and `TestSnapshotNamesThePlayersProxy`. Run them, see them fail.
+- [x] Share the walk over rosters between `Roster` and `ProxyOf`, map pod UIDs to names in `buildSnapshot`. Run both packages, commit `feat(webserver): name the proxy each player is on`.
 
 ### Task 2: History
 
@@ -49,8 +49,8 @@
 `(*History) Groups(ns string) GroupsHistory`, `(*History) Instance(ns, name string) (InstanceHistory, bool)`.
 JSON: `{"stepSeconds":60,"groups":{"<name>":{"players":[…],"slots":[…],"ready":[…]}},"proxyGroups":{…}}` and `{"stepSeconds":15,"players":[…],"tps":[…],"mspt":[…],"cpuMillicores":[…],"memoryBytes":[…],"heapBytes":[…]}`, oldest first, last value newest.
 
-- [ ] Write tests with a fake clock: 61 minutes keep 60 group points; a skipped sample leaves `null` at its place; an unmeasured CPU is `null`; an instance gone for 15 minutes is dropped and one that returns before that keeps its line; the endpoints answer `403` without `view`, `404` for an unknown instance. See them fail.
-- [ ] Implement, wire into `main.go`, run `./internal/webserver ./cmd/spawnery-operator`, commit `feat(webserver): keep an hour of players and slots per group`.
+- [x] Write tests with a fake clock: 61 minutes keep 60 group points; a skipped sample leaves `null` at its place; an unmeasured CPU is `null`; an instance gone for 15 minutes is dropped and one that returns before that keeps its line; the endpoints answer `403` without `view`, `404` for an unknown instance. See them fail.
+- [x] Implement, wire into `main.go`, run `./internal/webserver ./cmd/spawnery-operator`, commit `feat(webserver): keep an hour of players and slots per group`.
 
 ### Task 3: Event backlog
 
@@ -58,7 +58,7 @@ JSON: `{"stepSeconds":60,"groups":{"<name>":{"players":[…],"slots":[…],"read
 
 **Interfaces:** `(*Hub) Subscribe(namespace string) (recent []CloudEventPayload, ch <-chan Event, unsub func(), err error)`; SSE frame `event: recent` with a JSON array, oldest first, sent after the initial `snapshot`.
 
-- [ ] Write tests: events published with no subscriber are in the next subscriber's `recent`; 501 events keep the newest 500; under concurrent publish and subscribe each event is in exactly one of `recent` and `ch`; another namespace is not seen. See them fail, implement, commit `feat(webserver): send recent events to a new browser`.
+- [x] Write tests: events published with no subscriber are in the next subscriber's `recent`; 501 events keep the newest 500; under concurrent publish and subscribe each event is in exactly one of `recent` and `ch`; another namespace is not seen. See them fail, implement, commit `feat(webserver): send recent events to a new browser`.
 
 ### Task 4: Pure frontend modules and their tests
 
@@ -70,7 +70,7 @@ JSON: `{"stepSeconds":60,"groups":{"<name>":{"players":[…],"slots":[…],"read
 `routes.js`: `parse(hash, namespaces)`, `href(route)`;
 `format.js`: `age, clock, cores, gib, pct, plural, shortName`.
 
-- [ ] Write one test per row of the §5.2 table including the order of precedence; failure tests for a proxy, a server with room in the fallback, one with no room, a match group and a closed door in `fallbackGroups`, and proxy plus server at once; route round trips with `/`, `%`, spaces and umlauts, with one and with several networks. See them fail, port the prototype's rules, commit `feat(webserver): add the rules of the new interface`.
+- [x] Write one test per row of the §5.2 table including the order of precedence; failure tests for a proxy, a server with room in the fallback, one with no room, a match group and a closed door in `fallbackGroups`, and proxy plus server at once; route round trips with `/`, `%`, spaces and umlauts, with one and with several networks. See them fail, port the prototype's rules, commit `feat(webserver): add the rules of the new interface`.
 
 ### Task 5: Shell, network page and detail pages
 
@@ -78,19 +78,19 @@ JSON: `{"stepSeconds":60,"groups":{"<name>":{"players":[…],"slots":[…],"read
 
 **Interfaces:** A page module exports `view(ctx) → Node[]`, where `ctx` holds `{snap, history, events, me, network, can(role), go(route), act}`. `dom.js` exports `h`, `svg`, `icon`, `merge(parent, nodes)`.
 
-- [ ] Extend `ui_test.go`: every `import` and every asset named in `index.html` exists, no `innerHTML`, no `style=` attribute, no URL. See it fail.
-- [ ] Port the prototype's shell and pages onto the real API with every action of the constraints list, commit `feat(webserver): new overview and a page for every instance`.
+- [x] Extend `ui_test.go`: every `import` and every asset named in `index.html` exists, no `innerHTML`, no `style=` attribute, no URL. See it fail.
+- [x] Port the prototype's shell and pages onto the real API with every action of the constraints list, commit `feat(webserver): new overview and a page for every instance`.
 
 ### Task 6: Topology and failure view
 
 **Files:** Create `topology.js`; modify `app.js`, `app.css`.
 
-- [ ] Port the topology, dots and failure view on top of `failure.js` and `players[].proxy`, commit `feat(webserver): add the topology and the failure view`.
+- [x] Port the topology, dots and failure view on top of `failure.js` and `players[].proxy`, commit `feat(webserver): add the topology and the failure view`.
 
 ### Task 7: Run it, document it
 
 **Files:** Modify `docs/guides/web-interface.md`, `test/e2e/web_test.go`.
 
-- [ ] Extend the e2e test with both history endpoints and `event: recent`.
-- [ ] Run the operator in kind on `dev` with real Paper and Velocity pods and drive every page and action with Playwright, at 390, 910 and 1440 px in both themes, including the five lines of the review focus.
-- [ ] Rewrite the guide's description of the pages, run `make test lint` and `make e2e`, commit, request a whole-branch review, fix what it finds, open the PR.
+- [x] Extend the e2e test with both history endpoints and `event: recent`.
+- [x] Run the operator in kind on `dev` with real Paper and Velocity pods and drive every page and action with Playwright, at 390, 910 and 1440 px in both themes, including the five lines of the review focus.
+- [x] Rewrite the guide's description of the pages, run `make test lint` and `make e2e`, commit, request a whole-branch review, fix what it finds, open the PR.
