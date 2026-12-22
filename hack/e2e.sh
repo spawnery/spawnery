@@ -171,7 +171,7 @@ helm upgrade spawnery charts/spawnery \
 	--reuse-values \
 	--set operator.startupDeadline=5m \
 	--set web.enabled=true \
-	--set-json 'web.auth.roles=[{"role":"view","groups":["viewers"]},{"role":"logs","groups":["loggers"]},{"role":"operate","groups":["operators"]},{"role":"console","groups":["consolers"]}]' \
+	--set-json 'web.auth.roles=[{"role":"view","groups":["viewers"]},{"role":"logs","groups":["loggers"]},{"role":"operate","groups":["operators"]},{"role":"console","groups":["consolers"]},{"role":"watch","groups":["watchers"]}]' \
 	--set-json 'web.networkPolicy.from=[{"namespaceSelector":{}}]'
 kubectl -n "$OPERATOR_NAMESPACE" rollout status deployment/spawnery-operator --timeout="${DEADLINE}s"
 
