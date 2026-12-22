@@ -1,6 +1,6 @@
 import { ACTIONS, closeDialogs, FORMS } from "./actions.js";
 import { getHistory, getInstanceHistory, getMe, openNetworkEvents } from "./api.js";
-import { closeConsole } from "./console.js";
+import { closeConsole, shrinkConsole } from "./console.js";
 import { $, h, icon, mergeChildren } from "./dom.js";
 import { clock } from "./format.js";
 import { groupPage } from "./group.js";
@@ -8,11 +8,11 @@ import { hideTip, setUpHover } from "./hover.js";
 import { instancePage } from "./instance.js";
 import { eventsPage, matchesPage, playersPage } from "./lists.js";
 import { networkPage } from "./network.js";
-import { gone } from "./parts.js";
+import { gone, tip } from "./parts.js";
 import { parse } from "./routes.js";
 import { openSearch, setUpSearch } from "./search.js";
 import { issuesOf, worst } from "./state.js";
-import { app, findGroup, findProxy, findServer, namespaces, onRedraw, redraw, to, ui } from "./store.js";
+import { app, findProxy, findProxyGroup, findServer, findServerGroup, namespaces, onRedraw, redraw, to, ui } from "./store.js";
 import { drawTopology, focusAt, setWhatIf, showMoves, toggleFailure, topologyPage } from "./topology.js";
 
 const THEME = "spawnery.ui.theme";
@@ -29,6 +29,21 @@ const TABS = [
   ["events", "Events"],
 ];
 
+// A browser that refuses to store anything throws on the first access.
+function recall(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function remember(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
 /* Drawing */
 
 function content({ page, name }) {
@@ -36,10 +51,13 @@ function content({ page, name }) {
     case "server":
     case "proxy": {
       const x = page === "server" ? findServer(name) : findProxy(name);
-      return x ? instancePage(x) : gone(name);
+      if (!x) return gone(name);
+      app.opened = { name, group: x.group };
+      return instancePage(x);
     }
-    case "group": {
-      const g = findGroup(name);
+    case "group":
+    case "proxygroup": {
+      const g = page === "group" ? findServerGroup(name) : findProxyGroup(name);
       return g ? groupPage(g) : gone(name);
     }
     case "topology":
@@ -128,11 +146,11 @@ function openNetwork(ns) {
   closeConsole();
   closeDialogs();
   if (ui.whatif) setWhatIf(false);
-  Object.assign(app, { ns, snap: null, events: [], groupHistory: null, instanceHistory: { name: "", data: null } });
-  Object.assign(ui, { node: "", playerFilter: "", eventGroup: "", scalePick: {} });
+  Object.assign(app, { ns, snap: null, events: [], groupHistory: null, instanceHistory: { name: "", data: null }, opened: { name: "", group: "" } });
+  Object.assign(ui, { node: "", playerFilter: "", eventGroup: "", eventFilter: "", scalePick: {} });
   ui.unfold.clear();
   drawn = "";
-  localStorage.setItem(NETWORK, ns);
+  remember(NETWORK, ns);
   $("network").value = ns;
   $("page").replaceChildren(h("div", { class: "page" }, h("p", { class: "empty" }, "Loading the network")));
   stream = openNetworkEvents(ns, {
@@ -186,14 +204,15 @@ function follow() {
   app.route = { page, name };
   hideTip();
   if (page !== "topology" && ui.whatif) setWhatIf(false);
-  if (ns && ns !== app.ns) openNetwork(ns);
+  const other = Boolean(ns) && ns !== app.ns;
+  if (other) openNetwork(ns);
   else render();
-  if (name !== before.name || page !== before.page) loadInstanceHistory();
+  if (other || name !== before.name || page !== before.page) loadInstanceHistory();
 }
 
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  localStorage.setItem(THEME, theme);
+  remember(THEME, theme);
   $("theme").replaceChildren(icon(theme === "mocha" ? "sun" : "moon"));
 }
 
@@ -251,6 +270,7 @@ document.addEventListener("keydown", (e) => {
     e.target.click();
     return;
   }
+  if (e.key === "Escape" && !document.querySelector("dialog[open]") && shrinkConsole()) return;
   if (!app.snap || e.ctrlKey || e.metaKey || e.altKey || e.target.matches("input, select, textarea") || document.querySelector("dialog[open]")) return;
   if (e.key === "/") {
     e.preventDefault();
@@ -260,14 +280,14 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "Escape" && ui.whatif) {
     setWhatIf(false);
     redraw();
-  } else if (e.key === "Escape" && ["server", "proxy", "group"].includes(app.route.page)) {
+  } else if (e.key === "Escape" && app.route.name) {
     location.hash = to("network");
   }
 });
 
 async function start() {
   onRedraw(render);
-  setTheme(localStorage.getItem(THEME) === "latte" ? "latte" : "mocha");
+  setTheme(recall(THEME) === "latte" ? "latte" : "mocha");
   $("find-icon").append(icon("search"));
   setUpSearch();
   setUpHover();
@@ -284,7 +304,8 @@ async function start() {
     notice("There is no network to show", "Either none exists yet, or none of your groups has a role on one.");
     return;
   }
-  $("user").dataset.tipText = networks.map((n) => `${n.name}: ${n.capabilities.join(", ")}`).join("; ");
+  for (const [k, v] of Object.entries(tip(networks.map((n) => `${n.name}: ${n.capabilities.join(", ")}`).join("; ")))) $("user").setAttribute(k, v);
+  $("user").tabIndex = 0;
   $("network").replaceChildren(...networks.map((n) => h("option", { value: n.namespace }, n.name === n.namespace ? n.name : `${n.name} (${n.namespace})`)));
   $("network").hidden = names.length < 2;
   $("network").addEventListener("change", (e) => {
@@ -295,7 +316,7 @@ async function start() {
 
   const { ns, page, name } = parse(location.hash, names);
   app.route = { page, name };
-  const last = localStorage.getItem(NETWORK);
+  const last = recall(NETWORK);
   openNetwork(ns || (names.includes(last) ? last : names[0]));
   loadInstanceHistory();
   addEventListener("hashchange", follow);

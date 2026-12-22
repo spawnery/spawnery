@@ -9,17 +9,19 @@ export function badge(x) {
 }
 
 // A small square per instance, filled by its players.
-export function tile(x, { players = x.players, current = false, dead = false } = {}) {
+export function tile(x, { players = x.players, current = false, dead = false, attrs = {} } = {}) {
   const s = health(x);
+  const word = dead ? "failed" : s.word;
   return h(
     "a",
     {
+      ...attrs,
       class: `tile ${s.level}${current ? " current" : ""}${dead ? " dead" : ""}`,
       href: hrefOf(x),
       "data-key": x.name,
       "data-tip": x.name,
       "aria-current": current ? "page" : null,
-      "aria-label": `${x.name}, ${players} of ${places(x)} players${s.word ? `, ${s.word}` : ""}`,
+      "aria-label": `${x.name}, ${players} of ${places(x)} players${word ? `, ${word}` : ""}`,
       style: { "--fill": `${pct(players, places(x))}%` },
     },
     h("span", { class: "tile-fill" })
@@ -45,6 +47,9 @@ export function card(x, current) {
     h("span", { class: "tile-note" }, s.level === "ok" ? `of ${places(x)}` : [levelIcon(s.level), s.word])
   );
 }
+
+// A tooltip that a screen reader gets too.
+export const tip = (text) => ({ "data-tip-text": text, "aria-description": text });
 
 export function facts(rows) {
   return h("dl", { class: "facts" }, rows.filter(([, v]) => v).map(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
@@ -110,7 +115,7 @@ export function instanceTable(rows) {
       h("td", { class: "num" }, age(x.ageSeconds))
     );
   };
-  return h("div", { class: "table-wrap" }, h("table", null, h("thead", null, h("tr", null, head)), h("tbody", null, sorted.map(row))));
+  return h("div", { class: "table-wrap", "data-key": "instances" }, h("table", null, h("thead", null, h("tr", null, head)), h("tbody", null, sorted.map(row))));
 }
 
 export function matchRow(m, { server = true } = {}) {
@@ -136,12 +141,13 @@ export function matchRow(m, { server = true } = {}) {
 
 // An instance or group that is not in the snapshot, or no longer.
 export function gone(name) {
-  const last = app.events.find((e) => e.subject === name && e.group && e.group !== name);
+  const group = app.opened.name === name ? app.opened.group : app.events.find((e) => e.subject === name && e.group && e.group !== name)?.group;
+  const back = group && hrefFor(group);
   return h(
     "div",
     { class: "gone" },
     h("h1", { class: "mono" }, name),
     h("p", null, "It is not part of this network, or no longer. It may have been retired or replaced."),
-    h("div", { class: "actions" }, last && hrefFor(last.group) ? h("a", { class: "button", href: to("group", last.group) }, `Go to ${last.group}`) : null, h("a", { class: "button", href: to("network") }, "Go to the network"))
+    h("div", { class: "actions" }, back ? h("a", { class: "button", href: back }, `Go to ${group}`) : null, h("a", { class: "button", href: to("network") }, "Go to the network"))
   );
 }

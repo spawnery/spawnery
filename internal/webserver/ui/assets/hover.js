@@ -41,6 +41,14 @@ function describe(target) {
   ];
 }
 
+// The explanation of a button, below it, for whoever has no pointer over it.
+function explain(target) {
+  const about = target.closest("[data-tip-text]");
+  if (!about) return;
+  const r = about.getBoundingClientRect();
+  show(r.left - 14, r.bottom - 8, [about.dataset.tipText]);
+}
+
 export function setUpHover() {
   document.addEventListener("pointermove", (e) => {
     if (e.pointerType === "touch" || !(e.target instanceof Element)) return;
@@ -64,5 +72,14 @@ export function setUpHover() {
   });
   document.documentElement.addEventListener("pointerleave", hideTip);
   document.addEventListener("pointerover", (e) => e.pointerType !== "touch" && pointAt(e.target));
-  document.addEventListener("focusin", (e) => e.target.matches(":focus-visible") && pointAt(e.target));
+  document.addEventListener("focusin", (e) => {
+    if (!e.target.matches(":focus-visible")) return;
+    pointAt(e.target);
+    explain(e.target);
+  });
+  document.addEventListener("focusout", hideTip);
+  document.addEventListener("pointerdown", (e) => {
+    hideTip();
+    if (e.pointerType === "touch" && e.target instanceof Element) explain(e.target);
+  });
 }

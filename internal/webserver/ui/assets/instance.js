@@ -2,9 +2,9 @@ import { spark } from "./charts.js";
 import { consoleFor } from "./console.js";
 import { h, icon, levelIcon } from "./dom.js";
 import { age, bytes, cores, num, places, plural, sentence } from "./format.js";
-import { card, eventRows, facts, matchRow, tile } from "./parts.js";
+import { card, eventRows, facts, matchRow, tile, tip } from "./parts.js";
 import { cpuShare, health, heapShare, isProxy } from "./state.js";
-import { app, can, findGroup, hrefOf, inGroup, linkCount, proxiesIn, to } from "./store.js";
+import { app, can, findServerGroup, hrefOf, hrefOfGroup, inGroup, linkCount, proxiesIn, to } from "./store.js";
 
 function vital(id, label, value, note, series, { tone = "machine", alert = false, ...scale }) {
   return h(
@@ -50,9 +50,9 @@ function actions(x, group) {
     { class: "actions" },
     can("operate")
       ? [
-          !isProxy(x) && x.retiring && !x.draining ? act("unretire", "Cancel retirement", { "data-tip-text": "Takes players again. Scaling leaves the server alone from then on." }) : null,
-          leaving ? null : act("retire", "Retire", { "data-tip-text": "Takes no new players and is removed once the last one has left." }),
-          onDemand ? act("stop", "Stop", { "data-tip-text": "Shuts the server down and keeps its world." }) : null,
+          !isProxy(x) && x.retiring && !x.draining ? act("unretire", "Cancel retirement", tip("Takes players again. Scaling leaves the server alone from then on.")) : null,
+          leaving ? null : act("retire", "Retire", tip("Takes no new players and is removed once the last one has left.")),
+          onDemand ? act("stop", "Stop", tip("Shuts the server down and keeps its world.")) : null,
           onDemand && x.key ? act("deleteworld", "Delete world", { class: "danger", "data-group": x.group, "data-member": x.key }) : null,
         ]
       : null,
@@ -73,7 +73,7 @@ function bars(rows) {
 function paths(x) {
   const { serverGroups, proxies } = app.snap;
   if (isProxy(x)) {
-    const rows = serverGroups.map((g) => [g.name, inGroup(g.name).reduce((n, s) => n + linkCount(x.name, s.name), 0), to("group", g.name)]);
+    const rows = serverGroups.map((g) => [g.name, inGroup(g.name).reduce((n, s) => n + linkCount(x.name, s.name), 0), hrefOfGroup(g)]);
     return h("section", { class: "panel" }, h("h2", null, "Where its players are"), rows.some(([, n]) => n) ? bars(rows) : h("p", { class: "empty" }, "Nobody is connected through this proxy."));
   }
   const rows = proxies.map((p) => [p.name, linkCount(p.name, x.name), hrefOf(p)]);
@@ -88,7 +88,7 @@ function playersHere(x) {
     { class: "panel" },
     h("h2", null, "Players", h("span", { class: "dim" }, ` ${here.length}`)),
     here.length
-      ? h("ul", { class: "names" }, here.map((p) => h("li", { "data-key": p.uuid }, proxy && p.server ? h("a", { href: to("server", p.server), "data-tip-text": `on ${p.server}` }, p.name) : p.name)))
+      ? h("ul", { class: "names" }, here.map((p) => h("li", { "data-key": p.uuid }, proxy && p.server ? h("a", { href: to("server", p.server), ...tip(`on ${p.server}`) }, p.name) : p.name)))
       : h("p", { class: "empty" }, "Nobody is online here.")
   );
 }
@@ -110,6 +110,10 @@ function setup(x) {
       ["CPU", range(u.cpuRequestedMillicores ? cores(u.cpuRequestedMillicores) : r.cpuRequest, u.cpuLimitMillicores ? cores(u.cpuLimitMillicores) : r.cpuLimit)],
       ["Memory", range(u.memoryRequestedBytes ? bytes(u.memoryRequestedBytes) : r.memoryRequest, u.memoryLimitBytes ? bytes(u.memoryLimitBytes) : r.memoryLimit)],
       ["Heap", r.heap],
+      ["New players", x.joinsClosed ? "turned away, its door is closed" : ""],
+      ["Scaling", x.held ? "leaves it alone, it is held" : ""],
+      ["Settings", x.stale ? "from an earlier version of its group" : ""],
+      ["Matches", x.matchPlaces ? `${x.matches ?? 0} of ${plural(x.matchPlaces, "place")} taken` : ""],
       ["Transfers", isProxy(x) ? (x.acceptsTransfers ? "accepted" : "refused") : ""],
       ["In the proxies' list", isProxy(x) ? "" : x.registered ? "yes" : "no"],
     ])
@@ -122,18 +126,18 @@ export function instancePage(x) {
   const matches = proxy ? [] : app.snap.matches.filter((m) => m.server === x.name);
   const events = app.events.filter((e) => e.subject === x.name).slice(0, 12);
   return [
-    h("nav", { class: "crumbs", "aria-label": "Path" }, h("a", { href: to("network") }, icon("back"), "Network"), h("a", { href: to("group", x.group) }, x.group)),
-    h("header", { class: "title-row" }, h("div", null, h("h1", { class: "mono" }, x.name), statusLine(x)), actions(x, findGroup(x.group))),
+    h("nav", { class: "crumbs", "aria-label": "Path" }, h("a", { href: to("network") }, icon("back"), "Network"), h("a", { href: to(proxy ? "proxygroup" : "group", x.group) }, x.group)),
+    h("header", { class: "title-row" }, h("div", null, h("h1", { class: "mono" }, x.name), statusLine(x)), actions(x, proxy ? null : findServerGroup(x.group))),
     siblings.length > 1
-      ? h("nav", { class: `siblings${siblings.length > 12 ? " tiny" : ""}`, "aria-label": `Others in ${x.group}` }, siblings.map((s) => (siblings.length > 12 ? tile(s, { current: s.name === x.name }) : card(s, s.name === x.name))))
+      ? h("nav", { class: `siblings${siblings.length > 12 ? " tiny" : ""}`, "data-key": "siblings", "aria-label": `Others in ${x.group}` }, siblings.map((s) => (siblings.length > 12 ? tile(s, { current: s.name === x.name }) : card(s, s.name === x.name))))
       : null,
     h("div", { class: `cockpit${can("logs") ? "" : " blind"}`, "data-key": "cockpit" }, can("logs") ? consoleFor(x) : null, vitals(x)),
     h(
       "div",
-      { class: "under" },
+      { class: "under", "data-key": "under" },
       paths(x),
       playersHere(x),
-      matches.length ? h("section", { class: "panel" }, h("h2", null, "Matches", h("span", { class: "dim" }, ` ${x.matches ?? 0} of ${x.matchPlaces ?? 0} places`)), matches.map((m) => matchRow(m, { server: false }))) : null,
+      matches.length ? h("section", { class: "panel", "data-key": "matches" }, h("h2", null, "Matches", h("span", { class: "dim" }, ` ${x.matches ?? 0} of ${x.matchPlaces ?? 0} places`)), matches.map((m) => matchRow(m, { server: false }))) : null,
       h("section", { class: "panel" }, h("h2", null, "What happened"), events.length ? eventRows(events, { subject: false }) : h("p", { class: "empty" }, "Nothing has been recorded about it.")),
       setup(x)
     ),

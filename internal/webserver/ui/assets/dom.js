@@ -52,16 +52,25 @@ function merge(from, to) {
 // Brings the children of `from` to the shape of those of `to` in place, so
 // focus, typed text, scroll positions and selections survive a new snapshot.
 export function mergeChildren(from, to) {
+  // Moving a node takes the focus from what is in it. So whatever is no longer
+  // wanted goes first, and what stays is in its place already.
+  const wanted = new Set([...to.childNodes].map(keyOf));
   const keyed = new Map();
-  for (const c of from.childNodes) {
+  for (const c of [...from.childNodes]) {
     const k = keyOf(c);
-    if (k) keyed.set(k, c);
+    if (k && !wanted.has(k)) c.remove();
+    else if (k) keyed.set(k, c);
   }
   let cursor = from.firstChild;
   for (const want of [...to.childNodes]) {
     const k = keyOf(want);
     const have = k ? keyed.get(k) : cursor;
     if (have && compatible(have, want)) {
+      while (k && cursor && cursor !== have && !keyOf(cursor)) {
+        const next = cursor.nextSibling;
+        cursor.remove();
+        cursor = next;
+      }
       if (have !== cursor) from.insertBefore(have, cursor);
       else cursor = cursor.nextSibling;
       merge(have, want);

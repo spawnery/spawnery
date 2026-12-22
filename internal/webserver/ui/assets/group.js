@@ -2,7 +2,7 @@ import { h, icon, levelIcon } from "./dom.js";
 import { age, bytes, cores, num, plural } from "./format.js";
 import { groupChart, kindText } from "./network.js";
 import { eventRows, facts, instanceTable } from "./parts.js";
-import { problems } from "./state.js";
+import { isProxyGroup, problems } from "./state.js";
 import { app, can, inGroup, proxiesIn, to, ui } from "./store.js";
 
 const TIMES = [
@@ -16,12 +16,21 @@ const TIMES = [
 
 export const pickOf = (g) => ui.scalePick[g.name] ?? (g.pinned ? g.pinnedReplicas ?? 0 : g.replicas);
 
+const OVER = ["Failed", "Finished", "Terminating"];
+const staying = (name) => inGroup(name).filter((s) => !s.retiring && !s.draining && !OVER.includes(s.phase));
+// Scaling never removes a held server, a pin does not either.
+export const heldIn = (name) => staying(name).filter((s) => s.held).length;
+
 function scale(g) {
   const max = g.maxReplicas ?? 0;
   const pick = pickOf(g);
-  const live = inGroup(g.name).filter((s) => !s.retiring && !s.draining).length;
+  const live = staying(g.name).length;
+  const held = heldIn(g.name);
   const diff = pick - live;
-  const outcome = diff === 0 ? `Holds the group at ${pick}, whatever the load.` : diff > 0 ? `Starts ${plural(diff, "server")}.` : `Retires ${plural(-diff, "server")}, emptiest first.`;
+  const go = Math.min(-diff, live - held);
+  const stay = held ? ` ${plural(held, "held server stays", "held servers stay")}.` : "";
+  const outcome =
+    diff === 0 ? `Holds the group at ${pick}, whatever the load.` : diff > 0 ? `Starts ${plural(diff, "server")}.` : `${go ? `Retires ${plural(go, "server")}, emptiest first.` : "Retires nothing."}${stay}`;
   const range = `${g.minReplicas ?? 0} to ${max}`;
   return h(
     "section",
@@ -93,7 +102,7 @@ function games(g) {
 }
 
 export function groupPage(g) {
-  const proxy = !("kind" in g);
+  const proxy = isProxyGroup(g);
   const mine = proxy ? proxiesIn(g.name) : inGroup(g.name);
   const events = app.events.filter((e) => e.group === g.name || e.subject === g.name).slice(0, 12);
   const u = g.usage;
@@ -108,7 +117,7 @@ export function groupPage(g) {
     mine.length ? instanceTable(mine) : h("p", { class: "empty" }, proxy ? "No proxy is running." : "No server is running."),
     h(
       "div",
-      { class: "under" },
+      { class: "under", "data-key": "under" },
       h("section", { class: "panel", "data-key": "hour" }, h("h2", null, "The last hour"), groupChart(g, proxy), h("div", { class: "vital-axis hour-axis dim" }, h("span", null, "1 h ago"), h("span", { class: "key people-key" }, "Players"), h("span", { class: "key slot-key" }, "Slots"), h("span", null, "now"))),
       g.kind === "Ephemeral" ? scale(g) : null,
       g.kind === "OnDemand" ? members(g) : null,
@@ -124,7 +133,9 @@ export function groupPage(g) {
           ["Routing", g.routingStrategy],
           ["New players go to", g.fallbackGroups?.join(", ")],
           ["Voice", g.voiceAddress],
+          ["Lowest TPS", g.lowestTps?.toFixed(1)],
           ["Changeover", g.changeover],
+          ["Changeover stage", g.changeoverStage],
           ["Matches", g.hostsMatches ? `${g.matches ?? 0} running or open, ${g.freeMatchPlaces ?? 0} places free` : ""],
           ["CPU in use", measured ? cores(u.cpuUsedMillicores) : "not measured"],
           ["Memory in use", measured ? bytes(u.memoryUsedBytes) : "not measured"],

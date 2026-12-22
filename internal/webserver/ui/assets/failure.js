@@ -1,25 +1,42 @@
-import { places } from "./format.js";
-
-// marks are "node:<name>", "group:<name>" and "one:<name>".
+// marks are "node:<name>", "group:<server group>", "entry:<proxy group>" and
+// "one:<name>".
 export function struck(snap, marks) {
-  const hit = (x) => marks.has(`node:${x.node}`) || marks.has(`group:${x.group}`) || marks.has(`one:${x.name}`);
-  return new Set([...snap.proxies, ...snap.servers].filter(hit).map((x) => x.name));
+  const hit = (kind) => (x) => marks.has(`node:${x.node}`) || marks.has(`${kind}:${x.group}`) || marks.has(`one:${x.name}`);
+  return new Set([...snap.proxies.filter(hit("entry")), ...snap.servers.filter(hit("group"))].map((x) => x.name));
+}
+
+const byName = (a, b) => (a.name < b.name ? -1 : 1);
+
+// The order of the velocity agent's Fill.kt: the fullest server below its
+// line, then the one with the most free places.
+function byFill(count) {
+  const line = (s) => (s.slots ? s.playableSlots || s.slots : Infinity);
+  const free = (s) => (s.slots ? s.slots - count(s) : Infinity);
+  const number = (s) => s.number || Number.MAX_SAFE_INTEGER;
+  return (a, b) => {
+    const [x, y] = [count(a) < line(a), count(b) < line(b)];
+    if (x !== y) return x ? -1 : 1;
+    if (x && count(a) !== count(b)) return count(b) - count(a);
+    if (!x && free(a) !== free(b)) return free(b) - free(a);
+    return number(a) - number(b) || byName(a, b);
+  };
 }
 
 // Where players end up when `dead` stops, by the rules of the velocity agent's
 // Rescue and Router. A join permission may refuse a player whom this moves.
 export function aftermath(snap, dead) {
-  const servers = new Map(snap.servers.map((s) => [s.name, s]));
   const proxies = new Map(snap.proxies.map((p) => [p.name, p]));
   const groups = new Map(snap.serverGroups.map((g) => [g.name, g]));
   const count = new Map([...snap.proxies, ...snap.servers].map((x) => [x.name, dead.has(x.name) ? 0 : x.players]));
   const add = (name, n) => count.has(name) && !dead.has(name) && count.set(name, Math.max(0, count.get(name) + n));
-  const after = { count, cut: 0, lost: 0, moved: 0, lands: new Map(), moves: [], players: [] };
+  // cut is how many lose their connection, per proxy group.
+  const after = { count, cut: new Map(), lost: 0, moved: 0, lands: new Map(), moves: [], players: [] };
 
   const homeless = [];
   for (const p of snap.players) {
     if (dead.has(p.proxy)) {
-      after.cut += 1;
+      const entry = proxies.get(p.proxy).group;
+      after.cut.set(entry, (after.cut.get(entry) ?? 0) + 1);
       add(p.server, -1);
     } else if (dead.has(p.server)) {
       homeless.push(p);
@@ -28,34 +45,39 @@ export function aftermath(snap, dead) {
     }
   }
 
-  const open = (name) =>
-    snap.servers.filter((s) => s.group === name && s.ready && !s.retiring && !s.draining && !s.joinsClosed && !dead.has(s.name) && count.get(s.name) < places(s));
-  const pick = (name) => {
-    const fill = groups.get(name)?.routingStrategy === "Fill" ? -1 : 1;
-    return open(name).sort((a, b) => fill * (count.get(a.name) - count.get(b.name)) || a.name.localeCompare(b.name))[0];
-  };
+  // The proxy may choose a full server. That one refuses the player, and the
+  // rescue goes on to the next.
+  const limit = (s) => (groups.get(s.group)?.enforcePlayableSlots && s.playableSlots) || s.slots || Infinity;
+  const open = (name) => snap.servers.filter((s) => s.group === name && s.registered && !s.joinsClosed && !dead.has(s.name) && count.get(s.name) < limit(s));
+  // A Spread group is even per proxy: each goes by the players it has there.
+  const own = new Map();
+  const seat = (p) => own.set(`${p.proxy}/${p.server}`, (own.get(`${p.proxy}/${p.server}`) ?? 0) + 1);
+  after.players.forEach(seat);
+  const bySpread = (proxy) => (a, b) => (own.get(`${proxy}/${a.name}`) ?? 0) - (own.get(`${proxy}/${b.name}`) ?? 0) || byName(a, b);
+  const fill = byFill((s) => count.get(s.name));
+
   for (const p of homeless) {
     const entry = snap.proxyGroups.find((g) => g.name === proxies.get(p.proxy)?.group) ?? snap.proxyGroups[0];
     const to = (entry?.fallbackGroups ?? [])
       .filter((name) => !groups.get(name)?.hostsMatches)
-      .map(pick)
+      .map((name) => open(name).sort(groups.get(name)?.routingStrategy === "Fill" ? fill : bySpread(p.proxy))[0])
       .find(Boolean);
     if (!to) {
       after.lost += 1;
       add(p.proxy, -1);
       continue;
     }
+    const seated = { ...p, server: to.name };
+    seat(seated);
     add(to.name, 1);
     after.moved += 1;
     after.lands.set(to.group, (after.lands.get(to.group) ?? 0) + 1);
     after.moves.push({ proxy: p.proxy, from: p.server, to: to.name });
-    after.players.push({ ...p, server: to.name });
+    after.players.push(seated);
   }
 
-  const left = snap.proxies.filter((p) => p.ready && !p.draining && !p.retiring && !dead.has(p.name));
-  after.proxiesLeft = left.length;
-  after.rejoin = left.reduce((n, p) => n + Math.max(0, p.slots - count.get(p.name)), 0);
-  after.room = (name) => open(name).reduce((n, s) => n + places(s) - count.get(s.name), 0);
+  after.proxiesLeft = (entry) => snap.proxies.filter((p) => p.group === entry && p.ready && !p.draining && !p.retiring && !dead.has(p.name)).length;
+  after.room = (name) => open(name).reduce((n, s) => n + limit(s) - count.get(s.name), 0);
   return after;
 }
 

@@ -161,6 +161,20 @@ export function sendConsoleCommand(ns, name, command) {
   });
 }
 
+// An EventSource does not tell why it was refused, so ask once more.
+export async function whyRefused(url) {
+  const ask = new AbortController();
+  try {
+    const res = await fetch(url, { credentials: "same-origin", signal: ask.signal });
+    const error = res.ok ? "" : (await res.json().catch(() => null))?.error;
+    return { status: res.status, error: error ?? `Request failed (${res.status})` };
+  } catch {
+    return { status: 0, error: "The operator cannot be reached." };
+  } finally {
+    ask.abort();
+  }
+}
+
 export function logsStreamURL(ns, name, { tail = 250, previous = false } = {}) {
   const params = new URLSearchParams({
     tail: String(tail),

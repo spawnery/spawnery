@@ -2,7 +2,7 @@ import { roomChart } from "./charts.js";
 import { h, icon, levelIcon } from "./dom.js";
 import { age, bytes, cores, num, pct, places, plural, shortName } from "./format.js";
 import { health, issuesOf } from "./state.js";
-import { app, hrefOf, inGroup, proxiesIn, to, ui } from "./store.js";
+import { app, hrefOf, hrefOfGroup, inGroup, proxiesIn, to, ui } from "./store.js";
 
 const ROOM_ITEMS = 12;
 const ISSUES = 6;
@@ -23,7 +23,8 @@ function meter(label, used, limit, unlimited, fmt) {
 
 function meters() {
   const u = app.snap.total;
-  return h("div", { class: "meters" }, meter("CPU", u.cpuUsedMillicores, u.cpuLimitMillicores, u.cpuUnlimited, cores), meter("Memory", u.memoryUsedBytes, u.memoryLimitBytes, u.memoryUnlimited, bytes));
+  const partly = u.podsMeasured > 0 && u.podsMeasured < u.pods;
+  return h("div", { class: "meters" }, partly ? h("span", { class: "dim" }, `${u.podsMeasured} of ${u.pods} pods measured`) : null, meter("CPU", u.cpuUsedMillicores, u.cpuLimitMillicores, u.cpuUnlimited, cores), meter("Memory", u.memoryUsedBytes, u.memoryLimitBytes, u.memoryUnlimited, bytes));
 }
 
 function issueList() {
@@ -36,7 +37,7 @@ function issueList() {
     shown.map((i) => {
       const inside = [levelIcon(i.level), h("span", null, h("b", null, i.name), `${i.type ? ":" : ""} ${i.text}`)];
       const attrs = { class: `issue ${i.level}`, title: i.text };
-      return h("li", { "data-key": `${i.name}/${i.type ?? ""}` }, i.page === "network" ? h("div", attrs, inside) : h("a", { ...attrs, href: to(i.page, i.name) }, inside));
+      return h("li", { "data-key": `${i.page}/${i.name}/${i.type ?? ""}` }, i.page === "network" ? h("div", attrs, inside) : h("a", { ...attrs, href: to(i.page, i.name) }, inside));
     }),
     issues.length > ISSUES
       ? h("li", { "data-key": "more" }, h("button", { type: "button", class: "issue more", "data-act": "unfold", "data-what": "issues" }, shown.length < issues.length ? `${issues.length - shown.length} more` : "Show fewer"))
@@ -90,7 +91,7 @@ function row(g, proxy) {
     h(
       "div",
       { class: "room-who" },
-      h("a", { class: "group-name", href: to("group", g.name) }, g.name),
+      h("a", { class: "group-name", href: hrefOfGroup(g) }, g.name),
       h("p", { class: "room-sum" }, h("b", null, num(players)), proxy ? " connected, " : " playing, ", h("b", null, num(free)), " free"),
       h("p", { class: "dim" }, proxy ? g.address || "no address yet" : kindText(g))
     ),

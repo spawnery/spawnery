@@ -1,6 +1,8 @@
 import { age, bytes, pct, plural } from "./format.js";
 
 export const isProxy = (x) => !("phase" in x);
+export const isProxyGroup = (g) => !("kind" in g);
+export const groupPageOf = (g) => (isProxyGroup(g) ? "proxygroup" : "group");
 export const heapShare = (x) => pct(x.heapUsedBytes, x.heapMaxBytes);
 export const cpuShare = (x) => (x.usage.podsMeasured ? pct(x.usage.cpuUsedMillicores, x.usage.cpuLimitMillicores) : 0);
 export const memoryShare = (x) => (x.usage.podsMeasured ? pct(x.usage.memoryUsedBytes, x.usage.memoryLimitBytes) : 0);
@@ -16,9 +18,13 @@ export function health(x) {
   }
   if (x.phase === "Failed") return { level: "bad", word: "Failed", say: "has failed" };
   if (x.silent) return { level: "warn", word: "No report", say: "has stopped reporting" };
+  if (x.phase === "Terminating") return { level: "busy", word: "Stopping", say: "is stopping" };
+  if (x.phase === "Finished") return { level: "busy", word: "Finished", say: "has finished its round" };
   if (x.retiring || x.draining) {
     return { level: "busy", word: "Retiring", say: x.players ? `is retiring, ${plural(x.players, "player")} still on it` : "is retiring" };
   }
+  if (x.lostReady) return { level: "warn", word: "Not ready", say: "was ready before and takes no new players now" };
+  if (!x.ready && isProxy(x)) return { level: "busy", word: "Not ready", say: "takes no players yet" };
   if (!x.ready) return { level: "busy", word: "Starting", say: `has been starting for ${age(x.ageSeconds)}` };
   if (x.tps > 0 && x.tps < 18) {
     const tps = `${x.tps.toFixed(1)} TPS`;
@@ -64,7 +70,7 @@ const RANK = { bad: 0, warn: 1 };
 export function issuesOf(snap) {
   const out = problems(snap.network.conditions).map((p) => ({ ...p, page: "network", name: snap.network.name }));
   for (const g of [...snap.proxyGroups, ...snap.serverGroups]) {
-    out.push(...problems(g.conditions).map((p) => ({ ...p, page: "group", name: g.name })));
+    out.push(...problems(g.conditions).map((p) => ({ ...p, page: groupPageOf(g), name: g.name })));
   }
   for (const x of [...snap.proxies, ...snap.servers]) {
     const { level, say } = health(x);

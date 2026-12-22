@@ -3,12 +3,11 @@ import { aftermath, linksOf, struck } from "./failure.js";
 import { num, places, plural, shortName } from "./format.js";
 import { tile } from "./parts.js";
 import { health } from "./state.js";
-import { app, findInstance, findServer, hrefOf, inGroup, linkCount, redraw, to, ui } from "./store.js";
+import { app, findInstance, findProxyGroup, findServer, hrefOf, hrefOfGroup, inGroup, linkCount, redraw, ui } from "./store.js";
 
 const FAN = 8;
 const PORT = 4;
 const MAX_DOTS = 80;
-const MARK = { node: "node", one: "one", group: "group", entry: "group" };
 const NOBODY = new Set();
 
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -36,14 +35,13 @@ function outcome({ after, dead }) {
   if (!after) return null;
   const line = (level, ...text) => h("li", { class: level }, levelIcon(level), h("span", null, text));
   const lines = [];
-  if (after.cut) {
-    const again = !after.proxiesLeft
-      ? "No other proxy takes players until a new one has started."
-      : after.rejoin >= after.cut
-        ? "The other proxies have room for all of them to rejoin."
-        : `The other proxies have room for ${num(after.rejoin)} of them to rejoin.`;
-    const one = app.snap.proxies.filter((p) => dead.has(p.name) && p.players).length === 1;
-    lines.push(line("bad", h("b", null, plural(after.cut, "player")), ` ${after.cut === 1 ? "loses the" : "lose their"} connection because ${one ? "the proxy is" : "their proxies are"} gone. ${again}`));
+  for (const [entry, n] of after.cut) {
+    const left = after.proxiesLeft(entry);
+    const address = findProxyGroup(entry)?.address;
+    const where = address ? `at ${address}` : `of ${entry}`;
+    const again = left ? `They can rejoin through the ${left === 1 ? "other proxy" : `${left} other proxies`} ${where}.` : `No other proxy ${where} takes players until a new one has started.`;
+    const one = app.snap.proxies.filter((p) => p.group === entry && dead.has(p.name) && p.players).length === 1;
+    lines.push(line("bad", h("b", null, plural(n, "player")), ` ${n === 1 ? "loses the" : "lose their"} connection because ${one ? "the proxy is" : "their proxies are"} gone. ${again}`));
   }
   if (after.lost) {
     const fallbacks = [...new Set(app.snap.proxyGroups.flatMap((g) => g.fallbackGroups))].join(" or ");
@@ -51,7 +49,7 @@ function outcome({ after, dead }) {
   }
   for (const [group, n] of after.lands) {
     const room = after.room(group);
-    lines.push(line("ok", h("b", null, plural(n, "player")), ` ${n === 1 ? "is" : "are"} moved to ${group}, which ${room ? `then has room for ${num(room)} more` : "is full after that"}.`));
+    lines.push(line("ok", h("b", null, plural(n, "player")), ` ${n === 1 ? "is" : "are"} moved to ${group}, which ${room === Infinity ? "still has room" : room ? `then has room for ${num(room)} more` : "is full after that"}.`));
   }
   if (after.moved && [...ui.fail].some((f) => f.startsWith("node:"))) lines.push(line("warn", "If the node goes silent instead of closing its connections, those players are disconnected as well."));
   if (!lines.length) lines.push(line("ok", "No player would notice."));
@@ -61,7 +59,7 @@ function outcome({ after, dead }) {
 export function toggleFailure(target) {
   const f = focusAt(target);
   if (!f) return;
-  const mark = `${MARK[f.kind]}:${f.name}`;
+  const mark = `${f.kind}:${f.name}`;
   const before = model().dead;
   if (!ui.fail.delete(mark)) ui.fail.add(mark);
   dots.length = 0;
@@ -128,7 +126,7 @@ function cluster(g, members) {
     "div",
     { class: "topo-cluster", "data-at": `c:${g.name}` },
     members.filter(isLoud).map(serverRow),
-    h("div", { class: "tiles", "data-key": "tiles" }, members.filter((s) => !isLoud(s)).map((s) => tile(s, { players: m.count(s), dead: m.dead.has(s.name) })))
+    h("div", { class: "tiles", "data-key": "tiles" }, members.filter((s) => !isLoud(s)).map((s) => tile(s, { players: m.count(s), dead: marked(s), attrs: pick(marked(s)) })))
   );
 }
 
@@ -163,7 +161,7 @@ export function topologyPage() {
         proxyGroups.map((g) =>
           h(
             "a",
-            { class: "topo-card entry", href: to("group", g.name), "data-key": g.name, "data-at": `e:${g.name}`, "data-entry": g.name, style: tall(g.connectedPlayers), ...pick(ui.fail.has(`group:${g.name}`)) },
+            { class: "topo-card entry", href: hrefOfGroup(g), "data-key": g.name, "data-at": `e:${g.name}`, "data-entry": g.name, style: tall(g.connectedPlayers), ...pick(ui.fail.has(`entry:${g.name}`)) },
             h("span", { class: "topo-name" }, g.name),
             h("span", { class: "dim" }, (g.address || "no address yet").split(/(?=:)/).map((part, i) => [i ? h("wbr") : null, part]))
           )
@@ -195,7 +193,7 @@ export function topologyPage() {
             { class: "topo-row", "data-key": g.name },
             h(
               "a",
-              { class: "topo-card", href: to("group", g.name), "data-at": `g:${g.name}`, "data-lane": g.name, style: tall(g.onlinePlayers, here), ...pick(ui.fail.has(`group:${g.name}`)) },
+              { class: "topo-card", href: hrefOfGroup(g), "data-at": `g:${g.name}`, "data-lane": g.name, style: tall(g.onlinePlayers, here), ...pick(ui.fail.has(`group:${g.name}`)) },
               h("span", { class: "topo-name" }, g.name),
               h("b", null, num(here)),
               h("span", { class: "topo-on" }, proxyGroups.some((p) => p.fallbackGroups.includes(g.name)) ? "Players land here" : plural(members.length, "server"))

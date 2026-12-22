@@ -1,7 +1,7 @@
 import { $, h } from "./dom.js";
 import { plural } from "./format.js";
-import { health } from "./state.js";
-import { app, hrefOf, to } from "./store.js";
+import { health, isProxyGroup } from "./state.js";
+import { app, hrefOf, hrefOfGroup, to } from "./store.js";
 
 const RESULTS = 9;
 const RANK = { bad: 0, warn: 1 };
@@ -19,7 +19,7 @@ export function openSearch() {
 function entries() {
   const { proxyGroups, serverGroups, proxies, servers, players } = app.snap;
   return [
-    ...[...proxyGroups, ...serverGroups].map((g) => ({ name: g.name, note: "group", href: to("group", g.name) })),
+    ...[...proxyGroups, ...serverGroups].map((g) => ({ name: g.name, note: isProxyGroup(g) ? "proxy group" : "group", href: hrefOfGroup(g) })),
     ...[...servers, ...proxies].map((x) => {
       const { word, level } = health(x);
       return { name: x.name, note: word || plural(x.players, "player"), href: hrefOf(x), level };

@@ -1,9 +1,9 @@
 import * as api from "./api.js";
 import { $, h } from "./dom.js";
 import { plural } from "./format.js";
-import { pickOf } from "./group.js";
+import { heldIn, pickOf } from "./group.js";
 import { sortBy } from "./parts.js";
-import { app, findGroup, findInstance, redraw, ui } from "./store.js";
+import { app, findInstance, findServerGroup, inGroup, redraw, ui } from "./store.js";
 import { setWhatIf } from "./topology.js";
 
 const TOAST_MS = 5000;
@@ -17,14 +17,14 @@ function toast(text, kind = "") {
 const running = new Set();
 
 // Runs one request at a time per id, so a second click does nothing.
-async function attempt(id, request, done) {
+async function attempt(id, request, done, refused = (text) => toast(text, "err")) {
   if (running.has(id)) return false;
   running.add(id);
   try {
     toast(done(await request()));
     return true;
   } catch (err) {
-    toast(sentenceOf(err.message), "err");
+    refused(sentenceOf(err.message));
     return false;
   } finally {
     running.delete(id);
@@ -33,9 +33,9 @@ async function attempt(id, request, done) {
 
 const sentenceOf = (message) => message.charAt(0).toUpperCase() + message.slice(1);
 
-function dialog(...content) {
+function dialog(title, ...content) {
   const d = $("dialog");
-  d.replaceChildren(...content);
+  d.replaceChildren(h("h2", { id: "dialog-title" }, title), ...content);
   d.showModal();
   return d;
 }
@@ -43,7 +43,7 @@ function dialog(...content) {
 function confirm(title, text, label, run) {
   const cancel = h("button", { type: "button" }, "Cancel");
   const go = h("button", { type: "button", class: "danger" }, label);
-  const d = dialog(h("h2", null, title), h("p", null, text), h("div", { class: "actions" }, cancel, go));
+  const d = dialog(title, h("p", null, text), h("div", { class: "actions" }, cancel, go));
   cancel.addEventListener("click", () => d.close());
   go.addEventListener("click", () => {
     d.close();
@@ -68,33 +68,40 @@ function matchDialog(game) {
   const wrong = h("p", { class: "form-error", role: "alert", hidden: true });
   const cancel = h("button", { type: "button" }, "Cancel");
   const form = h("form", null, h("label", null, h("span", null, "Attributes, if the game needs any"), attributes), wrong, h("div", { class: "actions" }, cancel, h("button", { type: "submit", class: "primary" }, "Start match")));
-  const d = dialog(h("h2", null, `Start a ${game} match`), form);
+  const d = dialog(`Start a ${game} match`, form);
+  const shown = () => d.open && form.isConnected;
+  const complain = (text) => {
+    wrong.textContent = text;
+    wrong.hidden = false;
+  };
   cancel.addEventListener("click", () => d.close());
-  form.addEventListener("submit", (e) => {
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
     let parsed;
     try {
       parsed = parseAttributes(attributes.value);
     } catch (err) {
-      wrong.textContent = err.message;
-      wrong.hidden = false;
+      complain(err.message);
       return;
     }
-    d.close();
-    attempt(`match/${game}`, () => api.startMatch(ns, game, parsed), (m) => `Started ${m.game} ${m.number} on ${m.server}`);
+    const refused = (text) => (shown() ? complain(text) : toast(text, "err"));
+    if ((await attempt(`match/${game}`, () => api.startMatch(ns, game, parsed), (m) => `Started ${m.game} ${m.number} on ${m.server}`, refused)) && shown()) d.close();
   });
   attributes.focus();
 }
 
 function deleteWorld(ns, group, key) {
-  confirm(`Delete the world of ${key}?`, `The server stops if it runs, and its world in ${group} is deleted for good. This cannot be undone.`, "Delete world", () =>
+  const players = inGroup(group).find((s) => s.key === key)?.players;
+  const leave = players ? `${plural(players, "player")} on it will have to leave. ` : "";
+  confirm(`Delete the world of ${key}?`, `The server stops if it runs, and its world in ${group} is deleted for good. ${leave}This cannot be undone.`, "Delete world", () =>
     attempt(`world/${group}/${key}`, () => api.deleteMember(ns, group, key), (r) => (r.worldDeleted ? `Deleted ${r.name} and its world` : `Deleted ${r.name}, it had no world`))
   );
 }
 
 function pin(name) {
   const { ns } = app;
-  const g = findGroup(name);
+  const g = findServerGroup(name);
+  const held = heldIn(name);
   const n = pickOf(g);
   const run = async () => {
     if (await attempt(`scale/${name}`, () => api.scaleGroup(ns, name, n, Number(ui.scaleFor)), () => `Pinned ${name} at ${n}`)) {
@@ -103,6 +110,7 @@ function pin(name) {
     }
   };
   if (n > 0) run();
+  else if (held) confirm(`Pin ${name} at 0?`, `Every server of the group retires, except ${plural(held, "held server")}. ${plural(g.onlinePlayers, "player")} on it now can finish.`, "Pin at 0", run);
   else confirm(`Pin ${name} at 0?`, `Every server of the group retires. ${plural(g.onlinePlayers, "player")} on it now can finish, nobody new can join.`, "Pin at 0", run);
 }
 

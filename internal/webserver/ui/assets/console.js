@@ -1,4 +1,4 @@
-import { logsStreamURL, sendConsoleCommand } from "./api.js";
+import { logsStreamURL, sendConsoleCommand, whyRefused } from "./api.js";
 import { h } from "./dom.js";
 import { app, can } from "./store.js";
 
@@ -29,6 +29,9 @@ export function closeConsole() {
   open?.stop();
   open = null;
 }
+
+// Whether there was an enlarged console to shrink.
+export const shrinkConsole = () => open?.shrink() ?? false;
 
 function toggle(label) {
   return h("button", { type: "button", "aria-pressed": "false" }, label);
@@ -66,6 +69,7 @@ function makeConsole(name) {
   let ended = "";
   const sent = [];
   let at = 0;
+  let draft = "";
 
   const show = (line) => {
     const text = filter.value.trim().toLowerCase();
@@ -106,7 +110,8 @@ function makeConsole(name) {
     follow = true;
     const old = isOn(previous);
     state.textContent = "Connecting";
-    const es = new EventSource(logsStreamURL(ns, name, { tail: TAIL, previous: old }));
+    const url = logsStreamURL(ns, name, { tail: TAIL, previous: old });
+    const es = new EventSource(url);
     stream = es;
     let dropped = false;
     es.addEventListener("open", () => {
@@ -122,7 +127,7 @@ function makeConsole(name) {
       add(old ? "That was the end of the previous container." : "The container has stopped.", "note");
       if (stream === es) stop();
     });
-    es.addEventListener("error", (e) => {
+    es.addEventListener("error", async (e) => {
       if (e.data) {
         state.textContent = "";
         add(JSON.parse(e.data).error || "The log cannot be read.", "note");
@@ -134,9 +139,12 @@ function makeConsole(name) {
         state.textContent = "Reconnecting";
         return;
       }
+      const { status, error } = await whyRefused(url);
+      if (stream !== es) return;
+      stop();
       state.textContent = "";
-      add(old ? "This container has not restarted, so there is no earlier log." : "There is no log to read yet.", "note");
-      if (stream === es) stop();
+      const none = old ? "This container has not restarted, so there is no earlier log." : "There is no log to read yet.";
+      add(status === 404 || !error ? none : `The log cannot be read: ${error}`, "note");
     });
   };
 
@@ -176,10 +184,11 @@ function makeConsole(name) {
     pin();
   });
   input.addEventListener("keydown", (e) => {
-    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || !sent.length) return;
     e.preventDefault();
+    if (at === sent.length) draft = input.value;
     at = Math.max(0, Math.min(sent.length, at + (e.key === "ArrowUp" ? -1 : 1)));
-    input.value = sent[at] ?? "";
+    input.value = sent[at] ?? draft;
   });
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -187,21 +196,30 @@ function makeConsole(name) {
     if (!command || sending) return;
     sending = true;
     send.disabled = true;
+    input.value = "";
+    at = sent.length;
     try {
       const res = await sendConsoleCommand(ns, name, command);
       const ran = res?.command || command;
+      const newest = at === sent.length;
       if (sent.at(-1) !== ran) sent.push(ran);
-      at = sent.length;
-      input.value = "";
+      if (newest) at = sent.length;
       follow = true;
       add(`> ${ran}`, "cmd");
     } catch (err) {
+      if (!input.value) input.value = command;
       add(`Not sent: ${err.message}`, "ERROR");
     }
     sending = false;
     send.disabled = false;
   });
 
+  const shrink = () => {
+    if (!isOn(large)) return false;
+    large.click();
+    return true;
+  };
+
   start();
-  return { node, update, stop };
+  return { node, update, stop, shrink };
 }
