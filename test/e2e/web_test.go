@@ -345,22 +345,22 @@ func TestWebInterface(t *testing.T) {
 		// An empty server drains straight from Retiring to Terminating; keep one
 		// player connected so the server stays in Retiring until unretired.
 		proxyPort := startPodPortForward(t, softwareNamespace, gatewayPod, 25565)
-		var player *mcjoin.Client
-		eventually(t, 30*time.Second, "player connects to lobby via gateway port-forward", func() (bool, string) {
-			joinCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			c, err := mcjoin.Connect(joinCtx, "127.0.0.1", proxyPort, "webplayer")
+		proxyAddr := fmt.Sprintf("127.0.0.1:%d", proxyPort)
+		eventually(t, 15*time.Second, "gateway port-forward listening", func() (bool, string) {
+			conn, err := net.DialTimeout("tcp", proxyAddr, time.Second)
 			if err != nil {
 				return false, err.Error()
 			}
-			player = c
+			_ = conn.Close()
 			return true, ""
 		})
-		t.Cleanup(func() {
-			if player != nil {
-				player.Close()
-			}
-		})
+		joinCtx, cancelJoin := context.WithTimeout(ctx, 30*time.Second)
+		defer cancelJoin()
+		player, err := mcjoin.Connect(joinCtx, "127.0.0.1", proxyPort, "webplayer")
+		if err != nil {
+			t.Fatalf("connect webplayer via gateway port-forward: %v", err)
+		}
+		t.Cleanup(player.Close)
 
 		eventually(t, 30*time.Second, "snapshot reports webplayer on lobby server", func() (bool, string) {
 			s, err := fetchSnapshot(httpClient, baseURL, "dave", "operators")
