@@ -25,9 +25,12 @@ import java.util.concurrent.CompletionStage;
  * <p><b>Nothing is saved unless you ask.</b> What changed since the last
  * {@link #snapshot} is gone after {@link #detach}, and after the server's end.
  *
- * <p>The stages complete on a thread of the agent, never on the server's, and
- * fail with an {@link IllegalStateException} that starts with
- * {@code UNAVAILABLE:}. Calls on one world run one after another.
+ * <p>The stages complete on a thread of the agent. A callback added to a stage
+ * that is already complete runs at once on the thread that adds it, which may
+ * be the server's: use the {@code Async} methods with an executor of your own
+ * where that matters. The stages fail with an {@link IllegalStateException}
+ * that starts with {@code UNAVAILABLE:}. Calls on one world run one after
+ * another.
  */
 public interface AttachedWorld {
     /** The key the world was attached by. */

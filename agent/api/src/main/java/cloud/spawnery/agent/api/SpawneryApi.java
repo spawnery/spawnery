@@ -519,7 +519,9 @@ public interface SpawneryApi {
      * with the reason and a colon:
      * <ul>
      *   <li>{@code REFUSED} when this server's group names no group to attach
-     *       from, and for a key no member of that group could have.</li>
+     *       from, for a key no member of that group could have, and for a
+     *       world that holds a file outside the {@code storage.keep} this
+     *       server started with, because a snapshot would drop it.</li>
      *   <li>{@code UNAVAILABLE} while a member with this key or another server
      *       has the world, while its last upload still runs, while the world
      *       is being deleted or restored, when this server has 8 worlds
@@ -529,8 +531,9 @@ public interface SpawneryApi {
      * The download takes as long as the world is large; the stage gives up
      * after ten minutes. If you stop waiting earlier, still detach what a
      * late completion brings, or the world stays with this server until it
-     * ends. The stage completes on a thread of the agent, never on the
-     * server's.
+     * ends. The stage completes on a thread of the agent, but a callback added
+     * to it once it is complete runs on the thread that adds it: use the
+     * {@code Async} methods with an executor of your own.
      *
      * <p>Servers only: on a proxy this throws
      * {@link UnsupportedOperationException}. Agents older than 0.44.0 do not

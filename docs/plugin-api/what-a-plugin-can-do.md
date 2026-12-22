@@ -809,12 +809,13 @@ directory. The server cannot load a world from there, so copy it into the
 match's world before you create it, and back before you save:
 
 ```java
-api.attachWorld(key).thenAccept(saved -> {
-    // On a thread of the agent. A key nobody saved yet gives an empty directory.
+// executor is yours, for work that blocks.
+api.attachWorld(key).thenAcceptAsync(saved -> {
+    // A key nobody saved yet gives an empty directory.
     Path world = saved.directory().resolve("world");
     copyIfPresent(world, folderOf(match));
     onGlobalRegion(() -> startRound(match, saved));
-});
+}, executor);
 
 // Later, with the match's worlds saved and nothing writing to them:
 copy(folderOf(match), world);
@@ -829,12 +830,17 @@ saved.detach();
   saved, in the layout of a member's `/data`.
 - Write nothing below `directory()` until the snapshot's stage completes. By
   then the node has its own copy, and the upload outlives the server.
-- Every stage completes on a thread of the agent. Go back to the server's
-  thread before touching the Bukkit API.
+- Every stage completes on a thread of the agent, but a callback you add to a
+  stage that is already complete runs on the thread that adds it, which may be
+  the server's. Pass an executor to the `Async` methods for anything that
+  blocks, and go back to the server's thread before touching the Bukkit API.
 - `attachWorld` fails with an `IllegalStateException` starting with
   `UNAVAILABLE:` while a member or another server has the world, while an
   earlier upload of it still runs, and when the download failed; ask again
-  later. `REFUSED:` means the key or the group's configuration is wrong.
+  later. The same goes for a server that has 8 worlds attached. `REFUSED:`
+  means the key or the group's configuration is wrong, or that the world holds
+  a file this server [does not
+  keep](../guides/matches.md#rounds-on-a-saved-world).
 - A failed `snapshot()` whose reason is a lost lease is final: somebody else
   has the world by now, so end the round.
 - `detach()` completes when everything is uploaded and the world is free. With
