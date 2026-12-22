@@ -584,6 +584,9 @@ func setNetworkExecute(t *testing.T, enabled bool) {
 		t.Fatalf("get Network/software: %v", err)
 	}
 	patch := client.MergeFrom(netObj.DeepCopy())
+	if netObj.Spec.Commands == nil {
+		netObj.Spec.Commands = &spawneryv1alpha1.NetworkCommands{}
+	}
 	netObj.Spec.Commands.Execute = enabled
 	if err := k8s.Patch(ctx, &netObj, patch); err != nil {
 		t.Fatalf("patch Network/software execute=%t: %v", enabled, err)
