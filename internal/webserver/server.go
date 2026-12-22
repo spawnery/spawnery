@@ -57,6 +57,7 @@ type Options struct {
 	Reader    client.Reader
 	Snapshots *SnapshotSource
 	Hub       *Hub
+	History   *History
 	Writer    agentserver.ClusterWriter
 	Matches   MatchController
 	Logs      LogOpener
@@ -94,6 +95,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Hub == nil {
 		return nil, errors.New("webserver: hub is required")
+	}
+	if opts.History == nil {
+		return nil, errors.New("webserver: history is required")
 	}
 	if opts.Writer == nil {
 		return nil, errors.New("webserver: cluster writer is required")

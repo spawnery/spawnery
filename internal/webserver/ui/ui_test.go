@@ -18,68 +18,110 @@ package ui_test
 
 import (
 	"io/fs"
-	"path/filepath"
+	"os"
+	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spawnery/spawnery/internal/webserver/ui"
 )
 
-func TestEmbeddedAssetsAreSelfContained(t *testing.T) {
-	fsys := ui.FS()
-
-	required := []string{
-		"index.html",
-		"zen.css",
-		"api.js",
-		"app.js",
-		"console.js",
-		"favicon.svg",
-		"fonts/jetbrains-mono-latin-wght-normal.woff2",
-		"fonts/ibm-plex-sans-latin-400-normal.woff2",
-		"fonts/ibm-plex-sans-latin-500-normal.woff2",
-		"fonts/ibm-plex-sans-latin-600-normal.woff2",
-	}
-
-	for _, name := range required {
-		data, err := fs.ReadFile(fsys, name)
-		if err != nil {
-			t.Errorf("missing embedded asset %q: %v", name, err)
-			continue
-		}
-		if len(data) == 0 {
-			t.Errorf("embedded asset %q is empty", name)
-		}
-	}
-
-	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() {
-			return nil
-		}
-		ext := strings.ToLower(filepath.Ext(path))
-		if ext != ".html" && ext != ".css" && ext != ".js" {
-			return nil
-		}
-		data, err := fs.ReadFile(fsys, path)
-		if err != nil {
+// texts returns the embedded assets whose names end in one of exts.
+func texts(t *testing.T, exts ...string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := fs.WalkDir(ui.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !slices.Contains(exts, path.Ext(name)) {
 			return err
 		}
-		text := string(data)
-		lower := strings.ToLower(text)
-		if strings.Contains(lower, "http://") || strings.Contains(lower, "https://") {
-			t.Errorf("%s contains an external URL reference", path)
-		}
-		if ext == ".js" {
-			if strings.Contains(text, ".innerHTML") || strings.Contains(text, "insertAdjacentHTML") {
-				t.Errorf("%s uses innerHTML or insertAdjacentHTML", path)
-			}
-		}
-		return nil
+		data, err := fs.ReadFile(ui.FS(), name)
+		out[name] = string(data)
+		return err
 	})
 	if err != nil {
 		t.Fatalf("walk embedded assets: %v", err)
+	}
+	if len(out) == 0 {
+		t.Fatalf("no embedded asset ends in %v", exts)
+	}
+	return out
+}
+
+// A missing file shows up only in a browser, as a blank page or a wrong font.
+func TestEveryReferencedAssetIsEmbedded(t *testing.T) {
+	reference := regexp.MustCompile(`["'](\./[^"'$]+\.[a-z0-9]+)["']`)
+	found := 0
+	for name, text := range texts(t, ".html", ".css", ".js") {
+		for _, m := range reference.FindAllStringSubmatch(text, -1) {
+			found++
+			if info, err := fs.Stat(ui.FS(), path.Join(path.Dir(name), m[1])); err != nil || info.Size() == 0 {
+				t.Errorf("%s refers to %s, which is missing or empty: %v", name, m[1], err)
+			}
+		}
+	}
+	if found < 20 {
+		t.Errorf("found only %d references, so the pattern no longer matches how the assets name each other", found)
+	}
+	for _, name := range []string{"favicon-warn.svg", "favicon-bad.svg"} {
+		if _, err := fs.Stat(ui.FS(), name); err != nil {
+			t.Errorf("app.js builds the name %s: %v", name, err)
+		}
+	}
+}
+
+func TestAssetsKeepToTheContentSecurityPolicy(t *testing.T) {
+	forbidden := map[string]*regexp.Regexp{
+		"an external URL":              regexp.MustCompile(`(?i)https?://`),
+		"HTML built from a string":     regexp.MustCompile(`\.(inner|outer)HTML|insertAdjacentHTML|document\.write`),
+		"code built from a string":     regexp.MustCompile(`\beval\(|new Function\(`),
+		"an inline style":              regexp.MustCompile(`(?i)<style|\sstyle="|setAttribute\("style"`),
+		"an inline script or listener": regexp.MustCompile(`(?i)<script(?:[^>]*)>[^<]|\son[a-z]+="`),
+	}
+	for name, text := range texts(t, ".html", ".css", ".js") {
+		for what, pattern := range forbidden {
+			if m := pattern.FindString(text); m != "" {
+				t.Errorf("%s contains %s: %q", name, what, m)
+			}
+		}
+	}
+}
+
+// The interface has to know of every condition whether it reports a problem,
+// and with which status.
+func TestEveryConditionTypeIsClassified(t *testing.T) {
+	source, err := os.ReadFile("../../../api/v1alpha1/common_types.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var declared []string
+	for _, m := range regexp.MustCompile(`(?m)^\tCondition\w+\s+= "(\w+)"$`).FindAllStringSubmatch(string(source), -1) {
+		declared = append(declared, m[1])
+	}
+	if len(declared) < 10 {
+		t.Fatalf("read only %d condition types from the API, the pattern no longer matches", len(declared))
+	}
+
+	state := texts(t, ".js")["state.js"]
+	block := func(pattern string) string {
+		m := regexp.MustCompile(pattern).FindStringSubmatch(state)
+		if m == nil {
+			t.Fatalf("state.js has nothing that matches %s", pattern)
+		}
+		return m[1]
+	}
+	var classified []string
+	for _, m := range regexp.MustCompile(`(\w+): \["(?:True|False)", "(?:bad|warn)"\]`).FindAllStringSubmatch(block(`(?s)export const PROBLEMS = \{(.*?)\};`), -1) {
+		classified = append(classified, m[1])
+	}
+	for _, m := range regexp.MustCompile(`"(\w+)"`).FindAllStringSubmatch(block(`(?s)export const ORDINARY = \[(.*?)\];`), -1) {
+		classified = append(classified, m[1])
+	}
+
+	slices.Sort(declared)
+	slices.Sort(classified)
+	if !slices.Equal(declared, classified) {
+		t.Errorf("api/v1alpha1 declares\n%s\nstate.js classifies\n%s", strings.Join(declared, " "), strings.Join(classified, " "))
 	}
 }

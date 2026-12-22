@@ -686,6 +686,7 @@ func main() {
 	var (
 		webSnapshots *webserver.SnapshotSource
 		webHub       *webserver.Hub
+		webHistory   *webserver.History
 	)
 	if webBindAddress != "" {
 		webSnapshots = &webserver.SnapshotSource{
@@ -699,6 +700,11 @@ func main() {
 		webHub = webserver.NewHub(webSnapshots, webserver.DefaultRefreshInterval)
 		if err := mgr.Add(webHub); err != nil {
 			setupLog.Error(err, "unable to add the web interface hub")
+			os.Exit(1)
+		}
+		webHistory = webserver.NewHistory(webSnapshots, mgr.GetClient(), webAuth.WatchNamespace)
+		if err := mgr.Add(webHistory); err != nil {
+			setupLog.Error(err, "unable to add the web interface history")
 			os.Exit(1)
 		}
 	}
@@ -834,6 +840,7 @@ func main() {
 			Reader:    mgr.GetClient(),
 			Snapshots: webSnapshots,
 			Hub:       webHub,
+			History:   webHistory,
 			Writer:    kubeWriter,
 			Matches:   agentServer,
 			Logs:      webserver.KubeLogOpener{Clientset: clientset},

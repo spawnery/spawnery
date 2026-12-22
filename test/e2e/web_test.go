@@ -199,10 +199,42 @@ func TestWebInterface(t *testing.T) {
 		})
 		t.Logf("snapshot ready: server=%s proxy=%s", lobbyPod, gatewayPod)
 
-		eventName, data := readFirstSSE(t, baseURL+"/api/v1/networks/"+softwareNamespace+"/events", "alice", "viewers")
-		if eventName != "snapshot" || !strings.Contains(data, lobbyPod) {
-			t.Fatalf("initial SSE frame: event=%q data=%q, want snapshot naming %s", eventName, data, lobbyPod)
+		frames := readSSE(t, baseURL+"/api/v1/networks/"+softwareNamespace+"/events", "alice", "viewers", 2)
+		if frames[0].event != "snapshot" || !strings.Contains(frames[0].data, lobbyPod) {
+			t.Fatalf("first SSE frame: %+v, want a snapshot naming %s", frames[0], lobbyPod)
 		}
+		var recent []webserver.CloudEventPayload
+		if frames[1].event != "recent" {
+			t.Fatalf("second SSE frame: %+v, want the recent events", frames[1])
+		}
+		if err := json.Unmarshal([]byte(frames[1].data), &recent); err != nil || len(recent) == 0 {
+			t.Fatalf("recent events: %q (err=%v), want at least one", frames[1].data, err)
+		}
+
+		eventually(t, 90*time.Second, "the history has a measured point for the lobby", func() (bool, string) {
+			var groups webserver.GroupsHistory
+			var instance webserver.InstanceHistory
+			for path, into := range map[string]any{
+				"/history":                            &groups,
+				"/instances/" + lobbyPod + "/history": &instance,
+			} {
+				resp, body, err := webDo(httpClient, http.MethodGet,
+					baseURL+"/api/v1/networks/"+softwareNamespace+path, "alice", "viewers", false, nil)
+				if err != nil {
+					return false, err.Error()
+				}
+				if resp.StatusCode != http.StatusOK {
+					return false, fmt.Sprintf("GET %s: status %d: %s", path, resp.StatusCode, body)
+				}
+				if err := json.Unmarshal([]byte(body), into); err != nil {
+					return false, fmt.Sprintf("GET %s: %v (%s)", path, err, body)
+				}
+			}
+			ready := groups.Groups[softwareServers].Ready
+			tps := instance.TPS
+			return len(ready) > 0 && ready[len(ready)-1] != nil && *ready[len(ready)-1] > 0 &&
+				len(tps) > 0 && tps[len(tps)-1] != nil, fmt.Sprintf("groups=%+v instance=%+v", groups, instance)
+		})
 
 		resp, _, err := webDo(httpClient, http.MethodGet,
 			baseURL+"/api/v1/networks/"+softwareNamespace+"/instances/"+lobbyPod+"/logs?tail=10",
@@ -612,7 +644,15 @@ func fetchSnapshot(c *http.Client, baseURL, user, groups string) (webserver.Snap
 	return out, nil
 }
 
+type sseFrame struct{ event, data string }
+
 func readFirstSSE(t *testing.T, url, user, groups string) (string, string) {
+	t.Helper()
+	first := readSSE(t, url, user, groups, 1)[0]
+	return first.event, first.data
+}
+
+func readSSE(t *testing.T, url, user, groups string, count int) []sseFrame {
 	t.Helper()
 	sseCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -636,20 +676,24 @@ func readFirstSSE(t *testing.T, url, user, groups string) (string, string) {
 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	var eventName, data string
+	var frames []sseFrame
+	var frame sseFrame
 	for scanner.Scan() {
 		line := scanner.Text()
 		switch {
 		case strings.HasPrefix(line, "event: "):
-			eventName = strings.TrimPrefix(line, "event: ")
+			frame.event = strings.TrimPrefix(line, "event: ")
 		case strings.HasPrefix(line, "data: "):
-			data = strings.TrimPrefix(line, "data: ")
-		case line == "" && eventName != "":
-			return eventName, data
+			frame.data = strings.TrimPrefix(line, "data: ")
+		case line == "" && frame.event != "":
+			if frames = append(frames, frame); len(frames) == count {
+				return frames
+			}
+			frame = sseFrame{}
 		}
 	}
-	t.Fatalf("SSE %s ended before first frame (err=%v)", url, scanner.Err())
-	return "", ""
+	t.Fatalf("SSE %s ended after %d of %d frames (err=%v)", url, len(frames), count, scanner.Err())
+	return nil
 }
 
 func setNetworkExecute(t *testing.T, enabled bool) {

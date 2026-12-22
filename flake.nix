@@ -83,6 +83,8 @@
               python3Packages.pyyaml
               jdk21_headless
               jq
+              # Runs the web interface's unit tests; nothing it produces is shipped.
+              nodejs
               # test/e2e/tutorial_test.go runs it as a subprocess, as a tutorial reader would.
               self.packages.${pkgs.system}.spawnery-join
             ];

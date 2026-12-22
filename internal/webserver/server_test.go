@@ -323,6 +323,7 @@ func newTestFixture(t *testing.T, objs ...client.Object) *testFixture {
 		Reader:    c,
 		Snapshots: snapshots,
 		Hub:       hub,
+		History:   NewHistory(snapshots, c, ""),
 		Writer:    writer,
 		Matches:   mc,
 		Logs:      logs,
