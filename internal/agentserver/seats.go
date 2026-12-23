@@ -275,7 +275,6 @@ func (s *Server) seatInGame(
 		if tries == placeMaxTries {
 			break
 		}
-		// A pick by game never takes a place beyond the seats, whatever the request says.
 		outcome, sent := s.askSeat(ctx, c, player.GetUuid(), false)
 		if sent {
 			tries++
