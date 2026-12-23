@@ -873,6 +873,24 @@ func TestASurplusEndsTheNewestFirst(t *testing.T) {
 	}
 }
 
+func TestTheKeeperEndsTheEmptyRoundNotTheOneWithBeyondSeats(t *testing.T) {
+	rig := newStartRig(t, keptGroup(1), matchServer("duels-a", "pod-a", 1))
+	empty := keptMatch(matchTwo, 2, match.Open, 0)
+	crowded := keptMatch(matchOne, 1, match.Open, 0)
+	crowded.Beyond = []string{seatedAlice}
+	rig.host("pod-a", "duels-a", empty)
+	rig.clock.advance(time.Second)
+	rig.host("pod-a", "duels-a", empty, crowded)
+	rig.answer(answerOrders)
+
+	keepLook(keepOn(rig))
+
+	wantEnds(t, rig, "the round the registry held last has beyond players, so the empty one goes", matchTwo)
+	if got := rig.matches.Matches("ns"); len(got) != 1 || got[0].ID != matchOne {
+		t.Errorf("matches = %+v, want only skyduel-1, the one with beyond seats", got)
+	}
+}
+
 func TestStillEndableKeepsARoundWithBeyondSeats(t *testing.T) {
 	rig := newStartRig(t, keptGroup(0), matchServer("duels-a", "pod-a", 1))
 	crowded := keptMatch(matchOne, 1, match.Open, 0)
