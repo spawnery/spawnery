@@ -283,8 +283,8 @@
                 "required": ["role", "groups"],
                 "properties": {
                   "role": {
-                    "enum": ["view", "logs", "operate", "console"],
-                    "description": "Role granted to the listed groups: view, logs, operate, or console."
+                    "enum": ["view", "logs", "operate", "console", "watch"],
+                    "description": "Role granted to the listed groups: view, logs, operate, console, or watch."
                   },
                   "groups": {
                     "type": "array",

@@ -70,6 +70,9 @@ message Hello {
   // carries a confirmation. False from an older agent; the operator then puts
   // no confirmation on a move.
   bool confirms_moves = 6;
+  // Server agents only: the agent answers a WatchWorld. False from an older
+  // agent, and from one on a server without the calls it needs.
+  bool world_view = 7;
 }
 
 // PlayerCount is the periodic report.
@@ -874,6 +877,112 @@ message ReleaseSeat {
   string player_uuid = 2;
 }
 
+// WatchWorld asks for the part of a world somebody is looking at. It is a
+// lease: the agent stops when the last one is more than 30 seconds old. It
+// only ever reads chunks that are loaded, and loads none.
+message WatchWorld {
+  // The same number renews the lease or moves the area, and the agent sends
+  // only what is new or has changed. A new number makes it forget what it has
+  // sent, so the operator takes one for every stream and never uses one twice,
+  // not even after a restart. Every answer carries it.
+  uint64 watch = 1;
+  // World.getKey(). Empty means the server's main world.
+  string world = 2;
+  // Chunk coordinates, both ends inclusive. The agent cuts an area above 33 by
+  // 33 chunks around its middle.
+  int32 min_x = 3;
+  int32 min_z = 4;
+  int32 max_x = 5;
+  int32 max_z = 6;
+  // Ends the watch at once. The other fields but watch are ignored.
+  bool stop = 7;
+}
+
+message WorldState {
+  // World.getKey().
+  string name = 1;
+  int32 min_y = 2;
+  // Exclusive, as World.getMaxHeight().
+  int32 max_y = 3;
+  int32 spawn_x = 4;
+  int32 spawn_y = 5;
+  int32 spawn_z = 6;
+  // World.getTime(): 0 to 23999.
+  int64 time = 7;
+  // False for a world without a sky, such as the nether.
+  bool sky = 8;
+  int32 players = 9;
+}
+
+// Sent when a watch starts and whenever something in it changes, the time
+// every ten seconds at most.
+message WorldInfo {
+  uint64 watch = 1;
+  // The watched world. Empty if the server has no world of the name asked for.
+  string world = 2;
+  repeated WorldState worlds = 3;
+  // The server is too busy to be read; no chunk comes until this is false.
+  bool paused = 4;
+}
+
+// The surface of one chunk: 256 columns, x running first.
+message WorldChunk {
+  int32 x = 1;
+  int32 z = 2;
+  // 512 bytes: the y of the topmost block as a big-endian int16. -32768 is a
+  // column without blocks.
+  bytes heights = 3;
+  // 256 bytes each: the topmost block's colour and that of the block below it,
+  // as places in the palette. Below leaves, side is the colour of the trunk
+  // if one stands on the ground there, and that of the leaves otherwise.
+  bytes top = 4;
+  bytes side = 5;
+  // 128 bytes: the light the topmost block gives off, 0 to 15, the first of
+  // two columns in the low half.
+  bytes light = 6;
+  // Three bytes per colour, red first, at most 256 colours.
+  bytes palette = 7;
+  // The next three are empty in a chunk without leaves. 512, 256 and 256 bytes:
+  // the ground below the leaves as in heights, its colour as in top, and how
+  // many blocks the crown is thick, 0 for a column without leaves.
+  bytes ground = 8;
+  bytes ground_top = 9;
+  bytes leaves = 10;
+}
+
+message ChunkPosition {
+  int32 x = 1;
+  int32 z = 2;
+}
+
+message WorldChunks {
+  uint64 watch = 1;
+  string world = 2;
+  repeated WorldChunk chunks = 3;
+  // Chunks sent before that are no longer loaded.
+  repeated ChunkPosition gone = 4;
+}
+
+message WorldPlayer {
+  // The Minecraft UUID, as in RosterEntry.uuid.
+  string uuid = 1;
+  string name = 2;
+  // World.getKey().
+  string world = 3;
+  double x = 4;
+  double y = 5;
+  double z = 6;
+  // Degrees, as Location.getYaw().
+  float yaw = 7;
+}
+
+// Everyone on the server, in every world, four times a second while a watch
+// lasts.
+message WorldPlayers {
+  uint64 watch = 1;
+  repeated WorldPlayer players = 2;
+}
+
 message ServerMessage {
   oneof message {
     Hello hello = 1;
@@ -885,6 +994,9 @@ message ServerMessage {
     MatchReport match_report = 7;
     MatchOutcome match_outcome = 8;
     SeatOutcome seat_outcome = 9;
+    WorldInfo world_info = 10;
+    WorldChunks world_chunks = 11;
+    WorldPlayers world_players = 12;
   }
 }
 
@@ -900,6 +1012,7 @@ message OperatorToServer {
     EndMatch end_match = 8;
     SeatPlayer seat_player = 9;
     ReleaseSeat release_seat = 10;
+    WatchWorld watch_world = 11;
   }
 }
 

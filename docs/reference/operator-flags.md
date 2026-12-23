@@ -397,8 +397,8 @@ treats each header line as a single group.
 Default: none
 
 Maps a group to a role as `<role>[@<namespace>]:<group>`; repeatable. Roles
-are `view`, `logs`, `operate`, and `console`. Omitting `@<namespace>` grants
-the role across every watched `Network` namespace. At least one grant is
+are `view`, `logs`, `operate`, `console`, and `watch`. Omitting `@<namespace>`
+grants the role across every watched `Network` namespace. At least one grant is
 required when `--web-bind-address` is set.
 
 ### `--web-trusted-proxy`

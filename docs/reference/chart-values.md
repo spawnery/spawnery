@@ -94,7 +94,7 @@ A blank Description is not a gap: the schema describes only what needs it, and l
 <tr><td><code>web.auth.groupsSeparator</code></td><td>string</td><td><code>|</code></td><td>Separator splitting groupsHeader into group names. Empty treats each header line as one group.</td></tr>
 <tr><td><code>web.auth.trustedProxies</code></td><td>array of string</td><td><code>[]</code></td><td>IPs or CIDRs allowed to connect to the web port. When set, peers outside every prefix receive 403.</td></tr>
 <tr><td><code>web.auth.roles</code></td><td>array</td><td><code>[]</code></td><td>Maps ForwardAuth groups to web roles. Required and non-empty when web.enabled is true.</td></tr>
-<tr><td><code>web.auth.roles[].role</code></td><td>string (one of: view, logs, operate, console)</td><td></td><td>Role granted to the listed groups: view, logs, operate, or console.</td></tr>
+<tr><td><code>web.auth.roles[].role</code></td><td>string (one of: view, logs, operate, console, watch)</td><td></td><td>Role granted to the listed groups: view, logs, operate, console, or watch.</td></tr>
 <tr><td><code>web.auth.roles[].groups</code></td><td>array of string (at least 1 item(s))</td><td></td><td></td></tr>
 <tr><td><code>web.auth.roles[].namespaces</code></td><td>array of string</td><td></td><td>Namespaces this grant covers. Empty grants across every namespace the operator watches.</td></tr>
 <tr><td><code>web.networkPolicy</code></td><td>object</td><td><code>{from: []}</code></td><td></td></tr>

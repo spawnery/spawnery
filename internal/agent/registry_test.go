@@ -17,6 +17,7 @@ limitations under the License.
 package agent
 
 import (
+	"maps"
 	"math"
 	"testing"
 	"time"
@@ -653,6 +654,38 @@ func TestRosterSkipsAProxyWhoseReportWentStale(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Errorf("roster = %+v, want nothing from a stale proxy", got)
+	}
+}
+
+func TestProxyOfFollowsTheNewestRoster(t *testing.T) {
+	clock := &fakeClock{now: time.Unix(1000, 0)}
+	r := New(clock.Now, 5*time.Second)
+	report := func(proxy, namespace string, players ...string) {
+		t.Helper()
+		entries := make([]RosterEntry, 0, len(players))
+		for _, p := range players {
+			entries = append(entries, RosterEntry{UUID: p, Name: p, Server: "lobby-0"})
+		}
+		if err := r.ReportRoster(proxy, namespace, entries); err != nil {
+			t.Fatalf("report from %s: %v", proxy, err)
+		}
+	}
+	for _, uid := range []string{"proxy-stale", "proxy-gone", "proxy-a", "proxy-b", "proxy-other"} {
+		r.Connect(uid, RoleProxy)
+	}
+	report("proxy-stale", "minecraft", "u-stale")
+	clock.now = clock.now.Add(11 * time.Second)
+	report("proxy-gone", "minecraft", "u-gone")
+	r.Disconnect("proxy-gone")
+	report("proxy-a", "minecraft", "u-alice", "u-bob")
+	report("proxy-other", "other", "u-carol")
+	clock.now = clock.now.Add(time.Second)
+	report("proxy-b", "minecraft", "u-alice")
+
+	got := r.ProxyOf("minecraft")
+	want := map[string]string{"u-alice": "proxy-b", "u-bob": "proxy-a"}
+	if !maps.Equal(got, want) {
+		t.Errorf("ProxyOf = %v, want %v", got, want)
 	}
 }
 

@@ -499,6 +499,49 @@ func TestPlayerCountRecordsTicks(t *testing.T) {
 	}
 }
 
+func TestWatchWorldAsksEveryStreamOfAnAgentThatCan(t *testing.T) {
+	var out lockedBuffer
+	served := &stub{events: newRecorder(&out), watchWorld: true}
+	hello := func(worldView bool) *agentpb.WatchWorld {
+		return served.observeServer(func(f map[string]any) map[string]any { return f }, &agentpb.ServerMessage{
+			Message: &agentpb.ServerMessage_Hello{Hello: &agentpb.Hello{WorldView: worldView}},
+		}).GetWatchWorld()
+	}
+	if got := hello(false); got != nil {
+		t.Errorf("an agent that cannot show its worlds was asked for %v", got)
+	}
+	first, second := hello(true), hello(true)
+	if first.GetWatch() == 0 || first.GetWatch() == second.GetWatch() {
+		t.Errorf("watches %d and %d, want two different ones", first.GetWatch(), second.GetWatch())
+	}
+	served.watchWorld = false
+	if got := hello(true); got != nil {
+		t.Errorf("without --watch-world the stub sent %v", got)
+	}
+}
+
+func TestWorldChunksAreRecordedWithTheirHeightsAndDefects(t *testing.T) {
+	var out lockedBuffer
+	served := &stub{events: newRecorder(&out)}
+	heights := make([]byte, 512)
+	heights[0], heights[1] = 0xFF, 0xC0
+	heights[3] = 70
+	good := &agentpb.WorldChunk{
+		X: 3, Heights: heights, Top: make([]byte, 256), Side: make([]byte, 256),
+		Light: make([]byte, 128), Palette: []byte{1, 2, 3},
+	}
+	served.observeServer(func(f map[string]any) map[string]any { return f }, &agentpb.ServerMessage{
+		Message: &agentpb.ServerMessage_WorldChunks{WorldChunks: &agentpb.WorldChunks{
+			Chunks: []*agentpb.WorldChunk{good, {X: 4, Heights: []byte{1}}},
+		}},
+	})
+	for _, want := range []string{`"low":-64`, `"high":70`, `"malformed":"heights has 1 bytes, want 512"`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("the world_chunks event lacks %s:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestVoiceFlagsAddAVoiceConfigARosterEntryAndAReachableBackend(t *testing.T) {
 	dir, addr := serving(t, "--proxy", "--voice-echo", "127.0.0.1:0", "--voice-player", voicePlayer)
 

@@ -199,10 +199,42 @@ func TestWebInterface(t *testing.T) {
 		})
 		t.Logf("snapshot ready: server=%s proxy=%s", lobbyPod, gatewayPod)
 
-		eventName, data := readFirstSSE(t, baseURL+"/api/v1/networks/"+softwareNamespace+"/events", "alice", "viewers")
-		if eventName != "snapshot" || !strings.Contains(data, lobbyPod) {
-			t.Fatalf("initial SSE frame: event=%q data=%q, want snapshot naming %s", eventName, data, lobbyPod)
+		frames := readSSE(t, baseURL+"/api/v1/networks/"+softwareNamespace+"/events", "alice", "viewers", 2)
+		if frames[0].event != "snapshot" || !strings.Contains(frames[0].data, lobbyPod) {
+			t.Fatalf("first SSE frame: %+v, want a snapshot naming %s", frames[0], lobbyPod)
 		}
+		var recent []webserver.CloudEventPayload
+		if frames[1].event != "recent" {
+			t.Fatalf("second SSE frame: %+v, want the recent events", frames[1])
+		}
+		if err := json.Unmarshal([]byte(frames[1].data), &recent); err != nil || len(recent) == 0 {
+			t.Fatalf("recent events: %q (err=%v), want at least one", frames[1].data, err)
+		}
+
+		eventually(t, 90*time.Second, "the history has a measured point for the lobby", func() (bool, string) {
+			var groups webserver.GroupsHistory
+			var instance webserver.InstanceHistory
+			for path, into := range map[string]any{
+				"/history":                            &groups,
+				"/instances/" + lobbyPod + "/history": &instance,
+			} {
+				resp, body, err := webDo(httpClient, http.MethodGet,
+					baseURL+"/api/v1/networks/"+softwareNamespace+path, "alice", "viewers", false, nil)
+				if err != nil {
+					return false, err.Error()
+				}
+				if resp.StatusCode != http.StatusOK {
+					return false, fmt.Sprintf("GET %s: status %d: %s", path, resp.StatusCode, body)
+				}
+				if err := json.Unmarshal([]byte(body), into); err != nil {
+					return false, fmt.Sprintf("GET %s: %v (%s)", path, err, body)
+				}
+			}
+			ready := groups.Groups[softwareServers].Ready
+			tps := instance.TPS
+			return len(ready) > 0 && ready[len(ready)-1] != nil && *ready[len(ready)-1] > 0 &&
+				len(tps) > 0 && tps[len(tps)-1] != nil, fmt.Sprintf("groups=%+v instance=%+v", groups, instance)
+		})
 
 		resp, _, err := webDo(httpClient, http.MethodGet,
 			baseURL+"/api/v1/networks/"+softwareNamespace+"/instances/"+lobbyPod+"/logs?tail=10",
@@ -376,6 +408,90 @@ func TestWebInterface(t *testing.T) {
 				fmt.Sprintf("server=(first=%t count=%d) proxy=(first=%t count=%d)",
 					serverHasFirst, serverEvents, proxyHasFirst, proxyEvents)
 		})
+	})
+
+	t.Run("watchers see the world around a player, and consolers do not", func(t *testing.T) {
+		world := baseURL + "/api/v1/networks/" + softwareNamespace + "/servers/" + lobbyPod + "/world"
+		resp, _, err := webDo(httpClient, http.MethodGet, world, "carol", "consolers", false, nil)
+		if err != nil {
+			t.Fatalf("GET world without the role: %v", err)
+		}
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("GET world without the role: got %d, want 403", resp.StatusCode)
+		}
+
+		// A server with nobody on it has no chunk loaded, and the view loads none.
+		proxyPort := startPodPortForward(t, softwareNamespace, gatewayPod, 25565)
+		eventually(t, 15*time.Second, "gateway port-forward listening", func() (bool, string) {
+			conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", proxyPort), time.Second)
+			if err != nil {
+				return false, err.Error()
+			}
+			_ = conn.Close()
+			return true, ""
+		})
+		joinCtx, cancelJoin := context.WithTimeout(ctx, 30*time.Second)
+		defer cancelJoin()
+		player, err := mcjoin.Connect(joinCtx, "127.0.0.1", proxyPort, "watchedplayer")
+		if err != nil {
+			t.Fatalf("connect watchedplayer via gateway port-forward: %v", err)
+		}
+		t.Cleanup(player.Close)
+
+		var view string
+		var named, seen, moved bool
+		chunks := 0
+		followSSE(t, world, "erin", "watchers", time.Minute, func(f sseFrame) bool {
+			switch f.event {
+			case "view":
+				var opened struct {
+					View string `json:"view"`
+				}
+				if err := json.Unmarshal([]byte(f.data), &opened); err != nil || opened.View == "" {
+					t.Fatalf("view frame %q: %v", f.data, err)
+				}
+				view = opened.View
+			case "info":
+				var info struct {
+					World  string `json:"world"`
+					Worlds []struct {
+						Name string `json:"name"`
+					} `json:"worlds"`
+				}
+				if err := json.Unmarshal([]byte(f.data), &info); err != nil {
+					t.Fatalf("info frame %q: %v", f.data, err)
+				}
+				named = named || info.World != "" && len(info.Worlds) > 0
+			case "chunks":
+				var got struct {
+					Chunks []struct {
+						Heights []byte `json:"heights"`
+						Top     []byte `json:"top"`
+						Palette []byte `json:"palette"`
+					} `json:"chunks"`
+				}
+				if err := json.Unmarshal([]byte(f.data), &got); err != nil {
+					t.Fatalf("chunks frame: %v", err)
+				}
+				for _, c := range got.Chunks {
+					if len(c.Heights) != 512 || len(c.Top) != 256 || len(c.Palette) == 0 {
+						t.Fatalf("a chunk with %d bytes of heights, %d of colours and %d of palette", len(c.Heights), len(c.Top), len(c.Palette))
+					}
+				}
+				chunks += len(got.Chunks)
+			case "players":
+				seen = seen || strings.Contains(f.data, `"watchedplayer"`)
+			}
+			if view != "" && !moved {
+				moved = true
+				resp, body, err := webDo(httpClient, http.MethodPost, world+"/view", "erin", "watchers", true, map[string]any{"view": view, "radius": 4})
+				if err != nil || resp.StatusCode != http.StatusNoContent {
+					t.Fatalf("POST world/view: %v, response %+v %q", err, resp, body)
+				}
+			}
+			return named && seen && chunks >= 25
+		})
+		t.Logf("%d chunks of the lobby's world arrived", chunks)
 	})
 
 	t.Run("operators retire and unretire the lobby server", func(t *testing.T) {
@@ -612,9 +728,28 @@ func fetchSnapshot(c *http.Client, baseURL, user, groups string) (webserver.Snap
 	return out, nil
 }
 
+type sseFrame struct{ event, data string }
+
 func readFirstSSE(t *testing.T, url, user, groups string) (string, string) {
 	t.Helper()
-	sseCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	first := readSSE(t, url, user, groups, 1)[0]
+	return first.event, first.data
+}
+
+func readSSE(t *testing.T, url, user, groups string, count int) []sseFrame {
+	t.Helper()
+	var frames []sseFrame
+	followSSE(t, url, user, groups, 15*time.Second, func(f sseFrame) bool {
+		frames = append(frames, f)
+		return len(frames) == count
+	})
+	return frames
+}
+
+// followSSE hands every frame to done until it says that this was the last.
+func followSSE(t *testing.T, url, user, groups string, within time.Duration, done func(sseFrame) bool) {
+	t.Helper()
+	sseCtx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(sseCtx, http.MethodGet, url, nil)
@@ -636,20 +771,24 @@ func readFirstSSE(t *testing.T, url, user, groups string) (string, string) {
 
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-	var eventName, data string
+	seen := map[string]int{}
+	var frame sseFrame
 	for scanner.Scan() {
 		line := scanner.Text()
 		switch {
 		case strings.HasPrefix(line, "event: "):
-			eventName = strings.TrimPrefix(line, "event: ")
+			frame.event = strings.TrimPrefix(line, "event: ")
 		case strings.HasPrefix(line, "data: "):
-			data = strings.TrimPrefix(line, "data: ")
-		case line == "" && eventName != "":
-			return eventName, data
+			frame.data = strings.TrimPrefix(line, "data: ")
+		case line == "" && frame.event != "":
+			seen[frame.event]++
+			if done(frame) {
+				return
+			}
+			frame = sseFrame{}
 		}
 	}
-	t.Fatalf("SSE %s ended before first frame (err=%v)", url, scanner.Err())
-	return "", ""
+	t.Fatalf("SSE %s ended before what was waited for, frames so far: %v (err=%v)", url, seen, scanner.Err())
 }
 
 func setNetworkExecute(t *testing.T, enabled bool) {

@@ -4,124 +4,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Spawnery</title>
-  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-  <link rel="stylesheet" href="./zen.css">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" id="favicon">
+  <link rel="stylesheet" href="./app.css">
 </head>
 <body>
-  <div class="app-shell" id="app-shell">
-    <header class="topbar">
-      <div class="topbar-left">
-        <div class="brand">
-          <span class="brand-mark" aria-hidden="true">SP</span>
-          <span class="brand-name">spawnery</span>
-        </div>
-        <select id="network-select" class="net-select hidden" aria-label="Network"></select>
-        <div class="sse-status" id="sse-status" title="Event stream status">
-          <span class="sse-dot" id="sse-dot"></span>
-          <span class="sse-label" id="sse-label">connecting</span>
-        </div>
-      </div>
+  <header class="bar">
+    <a class="brand" id="brand" href="#/"><img src="./favicon.svg" alt="" width="26" height="26">spawnery</a>
+    <select id="network" aria-label="Network" hidden></select>
+    <nav class="tabs" id="tabs" aria-label="Sections"></nav>
+    <button type="button" class="find" data-act="search" aria-label="Find a server or player" aria-keyshortcuts="Control+K"><span id="find-icon"></span><span class="find-text">Find a server or player</span><kbd>Ctrl K</kbd></button>
+    <button type="button" class="quiet-btn" id="theme" data-act="theme" aria-label="Switch between dark and light"></button>
+    <span class="user" id="user"></span>
+  </header>
+  <p class="banner" id="banner" role="status" hidden></p>
+  <main id="page" tabindex="-1"></main>
+  <section class="world" id="world" aria-label="World" hidden>
+    <canvas class="world-land" aria-hidden="true"></canvas>
+    <canvas class="world-names" tabindex="0" role="application" aria-label="The world. Arrow keys move, plus and minus zoom, Q and E turn, Escape goes back."></canvas>
+    <div class="world-hud"></div>
+  </section>
 
-      <div class="topbar-metrics" id="topbar-metrics">
-        <div class="metric-chip">
-          <span class="metric-label">players</span>
-          <span class="metric-value" id="total-players">-</span>
-        </div>
-        <div class="metric-chip">
-          <span class="metric-label">servers</span>
-          <span class="metric-value" id="total-servers">-</span>
-        </div>
-        <div class="metric-chip">
-          <span class="metric-label">proxies</span>
-          <span class="metric-value" id="total-proxies">-</span>
-        </div>
-        <div class="metric-bar-chip" id="total-cpu-chip">
-          <span class="metric-label">cpu</span>
-          <div class="mini-bar"><div class="mini-bar-fill" id="total-cpu-fill"></div></div>
-          <span class="metric-value" id="total-cpu-text">-</span>
-        </div>
-        <div class="metric-bar-chip" id="total-mem-chip">
-          <span class="metric-label">ram</span>
-          <div class="mini-bar"><div class="mini-bar-fill" id="total-mem-fill"></div></div>
-          <span class="metric-value" id="total-mem-text">-</span>
-        </div>
-      </div>
+  <div class="tip" id="tip" hidden></div>
+  <div class="toasts" id="toasts" role="status"></div>
 
-      <div class="topbar-right">
-        <button type="button" class="btn btn-ghost theme-toggle" id="theme-toggle" title="Toggle Mocha / Latte theme">mocha</button>
-        <div class="user-box" id="user-box">
-          <span class="user-name" id="user-name">-</span>
-          <div class="cap-list" id="cap-list"></div>
-        </div>
-      </div>
-    </header>
-
-    <nav class="workspace-bar" aria-label="Workspace">
-      <div class="tabs" role="tablist">
-        <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="fleet">
-          <span class="tab-num">1</span><span>Fleet</span>
-        </button>
-        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="matches">
-          <span class="tab-num">2</span><span>Matches &amp; Players</span>
-        </button>
-        <button type="button" class="tab" role="tab" aria-selected="false" data-tab="events">
-          <span class="tab-num">3</span><span>Events</span>
-        </button>
-      </div>
-      <div class="filter-wrap">
-        <input type="search" id="global-filter" class="filter-input" placeholder="Filter by name, group, phase, node, or player..." autocomplete="off">
-      </div>
-    </nav>
-
-    <main class="main-content" id="main-content">
-      <div class="banner hidden" id="status-banner" role="alert"></div>
-      <section class="panel" id="panel-fleet" data-panel="fleet"></section>
-      <section class="panel hidden" id="panel-matches" data-panel="matches"></section>
-      <section class="panel hidden" id="panel-events" data-panel="events"></section>
-    </main>
-
-    <aside class="console-drawer hidden" id="console-drawer" aria-label="Instance console">
-      <div class="console-header">
-        <div class="console-title-wrap">
-          <span class="pill pill-accent" id="console-role">server</span>
-          <span class="console-target" id="console-target">-</span>
-          <span class="console-stream-state" id="console-stream-state">disconnected</span>
-        </div>
-        <div class="console-controls">
-          <div class="segmented" role="group" aria-label="Log source">
-            <button type="button" class="seg-btn active" id="console-src-current">Current</button>
-            <button type="button" class="seg-btn" id="console-src-previous">Previous crash</button>
-          </div>
-          <input type="search" class="console-filter" id="console-filter" placeholder="Filter lines..." autocomplete="off">
-          <button type="button" class="btn btn-ghost btn-sm" id="console-clear">Clear</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="console-close" aria-label="Close console">Close</button>
-        </div>
-      </div>
-      <div class="console-body-wrap">
-        <div class="console-output" id="console-output" role="log" aria-live="off"></div>
-        <button type="button" class="jump-bottom hidden" id="console-jump">Jump to bottom</button>
-      </div>
-      <form class="console-input-bar" id="console-form">
-        <span class="console-prompt" aria-hidden="true">&gt;</span>
-        <input type="text" class="console-input" id="console-input" placeholder="Send command..." autocomplete="off" spellcheck="false">
-        <button type="submit" class="btn btn-accent btn-sm" id="console-send">Send</button>
-      </form>
-      <div class="console-disabled-note hidden" id="console-disabled-note"></div>
-    </aside>
-  </div>
-
-  <div class="modal-backdrop hidden" id="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h2 class="modal-title" id="modal-title"></h2>
-        <button type="button" class="btn btn-ghost btn-sm" id="modal-close" aria-label="Close dialog">Close</button>
-      </div>
-      <div class="modal-body" id="modal-body"></div>
-      <div class="modal-foot" id="modal-foot"></div>
-    </div>
-  </div>
-
-  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+  <dialog id="search" class="palette" aria-label="Find a server or player">
+    <input id="search-input" type="text" role="combobox" aria-expanded="true" aria-label="Server, proxy, group or player" aria-controls="search-results" placeholder="Server, proxy, group or player" autocomplete="off" spellcheck="false">
+    <div id="search-results" class="palette-results" role="listbox" aria-label="Results"></div>
+  </dialog>
+  <dialog id="dialog" class="confirm" aria-labelledby="dialog-title"></dialog>
 
   <script type="module" src="./app.js"></script>
 </body>

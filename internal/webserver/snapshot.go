@@ -133,6 +133,7 @@ type ProxyView struct {
 	Retiring         bool              `json:"retiring"`
 	Draining         bool              `json:"draining"`
 	AcceptsTransfers bool              `json:"acceptsTransfers"`
+	Silent           bool              `json:"silent"`
 	Players          int32             `json:"players"`
 	Slots            int32             `json:"slots"`
 	Node             string            `json:"node,omitempty"`
@@ -141,6 +142,9 @@ type ProxyView struct {
 	HeapMaxBytes     int64             `json:"heapMaxBytes"`
 	ServerVersion    string            `json:"serverVersion,omitempty"`
 	Usage            ResourceUsageView `json:"usage"`
+
+	// reported is whether the agent's last report is recent enough to record.
+	reported bool
 }
 
 type GameView struct {
@@ -158,34 +162,35 @@ type MemberResourcesView struct {
 }
 
 type ServerGroupView struct {
-	Name            string               `json:"name"`
-	DisplayName     string               `json:"displayName,omitempty"`
-	Kind            string               `json:"kind"`
-	Phase           string               `json:"phase"`
-	RoutingStrategy string               `json:"routingStrategy,omitempty"`
-	Replicas        int32                `json:"replicas"`
-	ReadyReplicas   int32                `json:"readyReplicas"`
-	MinReplicas     int32                `json:"minReplicas,omitempty"`
-	MaxReplicas     int32                `json:"maxReplicas,omitempty"`
-	MaxInstances    int32                `json:"maxInstances,omitempty"`
-	OnlinePlayers   int32                `json:"onlinePlayers"`
-	FreeSlots       int32                `json:"freeSlots"`
-	PlayableSlots   int32                `json:"playableSlots,omitempty"`
-	LowestTPS       float64              `json:"lowestTps,omitempty"`
-	BoostedReplicas int32                `json:"boostedReplicas,omitempty"`
-	Pinned          bool                 `json:"pinned"`
-	PinnedReplicas  int32                `json:"pinnedReplicas,omitempty"`
-	PinnedUntilUnix int64                `json:"pinnedUntilUnix,omitempty"`
-	HostsMatches    bool                 `json:"hostsMatches"`
-	Matches         int32                `json:"matches,omitempty"`
-	FreeMatchPlaces int32                `json:"freeMatchPlaces,omitempty"`
-	Games           []GameView           `json:"games"`
-	Software        string               `json:"software,omitempty"`
-	Changeover      string               `json:"changeover,omitempty"`
-	ChangeoverStage int32                `json:"changeoverStage,omitempty"`
-	MemberResources *MemberResourcesView `json:"memberResources,omitempty"`
-	Usage           ResourceUsageView    `json:"usage"`
-	Conditions      []ConditionView      `json:"conditions"`
+	Name                 string               `json:"name"`
+	DisplayName          string               `json:"displayName,omitempty"`
+	Kind                 string               `json:"kind"`
+	Phase                string               `json:"phase"`
+	RoutingStrategy      string               `json:"routingStrategy,omitempty"`
+	Replicas             int32                `json:"replicas"`
+	ReadyReplicas        int32                `json:"readyReplicas"`
+	MinReplicas          int32                `json:"minReplicas,omitempty"`
+	MaxReplicas          int32                `json:"maxReplicas,omitempty"`
+	MaxInstances         int32                `json:"maxInstances,omitempty"`
+	OnlinePlayers        int32                `json:"onlinePlayers"`
+	FreeSlots            int32                `json:"freeSlots"`
+	PlayableSlots        int32                `json:"playableSlots,omitempty"`
+	EnforcePlayableSlots bool                 `json:"enforcePlayableSlots"`
+	LowestTPS            float64              `json:"lowestTps,omitempty"`
+	BoostedReplicas      int32                `json:"boostedReplicas,omitempty"`
+	Pinned               bool                 `json:"pinned"`
+	PinnedReplicas       int32                `json:"pinnedReplicas,omitempty"`
+	PinnedUntilUnix      int64                `json:"pinnedUntilUnix,omitempty"`
+	HostsMatches         bool                 `json:"hostsMatches"`
+	Matches              int32                `json:"matches,omitempty"`
+	FreeMatchPlaces      int32                `json:"freeMatchPlaces,omitempty"`
+	Games                []GameView           `json:"games"`
+	Software             string               `json:"software,omitempty"`
+	Changeover           string               `json:"changeover,omitempty"`
+	ChangeoverStage      int32                `json:"changeoverStage,omitempty"`
+	MemberResources      *MemberResourcesView `json:"memberResources,omitempty"`
+	Usage                ResourceUsageView    `json:"usage"`
+	Conditions           []ConditionView      `json:"conditions"`
 }
 
 type ServerResourcesView struct {
@@ -197,18 +202,23 @@ type ServerResourcesView struct {
 }
 
 type ServerView struct {
-	Name          string               `json:"name"`
-	Group         string               `json:"group"`
-	Key           string               `json:"key,omitempty"`
-	Number        int32                `json:"number,omitempty"`
-	Phase         string               `json:"phase"`
-	Ready         bool                 `json:"ready"`
-	Registered    bool                 `json:"registered"`
-	Retiring      bool                 `json:"retiring"`
-	Draining      bool                 `json:"draining"`
-	Held          bool                 `json:"held"`
-	JoinsClosed   bool                 `json:"joinsClosed"`
+	Name        string `json:"name"`
+	Group       string `json:"group"`
+	Key         string `json:"key,omitempty"`
+	Number      int32  `json:"number,omitempty"`
+	Phase       string `json:"phase"`
+	Ready       bool   `json:"ready"`
+	Registered  bool   `json:"registered"`
+	Retiring    bool   `json:"retiring"`
+	Draining    bool   `json:"draining"`
+	Held        bool   `json:"held"`
+	JoinsClosed bool   `json:"joinsClosed"`
+	// Stale is a pod from an earlier spec of its group, Silent an agent that
+	// has stopped reporting. LostReady is a server that was Ready before and
+	// may still have its players; its phase is back at Starting.
 	Stale         bool                 `json:"stale"`
+	Silent        bool                 `json:"silent"`
+	LostReady     bool                 `json:"lostReady"`
 	Unschedulable bool                 `json:"unschedulable"`
 	State         string               `json:"state,omitempty"`
 	Attributes    map[string]string    `json:"attributes,omitempty"`
@@ -220,12 +230,15 @@ type ServerView struct {
 	HeapUsedBytes int64                `json:"heapUsedBytes"`
 	HeapMaxBytes  int64                `json:"heapMaxBytes"`
 	ServerVersion string               `json:"serverVersion,omitempty"`
+	WorldView     bool                 `json:"worldView"`
 	Matches       int32                `json:"matches,omitempty"`
 	MatchPlaces   int32                `json:"matchPlaces,omitempty"`
 	Node          string               `json:"node,omitempty"`
 	AgeSeconds    int64                `json:"ageSeconds"`
 	Resources     *ServerResourcesView `json:"resources,omitempty"`
 	Usage         ResourceUsageView    `json:"usage"`
+
+	reported bool
 }
 
 type MatchPlayerView struct {
@@ -250,6 +263,7 @@ type PlayerView struct {
 	UUID   string `json:"uuid"`
 	Name   string `json:"name"`
 	Server string `json:"server,omitempty"`
+	Proxy  string `json:"proxy,omitempty"`
 }
 
 type cachedSnapshot struct {
@@ -270,6 +284,16 @@ type SnapshotSource struct {
 	cache map[string]cachedSnapshot
 	gen   map[string]uint64
 	group singleflight.Group
+}
+
+// silentGrace is how long a new leader waits for a pod's first report.
+const silentGrace = time.Minute
+
+func (s *SnapshotSource) silent(a agent.Snapshot) bool {
+	if a.PlayersReportedAt.IsZero() && s.Agents.ServingFor() < silentGrace {
+		return false
+	}
+	return a.PlayersStale
 }
 
 func (s *SnapshotSource) now() time.Time {
@@ -480,8 +504,10 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 		return nil, fmt.Errorf("list pods in %s: %w", namespace, err)
 	}
 	podByName := make(map[string]*corev1.Pod, len(pods.Items))
+	podNameByUID := make(map[string]string, len(pods.Items))
 	for i := range pods.Items {
 		p := &pods.Items[i]
+		podNameByUID[string(p.UID)] = p.Name
 		if p.Status.Phase == corev1.PodPending || p.Status.Phase == corev1.PodRunning {
 			podByName[p.Name] = p
 		}
@@ -559,27 +585,28 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 	for i := range serverGroups.Items {
 		g := &serverGroups.Items[i]
 		view := ServerGroupView{
-			Name:            g.Name,
-			DisplayName:     g.Spec.DisplayName,
-			Kind:            string(g.Spec.Type),
-			Phase:           g.Status.Phase,
-			Replicas:        g.Status.Replicas,
-			ReadyReplicas:   g.Status.ReadyReplicas,
-			OnlinePlayers:   g.Status.OnlinePlayers,
-			FreeSlots:       g.Status.FreeSlots,
-			PlayableSlots:   ptr.Deref(g.Spec.PlayableSlots, 0),
-			BoostedReplicas: g.Status.BoostedReplicas,
-			Pinned:          g.Status.PinnedReplicas != nil,
-			PinnedReplicas:  ptr.Deref(g.Status.PinnedReplicas, 0),
-			HostsMatches:    g.HostsMatches(),
-			Matches:         ptr.Deref(g.Status.Matches, 0),
-			FreeMatchPlaces: ptr.Deref(g.Status.FreeMatchPlaces, 0),
-			Games:           gameViews(g),
-			Software:        softwareLabel(g.Spec.Software, g.Status.Software, g.Spec.Image),
-			Changeover:      string(g.Status.Changeover),
-			ChangeoverStage: g.Spec.ChangeoverStage,
-			MemberResources: memberResourcesView(g.Spec.MemberResources),
-			Conditions:      conditionViews(g.Status.Conditions),
+			Name:                 g.Name,
+			DisplayName:          g.Spec.DisplayName,
+			Kind:                 string(g.Spec.Type),
+			Phase:                g.Status.Phase,
+			Replicas:             g.Status.Replicas,
+			ReadyReplicas:        g.Status.ReadyReplicas,
+			OnlinePlayers:        g.Status.OnlinePlayers,
+			FreeSlots:            g.Status.FreeSlots,
+			PlayableSlots:        ptr.Deref(g.Spec.PlayableSlots, 0),
+			EnforcePlayableSlots: g.Spec.EnforcePlayableSlots,
+			BoostedReplicas:      g.Status.BoostedReplicas,
+			Pinned:               g.Status.PinnedReplicas != nil,
+			PinnedReplicas:       ptr.Deref(g.Status.PinnedReplicas, 0),
+			HostsMatches:         g.HostsMatches(),
+			Matches:              ptr.Deref(g.Status.Matches, 0),
+			FreeMatchPlaces:      ptr.Deref(g.Status.FreeMatchPlaces, 0),
+			Games:                gameViews(g),
+			Software:             softwareLabel(g.Spec.Software, g.Status.Software, g.Spec.Image),
+			Changeover:           string(g.Status.Changeover),
+			ChangeoverStage:      g.Spec.ChangeoverStage,
+			MemberResources:      memberResourcesView(g.Spec.MemberResources),
+			Conditions:           conditionViews(g.Status.Conditions),
 		}
 		if g.Status.PinnedUntil != nil {
 			view.PinnedUntilUnix = g.Status.PinnedUntil.Unix()
@@ -618,9 +645,12 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 			view.Usage = podUsageView(pod, captured.usage)
 			if s.Agents != nil {
 				agentSnap := s.Agents.Lookup(string(pod.UID))
+				view.Silent = view.Ready && s.silent(agentSnap)
 				view.Slots = agentSnap.Slots
-				view.HeapUsedBytes = agentSnap.HeapUsed
-				view.HeapMaxBytes = agentSnap.HeapMax
+				if view.reported = !agentSnap.PlayersStale; view.reported {
+					view.HeapUsedBytes = agentSnap.HeapUsed
+					view.HeapMaxBytes = agentSnap.HeapMax
+				}
 				view.ServerVersion = agentSnap.ServerVersion
 			}
 		}
@@ -654,6 +684,7 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 			view.Key = srvCR.Spec.Key
 			view.Retiring = srvCR.Spec.Retire || srvCR.Status.Phase == string(phase.Retiring)
 			view.Draining = srvCR.Status.Phase == string(phase.Draining)
+			view.LostReady = srvCR.Status.Phase == string(phase.Starting) && srvCR.Status.WasRegistered
 			view.Resources = serverResourcesView(srvCR.Spec.Resources, srvCR.Spec.Heap)
 
 			started := srvCR.CreationTimestamp.Time
@@ -671,13 +702,15 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 		}
 		if s.Agents != nil && srv.Incarnation != "" {
 			agentSnap := s.Agents.Lookup(srv.Incarnation)
-			if agentSnap.Known && !agentSnap.PlayersStale {
+			view.Silent = (view.Ready || view.LostReady) && s.silent(agentSnap)
+			if view.reported = !agentSnap.PlayersStale; view.reported {
 				view.TPS = agentSnap.TPS
 				view.MSPT = agentSnap.MSPT
+				view.HeapUsedBytes = agentSnap.HeapUsed
+				view.HeapMaxBytes = agentSnap.HeapMax
 			}
-			view.HeapUsedBytes = agentSnap.HeapUsed
-			view.HeapMaxBytes = agentSnap.HeapMax
 			view.ServerVersion = agentSnap.ServerVersion
+			view.WorldView = agentSnap.WorldView && agentSnap.Connected
 		}
 		if view.Ready {
 			readyServers++
@@ -685,6 +718,10 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 		snap.Servers = append(snap.Servers, view)
 	}
 
+	var proxyOf map[string]string
+	if s.Agents != nil {
+		proxyOf = s.Agents.ProxyOf(namespace)
+	}
 	playerByUUID := make(map[string]string, len(netState.Players))
 	for _, p := range netState.Players {
 		playerByUUID[p.Uuid] = p.Name
@@ -692,6 +729,7 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 			UUID:   p.Uuid,
 			Name:   p.Name,
 			Server: p.Server,
+			Proxy:  podNameByUID[proxyOf[p.Uuid]],
 		})
 	}
 

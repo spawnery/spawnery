@@ -209,6 +209,22 @@ private static final long serialVersionUID = 0L;
     return confirmsMoves_;
   }
 
+  public static final int WORLD_VIEW_FIELD_NUMBER = 7;
+  private boolean worldView_ = false;
+  /**
+   * <pre>
+   * Server agents only: the agent answers a WatchWorld. False from an older
+   * agent, and from one on a server without the calls it needs.
+   * </pre>
+   *
+   * <code>bool world_view = 7;</code>
+   * @return The worldView.
+   */
+  @java.lang.Override
+  public boolean getWorldView() {
+    return worldView_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -241,6 +257,9 @@ private static final long serialVersionUID = 0L;
     if (confirmsMoves_ != false) {
       output.writeBool(6, confirmsMoves_);
     }
+    if (worldView_ != false) {
+      output.writeBool(7, worldView_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -266,6 +285,10 @@ private static final long serialVersionUID = 0L;
     if (confirmsMoves_ != false) {
       size += com.google.protobuf.CodedOutputStream
         .computeBoolSize(6, confirmsMoves_);
+    }
+    if (worldView_ != false) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeBoolSize(7, worldView_);
     }
     return size;
   }
@@ -303,6 +326,8 @@ private static final long serialVersionUID = 0L;
         .equals(other.getServerVersion())) return false;
     if (getConfirmsMoves()
         != other.getConfirmsMoves()) return false;
+    if (getWorldView()
+        != other.getWorldView()) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -329,6 +354,9 @@ private static final long serialVersionUID = 0L;
     hash = (37 * hash) + CONFIRMS_MOVES_FIELD_NUMBER;
     hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
         getConfirmsMoves());
+    hash = (37 * hash) + WORLD_VIEW_FIELD_NUMBER;
+    hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
+        getWorldView());
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -471,6 +499,7 @@ private static final long serialVersionUID = 0L;
       voicePluginLoaded_ = false;
       serverVersion_ = "";
       confirmsMoves_ = false;
+      worldView_ = false;
       return this;
     }
 
@@ -522,6 +551,9 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000020) != 0)) {
         result.confirmsMoves_ = confirmsMoves_;
       }
+      if (((from_bitField0_ & 0x00000040) != 0)) {
+        result.worldView_ = worldView_;
+      }
     }
 
     @java.lang.Override
@@ -557,6 +589,9 @@ private static final long serialVersionUID = 0L;
       }
       if (other.getConfirmsMoves() != false) {
         setConfirmsMoves(other.getConfirmsMoves());
+      }
+      if (other.getWorldView() != false) {
+        setWorldView(other.getWorldView());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -614,6 +649,11 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000020;
               break;
             } // case 48
+            case 56: {
+              worldView_ = input.readBool();
+              bitField0_ |= 0x00000040;
+              break;
+            } // case 56
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -990,6 +1030,53 @@ private static final long serialVersionUID = 0L;
     public Builder clearConfirmsMoves() {
       bitField0_ = (bitField0_ & ~0x00000020);
       confirmsMoves_ = false;
+      onChanged();
+      return this;
+    }
+
+    private boolean worldView_ ;
+    /**
+     * <pre>
+     * Server agents only: the agent answers a WatchWorld. False from an older
+     * agent, and from one on a server without the calls it needs.
+     * </pre>
+     *
+     * <code>bool world_view = 7;</code>
+     * @return The worldView.
+     */
+    @java.lang.Override
+    public boolean getWorldView() {
+      return worldView_;
+    }
+    /**
+     * <pre>
+     * Server agents only: the agent answers a WatchWorld. False from an older
+     * agent, and from one on a server without the calls it needs.
+     * </pre>
+     *
+     * <code>bool world_view = 7;</code>
+     * @param value The worldView to set.
+     * @return This builder for chaining.
+     */
+    public Builder setWorldView(boolean value) {
+
+      worldView_ = value;
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Server agents only: the agent answers a WatchWorld. False from an older
+     * agent, and from one on a server without the calls it needs.
+     * </pre>
+     *
+     * <code>bool world_view = 7;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearWorldView() {
+      bitField0_ = (bitField0_ & ~0x00000040);
+      worldView_ = false;
       onChanged();
       return this;
     }
