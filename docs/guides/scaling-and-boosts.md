@@ -167,10 +167,9 @@ The match's server still turns such a player away at its `maxPlayers`: Paper
 refuses a login past it, and the server refuses the connect as full once its
 online players, the players with a pending or away seat and the seats its
 matches still have free reach that number, unless the player is already on
-it. A match group whose staff should get
-into full matches needs room between its matches' seats and `maxPlayers`, as
-`enforcePlayableSlots` needs room below it; [matches](matches.md) has an
-example.
+it. A match group whose staff should get into full matches needs room between
+its matches' seats and `maxPlayers`, as `enforcePlayableSlots` needs room
+below it; [matches](matches.md) has an example.
 
 ## The arithmetic, in the order the operator runs it
 

@@ -174,7 +174,10 @@ would be refused as full. Likewise a free ordinary seat is bounded only by
 its match's `maxPlayers`, so without counting it staff could take login
 slots the match still needs, and the ordinary player granted that seat
 would be kicked at login. A starting match counts too, as it will open its
-seats. A player already on the server
+seats. The check counts only the matches that run when the order comes: a
+match opened later on that server brings seats nothing held back, so the room
+a group leaves between `spec.maxPlayers` and its seats should cover every
+match place, not only the running ones. A player already on the server
 switches between its matches without a login and is not affected. Ordinary
 orders are unchanged.
 

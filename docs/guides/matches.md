@@ -92,15 +92,18 @@ The server's own `spec.maxPlayers` still holds for them. Paper turns away a
 login past it whatever seat the player holds, so the match's server refuses
 such a connect as full once its online players, the players with a pending
 seat (seated, not yet arrived) or an away seat (left, inside their rejoin
-time) and the seats its matches still have free reach `spec.maxPlayers`;
-the free seats stay held back for ordinary players, who would otherwise be
-turned away at login. A player already on that server,
-moving from one of its matches to another, needs no login and is not refused.
-A group whose staff should get into full matches needs room between
-`spec.maxPlayers` and the seats its matches can fill at once, as
-`enforcePlayableSlots` needs room below `maxPlayers`. In the group above, four
-full `skyduel` matches fill all 32 places and leave none for staff;
-`maxPlayers: 34` would leave room for two.
+time) and the seats its matches still have free reach `spec.maxPlayers`; the
+free seats stay held back for ordinary players, who would otherwise be turned
+away at login. A player already on that server, moving from one of its
+matches to another, needs no login and is not refused. A group whose staff
+should get into full matches needs room between `spec.maxPlayers` and the
+seats its matches can fill at once, as `enforcePlayableSlots` needs room below
+`maxPlayers`. In the group above, four full `skyduel` matches fill all 32
+places and leave none for staff; `maxPlayers: 34` would leave room for two.
+The check counts only the matches that run when the order comes. A match
+opened later on that server brings seats nothing held back, so the room
+between `spec.maxPlayers` and the group's seats should cover every match
+place, not only the running ones.
 
 The servers also need the plugin that runs the games, from
 [a volume](plugins-from-a-volume.md) or in an image of your own. Until it calls `hostGame` for a game, the
