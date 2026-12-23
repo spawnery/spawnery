@@ -104,13 +104,9 @@ class MatchHosts(
      * by [switch] on their region; one elsewhere gets a pending seat for
      * [MatchSeats.UNSEEN_MILLIS], or until [letsIn] lets their login through.
      * An order back into the match a moving seat leaves, before its switch has
-     * begun, takes the move back as [release] would, with no callback.
-     *
-     * An order with `beyond_seats` needs no free seat and gives a seat marked
-     * beyond the seats, which [report] lists apart; an order for the match of
-     * a seat the player holds renews that seat, marked or not, either way. An
-     * order back that finds no free seat for an unmarked seat takes the move
-     * back marked, if it has `beyond_seats`, and then not behind a closed door.
+     * begun, takes the move back as [release] would, with no callback; one
+     * that finds no free seat for an unmarked seat takes it back marked only
+     * with `beyond_seats`, and then not behind a closed door.
      */
     fun seat(order: SeatPlayer): SeatOutcome {
         val player = parsePlayer(order.playerUuid)
@@ -123,6 +119,7 @@ class MatchHosts(
             expired = seats.expire()
             val match = live[order.matchId]
             val held = seats.of(player)
+            val beyond = order.beyondSeats || seats.leaves(player) == order.matchId && seats.leavesBeyond(player)
             when {
                 match == null ->
                     seatRefused(order.id, SeatOutcome.Refusal.UNKNOWN_MATCH, "match ${order.matchId} does not run here")
@@ -136,24 +133,20 @@ class MatchHosts(
                 }
                 seats.moving(player) && player !in inFlight && seats.presentIn(player) == order.matchId &&
                     (roomBack(player, order.matchId) || order.beyondSeats && doorOpen) -> {
-                    seats.back(player, switching = false, beyond = !roomBack(player, order.matchId))
+                    seats.back(player, switching = false, beyond = !hasRoom(order.matchId))
                     seats.renew(player)
                     granted = true
                     seated(order.id)
                 }
                 !doorOpen ->
                     seatRefused(order.id, SeatOutcome.Refusal.NOT_JOINABLE, "this server has closed its door to new players")
-                !order.beyondSeats && seats.seated(order.matchId).size >= match.reported.maxPlayers ->
+                !beyond && seats.seated(order.matchId).size >= match.reported.maxPlayers ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "match ${match.name} has no free seat")
                 held == null && seats.total() >= MatchSeats.MAX_SEATS ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server holds ${MatchSeats.MAX_SEATS} seats")
                 else -> {
                     moves = player in here
-                    if (moves) {
-                        seats.move(order.matchId, player, order.beyondSeats)
-                    } else {
-                        seats.put(order.matchId, player, order.beyondSeats)
-                    }
+                    if (moves) seats.move(order.matchId, player, beyond) else seats.put(order.matchId, player, beyond)
                     granted = true
                     seated(order.id)
                 }

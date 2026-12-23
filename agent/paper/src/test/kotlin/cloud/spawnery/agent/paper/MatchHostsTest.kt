@@ -2567,7 +2567,6 @@ class MatchHostsTest {
         listOf(CAROL, ALICE, BOB).forEachIndexed { i, player -> assertTrue(hosts.seat(seat(player, id = 30L + i, beyond = true)).ok) }
 
         assertEquals(listOf(BOB, ALICE, CAROL).map(UUID::toString), beyondIn(SKYDUEL_1))
-        assertEquals(beyondIn(SKYDUEL_1).sorted(), beyondIn(SKYDUEL_1))
     }
 
     @Test
@@ -2615,6 +2614,66 @@ class MatchHostsTest {
         assertEquals(emptyList<String>(), beyondIn(TOWER_1))
         assertEquals(listOf(CAROL), skyduel.players())
         assertSame(skyduel, hosts.matchOf(CAROL))
+    }
+
+    @Test
+    fun `a marked seat ordered back while the switch is in flight keeps its mark and needs no free seat`() {
+        openMatch(maxPlayers = 2)
+        openMatch(game = "tower", matchId = TOWER_1)
+        assertTrue(hosts.seat(seat(ALICE)).ok)
+        assertTrue(hosts.seat(seat(BOB, id = 22)).ok)
+        assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok)
+        assertTrue(hosts.arrived(CAROL) != null)
+        hosts.joined(CAROL)
+        assertTrue(hosts.seat(seat(CAROL, matchId = TOWER_1, id = 24)).ok)
+        runPlayerTasks()
+
+        assertTrue(hosts.seat(seat(CAROL, id = 25)).ok, "the order back into the full match was refused")
+        runPlayers()
+
+        assertEquals(SKYDUEL_1, hosts.seatOf(CAROL))
+        assertEquals(listOf(ALICE, BOB).map(UUID::toString), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+        assertEquals(emptyList<String>(), beyondIn(TOWER_1))
+    }
+
+    @Test
+    fun `an ordinary seat ordered back while the switch is in flight needs a free seat and comes back ordinary`() {
+        openMatch(maxPlayers = 1)
+        openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1)
+        assertTrue(hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22)).ok)
+        runPlayerTasks()
+        assertTrue(hosts.seat(seat(BOB, id = 23)).ok)
+
+        assertEquals(SeatOutcome.Refusal.FULL, hosts.seat(seat(ALICE, id = 24)).refusal)
+
+        hosts.release(release(BOB))
+        assertTrue(hosts.seat(seat(ALICE, id = 25)).ok)
+        runPlayers()
+
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+        assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
+        assertEquals(emptyList<String>(), beyondIn(SKYDUEL_1))
+    }
+
+    @Test
+    fun `a release of a marked seat moving back into the full match the player is in keeps the mark`() {
+        openMatch(maxPlayers = 1)
+        openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1, CAROL)
+        assertTrue(hosts.seat(seat(CAROL, matchId = TOWER_1, id = 22)).ok)
+        runPlayerTasks()
+        assertTrue(hosts.seat(seat(BOB, id = 23)).ok)
+        assertTrue(hosts.seat(seat(CAROL, id = 24, beyond = true)).ok)
+
+        hosts.release(release(CAROL))
+
+        assertEquals(listOf(BOB.toString()), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+        runPlayers()
+        assertEquals(SKYDUEL_1, hosts.seatOf(CAROL))
+        assertEquals(listOf(BOB.toString()), seatedIn(SKYDUEL_1))
     }
 
     @Test

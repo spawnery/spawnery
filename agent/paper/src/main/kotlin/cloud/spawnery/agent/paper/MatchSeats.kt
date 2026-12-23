@@ -43,7 +43,6 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
 
     fun isBeyond(player: UUID): Boolean = byPlayer[player]?.beyond == true
 
-    /** The mark of the seat a moving seat leaves. */
     fun leavesBeyond(player: UUID): Boolean = byPlayer[player]?.takeIf { it.state == State.MOVING && it.from != null }?.fromBeyond == true
 
     fun present(match: String): List<UUID> =
@@ -139,12 +138,12 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
     /**
      * Present again at once, or moving back while [switching]; released if the
      * seat it left was, gone if it left none. Marked if the seat it left was,
-     * or if [beyond].
+     * if [beyond], or if it moves into the match it leaves and is marked there.
      */
     fun back(player: UUID, switching: Boolean, beyond: Boolean = false) {
         val seat = byPlayer[player]?.takeIf { it.state == State.MOVING } ?: return
         val from = seat.from ?: return remove(player)
-        val marked = seat.fromBeyond || beyond
+        val marked = seat.fromBeyond || beyond || from == seat.match && seat.beyond
         if (switching) {
             move(from, player, marked)
         } else {
