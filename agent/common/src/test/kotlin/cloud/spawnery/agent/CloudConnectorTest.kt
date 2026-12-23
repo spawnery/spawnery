@@ -823,7 +823,10 @@ class CloudConnectorTest {
     fun `a match connect carries beyond seats when the bypass applies`() {
         val player = UUID.randomUUID()
         val asked = mutableListOf<Pair<UUID, String>>()
-        connectorWith { id, match -> asked.add(id to match).let { true } }.connect(player, Target.match("id-1"))
+        connectorWith { id, match ->
+            asked.add(id to match)
+            true
+        }.connect(player, Target.match("id-1"))
         connectorWith { _, _ -> false }.connect(player, Target.match("id-1"))
 
         assertEquals(listOf(player to "id-1"), asked)
@@ -841,7 +844,10 @@ class CloudConnectorTest {
     @Test
     fun `a game, server or group connect never asks the bypass`() {
         var asked = 0
-        val connector = connectorWith { _, _ -> asked++.let { true } }
+        val connector = connectorWith { _, _ ->
+            asked++
+            true
+        }
         connector.connect(UUID.randomUUID(), Target.game("skyduel"))
         connector.connect(UUID.randomUUID(), Target.server("duels-a"))
         connector.connect(UUID.randomUUID(), Target.group("duels"))

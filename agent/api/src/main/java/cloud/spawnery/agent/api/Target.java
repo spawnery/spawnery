@@ -60,7 +60,8 @@ public sealed interface Target {
      * only for a player connected to it, so grant it there. It must be set
      * and true for the player: an op's default does not count, a wildcard
      * grant does. Such a player is not in {@link MatchInfo#players()}, and
-     * {@link Match#players()} on the match's server names them.
+     * {@link cloud.spawnery.agent.api.Match#players()} on the match's server
+     * names them.
      */
     static Target match(String id) {
         return new Match(Objects.requireNonNull(id, "id"));
