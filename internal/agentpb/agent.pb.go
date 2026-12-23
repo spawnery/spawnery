@@ -1505,7 +1505,7 @@ type ConnectRequest struct {
 	// match's server, where this request is made. Read only with target.match:
 	// such a player is seated in a full match and takes no seat. The operator
 	// forwards it unchecked, as it does the rest of the request, and ignores it
-	// for any other target and when it comes from an older agent.
+	// for any other target.
 	BeyondSeats   bool `protobuf:"varint,7,opt,name=beyond_seats,json=beyondSeats,proto3" json:"beyond_seats,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4644,7 +4644,7 @@ type ReportedMatch struct {
 	//
 	// The operator discards a whole MatchReport in which an entry is not a UUID,
 	// a match lists more than max_players, a player appears twice, or the
-	// matches list more than 4096 players together.
+	// matches list more than 4096 players and beyond_seats together.
 	Players []string `protobuf:"bytes,7,rep,name=players,proto3" json:"players,omitempty"`
 	// The Minecraft UUIDs, as strings, of the players who hold a place beyond
 	// the seats (SeatPlayer.beyond_seats): never in players, not counted against

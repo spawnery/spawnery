@@ -486,7 +486,7 @@ private static final long serialVersionUID = 0L;
    * match's server, where this request is made. Read only with target.match:
    * such a player is seated in a full match and takes no seat. The operator
    * forwards it unchecked, as it does the rest of the request, and ignores it
-   * for any other target and when it comes from an older agent.
+   * for any other target.
    * </pre>
    *
    * <code>bool beyond_seats = 7;</code>
@@ -1726,7 +1726,7 @@ private static final long serialVersionUID = 0L;
      * match's server, where this request is made. Read only with target.match:
      * such a player is seated in a full match and takes no seat. The operator
      * forwards it unchecked, as it does the rest of the request, and ignores it
-     * for any other target and when it comes from an older agent.
+     * for any other target.
      * </pre>
      *
      * <code>bool beyond_seats = 7;</code>
@@ -1742,7 +1742,7 @@ private static final long serialVersionUID = 0L;
      * match's server, where this request is made. Read only with target.match:
      * such a player is seated in a full match and takes no seat. The operator
      * forwards it unchecked, as it does the rest of the request, and ignores it
-     * for any other target and when it comes from an older agent.
+     * for any other target.
      * </pre>
      *
      * <code>bool beyond_seats = 7;</code>
@@ -1762,7 +1762,7 @@ private static final long serialVersionUID = 0L;
      * match's server, where this request is made. Read only with target.match:
      * such a player is seated in a full match and takes no seat. The operator
      * forwards it unchecked, as it does the rest of the request, and ignores it
-     * for any other target and when it comes from an older agent.
+     * for any other target.
      * </pre>
      *
      * <code>bool beyond_seats = 7;</code>

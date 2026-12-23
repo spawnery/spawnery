@@ -216,7 +216,7 @@ message ConnectRequest {
   // match's server, where this request is made. Read only with target.match:
   // such a player is seated in a full match and takes no seat. The operator
   // forwards it unchecked, as it does the rest of the request, and ignores it
-  // for any other target and when it comes from an older agent.
+  // for any other target.
   bool beyond_seats = 7;
 }
 
@@ -760,7 +760,7 @@ message ReportedMatch {
   //
   // The operator discards a whole MatchReport in which an entry is not a UUID,
   // a match lists more than max_players, a player appears twice, or the
-  // matches list more than 4096 players together.
+  // matches list more than 4096 players and beyond_seats together.
   repeated string players = 7;
   // The Minecraft UUIDs, as strings, of the players who hold a place beyond
   // the seats (SeatPlayer.beyond_seats): never in players, not counted against

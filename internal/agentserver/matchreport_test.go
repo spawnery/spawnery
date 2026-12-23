@@ -329,7 +329,7 @@ func beyondReport(m *agentpb.ReportedMatch, maxPlayers int32, players, beyond []
 
 func TestAReportCarriesBeyondSeatsApartFromPlayers(t *testing.T) {
 	rep := beyondReport(reportedMatch(matchOne, "skyduel"), 2,
-		[]string{playerOne, playerTwo}, []string{strings.ToUpper(playerThree)})
+		[]string{playerOne}, []string{strings.ToUpper(playerThree), playerTwo})
 
 	got, _, err := matchReportFrom(rep, matchHost("duels", 2, "skyduel"), map[string]string{"skyduel": "duels"})
 	if err != nil {
@@ -338,9 +338,10 @@ func TestAReportCarriesBeyondSeatsApartFromPlayers(t *testing.T) {
 	if len(got.Matches) != 1 {
 		t.Fatalf("matches = %+v, want the reported one", got.Matches)
 	}
-	if m := got.Matches[0]; !slices.Equal(m.Players, []string{playerOne, playerTwo}) ||
-		!slices.Equal(m.Beyond, []string{playerThree}) {
-		t.Errorf("players = %v, beyond = %v, want the two seats and the third apart", m.Players, m.Beyond)
+	if m := got.Matches[0]; !slices.Equal(m.Players, []string{playerOne}) ||
+		!slices.Equal(m.Beyond, []string{playerTwo, playerThree}) {
+		t.Errorf("players = %v, beyond = %v, want the seat apart from the other two in lower case and sorted",
+			m.Players, m.Beyond)
 	}
 }
 

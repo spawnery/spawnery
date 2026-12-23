@@ -89,9 +89,8 @@ type Match struct {
 	MaxPlayers                int32
 	// Players are the UUIDs holding a seat, on the server or not.
 	Players []string
-	// Beyond are the UUIDs holding a place beyond the seats: a player with
-	// spawnery.join.full.<group>. Never in Players, not counted against
-	// MaxPlayers.
+	// Beyond are the UUIDs holding a place beyond the seats: never in Players,
+	// not counted against MaxPlayers.
 	Beyond []string
 	// Since is when this registry first held the match: its Reserve, or the
 	// report that brought it.

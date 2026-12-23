@@ -314,7 +314,7 @@ java.lang.String defaultValue) {
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -332,7 +332,7 @@ java.lang.String defaultValue) {
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -349,7 +349,7 @@ java.lang.String defaultValue) {
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -367,7 +367,7 @@ java.lang.String defaultValue) {
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -1468,7 +1468,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1487,7 +1487,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1504,7 +1504,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1522,7 +1522,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1541,7 +1541,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1566,7 +1566,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1590,7 +1590,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1614,7 +1614,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1635,7 +1635,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
