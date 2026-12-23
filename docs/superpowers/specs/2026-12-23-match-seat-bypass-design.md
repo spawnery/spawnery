@@ -117,8 +117,9 @@ for the player (Velocity: `getPermissionValue(node) == Tristate.TRUE`; Paper:
 (decided in writing this design). The agent registers no such node, so on Paper plain
 `hasPermission` is true for every op, and on Velocity it is false; the strict
 check gives both platforms one answer and keeps ops who never asked for it
-seated. A wildcard grant through a permissions plugin (`*`,
-`spawnery.join.full.*`) does set it. `LoginGate` keeps its own check;
+seated. Whether a wildcard grant through a permissions plugin (`*`,
+`spawnery.join.full.*`) sets it depends on that plugin reporting the node as
+set; no run has checked one. `LoginGate` keeps its own check;
 aligning it is a separate change. The permission string comes from
 `LoginGate.permission(group)` or an equivalent moved to common, so the two
 cannot drift.
@@ -159,6 +160,15 @@ In `MatchHosts.seat`, a flagged order skips the `maxPlayers` check and creates
 or renews a marked seat. A player who already holds an ordinary seat in the
 match keeps it as it is. A marked seat counts toward `MAX_SEATS`, which guards
 the server's memory, not the match's size.
+
+A marked seat still needs a login, and the server's `max-players`
+(`spec.maxPlayers`) stays a hard limit: Paper refuses a login past it with
+`KICK_FULL`, and no agent listener overrides that (`LoginGateListener` acts
+only on a login Paper has allowed). A flagged order for a player not on this
+server is therefore refused `FULL` once the players on the server plus the
+pending seats of other players reach `Bukkit.getMaxPlayers()`. A player
+already on the server switches between its matches without a login and is
+not affected. Ordinary orders are unchanged.
 
 The mark is fixed for the life of the seat (decided in writing this design): an order
 without the flag for a match where the player holds a marked seat renews it
