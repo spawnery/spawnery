@@ -166,8 +166,8 @@ permission applies to every match group without it.
 The match's server still turns such a player away at its `maxPlayers`: Paper
 refuses a login past it, and the server refuses the connect as full once its
 online players and the players with a pending or away seat reach that number,
-unless the player is already on it. A match group whose staff should get into full matches
-needs room between its matches' seats and `maxPlayers`, as
+unless the player is already on it. A match group whose staff should get
+into full matches needs room between its matches' seats and `maxPlayers`, as
 `enforcePlayableSlots` needs room below it; [matches](matches.md) has an
 example.
 

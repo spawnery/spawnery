@@ -92,9 +92,9 @@ The server's own `spec.maxPlayers` still holds for them. Paper turns away a
 login past it whatever seat the player holds, so the match's server refuses
 such a connect as full once its online players plus the players with a
 pending seat (seated, not yet arrived) or an away seat (left, inside their
-rejoin time) reach `spec.maxPlayers`. A player already on that
-server, moving from one of its matches to another, needs no login and is not
-refused. A group whose staff should get into full matches needs room between
+rejoin time) reach `spec.maxPlayers`. A player already on that server,
+moving from one of its matches to another, needs no login and is not refused.
+A group whose staff should get into full matches needs room between
 `spec.maxPlayers` and the seats its matches can fill at once, as
 `enforcePlayableSlots` needs room below `maxPlayers`. In the group above, four
 full `skyduel` matches fill all 32 places and leave none for staff;
@@ -683,8 +683,9 @@ page.
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
 stand-in game plugin and test clients that read their tab list, the players
 they are shown and their chat, and that speak, die, respawn and walk through
-portals. Twenty-five of its tests passed on 2026-12-20; the twenty-sixth,
-`TestMatchesFullMatchLetsInTheBypass`, came later and has not run yet. They
+portals. Twenty-five of its tests passed on 2026-12-20 and the twenty-sixth,
+`TestMatchesFullMatchLetsInTheBypass`, on 2026-12-23. With the connect's
+bypass flag forced off, that test failed and left the player on the lobby. They
 start, list and end matches over a proxy's agent session and through
 `/cloud match` on the proxy's console, follow `status.matches`,
 `status.freeMatchPlaces` and `GamesHosted`, see the `MatchStarted` and
@@ -693,7 +694,8 @@ and retire the group, and follow a match's worlds to their deleted folders.
 With clients they check who sees and hears whom across two matches, chat,
 `/me` and a team message included, a switch as both players see it, a dead
 player's switch and a rejoin, `/cloud match join` and `send` typed by players,
-the way out with the lobby's door closed, the teleport guard, and portals
+a player with `spawnery.join.full.<group>` let into a full match without
+taking a seat while one without it is refused, the way out with the lobby's door closed, the teleport guard, and portals
 into a match's nether and end. They also check `/cloud match` start, list,
 end and join by name and `/cloud status` typed by players, a typed join whose
 move the match host turns away and the lapse of its seat, a connect to a
