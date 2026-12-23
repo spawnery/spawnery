@@ -65,9 +65,9 @@ public sealed interface Target {
      * {@link cloud.spawnery.agent.api.Match#players()} on the match's server
      * names them. The server's own {@code max-players} still holds for them:
      * the match's server refuses them as full once its online players and the
-     * players it awaits reach it, unless they are already on that server. A
-     * group whose staff should get into full matches needs room between its
-     * matches' seats and its {@code spec.maxPlayers}.
+     * players with a pending or away seat reach it, unless they are already on
+     * that server. A group whose staff should get into full matches needs room
+     * between its matches' seats and its {@code spec.maxPlayers}.
      */
     static Target match(String id) {
         return new Match(Objects.requireNonNull(id, "id"));

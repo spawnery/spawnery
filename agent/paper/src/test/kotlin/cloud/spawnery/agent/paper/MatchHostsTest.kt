@@ -2817,6 +2817,23 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a flagged order is refused FULL when an away seat keeps the last place for its player`() {
+        serverMax = 3
+        fullWithAliceAndBobHere()
+        hosts.leaving(BOB)
+        assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok)
+
+        val outcome = hosts.seat(seat(DAVE, id = 24, beyond = true))
+
+        assertEquals(SeatOutcome.Refusal.FULL, outcome.refusal, "outcome: $outcome")
+        assertFalse(hosts.admits(DAVE))
+        assertTrue(hosts.admits(BOB), "the away seat is still held")
+
+        now += 60_000L
+        assertTrue(hosts.seat(seat(DAVE, id = 25, beyond = true)).ok, "a lapsed away seat still counted")
+    }
+
+    @Test
     fun `a flagged order for a player here needs no login and passes the server's max-players`() {
         serverMax = 3
         fullWithAliceAndBobHere()

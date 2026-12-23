@@ -166,9 +166,12 @@ A marked seat still needs a login, and the server's `max-players`
 `KICK_FULL`, and no agent listener overrides that (`LoginGateListener` acts
 only on a login Paper has allowed). A flagged order for a player not on this
 server is therefore refused `FULL` once the players on the server plus the
-pending seats of other players reach `Bukkit.getMaxPlayers()`. A player
-already on the server switches between its matches without a login and is
-not affected. Ordinary orders are unchanged.
+pending and away seats of other players reach `Bukkit.getMaxPlayers()`. An
+away seat is a seated player who left and may rejoin inside the rejoin time;
+without it a flagged player could take the last slot and the seated player
+coming back would be refused as full. A player already on the server
+switches between its matches without a login and is not affected. Ordinary
+orders are unchanged.
 
 The mark is fixed for the life of the seat (decided in writing this design): an order
 without the flag for a match where the player holds a marked seat renews it

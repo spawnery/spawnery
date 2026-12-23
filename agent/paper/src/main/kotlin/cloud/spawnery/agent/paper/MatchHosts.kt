@@ -145,7 +145,7 @@ class MatchHosts(
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "match ${match.name} has no free seat")
                 held == null && seats.total() >= MatchSeats.MAX_SEATS ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server holds ${MatchSeats.MAX_SEATS} seats")
-                beyond && player !in here && here.size + seats.pendingOthers(player) >= serverMaxPlayers() ->
+                beyond && player !in here && here.size + seats.awaitedOthers(player) >= serverMaxPlayers() ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server is at its max-players")
                 else -> {
                     moves = player in here
