@@ -17,5 +17,5 @@
 - [x] **Operator** (`api/v1alpha1`, `internal/podspec`, `internal/controller`): the field, the volume, the conditions, the watch on the named group. Generated: `make manifests generate`.
 - [x] **Agent** (`agent/api`, `agent/common`, `agent/paper`): `attachWorld`, `AttachedWorld`, `AttachedWorlds`.
 - [x] **End to end and docs**: `test/e2e/attachworlds_test.go` under `hack/e2e-worldsync.sh`, the guides, the plugin API page.
-- [x] **Version**: 0.44.0 for the images, the operator and the chart.
+- [x] **Version**: 0.45.0 for the images, the operator and the chart.
 - [x] **Run `hack/e2e-worldsync.sh`** on a machine with nix and kind.

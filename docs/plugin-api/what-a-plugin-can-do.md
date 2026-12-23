@@ -850,7 +850,7 @@ saved.detach();
   back, and has to be attached again.
 
 On a proxy `attachWorld` throws `UnsupportedOperationException`. Agents older
-than 0.44.0 do not have it.
+than 0.45.0 do not have it.
 
 ### When a match ends
 

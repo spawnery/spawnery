@@ -536,7 +536,7 @@ public interface SpawneryApi {
      * {@code Async} methods with an executor of your own.
      *
      * <p>Servers only: on a proxy this throws
-     * {@link UnsupportedOperationException}. Agents older than 0.44.0 do not
+     * {@link UnsupportedOperationException}. Agents older than 0.45.0 do not
      * have this method.
      */
     default CompletionStage<AttachedWorld> attachWorld(String key) {

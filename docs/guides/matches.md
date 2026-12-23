@@ -372,7 +372,7 @@ world sync, the group is `Accepted=False` with reason `WorldSyncOff`; when
 `/spawnery/worlds`, with reason `AttachWorldsInvalid`. It then creates no
 server until that is fixed; servers that run stay. Setting or changing the
 field, and editing `storage.keep` of the named group, restarts the match
-servers through a rolling update. Their image has to be 0.44.0 or later, and
+servers through a rolling update. Their image has to be 0.45.0 or later, and
 so does the node agent's: update both before setting the field.
 
 A server attaches at most 8 worlds at a time.
