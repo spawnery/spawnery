@@ -2677,6 +2677,32 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a marked seat moving back into the match the player is in, moved on to another match and released there, returns marked`() {
+        val skyduel = RecordingHost()
+        openMatch(skyduel, maxPlayers = 1)
+        openMatch(game = "tower", matchId = TOWER_1)
+        assertTrue(hosts.start(order(id = 13, matchId = SKYDUEL_2, number = 2)).ok)
+        runGlobal()
+        skyduel.started.last().open()
+        onServerIn(SKYDUEL_1, CAROL)
+        assertTrue(hosts.seat(seat(CAROL, matchId = TOWER_1, id = 22)).ok)
+        runPlayerTasks()
+        assertTrue(hosts.seat(seat(BOB, id = 23)).ok)
+        assertTrue(hosts.seat(seat(CAROL, id = 24, beyond = true)).ok)
+        assertTrue(hosts.seat(seat(CAROL, matchId = SKYDUEL_2, id = 25)).ok)
+
+        hosts.release(release(CAROL, matchId = SKYDUEL_2))
+
+        assertEquals(SKYDUEL_1, hosts.heldSeatOf(CAROL), "the player lost every seat")
+        assertEquals(listOf(BOB.toString()), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+        runPlayers()
+        assertEquals(SKYDUEL_1, hosts.seatOf(CAROL))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+        assertEquals(emptyList<String>(), beyondIn(SKYDUEL_2) + seatedIn(SKYDUEL_2))
+    }
+
+    @Test
     fun `a marked seat taken back by a release returns marked into a full match`() {
         openMatch(maxPlayers = 2)
         openMatch(game = "tower", matchId = TOWER_1)

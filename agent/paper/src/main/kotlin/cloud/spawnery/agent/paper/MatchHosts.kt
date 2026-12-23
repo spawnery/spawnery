@@ -104,9 +104,7 @@ class MatchHosts(
      * by [switch] on their region; one elsewhere gets a pending seat for
      * [MatchSeats.UNSEEN_MILLIS], or until [letsIn] lets their login through.
      * An order back into the match a moving seat leaves, before its switch has
-     * begun, takes the move back as [release] would, with no callback; one
-     * that finds no free seat for an unmarked seat takes it back marked only
-     * with `beyond_seats`, and then not behind a closed door.
+     * begun, takes the move back as [release] would, with no callback.
      */
     fun seat(order: SeatPlayer): SeatOutcome {
         val player = parsePlayer(order.playerUuid)
