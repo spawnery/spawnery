@@ -187,7 +187,7 @@ func matchReportFrom(
 	}
 	seats := 0
 	for _, m := range rep.GetMatches() {
-		seats += len(m.GetPlayers())
+		seats += len(m.GetPlayers()) + len(m.GetBeyondSeats())
 	}
 	if seats > MaxSeatsPerServer {
 		return match.Report{}, nil, fmt.Errorf("%d seats, a server reports at most %d", seats, MaxSeatsPerServer)
@@ -224,10 +224,15 @@ func matchReportFrom(
 		if message, ok := matchAttributesRefusal(m.GetAttributes()); !ok {
 			return match.Report{}, nil, errors.New(message)
 		}
-		players, err := seatedPlayers(m, seated)
+		players, err := seatedPlayers(m, m.GetPlayers(), seated)
 		if err != nil {
 			return match.Report{}, nil, err
 		}
+		beyond, err := seatedPlayers(m, m.GetBeyondSeats(), seated)
+		if err != nil {
+			return match.Report{}, nil, err
+		}
+		slices.Sort(beyond)
 		seen[m.GetId()] = true
 
 		if !owns(m.GetGame()) {
@@ -242,14 +247,15 @@ func matchReportFrom(
 			Attributes: m.GetAttributes(),
 			MaxPlayers: m.GetMaxPlayers(),
 			Players:    players,
+			Beyond:     beyond,
 		})
 	}
 	return out, foreign, nil
 }
 
-func seatedPlayers(m *agentpb.ReportedMatch, seated map[string]bool) ([]string, error) {
+func seatedPlayers(m *agentpb.ReportedMatch, players []string, seated map[string]bool) ([]string, error) {
 	var out []string
-	for _, player := range m.GetPlayers() {
+	for _, player := range players {
 		id := strings.ToLower(player)
 		switch {
 		case !canonicalUUID.MatchString(id):

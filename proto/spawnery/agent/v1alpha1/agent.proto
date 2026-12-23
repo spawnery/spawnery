@@ -182,8 +182,9 @@ message ConnectRequest {
     // NOT_FOUND for a match the operator does not know or whose server no
     // longer runs it, and for a player not on the network; REFUSED for a match
     // that is still STARTING, in the operator's picture or on its server, or
-    // has no free seat, and when its server has closed its door
-    // (ServerState.joins_closed) and the player holds no seat in the match;
+    // has no free seat, unless beyond_seats, and when its server has closed
+    // its door (ServerState.joins_closed) and the player holds no seat in the
+    // match;
     // UNAVAILABLE when its server is not in the
     // picture or a new pod has replaced the one that ran it, is not
     // registered with the proxies and the player is not on it already, has no
@@ -211,6 +212,12 @@ message ConnectRequest {
   // and answers whether it did in ConnectResult.confirming. Ignored for a
   // server or a group, and by an older operator.
   bool confirm = 6;
+  // The player holds spawnery.join.full.<group> for the group of the target
+  // match's server, where this request is made. Read only with target.match:
+  // such a player is seated in a full match and takes no seat. The operator
+  // forwards it unchecked, as it does the rest of the request, and ignores it
+  // for any other target and when it comes from an older agent.
+  bool beyond_seats = 7;
 }
 
 // ConnectResult is what the operator did, which is not the same as what
@@ -755,6 +762,15 @@ message ReportedMatch {
   // a match lists more than max_players, a player appears twice, or the
   // matches list more than 4096 players together.
   repeated string players = 7;
+  // The Minecraft UUIDs, as strings, of the players who hold a place beyond
+  // the seats (SeatPlayer.beyond_seats): never in players, not counted against
+  // max_players. Empty in a StartMatch, and from an agent older than this
+  // field.
+  //
+  // The operator discards a whole MatchReport in which an entry is not a UUID
+  // or appears twice, or in which a player is in both lists or in another
+  // match; beyond_seats count toward the 4096 players of the report.
+  repeated string beyond_seats = 8;
 }
 
 // StartMatch asks this server to run one match and answer with a MatchOutcome
@@ -833,6 +849,10 @@ message SeatPlayer {
   string match_id = 2;
   // The Minecraft UUID, as in RosterEntry.uuid.
   string player_uuid = 3;
+  // Copied from ConnectRequest.beyond_seats: seat the player beyond the
+  // match's seats, so they take none and the match need not have one free.
+  // An agent older than this field ignores it.
+  bool beyond_seats = 4;
 }
 
 // SeatOutcome is the server's answer to a SeatPlayer.
