@@ -3,6 +3,7 @@ package cloud.spawnery.agent.paper
 import cloud.spawnery.agent.CloudConnector
 import cloud.spawnery.agent.CloudEvents
 import cloud.spawnery.agent.cloudCommand
+import cloud.spawnery.agent.FullBypass
 import cloud.spawnery.agent.MirrorApi
 import cloud.spawnery.agent.ReadinessGate
 import cloud.spawnery.agent.Requests
@@ -69,11 +70,15 @@ class AgentPlugin : JavaPlugin(), Listener {
 
     private val connector = CloudConnector(
         Requests(timeoutMillis = CloudConnector.TIMEOUT_MILLIS),
-    ) { request ->
-        val loop = this.loop
-            ?: throw IllegalStateException("this agent has no session to the operator")
-        loop.send(ServerMessage.newBuilder().setCloudRequest(request).build())
-    }
+        sendRequest = { request ->
+            val loop = this.loop
+                ?: throw IllegalStateException("this agent has no session to the operator")
+            loop.send(ServerMessage.newBuilder().setCloudRequest(request).build())
+        },
+        bypass = FullBypass(mirror) { id, node ->
+            server.getPlayer(id)?.let { explicitlyGranted(it.isPermissionSet(node), it.hasPermission(node)) } ?: false
+        }::appliesTo,
+    )
     private val feedLevels = FeedLevels(LuckPermsFeedLevels.storeIfPresent())
     private val feed = Feed(PaperAudience, feedLevels, format = mirror::feedFormat)
     private val events = CloudEvents()

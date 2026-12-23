@@ -53,6 +53,14 @@ class LoginGateTest {
     fun `the permission names the group`() = assertEquals("spawnery.join.full.duels", LoginGate.permission("duels"))
 
     @Test
+    fun `an op without an explicit grant gets no bypass`() {
+        assertFalse(explicitlyGranted(isSet = false, has = true))
+        assertFalse(explicitlyGranted(isSet = true, has = false))
+        assertFalse(explicitlyGranted(isSet = false, has = false))
+        assertTrue(explicitlyGranted(isSet = true, has = true))
+    }
+
+    @Test
     fun `a granted node reads as true, whether or not it is set`() {
         assertEquals(PermissionValue.TRUE, LoginGate.permissionValue(has = true, isSet = true))
         // An op on a node nobody set: Bukkit's default for ops is true.

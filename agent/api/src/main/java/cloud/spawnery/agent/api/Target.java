@@ -52,6 +52,15 @@ public sealed interface Target {
      * door to new players, unless the player holds a seat in it. Asking again
      * for a player who holds a seat in it but is not on its server keeps the seat for them for at least five more
      * minutes. See {@link SpawneryApi#connect} for the failures.
+     *
+     * <p>A match with no free seat is full, and refuses the player, except
+     * one who holds {@code spawnery.join.full.<group>}, {@code <group>} being
+     * the group of the match's server: they are seated beyond the seats. The
+     * server or proxy whose plugin sends the connect reads the permission, and
+     * only for a player connected to it, so grant it there. It must be set
+     * and true for the player: an op's default does not count, a wildcard
+     * grant does. Such a player is not in {@link MatchInfo#players()}, and
+     * {@link Match#players()} on the match's server names them.
      */
     static Target match(String id) {
         return new Match(Objects.requireNonNull(id, "id"));
