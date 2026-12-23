@@ -46,6 +46,8 @@ import (
 const (
 	// hack/match-standin gives this name spawnery.cloud.match.manage.
 	matchesManager = "matchadmin"
+	// And this one spawnery.join.full.duels, set on the player: the full bypass for matchesGroup.
+	fullBypasser = "full_bypass"
 
 	holdingDimension = "minecraft:overworld"
 
@@ -498,6 +500,111 @@ func TestMatchesJoinAndSendFromAClient(t *testing.T) {
 	})
 	inTheArena(t, caller, m, gateway, sent.Username(), sent.UUID(), 1)
 	waitDimension(t, sent, arenaDimension(m), "the sent client in "+m.GetName()+"'s arena")
+}
+
+// TestMatchesFullMatchLetsInTheBypass fills a match to its maxPlayers, then
+// has two more players type /cloud match join for it in the lobby, whose
+// agent sends the connect: the one without spawnery.join.full.<group> is
+// refused, and the one the stand-in gives it lands in the match's arena while
+// the match still lists only its seats.
+func TestMatchesFullMatchLetsInTheBypass(t *testing.T) {
+	caller, gateway := matchesWithClients(t)
+	m := startMatch(t, caller)
+	t.Cleanup(func() { endMatchIfLive(t, caller, m.GetId()) })
+	waitOpen(t, caller, m)
+	maxPlayers := int(matchByID(networkPicture(t, caller), m.GetId()).GetMaxPlayers())
+	if maxPlayers < 1 {
+		t.Fatalf("the picture lists %s with maxPlayers %d", m.GetName(), maxPlayers)
+	}
+
+	var fillers []*mcjoin.Client
+	for i := range maxPlayers {
+		fillers = append(fillers, joinClient(t, fmt.Sprintf("full_seat%d", i+1)))
+	}
+	refused := joinClient(t, "full_refused")
+	bypass := joinClient(t, fullBypasser)
+	for _, c := range append(slices.Clone(fillers), refused, bypass) {
+		inTheLobby(t, caller, c)
+	}
+	var seats []string
+	for _, c := range fillers {
+		seatFromTheLobby(t, caller, gateway, c, m)
+		seats = append(seats, c.UUID())
+	}
+	slices.Sort(seats)
+	if listed := matchByID(networkPicture(t, caller), m.GetId()); !slices.Equal(listed.GetPlayers(), seats) {
+		t.Fatalf("with %d clients seated %s lists %v, want %v", maxPlayers, m.GetName(), listed.GetPlayers(), seats)
+	}
+
+	mark := refused.Mark()
+	logins := refused.Logins()
+	command(t, refused, "cloud match join "+m.GetName())
+	eventually(t, heardWithin, "the lobby's refusal of "+refused.Username()+"'s join into the full "+m.GetName(),
+		func() (bool, string) {
+			connected(t, refused)
+			return refused.HeardSince(mark, "that match has no free seat"),
+				"lines since the join: " + linesText(refused.LinesSince(mark))
+		})
+	if refused.Logins() != logins {
+		t.Fatalf("%s, refused, logged in %d time(s) since its join: %s", refused.Username(),
+			refused.Logins()-logins, linesText(refused.LinesSince(mark)))
+	}
+	if p := rosterEntry(networkPicture(t, caller), refused.Username()); p == nil ||
+		groupOfServer(t, p.GetServer()) != matchesLobbyGroup {
+		t.Fatalf("after the refused join the roster lists %s as %v, want it on a %s server", refused.Username(), p,
+			matchesLobbyGroup)
+	}
+
+	mark = bypass.Mark()
+	logins = bypass.Logins()
+	command(t, bypass, "cloud match join "+m.GetName())
+	beyondTheSeats(t, caller, m, gateway, bypass, seats)
+	waitDimension(t, bypass, arenaDimension(m), bypass.Username()+" in "+m.GetName()+"'s arena")
+	if bypass.Logins() != logins+1 {
+		t.Fatalf("%s logged in %d time(s) since its join, want 1: %s", bypass.Username(), bypass.Logins()-logins,
+			linesText(bypass.LinesSince(mark)))
+	}
+	seated := "you are seated in " + m.GetName()
+	eventually(t, heardWithin, "the proxy's line once "+bypass.Username()+" has arrived", func() (bool, string) {
+		connected(t, bypass)
+		return bypass.HeardSince(mark, seated), "lines since the join: " + linesText(bypass.LinesSince(mark))
+	})
+	if listed := matchByID(networkPicture(t, caller), m.GetId()); !slices.Equal(listed.GetPlayers(), seats) {
+		t.Fatalf("with %s in its arena %s lists %v, want only its %d seats %v", bypass.Username(), m.GetName(),
+			listed.GetPlayers(), maxPlayers, seats)
+	}
+}
+
+// beyondTheSeats waits for c on m's server, connected there by the proxy and
+// moved into m's arena by the stand-in, while m lists exactly seats.
+func beyondTheSeats(t *testing.T, caller *corev1.Pod, m *agentpb.MatchState, gateway string, c *mcjoin.Client,
+	seats []string) {
+	t.Helper()
+	moved := fmt.Sprintf("teleported player=%s to=%s ok=true", c.UUID(), arenaWorld(m))
+	eventually(t, seatedWithin, c.Username()+" in "+m.GetName()+"'s arena beyond its seats", func() (bool, string) {
+		connected(t, c)
+		picture := networkPicture(t, caller)
+		listed := matchByID(picture, m.GetId())
+		if listed == nil {
+			t.Fatalf("%s left the picture", m.GetName())
+		}
+		if !slices.Equal(listed.GetPlayers(), seats) {
+			t.Fatalf("%s lists the seats %v, want %v: a player let in by the full bypass takes none",
+				m.GetName(), listed.GetPlayers(), seats)
+		}
+		var on string
+		if p := rosterEntry(picture, c.Username()); p != nil {
+			on = p.GetServer()
+		}
+		via := lastServerConnection(testNamespace, gateway, c.Username())
+		teleports := 0
+		if log, err := serverLog(t, m.GetServer()); err == nil {
+			teleports = strings.Count(log, moved)
+		}
+		return on == m.GetServer() && via == m.GetServer() && teleports >= 1,
+			fmt.Sprintf("roster: on %q; the proxy last connected them to %q; moved into the arena %d time(s)",
+				on, via, teleports)
+	})
 }
 
 // TestMatchesWayOutWithNowhereToGo closes the lobby's door, the one place the
