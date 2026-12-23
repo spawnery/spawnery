@@ -873,6 +873,24 @@ func TestASurplusEndsTheNewestFirst(t *testing.T) {
 	}
 }
 
+func TestStillEndableKeepsARoundWithBeyondSeats(t *testing.T) {
+	rig := newStartRig(t, keptGroup(0), matchServer("duels-a", "pod-a", 1))
+	crowded := keptMatch(matchOne, 1, match.Open, 0)
+	crowded.Beyond = []string{seatedAlice}
+	rig.host("pod-a", "duels-a", crowded, keptMatch(matchTwo, 2, match.Open, 0))
+	k := keepOn(rig)
+
+	for id, want := range map[string]bool{matchOne: false, matchTwo: true} {
+		m, ok := rig.matches.Find("ns", id)
+		if !ok {
+			t.Fatalf("match %s is not in the registry", id)
+		}
+		if got := k.stillEndable(context.Background(), m); got != want {
+			t.Errorf("stillEndable(%s) = %v, want %v", id, got, want)
+		}
+	}
+}
+
 func TestASeatedOrUnmarkedRoundIsNeverSurplus(t *testing.T) {
 	rig := newStartRig(t, keptGroup(0), matchServer("duels-a", "pod-a", 1))
 	pluginsOwn := match.Match{ID: matchTwo, Game: "skyduel", Number: 2, State: match.Open, MaxPlayers: 12}

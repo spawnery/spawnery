@@ -107,7 +107,8 @@ var seatInEndingMatch = &agentpb.SeatOutcome{
 }
 
 func listsPlayer(m match.Match, player string) bool {
-	return slices.Contains(m.Players, strings.ToLower(player))
+	player = strings.ToLower(player)
+	return slices.Contains(m.Players, player) || slices.Contains(m.Beyond, player)
 }
 
 // seatOrder fills the fullest match first, so one round fills and starts
@@ -151,7 +152,7 @@ func (s *Server) answerSeatConnect(
 	if _, byGame := req.GetTarget().(*agentpb.ConnectRequest_Game); byGame {
 		return s.seatInGame(ctx, logger, id, reqID, state, player, req.GetGame(), req.GetConfirm())
 	}
-	return s.seatInMatch(ctx, logger, id, reqID, state, player, req.GetMatch(), req.GetConfirm())
+	return s.seatInMatch(ctx, logger, id, reqID, state, player, req.GetMatch(), req.GetConfirm(), req.GetBeyondSeats())
 }
 
 func (s *Server) seatInMatch(
@@ -162,7 +163,7 @@ func (s *Server) seatInMatch(
 	state *agentpb.NetworkState,
 	player *agentpb.RosterEntry,
 	matchID string,
-	confirm bool,
+	confirm, beyond bool,
 ) *agentpb.CloudResponse {
 	m, ok := s.opts.Matches.Find(id.Namespace, matchID)
 	if !ok {
@@ -191,7 +192,7 @@ func (s *Server) seatInMatch(
 		ID: m.ID, Name: m.Name(), PodUID: m.PodUID, Server: m.Server, Number: m.Number,
 		HeldBefore: listsPlayer(m, player.GetUuid()),
 	}
-	outcome, sent := s.askSeat(ctx, c, player.GetUuid())
+	outcome, sent := s.askSeat(ctx, c, player.GetUuid(), beyond)
 	switch {
 	case outcome == seatInEndingMatch:
 		return refuse(reqID, agentpb.RequestError_REFUSED, "that match is being ended, so it seats nobody")
@@ -274,7 +275,8 @@ func (s *Server) seatInGame(
 		if tries == placeMaxTries {
 			break
 		}
-		outcome, sent := s.askSeat(ctx, c, player.GetUuid())
+		// A pick by game never takes a place beyond the seats, whatever the request says.
+		outcome, sent := s.askSeat(ctx, c, player.GetUuid(), false)
 		if sent {
 			tries++
 		}
@@ -295,14 +297,16 @@ func (s *Server) seatInGame(
 // seat there before, it is sent a ReleaseSeat, which follows the SeatPlayer on
 // the same stream and so undoes a late grant. A match whose end stands is not
 // asked: the outcome is seatInEndingMatch and sent false.
-func (s *Server) askSeat(ctx context.Context, c seatCandidate, player string) (*agentpb.SeatOutcome, bool) {
+func (s *Server) askSeat(
+	ctx context.Context, c seatCandidate, player string, beyond bool,
+) (*agentpb.SeatOutcome, bool) {
 	if !s.seats.ask(c.ID, s.opts.Matches.EndStanding) {
 		return seatInEndingMatch, false
 	}
 	orderID, answer, forget := s.seatOrders.open(c.PodUID)
 	if !s.opts.Servers.Send(c.PodUID, &agentpb.OperatorToServer{
 		Message: &agentpb.OperatorToServer_SeatPlayer{SeatPlayer: &agentpb.SeatPlayer{
-			Id: orderID, MatchId: c.ID, PlayerUuid: player,
+			Id: orderID, MatchId: c.ID, PlayerUuid: player, BeyondSeats: beyond,
 		}},
 	}) {
 		forget()

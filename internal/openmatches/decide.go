@@ -53,6 +53,7 @@ type Round struct {
 	Number     int32
 	State      match.State
 	Seats      int // len(Players), held seats included
+	Beyond     int // len(Beyond): listed players the seats do not count, who still keep the round from being empty
 	MaxPlayers int // the match's own MaxPlayers, as Target.game reads it
 	Marked     bool
 	Joinable   bool // its server is one Target.game could send a player to
@@ -119,7 +120,7 @@ func (r Round) Waiting() bool {
 // Endable says whether the round may be ended as surplus: an empty marked round
 // that waits, or that would wait but for its server leaving.
 func (r Round) Endable() bool {
-	return r.Marked && r.Seats == 0 &&
+	return r.Marked && r.Seats == 0 && r.Beyond == 0 &&
 		(r.Waiting() || r.Leaving && (r.State == match.Starting || r.State == match.Open))
 }
 
@@ -144,7 +145,7 @@ func Decide(g Game, rounds []Round, st State, now time.Time) (Decision, State) {
 			pending++
 		}
 		// A current server can take its place, so the roll need not wait on it.
-		if g.CurrentFree > 0 && r.Outdated && r.Marked && r.Seats == 0 {
+		if g.CurrentFree > 0 && r.Outdated && r.Marked && r.Seats == 0 && r.Beyond == 0 {
 			continue
 		}
 		waiting++
