@@ -2854,6 +2854,21 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `a flagged order is refused FULL when a match still starting has a free seat`() {
+        serverMax = 3
+        fullWithAliceAndBobHere()
+        hosts.host("tower", RecordingHost())
+        assertTrue(hosts.start(order(matchId = TOWER_1, game = "tower", maxPlayers = 1)).ok)
+        runGlobal()
+        assertEquals(MatchState.State.STARTING, states()[TOWER_1])
+
+        val outcome = hosts.seat(seat(CAROL, id = 23, beyond = true))
+
+        assertEquals(SeatOutcome.Refusal.FULL, outcome.refusal, "outcome: $outcome")
+        assertFalse(hosts.admits(CAROL))
+    }
+
+    @Test
     fun `a flagged order for a player here needs no login and passes the server's max-players`() {
         serverMax = 3
         fullWithAliceAndBobHere()
