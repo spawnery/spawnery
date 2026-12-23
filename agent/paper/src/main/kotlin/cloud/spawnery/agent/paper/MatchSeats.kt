@@ -80,6 +80,9 @@ internal class MatchSeats(private val clockMillis: () -> Long) {
 
     fun total(): Int = byPlayer.size
 
+    /** After [expire]: the pending seats of players other than [player]. */
+    fun pendingOthers(player: UUID): Int = byPlayer.count { (id, seat) -> id != player && seat.state == State.PENDING }
+
     /** A pending seat with a long bound, replaced inside its time, hands the bound on. */
     fun put(match: String, player: UUID, beyond: Boolean = false) {
         val long = waiting(player)?.takeIf { it.state == State.PENDING && it.longBound }

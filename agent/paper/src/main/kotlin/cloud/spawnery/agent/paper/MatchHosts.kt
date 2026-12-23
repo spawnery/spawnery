@@ -36,6 +36,8 @@ import java.util.UUID
  * @param acceptsJoins false while this server's plugins have closed its door
  *   with `acceptJoins(false)`; no new seat is given then.
  * @param switching what a switch between matches needs of the server.
+ * @param serverMaxPlayers the server's `max-players`; Paper turns away a login
+ *   past it, whatever seat the player holds.
  */
 class MatchHosts(
     private val games: Set<String>,
@@ -50,6 +52,7 @@ class MatchHosts(
     private val worldsOf: (matchId: String) -> List<String> = { emptyList() },
     private val seatChanges: SeatChanges = SeatChanges.NONE,
     private val switching: Switching = Switching.NONE,
+    private val serverMaxPlayers: () -> Int = { Int.MAX_VALUE },
 ) : MatchHosting {
     private val lock = Any()
     private val hosts = mutableMapOf<String, Registration>()
@@ -142,6 +145,8 @@ class MatchHosts(
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "match ${match.name} has no free seat")
                 held == null && seats.total() >= MatchSeats.MAX_SEATS ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server holds ${MatchSeats.MAX_SEATS} seats")
+                beyond && player !in here && here.size + seats.pendingOthers(player) >= serverMaxPlayers() ->
+                    seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server is at its max-players")
                 else -> {
                     moves = player in here
                     if (moves) seats.move(order.matchId, player, beyond) else seats.put(order.matchId, player, beyond)

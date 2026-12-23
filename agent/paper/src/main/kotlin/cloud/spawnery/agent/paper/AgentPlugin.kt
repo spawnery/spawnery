@@ -160,6 +160,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         worldsOf = { worldKeeper.namesOf(it) },
         seatChanges = seatChanges,
         switching = switching,
+        serverMaxPlayers = { Bukkit.getMaxPlayers() },
     )
     private val matchMessages: MatchMessages = MatchMessages(matchHosts) { loop?.send(it) }
 

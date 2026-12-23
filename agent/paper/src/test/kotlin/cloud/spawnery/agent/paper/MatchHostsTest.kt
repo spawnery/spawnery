@@ -37,6 +37,7 @@ class MatchHostsTest {
     private var freeHeap = 4L shl 30
     private var changes = 0
     private var doorOpen = true
+    private var serverMax = Int.MAX_VALUE
     private val warnings = mutableListOf<Pair<String, Throwable>>()
     private val heard = mutableListOf<String>()
     private val told = mutableListOf<String>()
@@ -105,6 +106,7 @@ class MatchHostsTest {
         worldsOf = { id -> loadedWorlds[id].orEmpty() },
         seatChanges = seatChanges,
         switching = switching,
+        serverMaxPlayers = { serverMax },
     )
 
     private val loadedWorlds = mutableMapOf<String, List<String>>()
@@ -2770,6 +2772,65 @@ class MatchHostsTest {
         val report = hosts.report().matchesList.single()
         assertEquals(0, report.playersCount)
         assertEquals(MatchSeats.MAX_SEATS, report.beyondSeatsCount)
+    }
+
+    private fun fullWithAliceAndBobHere(): Match {
+        val match = openMatch(maxPlayers = 2)
+        for ((i, player) in listOf(ALICE, BOB).withIndex()) {
+            assertTrue(hosts.seat(seat(player, id = 21L + i)).ok)
+            assertTrue(hosts.arrived(player) != null)
+            hosts.joined(player)
+        }
+        runPlayers()
+        return match
+    }
+
+    @Test
+    fun `a flagged order below the server's max-players is granted`() {
+        serverMax = 3
+        fullWithAliceAndBobHere()
+        openMatch(game = "tower", matchId = TOWER_1)
+
+        assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok)
+        assertTrue(hosts.seat(seat(CAROL, matchId = TOWER_1, id = 24, beyond = true)).ok, "her own awaited seat counted against her")
+
+        assertTrue(hosts.admits(CAROL))
+    }
+
+    @Test
+    fun `a flagged order is refused FULL when players here and seats awaited reach the server's max-players`() {
+        serverMax = 3
+        fullWithAliceAndBobHere()
+        assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok)
+        val before = changes
+
+        val outcome = hosts.seat(seat(DAVE, id = 24, beyond = true))
+
+        assertEquals(SeatOutcome.Refusal.FULL, outcome.refusal, "outcome: $outcome")
+        assertFalse(hosts.admits(DAVE))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+        assertEquals(before, changes)
+
+        now += MatchSeats.UNSEEN_MILLIS
+        assertTrue(hosts.seat(seat(DAVE, id = 25, beyond = true)).ok, "a lapsed seat still counted")
+        assertEquals(listOf(DAVE.toString()), beyondIn(SKYDUEL_1))
+    }
+
+    @Test
+    fun `a flagged order for a player here needs no login and passes the server's max-players`() {
+        serverMax = 3
+        fullWithAliceAndBobHere()
+        openMatch(game = "tower", matchId = TOWER_1)
+        assertTrue(hosts.seat(seat(CAROL, matchId = TOWER_1, id = 23)).ok)
+        assertTrue(hosts.arrived(CAROL) != null)
+        hosts.joined(CAROL)
+        runPlayers()
+
+        assertTrue(hosts.seat(seat(CAROL, id = 24, beyond = true)).ok)
+        runPlayers()
+
+        assertEquals(SKYDUEL_1, hosts.seatOf(CAROL))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
     }
 
     @Test
