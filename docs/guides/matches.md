@@ -90,9 +90,11 @@ not see them, even when the match had room and they came to play.
 
 The server's own `spec.maxPlayers` still holds for them. Paper turns away a
 login past it whatever seat the player holds, so the match's server refuses
-such a connect as full once its online players plus the players with a
-pending seat (seated, not yet arrived) or an away seat (left, inside their
-rejoin time) reach `spec.maxPlayers`. A player already on that server,
+such a connect as full once its online players, the players with a pending
+seat (seated, not yet arrived) or an away seat (left, inside their rejoin
+time) and the seats its matches still have free reach `spec.maxPlayers`;
+the free seats stay held back for ordinary players, who would otherwise be
+turned away at login. A player already on that server,
 moving from one of its matches to another, needs no login and is not refused.
 A group whose staff should get into full matches needs room between
 `spec.maxPlayers` and the seats its matches can fill at once, as

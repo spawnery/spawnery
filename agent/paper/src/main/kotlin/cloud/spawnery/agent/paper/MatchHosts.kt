@@ -145,7 +145,7 @@ class MatchHosts(
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "match ${match.name} has no free seat")
                 held == null && seats.total() >= MatchSeats.MAX_SEATS ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server holds ${MatchSeats.MAX_SEATS} seats")
-                beyond && player !in here && here.size + seats.awaitedOthers(player) >= serverMaxPlayers() ->
+                beyond && player !in here && here.size + seats.awaitedOthers(player) + freeSeats() >= serverMaxPlayers() ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server is at its max-players")
                 else -> {
                     moves = player in here
@@ -202,6 +202,9 @@ class MatchHosts(
     }
 
     private fun hasRoom(matchId: String): Boolean = live[matchId]?.let { seats.seated(matchId).size < it.reported.maxPlayers } == true
+
+    /** Under [lock]: the ordinary seats the live matches can still fill, each needing a login of its own. */
+    private fun freeSeats(): Int = live.values.sumOf { maxOf(0, it.reported.maxPlayers - seats.seated(it.reported.id).size) }
 
     /** Under [lock], for [matchId] the match [player]'s moving seat leaves: a marked seat goes back without a free one. */
     private fun roomBack(player: UUID, matchId: String): Boolean = seats.leavesBeyond(player) || hasRoom(matchId)

@@ -2787,9 +2787,9 @@ class MatchHostsTest {
 
     @Test
     fun `a flagged order below the server's max-players is granted`() {
-        serverMax = 3
+        serverMax = 4
         fullWithAliceAndBobHere()
-        openMatch(game = "tower", matchId = TOWER_1)
+        openMatch(game = "tower", matchId = TOWER_1, maxPlayers = 1)
 
         assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok)
         assertTrue(hosts.seat(seat(CAROL, matchId = TOWER_1, id = 24, beyond = true)).ok, "her own awaited seat counted against her")
@@ -2831,6 +2831,26 @@ class MatchHostsTest {
 
         now += 60_000L
         assertTrue(hosts.seat(seat(DAVE, id = 25, beyond = true)).ok, "a lapsed away seat still counted")
+    }
+
+    @Test
+    fun `a flagged order is refused FULL when it would take a login slot a match's free seat needs`() {
+        serverMax = 4
+        val match = openMatch(maxPlayers = 3)
+        for ((i, player) in listOf(ALICE, BOB).withIndex()) {
+            assertTrue(hosts.seat(seat(player, id = 21L + i)).ok)
+            assertTrue(hosts.arrived(player) != null)
+            hosts.joined(player)
+        }
+        runPlayers()
+        assertEquals(2, match.players().size)
+
+        assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok, "the one slot beyond the match's seats")
+        val outcome = hosts.seat(seat(DAVE, id = 24, beyond = true))
+
+        assertEquals(SeatOutcome.Refusal.FULL, outcome.refusal, "outcome: $outcome")
+        assertFalse(hosts.admits(DAVE))
+        assertTrue(hosts.seat(seat(DAVE, id = 25)).ok, "the free seat is still there for an ordinary player")
     }
 
     @Test

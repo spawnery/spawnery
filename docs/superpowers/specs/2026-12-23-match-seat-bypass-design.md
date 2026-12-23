@@ -165,11 +165,16 @@ A marked seat still needs a login, and the server's `max-players`
 (`spec.maxPlayers`) stays a hard limit: Paper refuses a login past it with
 `KICK_FULL`, and no agent listener overrides that (`LoginGateListener` acts
 only on a login Paper has allowed). A flagged order for a player not on this
-server is therefore refused `FULL` once the players on the server plus the
-pending and away seats of other players reach `Bukkit.getMaxPlayers()`. An
-away seat is a seated player who left and may rejoin inside the rejoin time;
-without it a flagged player could take the last slot and the seated player
-coming back would be refused as full. A player already on the server
+server is therefore refused `FULL` once the players on the server, the
+pending and away seats of other players and the ordinary seats the server's
+live matches still have free reach `Bukkit.getMaxPlayers()`. An away seat is
+a seated player who left and may rejoin inside the rejoin time; without it a
+flagged player could take the last slot and the seated player coming back
+would be refused as full. Likewise a free ordinary seat is bounded only by
+its match's `maxPlayers`, so without counting it staff could take login
+slots the match still needs, and the ordinary player granted that seat
+would be kicked at login. A starting match counts too, as it will open its
+seats. A player already on the server
 switches between its matches without a login and is not affected. Ordinary
 orders are unchanged.
 
