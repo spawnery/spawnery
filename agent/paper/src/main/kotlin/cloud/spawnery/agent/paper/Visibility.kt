@@ -73,17 +73,29 @@ class Visibility(private val viewers: Viewers, private val sameWorld: Boolean = 
 
     fun placed(player: UUID, place: Place) {
         val touched = synchronized(lock) {
-            val kept = places.keys.filter { it != player && (it to player) in hidden }
+            val kept = hiddenFrom(player)
             places[player] = place
-            val touched = settle(player).toMutableSet()
-            for (viewer in kept) {
-                if ((viewer to player) !in hidden) continue
-                enqueue(viewer, player, false)
-                touched += viewer
-            }
-            touched
+            settle(player) + hideAgain(player, kept)
         }
         runFor(touched)
+    }
+
+    /** The server has told everybody of [player], who joined: only from now on does a hide take them off a tab list. */
+    fun listed(player: UUID) {
+        val touched = synchronized(lock) {
+            if (player !in places) return
+            hideAgain(player, hiddenFrom(player))
+        }
+        runFor(touched)
+    }
+
+    private fun hiddenFrom(player: UUID): List<UUID> =
+        places.keys.filter { it != player && (it to player) in hidden }
+
+    private fun hideAgain(player: UUID, viewers: List<UUID>): Set<UUID> {
+        val still = viewers.filterTo(HashSet()) { (it to player) in hidden }
+        for (viewer in still) enqueue(viewer, player, false)
+        return still
     }
 
     /**
