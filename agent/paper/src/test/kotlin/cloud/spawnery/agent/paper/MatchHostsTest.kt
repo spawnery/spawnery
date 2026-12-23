@@ -187,8 +187,8 @@ class MatchHostsTest {
             .setRejoinSeconds(rejoinSeconds)
             .build()
 
-    private fun seat(player: UUID, matchId: String = SKYDUEL_1, id: Long = 21): SeatPlayer =
-        SeatPlayer.newBuilder().setId(id).setMatchId(matchId).setPlayerUuid(player.toString()).build()
+    private fun seat(player: UUID, matchId: String = SKYDUEL_1, id: Long = 21, beyond: Boolean = false): SeatPlayer =
+        SeatPlayer.newBuilder().setId(id).setMatchId(matchId).setPlayerUuid(player.toString()).setBeyondSeats(beyond).build()
 
     private fun release(player: UUID, matchId: String = SKYDUEL_1): ReleaseSeat =
         ReleaseSeat.newBuilder().setMatchId(matchId).setPlayerUuid(player.toString()).build()
@@ -208,6 +208,9 @@ class MatchHostsTest {
 
     private fun seatedIn(matchId: String): List<String> =
         hosts.report().matchesList.single { it.id == matchId }.playersList
+
+    private fun beyondIn(matchId: String): List<String> =
+        hosts.report().matchesList.single { it.id == matchId }.beyondSeatsList
 
     private fun <T> fromAnotherThread(call: () -> T): T {
         val pool = Executors.newSingleThreadExecutor()
@@ -1567,6 +1570,7 @@ class MatchHostsTest {
         val problems = ConcurrentLinkedQueue<String>()
         val joins = AtomicInteger()
         val full = AtomicInteger()
+        val marked = AtomicInteger()
         val host = object : MatchHost {
             override fun onStart(match: Match) = match.open()
 
@@ -1590,10 +1594,11 @@ class MatchHostsTest {
             onPlayer = { player, task -> regions.getValue(player).execute(task) },
             changed = {
                 val report = threaded.report()
-                val all = report.matchesList.flatMap { it.playersList }
+                val all = report.matchesList.flatMap { it.playersList + it.beyondSeatsList }
                 if (all.size != all.toSet().size) problems += "a player in two matches: $all"
                 if (all.size > MatchSeats.MAX_SEATS) problems += "${all.size} seats"
                 report.matchesList.filter { it.playersCount > it.maxPlayers }.forEach { problems += "over max_players: $it" }
+                report.matchesList.filter { it.beyondSeatsList != it.beyondSeatsList.sorted() }.forEach { problems += "unsorted: $it" }
             },
             warn = { message, error -> problems += "$message: $error" },
         )
@@ -1612,8 +1617,10 @@ class MatchHostsTest {
             Thread {
                 val random = Random(n.toLong())
                 repeat(3000) { i ->
-                    val outcome = threaded.seat(seat(players[random.nextInt(players.size)], matchIds[random.nextInt(3)], i + 1L))
+                    val beyond = random.nextInt(6) == 0
+                    val outcome = threaded.seat(seat(players[random.nextInt(players.size)], matchIds[random.nextInt(3)], i + 1L, beyond))
                     if (outcome.refusal == SeatOutcome.Refusal.FULL) full.incrementAndGet()
+                    if (beyond && outcome.ok) marked.incrementAndGet()
                     if (random.nextInt(5) == 0) threaded.release(release(players[random.nextInt(players.size)], matchIds[random.nextInt(3)]))
                     if (n == 0 && i == 1500) threaded.end(end(TOWER_1))
                 }
@@ -1658,6 +1665,7 @@ class MatchHostsTest {
         assertEquals(setOf(SKYDUEL_1, SKYDUEL_2), live)
         assertTrue(joins.get() > 100, "only ${joins.get()} joins")
         assertTrue(full.get() > 0, "no seat order met a full match")
+        assertTrue(marked.get() > 0, "no flagged order was granted")
     }
 
     private fun onServerIn(matchId: String, player: UUID = ALICE) {
@@ -2499,6 +2507,186 @@ class MatchHostsTest {
         assertTrue(untilRespawn.isEmpty())
     }
 
+    private fun fullWithCarolBeyond(): Match {
+        val match = openMatch(maxPlayers = 2)
+        assertTrue(hosts.seat(seat(ALICE)).ok)
+        assertTrue(hosts.seat(seat(BOB, id = 22)).ok)
+        assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok)
+        return match
+    }
+
+    @Test
+    fun `a flagged order seats a player in a full match`() {
+        val match = openMatch(maxPlayers = 2)
+        assertTrue(hosts.seat(seat(ALICE)).ok)
+        assertTrue(hosts.seat(seat(BOB, id = 22)).ok)
+        val before = changes
+
+        assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok)
+
+        assertEquals(before + 1, changes)
+        assertEquals(listOf(ALICE, BOB).map(UUID::toString), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+        assertEquals(listOf(ALICE, BOB), match.info().players())
+        assertTrue(hosts.admits(CAROL))
+    }
+
+    @Test
+    fun `a beyond seat leaves the next ordinary order full`() {
+        fullWithCarolBeyond()
+
+        assertEquals(SeatOutcome.Refusal.FULL, hosts.seat(seat(DAVE, id = 24)).refusal)
+        assertFalse(hosts.admits(DAVE))
+    }
+
+    @Test
+    fun `a beyond seat never fills a freed seat`() {
+        fullWithCarolBeyond()
+        hosts.release(release(ALICE))
+
+        assertTrue(hosts.seat(seat(DAVE, id = 24)).ok)
+
+        assertEquals(listOf(BOB, DAVE).map(UUID::toString), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+    }
+
+    @Test
+    fun `a flagged order takes no seat in a match with room`() {
+        openMatch(maxPlayers = 4)
+        assertTrue(hosts.seat(seat(ALICE)).ok)
+
+        assertTrue(hosts.seat(seat(CAROL, id = 22, beyond = true)).ok)
+
+        assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+    }
+
+    @Test
+    fun `the report sorts the beyond seats`() {
+        openMatch()
+        listOf(CAROL, ALICE, BOB).forEachIndexed { i, player -> assertTrue(hosts.seat(seat(player, id = 30L + i, beyond = true)).ok) }
+
+        assertEquals(listOf(BOB, ALICE, CAROL).map(UUID::toString), beyondIn(SKYDUEL_1))
+        assertEquals(beyondIn(SKYDUEL_1).sorted(), beyondIn(SKYDUEL_1))
+    }
+
+    @Test
+    fun `a flagged order keeps an ordinary seat as it is`() {
+        openMatch(maxPlayers = 2)
+        assertTrue(hosts.seat(seat(ALICE)).ok)
+
+        assertTrue(hosts.seat(seat(ALICE, id = 22, beyond = true)).ok)
+
+        assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
+        assertEquals(emptyList<String>(), beyondIn(SKYDUEL_1))
+    }
+
+    @Test
+    fun `an unflagged order renews a marked seat as marked`() {
+        fullWithCarolBeyond()
+        now += 20_000
+
+        assertTrue(hosts.seat(seat(CAROL, id = 24)).ok, "a full match refused the player its marked seat holds")
+
+        assertEquals(listOf(ALICE, BOB).map(UUID::toString), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+        now += 29_999
+        hosts.tick()
+        assertTrue(hosts.admits(CAROL), "the order did not renew the marked seat")
+    }
+
+    @Test
+    fun `a marked seat taken back from a move returns marked into a full match`() {
+        val skyduel = openMatch(maxPlayers = 2)
+        openMatch(game = "tower", matchId = TOWER_1)
+        assertTrue(hosts.seat(seat(ALICE)).ok)
+        assertTrue(hosts.seat(seat(BOB, id = 22)).ok)
+        assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok)
+        assertTrue(hosts.arrived(CAROL) != null)
+        hosts.joined(CAROL)
+        assertTrue(hosts.seat(seat(CAROL, matchId = TOWER_1, id = 24)).ok)
+
+        assertTrue(hosts.seat(seat(CAROL, id = 25)).ok, "the move back into the full match was refused")
+        runPlayers()
+
+        assertEquals(listOf(ALICE, BOB).map(UUID::toString), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+        assertEquals(emptyList<String>(), seatedIn(TOWER_1))
+        assertEquals(emptyList<String>(), beyondIn(TOWER_1))
+        assertEquals(listOf(CAROL), skyduel.players())
+        assertSame(skyduel, hosts.matchOf(CAROL))
+    }
+
+    @Test
+    fun `a marked seat taken back by a release returns marked into a full match`() {
+        openMatch(maxPlayers = 2)
+        openMatch(game = "tower", matchId = TOWER_1)
+        assertTrue(hosts.seat(seat(ALICE)).ok)
+        assertTrue(hosts.seat(seat(BOB, id = 22)).ok)
+        assertTrue(hosts.seat(seat(CAROL, id = 23, beyond = true)).ok)
+        assertTrue(hosts.arrived(CAROL) != null)
+        hosts.joined(CAROL)
+        assertTrue(hosts.seat(seat(CAROL, matchId = TOWER_1, id = 24)).ok)
+
+        hosts.release(release(CAROL, matchId = TOWER_1))
+
+        assertEquals(SKYDUEL_1, hosts.seatOf(CAROL))
+        assertEquals(listOf(ALICE, BOB).map(UUID::toString), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+    }
+
+    @Test
+    fun `a flagged order back into a match that filled takes the move back beyond the seats`() {
+        openMatch(maxPlayers = 1)
+        openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1, CAROL)
+        assertTrue(hosts.seat(seat(CAROL, matchId = TOWER_1, id = 22)).ok)
+        assertTrue(hosts.seat(seat(BOB, id = 23)).ok)
+        doorOpen = false
+        assertEquals(SeatOutcome.Refusal.NOT_JOINABLE, hosts.seat(seat(CAROL, id = 24, beyond = true)).refusal)
+        doorOpen = true
+
+        assertTrue(hosts.seat(seat(CAROL, id = 25, beyond = true)).ok)
+        runPlayers()
+
+        assertEquals(listOf(BOB.toString()), seatedIn(SKYDUEL_1))
+        assertEquals(listOf(CAROL.toString()), beyondIn(SKYDUEL_1))
+        assertEquals(emptyList<String>(), seatedIn(TOWER_1))
+        assertEquals(SKYDUEL_1, hosts.seatOf(CAROL))
+    }
+
+    @Test
+    fun `a flagged order is still refused while starting, behind a closed door, and shutting down`() {
+        hosts.host("skyduel", RecordingHost())
+        hosts.start(order(maxPlayers = 1))
+        runGlobal()
+        assertEquals(SeatOutcome.Refusal.NOT_JOINABLE, hosts.seat(seat(CAROL, beyond = true)).refusal)
+
+        openMatch(game = "tower", matchId = TOWER_1, maxPlayers = 1)
+        assertTrue(hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22)).ok)
+        doorOpen = false
+        assertEquals(SeatOutcome.Refusal.NOT_JOINABLE, hosts.seat(seat(CAROL, matchId = TOWER_1, id = 23, beyond = true)).refusal)
+
+        doorOpen = true
+        hosts.shutDown()
+        assertEquals(SeatOutcome.Refusal.SHUTTING_DOWN, hosts.seat(seat(CAROL, matchId = TOWER_1, id = 24, beyond = true)).refusal)
+        assertEquals(emptyList<String>(), beyondIn(TOWER_1))
+        assertFalse(hosts.admits(CAROL))
+    }
+
+    @Test
+    fun `beyond seats count toward the server cap`() {
+        openMatch(maxPlayers = 1)
+        val players = List(MatchSeats.MAX_SEATS) { UUID(7, it.toLong()) }
+        players.forEachIndexed { i, player -> assertTrue(hosts.seat(seat(player, id = i + 100L, beyond = true)).ok, "seat $i") }
+
+        assertEquals(SeatOutcome.Refusal.FULL, hosts.seat(seat(ALICE, id = 1, beyond = true)).refusal)
+        assertEquals(SeatOutcome.Refusal.FULL, hosts.seat(seat(ALICE, id = 2)).refusal)
+        val report = hosts.report().matchesList.single()
+        assertEquals(0, report.playersCount)
+        assertEquals(MatchSeats.MAX_SEATS, report.beyondSeatsCount)
+    }
+
     @Test
     fun `the games come from a comma-separated variable`() {
         assertEquals(setOf("skyduel", "tower"), MatchHosts.gamesFrom("skyduel,tower"))
@@ -2513,6 +2701,7 @@ class MatchHostsTest {
         val ALICE: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-00000000a11c")
         val BOB: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-000000000b0b")
         val CAROL: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-0000000ca201")
-        val NAMES = mapOf(ALICE to "alice", BOB to "bob", CAROL to "carol")
+        val DAVE: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-00000000da7e")
+        val NAMES = mapOf(ALICE to "alice", BOB to "bob", CAROL to "carol", DAVE to "dave")
     }
 }

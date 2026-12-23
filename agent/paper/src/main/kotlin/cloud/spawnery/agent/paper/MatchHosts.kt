@@ -105,6 +105,12 @@ class MatchHosts(
      * [MatchSeats.UNSEEN_MILLIS], or until [letsIn] lets their login through.
      * An order back into the match a moving seat leaves, before its switch has
      * begun, takes the move back as [release] would, with no callback.
+     *
+     * An order with `beyond_seats` needs no free seat and gives a seat marked
+     * beyond the seats, which [report] lists apart; an order for the match of
+     * a seat the player holds renews that seat, marked or not, either way. An
+     * order back that finds no free seat for an unmarked seat takes the move
+     * back marked, if it has `beyond_seats`, and then not behind a closed door.
      */
     fun seat(order: SeatPlayer): SeatOutcome {
         val player = parsePlayer(order.playerUuid)
@@ -128,21 +134,26 @@ class MatchHosts(
                     seats.renew(player)
                     seated(order.id)
                 }
-                seats.moving(player) && player !in inFlight && seats.presentIn(player) == order.matchId && hasRoom(order.matchId) -> {
-                    seats.back(player, switching = false)
+                seats.moving(player) && player !in inFlight && seats.presentIn(player) == order.matchId &&
+                    (roomBack(player, order.matchId) || order.beyondSeats && doorOpen) -> {
+                    seats.back(player, switching = false, beyond = !roomBack(player, order.matchId))
                     seats.renew(player)
                     granted = true
                     seated(order.id)
                 }
                 !doorOpen ->
                     seatRefused(order.id, SeatOutcome.Refusal.NOT_JOINABLE, "this server has closed its door to new players")
-                seats.seated(order.matchId).size >= match.reported.maxPlayers ->
+                !order.beyondSeats && seats.seated(order.matchId).size >= match.reported.maxPlayers ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "match ${match.name} has no free seat")
                 held == null && seats.total() >= MatchSeats.MAX_SEATS ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server holds ${MatchSeats.MAX_SEATS} seats")
                 else -> {
                     moves = player in here
-                    if (moves) seats.move(order.matchId, player) else seats.put(order.matchId, player)
+                    if (moves) {
+                        seats.move(order.matchId, player, order.beyondSeats)
+                    } else {
+                        seats.put(order.matchId, player, order.beyondSeats)
+                    }
                     granted = true
                     seated(order.id)
                 }
@@ -188,13 +199,16 @@ class MatchHosts(
     /** Under [lock]; true when the player loses the present seat they had. */
     private fun takeBack(match: String, player: UUID): Boolean {
         val present = seats.presentIn(player) != null
-        val back = seats.leaves(player)?.takeIf { it == match || hasRoom(it) }
+        val back = seats.leaves(player)?.takeIf { it == match || roomBack(player, it) }
         if (back == null) seats.remove(player) else seats.back(player, switching = player in inFlight)
         if (back == match) seats.release(match, player)
         return present && back == null
     }
 
     private fun hasRoom(matchId: String): Boolean = live[matchId]?.let { seats.seated(matchId).size < it.reported.maxPlayers } == true
+
+    /** Under [lock], for [matchId] the match [player]'s moving seat leaves: a marked seat goes back without a free one. */
+    private fun roomBack(player: UUID, matchId: String): Boolean = seats.leavesBeyond(player) || hasRoom(matchId)
 
     fun admits(player: UUID): Boolean = synchronized(lock) { seats.awaitedIn(player)?.let(live::containsKey) == true }
 
@@ -403,6 +417,8 @@ class MatchHosts(
                             .setState(match.state.wire())
                             .clearPlayers()
                             .addAllPlayers(seats.seated(match.reported.id).map(UUID::toString))
+                            .clearBeyondSeats()
+                            .addAllBeyondSeats(seats.beyond(match.reported.id).map(UUID::toString).sorted())
                             .build()
                     },
                 )
