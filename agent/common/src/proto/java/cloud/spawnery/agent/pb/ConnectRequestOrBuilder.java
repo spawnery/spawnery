@@ -90,8 +90,9 @@ public interface ConnectRequestOrBuilder extends
    * NOT_FOUND for a match the operator does not know or whose server no
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
-   * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * has no free seat, unless beyond_seats, and when its server has closed
+   * its door (ServerState.joins_closed) and the player holds no seat in the
+   * match;
    * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
@@ -111,8 +112,9 @@ public interface ConnectRequestOrBuilder extends
    * NOT_FOUND for a match the operator does not know or whose server no
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
-   * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * has no free seat, unless beyond_seats, and when its server has closed
+   * its door (ServerState.joins_closed) and the player holds no seat in the
+   * match;
    * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
@@ -132,8 +134,9 @@ public interface ConnectRequestOrBuilder extends
    * NOT_FOUND for a match the operator does not know or whose server no
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
-   * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * has no free seat, unless beyond_seats, and when its server has closed
+   * its door (ServerState.joins_closed) and the player holds no seat in the
+   * match;
    * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
@@ -221,6 +224,20 @@ public interface ConnectRequestOrBuilder extends
    * @return The confirm.
    */
   boolean getConfirm();
+
+  /**
+   * <pre>
+   * The player holds spawnery.join.full.&lt;group&gt; for the group of the target
+   * match's server, where this request is made. Read only with target.match:
+   * such a player is seated in a full match and takes no seat. The operator
+   * forwards it unchecked, as it does the rest of the request, and ignores it
+   * for any other target.
+   * </pre>
+   *
+   * <code>bool beyond_seats = 7;</code>
+   * @return The beyondSeats.
+   */
+  boolean getBeyondSeats();
 
   cloud.spawnery.agent.pb.ConnectRequest.TargetCase getTargetCase();
 }

@@ -135,7 +135,7 @@ java.lang.String defaultValue);
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -151,7 +151,7 @@ java.lang.String defaultValue);
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -166,7 +166,7 @@ java.lang.String defaultValue);
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -182,7 +182,7 @@ java.lang.String defaultValue);
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -191,4 +191,73 @@ java.lang.String defaultValue);
    */
   com.google.protobuf.ByteString
       getPlayersBytes(int index);
+
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+   * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+   * max_players. Empty in a StartMatch, and from an agent older than this
+   * field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID
+   * or appears twice, or in which a player is in both lists or in another
+   * match; beyond_seats count toward the 4096 players of the report.
+   * </pre>
+   *
+   * <code>repeated string beyond_seats = 8;</code>
+   * @return A list containing the beyondSeats.
+   */
+  java.util.List<java.lang.String>
+      getBeyondSeatsList();
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+   * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+   * max_players. Empty in a StartMatch, and from an agent older than this
+   * field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID
+   * or appears twice, or in which a player is in both lists or in another
+   * match; beyond_seats count toward the 4096 players of the report.
+   * </pre>
+   *
+   * <code>repeated string beyond_seats = 8;</code>
+   * @return The count of beyondSeats.
+   */
+  int getBeyondSeatsCount();
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+   * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+   * max_players. Empty in a StartMatch, and from an agent older than this
+   * field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID
+   * or appears twice, or in which a player is in both lists or in another
+   * match; beyond_seats count toward the 4096 players of the report.
+   * </pre>
+   *
+   * <code>repeated string beyond_seats = 8;</code>
+   * @param index The index of the element to return.
+   * @return The beyondSeats at the given index.
+   */
+  java.lang.String getBeyondSeats(int index);
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+   * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+   * max_players. Empty in a StartMatch, and from an agent older than this
+   * field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID
+   * or appears twice, or in which a player is in both lists or in another
+   * match; beyond_seats count toward the 4096 players of the report.
+   * </pre>
+   *
+   * <code>repeated string beyond_seats = 8;</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the beyondSeats at the given index.
+   */
+  com.google.protobuf.ByteString
+      getBeyondSeatsBytes(int index);
 }

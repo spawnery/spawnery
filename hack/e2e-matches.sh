@@ -27,7 +27,9 @@
 # sent back while its seat waits gets a real join. The gateway's login rate
 # limit is off, since every client logs in from one address. /cloud match
 # join and send typed by players in the lobby seat and move them, with the
-# wait for a second join and the manage node for send.
+# wait for a second join and the manage node for send. Into a full match,
+# such a join is refused, except for a player the stand-in gives
+# spawnery.join.full.duels, who gets in and takes no seat.
 # With the lobby's door closed, a player of an ended match is taken out of
 # its world, the world unloaded, and the player disconnected at the
 # 30-second bound. A teleport into an ended match's world is cancelled, and a
@@ -69,7 +71,7 @@ RUNTIME="${KIND_EXPERIMENTAL_PROVIDER:-docker}"
 # manifest that names its image, and the tests that run on it.
 MATCHES_SERVER="${MATCHES_SERVER:-purpur}"
 MATCHES_MANIFEST="${MATCHES_MANIFEST:-test/e2e/manifests/matches.yaml}"
-MATCHES_TESTS="${MATCHES_TESTS:-TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch|TestMatchesCloudMatchTypedByPlayers|TestMatchesTypedJoinWhoseMoveFails|TestMatchesSwitchTakenBackWhileDead|TestMatchesPluginEventsNameEachMatch|TestMatchesEndsByTheGameAndTheClock|TestMatchesWayOutWaitsForEveryProxyGroup|TestMatchesConnectToAGroupPassesClosedDoors|TestMatchesSendTakesEightNamesAtATime|TestMatchesJoinTypedIntoTheProxyConsole|TestMatchesTabCompletesMatchAndGameNames|TestMatchesProxyPassesClosedDoorsAtARuleAndADrain|TestMatchesTypedJoinBesideAProxyThatDoesNotConfirm|TestMatchesKeptOpen}"
+MATCHES_TESTS="${MATCHES_TESTS:-TestMatchesStartAndEnd|TestMatchesSeatAndDoor|TestMatchesSizeAndRetire|TestMatchesIsolateWorlds|TestMatchesSwitchInProcess|TestMatchesCommandsStatusAndEvents|TestMatchesKeepPlayersApart|TestMatchesSwitchAsPlayersSeeIt|TestMatchesJoinAndSendFromAClient|TestMatchesFullMatchLetsInTheBypass|TestMatchesWayOutWithNowhereToGo|TestMatchesTeleportGuard|TestMatchesPortalsStayInTheMatch|TestMatchesCloudMatchTypedByPlayers|TestMatchesTypedJoinWhoseMoveFails|TestMatchesSwitchTakenBackWhileDead|TestMatchesPluginEventsNameEachMatch|TestMatchesEndsByTheGameAndTheClock|TestMatchesWayOutWaitsForEveryProxyGroup|TestMatchesConnectToAGroupPassesClosedDoors|TestMatchesSendTakesEightNamesAtATime|TestMatchesJoinTypedIntoTheProxyConsole|TestMatchesTabCompletesMatchAndGameNames|TestMatchesProxyPassesClosedDoorsAtARuleAndADrain|TestMatchesTypedJoinBesideAProxyThatDoesNotConfirm|TestMatchesKeptOpen}"
 # hack/e2e-matches-luckperms.sh sets this: a directory on this host whose
 # content goes, with the stand-in, into EXTRA_PLUGIN_DIR on the node.
 MATCHES_EXTRA_PLUGINS="${MATCHES_EXTRA_PLUGINS:-}"

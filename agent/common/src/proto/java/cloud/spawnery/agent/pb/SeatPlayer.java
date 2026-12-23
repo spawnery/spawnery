@@ -181,6 +181,23 @@ private static final long serialVersionUID = 0L;
     }
   }
 
+  public static final int BEYOND_SEATS_FIELD_NUMBER = 4;
+  private boolean beyondSeats_ = false;
+  /**
+   * <pre>
+   * Copied from ConnectRequest.beyond_seats: seat the player beyond the
+   * match's seats, so they take none and the match need not have one free.
+   * An agent older than this field ignores it.
+   * </pre>
+   *
+   * <code>bool beyond_seats = 4;</code>
+   * @return The beyondSeats.
+   */
+  @java.lang.Override
+  public boolean getBeyondSeats() {
+    return beyondSeats_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -204,6 +221,9 @@ private static final long serialVersionUID = 0L;
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(playerUuid_)) {
       com.google.protobuf.GeneratedMessage.writeString(output, 3, playerUuid_);
     }
+    if (beyondSeats_ != false) {
+      output.writeBool(4, beyondSeats_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -217,6 +237,10 @@ private static final long serialVersionUID = 0L;
     }
     if (!com.google.protobuf.GeneratedMessage.isStringEmpty(playerUuid_)) {
       size += com.google.protobuf.GeneratedMessage.computeStringSize(3, playerUuid_);
+    }
+    if (beyondSeats_ != false) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeBoolSize(4, beyondSeats_);
     }
     return size;
   }
@@ -248,6 +272,8 @@ private static final long serialVersionUID = 0L;
         .equals(other.getMatchId())) return false;
     if (!getPlayerUuid()
         .equals(other.getPlayerUuid())) return false;
+    if (getBeyondSeats()
+        != other.getBeyondSeats()) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -266,6 +292,9 @@ private static final long serialVersionUID = 0L;
     hash = (53 * hash) + getMatchId().hashCode();
     hash = (37 * hash) + PLAYER_UUID_FIELD_NUMBER;
     hash = (53 * hash) + getPlayerUuid().hashCode();
+    hash = (37 * hash) + BEYOND_SEATS_FIELD_NUMBER;
+    hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
+        getBeyondSeats());
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
     return hash;
@@ -422,6 +451,7 @@ private static final long serialVersionUID = 0L;
       id_ = 0L;
       matchId_ = "";
       playerUuid_ = "";
+      beyondSeats_ = false;
       return this;
     }
 
@@ -464,6 +494,9 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000004) != 0)) {
         result.playerUuid_ = playerUuid_;
       }
+      if (((from_bitField0_ & 0x00000008) != 0)) {
+        result.beyondSeats_ = beyondSeats_;
+      }
     }
 
     @java.lang.Override
@@ -490,6 +523,9 @@ private static final long serialVersionUID = 0L;
         playerUuid_ = other.playerUuid_;
         bitField0_ |= 0x00000004;
         onChanged();
+      }
+      if (other.getBeyondSeats() != false) {
+        setBeyondSeats(other.getBeyondSeats());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -532,6 +568,11 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000004;
               break;
             } // case 26
+            case 32: {
+              beyondSeats_ = input.readBool();
+              bitField0_ |= 0x00000008;
+              break;
+            } // case 32
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -773,6 +814,56 @@ private static final long serialVersionUID = 0L;
       checkByteStringIsUtf8(value);
       playerUuid_ = value;
       bitField0_ |= 0x00000004;
+      onChanged();
+      return this;
+    }
+
+    private boolean beyondSeats_ ;
+    /**
+     * <pre>
+     * Copied from ConnectRequest.beyond_seats: seat the player beyond the
+     * match's seats, so they take none and the match need not have one free.
+     * An agent older than this field ignores it.
+     * </pre>
+     *
+     * <code>bool beyond_seats = 4;</code>
+     * @return The beyondSeats.
+     */
+    @java.lang.Override
+    public boolean getBeyondSeats() {
+      return beyondSeats_;
+    }
+    /**
+     * <pre>
+     * Copied from ConnectRequest.beyond_seats: seat the player beyond the
+     * match's seats, so they take none and the match need not have one free.
+     * An agent older than this field ignores it.
+     * </pre>
+     *
+     * <code>bool beyond_seats = 4;</code>
+     * @param value The beyondSeats to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBeyondSeats(boolean value) {
+
+      beyondSeats_ = value;
+      bitField0_ |= 0x00000008;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * Copied from ConnectRequest.beyond_seats: seat the player beyond the
+     * match's seats, so they take none and the match need not have one free.
+     * An agent older than this field ignores it.
+     * </pre>
+     *
+     * <code>bool beyond_seats = 4;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearBeyondSeats() {
+      bitField0_ = (bitField0_ & ~0x00000008);
+      beyondSeats_ = false;
       onChanged();
       return this;
     }

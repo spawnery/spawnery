@@ -304,6 +304,27 @@ func TestAChangeOfPlayersIsAChange(t *testing.T) {
 	}
 }
 
+func TestAReportThatOnlyChangesBeyondSeatsIsAChange(t *testing.T) {
+	r, _ := newTestRegistry()
+	changed := func(beyond ...string) bool {
+		m := reported("id-1", "skyduel", 1)
+		m.Players = []string{"ada"}
+		m.Beyond = beyond
+		_, _, changed := r.Report(ns, "uid-a", "arena-a", "arena", Report{Matches: []Match{m}})
+		return changed
+	}
+	changed("ben", "cas")
+
+	if changed("cas", "ben") {
+		t.Error("the same places beyond the seats in another order are a change")
+	}
+	for step, beyond := range [][]string{{"ben"}, {"dan"}, {"dan", "ben"}, nil} {
+		if !changed(beyond...) {
+			t.Errorf("step %d, %v: no change", step, beyond)
+		}
+	}
+}
+
 func TestAPendingMatchSurvivesAReportThatPredatesIt(t *testing.T) {
 	r, _ := newTestRegistry()
 	m := mustReserve(t, r, ns, "uid-a", "arena-a", "skyduel", nil)
@@ -447,18 +468,24 @@ func TestACallerCannotReachTheRegistryThroughSharedMapsOrSlices(t *testing.T) {
 	sent := reported("id-1", "tower", 1)
 	sent.Attributes = map[string]string{"map": "cliffs"}
 	sent.Players = []string{"ada"}
+	sent.Beyond = []string{"ben"}
 	r.Report(ns, "uid-b", "arena-b", "arena", Report{Games: games, Matches: []Match{sent}})
 	games[0] = "changed"
 	sent.Attributes["map"] = "changed"
 	sent.Players[0] = "changed"
+	sent.Beyond[0] = "changed"
 
 	found, _ := r.Find(ns, "id-1")
 	found.Attributes["map"] = "changed"
 	found.Players[0] = "changed"
+	found.Beyond[0] = "changed"
 	for _, m := range r.Matches(ns) {
 		m.Attributes["map"] = "changed"
 		if len(m.Players) > 0 {
 			m.Players[0] = "changed"
+		}
+		if len(m.Beyond) > 0 {
+			m.Beyond[0] = "changed"
 		}
 	}
 
@@ -468,6 +495,9 @@ func TestACallerCannotReachTheRegistryThroughSharedMapsOrSlices(t *testing.T) {
 		}
 		if m.ID == "id-1" && !slices.Equal(m.Players, []string{"ada"}) {
 			t.Errorf("%s has players %v", m.Name(), m.Players)
+		}
+		if m.ID == "id-1" && !slices.Equal(m.Beyond, []string{"ben"}) {
+			t.Errorf("%s has beyond seats %v", m.Name(), m.Beyond)
 		}
 	}
 	if !r.Hosts("uid-b", "skyduel") {

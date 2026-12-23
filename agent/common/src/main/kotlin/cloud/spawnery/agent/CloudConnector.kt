@@ -47,6 +47,7 @@ import java.util.concurrent.CompletionStage
  */
 class CloudConnector(
     private val requests: Requests,
+    private val bypass: (UUID, String) -> Boolean = { _, _ -> false },
     private val sendRequest: (CloudRequest) -> Unit,
 ) {
     fun connect(player: UUID, to: Target): CompletionStage<ConnectResult> =
@@ -65,7 +66,7 @@ class CloudConnector(
             when (to) {
                 is Target.Server -> request.setServer(to.name())
                 is Target.Group -> request.setGroup(to.name())
-                is Target.Match -> request.setMatch(to.id())
+                is Target.Match -> request.setMatch(to.id()).setBeyondSeats(bypass(player, to.id()))
                 is Target.Game -> request.setGame(to.name())
             }
             sendRequest(CloudRequest.newBuilder().setId(id).setConnect(request).build())

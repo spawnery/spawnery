@@ -995,3 +995,71 @@ func TestAProxysHelloSaysWhetherItConfirmsMoves(t *testing.T) {
 		t.Errorf("confirmers = %v, want %v", rig.fleet.confirmers, want)
 	}
 }
+
+func beyondSeats(req *agentpb.ConnectRequest) *agentpb.ConnectRequest {
+	req.BeyondSeats = true
+	return req
+}
+
+func TestAMatchConnectForwardsBeyondSeats(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1))
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	askSeat(rig.s, proxyCaller, byMatch(matchOne))
+	askSeat(rig.s, proxyCaller, beyondSeats(byMatch(matchOne)))
+
+	orders := rig.seatOrders()
+	if len(orders) != 2 || orders[0].GetBeyondSeats() || !orders[1].GetBeyondSeats() {
+		t.Errorf("seat orders = %v, want the flag only on the second, which asked for it", orders)
+	}
+}
+
+func TestAGameConnectNeverForwardsBeyondSeats(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	rig.host("pod-a", "duels-a", openMatch(matchOne, 1))
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	resp := askSeat(rig.s, proxyCaller, beyondSeats(byGame("skyduel")))
+
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != matchOne {
+		t.Fatalf("answer = %v, want a move for match %s", resp.GetResult(), matchOne)
+	}
+	if orders := rig.seatOrders(); len(orders) != 1 || orders[0].GetBeyondSeats() {
+		t.Errorf("seat orders = %v, want one without the flag", orders)
+	}
+}
+
+func TestAPlayerBeyondTheSeatsPassesAClosedDoor(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	held := openMatch(matchOne, 1)
+	held.Beyond = []string{seatedAlice}
+	rig.host("pod-a", "duels-a", held)
+	rig.closeDoor(t, "pod-a")
+	rig.online(t, "lobby-a")
+
+	refusedWith(t, askSeat(rig.s, proxyCaller, byMatch(matchOne)), agentpb.RequestError_UNAVAILABLE, "did not answer")
+
+	want := []string{"seat " + matchOne}
+	if got := kinds(rig.sentTo("pod-a")); !reflect.DeepEqual(got, want) {
+		t.Errorf("sent to duels-a = %v, want the ask and no release: alice is listed beyond the seats", got)
+	}
+}
+
+func TestBeyondSeatsLeaveAGameCandidateOpen(t *testing.T) {
+	rig := newSeatRig(t, skyduelGroup(2), matchServer("duels-a", "pod-a", 1))
+	crowded := openMatch(matchOne, 1, seatedBob)
+	crowded.MaxPlayers = 2
+	crowded.Beyond = []string{seatedCarol, seatedAlice}
+	rig.host("pod-a", "duels-a", crowded)
+	rig.online(t, "lobby-a")
+	rig.seat(grantSeats)
+
+	resp := askSeat(rig.s, proxyCaller, byGame("skyduel"))
+
+	if got := resp.GetConnect(); !got.GetOrdered() || got.GetMatch() != matchOne {
+		t.Fatalf("answer = %v, want a move for match %s: one of two seats is free", resp.GetResult(), matchOne)
+	}
+}

@@ -38,8 +38,10 @@ import java.util.UUID;
  * @param state see {@link State}.
  * @param players every player holding a seat in the match, including one who
  *     was granted a seat and has not arrived and one who disconnected inside
- *     the game's rejoin time. {@link Match#players()} names those on the server
- *     now. Send a player into the match with {@link Target#match}.
+ *     the game's rejoin time. A player seated beyond the seats with
+ *     {@code spawnery.join.full.<group>}, see {@link Target#match}, is not
+ *     listed. {@link Match#players()} names those on the server now, such a
+ *     player included. Send a player into the match with {@link Target#match}.
  * @param maxPlayers the seats of one match of this game.
  * @param attributes what the match was started with. Immutable. A match the
  *     operator started to keep one waiting also carries
