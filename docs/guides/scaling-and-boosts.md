@@ -141,6 +141,24 @@ language; one without shows the fallback. On a server switch the player stays
 where they were; on the first join into the network the proxy sends them to the
 next server, as for any failed connect.
 
+The same permission lets a player into a full match of the group through a
+connect by match id: `Target.match(id)`, `/cloud match join` with a match's
+name, or `/cloud match send`. They take no seat there either;
+[matches](matches.md) says what a host plugin sees of them. The agent that
+sends the connect reads the permission. For a proxy plugin or a command the
+proxy runs, that is the proxy; for a server plugin or a command typed on a
+server, it is that server, and only for a player on it. A connect for a player
+on another server or proxy is sent as for a player without the permission.
+Where it is read, the permission must be set for the player and true. At the
+door an operator passes on Bukkit's default, which grants an operator every
+node no plugin registered. The connect does not count that default, so an
+operator who was never given the node is refused a full match on Paper, as on
+Velocity, which grants nothing by default. Whether a permissions plugin's
+wildcard, `*` or `spawnery.join.full.*`, counts depends on that plugin
+reporting the node as set; no run has checked one. Match groups cannot set
+`enforcePlayableSlots`, and the permission applies to every match group
+without it.
+
 ## The arithmetic, in the order the operator runs it
 
 The operator runs this every five seconds for each group: capacity first, then

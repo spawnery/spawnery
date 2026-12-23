@@ -68,6 +68,22 @@ groups list it, the older keeps it and the younger shows the `GameConflict`
 condition. Every field is in the
 [custom resource reference](../reference/crds.md#servergroup).
 
+A full match still lets in a player who holds `spawnery.join.full.<group>`,
+`<group>` being the match's group: the same permission that lets a player
+past a full server's door. It applies to a connect by match id, that is
+`Target.match(id)`, `/cloud match join` with a match's name, and
+`/cloud match send`. A join by game still looks for a match with a free seat.
+The permission is read where the connect is made and must be set there for
+the player; [making the playable seats a
+door](scaling-and-boosts.md#making-the-playable-seats-a-door) says where that
+is. Such a player takes no seat. They count against no `maxPlayers`, neither
+for their own connect nor for anyone's after them, and are left out of
+`MatchInfo.players`, the match's players in the network picture and the count
+`/cloud match list` shows. `Match#players()` on the host names them once they
+are on its server, so a host plugin that builds teams or decides a start from
+`info().players` does not see them, even when the match had room and they came
+to play.
+
 The servers also need the plugin that runs the games, from
 [a volume](plugins-from-a-volume.md) or in an image of your own. Until it calls `hostGame` for a game, the
 server is given no match of it. While no `Ready`, registered server of the
@@ -651,7 +667,8 @@ page.
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
 stand-in game plugin and test clients that read their tab list, the players
 they are shown and their chat, and that speak, die, respawn and walk through
-portals. All twenty-five of its tests passed on 2026-12-20. They start, list and
+portals. Twenty-five of its tests passed on 2026-12-20; the twenty-sixth,
+`TestMatchesFullMatchLetsInTheBypass`, came later and has not run yet. They start, list and
 end matches over a proxy's agent session and through `/cloud match` on the
 proxy's console, follow `status.matches`, `status.freeMatchPlaces` and
 `GamesHosted`, see the `MatchStarted` and `MatchEnded` events for an end by
