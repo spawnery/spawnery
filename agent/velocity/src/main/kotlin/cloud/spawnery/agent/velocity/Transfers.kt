@@ -18,6 +18,13 @@ interface Traveller {
     val virtualHost: InetSocketAddress?
     val address: InetAddress?
 
+    /**
+     * A Bedrock player behind Geyser, who is never transferred: Geyser answers
+     * the transfer packet by disconnecting them unless a plugin names a Bedrock
+     * address, and [virtualHost] is what Geyser dialled, not what they typed.
+     */
+    val bedrock: Boolean
+
     fun tell(message: Component)
 
     /**
@@ -54,6 +61,7 @@ class Transfers(
 
     /** True when the switch was replaced by a transfer and must be denied. */
     fun onSwitch(player: Traveller, target: String): Boolean {
+        if (player.bedrock) return false
         val host = player.virtualHost ?: return false
         val now = clock()
         val picture = picture()
@@ -66,7 +74,7 @@ class Transfers(
         val now = clock()
         lastSentFrom.values.removeIf { now - it >= spacingMillis }
         val picture = picture()
-        val movable = players.filter { it.virtualHost != null }.associateBy { it.uuid }
+        val movable = players.filter { it.virtualHost != null && !it.bedrock }.associateBy { it.uuid }
         val occupants = movable.values.map { TransferPolicy.Occupant(it.uuid, it.currentServer) }
         for (warning in policy.warnings(picture, occupants, TransferWarning.LEAD_MILLIS)) {
             val player = movable[warning.id] ?: continue
@@ -182,12 +190,18 @@ class Transfers(
 
 internal val TRANSFER_COOKIE_KEY: Key = Key.key(TransferCookie.KEY)
 
+private const val GEYSER_BRAND = "Geyser"
+
 internal class VelocityTraveller(private val player: Player) : Traveller {
     override val uuid: UUID get() = player.uniqueId
     override val username: String get() = player.username
     override val currentServer: String? get() = player.currentServer.map { it.serverInfo.name }.orElse(null)
     override val virtualHost: InetSocketAddress? get() = player.virtualHost.orElse(null)
     override val address: InetAddress? get() = player.remoteAddress?.address
+
+    // Geyser sends its brand right after the login, with Floodgate or without,
+    // so it is known before the player is on a server.
+    override val bedrock: Boolean get() = player.clientBrand == GEYSER_BRAND
 
     override fun tell(message: Component) = player.sendMessage(message)
 
