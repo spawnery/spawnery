@@ -272,6 +272,7 @@ ProxyGroup is the Velocity layer of a network.
 <tr><td>Ready</td><td>integer</td><td><code>.status.readyReplicas</code></td></tr>
 <tr><td>Address</td><td>string</td><td><code>.status.address</code></td></tr>
 <tr><td>Voice</td><td>string</td><td><code>.status.voiceAddress</code></td></tr>
+<tr><td>Bedrock</td><td>string</td><td><code>.status.bedrockAddress</code></td></tr>
 <tr><td>Players</td><td>integer</td><td><code>.status.connectedPlayers</code></td></tr>
 <tr><td>Age</td><td>date</td><td><code>.metadata.creationTimestamp</code></td></tr>
 </tbody></table></div>
@@ -284,6 +285,19 @@ ProxyGroupSpec describes the Velocity layer of a network.
 <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td><code>attributes</code></td><td>map[string]string</td><td align="center"></td><td></td><td>Attributes is what plugins are told about this group. See GroupAttributes. Editing it replaces and restarts nothing.</td></tr>
+<tr><td><code>bedrock</code></td><td>object</td><td align="center"></td><td></td><td>Bedrock opens a second way in for Bedrock Edition players, for proxies that run the Geyser plugin. Absent means off. The operator does not install Geyser. Setting it rolls the group, and so does changing a port or address Geyser is told.</td></tr>
+<tr><td><code>bedrock.expose</code></td><td>object</td><td align="center">&#10003;</td><td></td><td>Expose is how Bedrock players get in, always beside the game&#x27;s own expose. HostPort binds the host port over TCP and UDP; the other types get a Service named &lt;group&gt;-bedrock with both protocols on one number.<details><summary>more</summary>The operator tells Geyser the address to advertise for NodePort, HostPort and ClusterIP. For LoadBalancer set GEYSER_BEDROCK_SIGNALING_ADVERTISE_ADDRESSES in spec.env. In clusterIP.address a missing port means 19132 here.</details></td></tr>
+<tr><td><code>bedrock.expose.clusterIP</code></td><td>object</td><td align="center"></td><td></td><td>ClusterIP configures type ClusterIP.</td></tr>
+<tr><td><code>bedrock.expose.clusterIP.address</code></td><td>string (length &gt;= 1)</td><td align="center">&#10003;</td><td></td><td>Address is what a player types. Required, because the operator cannot learn it from whatever routes to the Service.<details><summary>more</summary>Give &quot;host:port&quot; only when the entry point is not on 25565, the client&#x27;s default.<br><br>Nothing checks that it resolves, that anything listens, or that it leads to this group&#x27;s Service.</details></td></tr>
+<tr><td><code>bedrock.expose.hostPort</code></td><td>object</td><td align="center"></td><td></td><td>HostPort configures type HostPort.<details><summary>more</summary>Pod Security <code>baseline</code> and <code>restricted</code> both refuse a hostPort, so the group needs a namespace of its own with a relaxed label; the refusal is reported on Degraded. Whether the port is reachable from outside is still up to the host firewall or cluster network policy.</details></td></tr>
+<tr><td><code>bedrock.expose.hostPort.port</code></td><td>integer (int32) (1-65535)</td><td align="center">&#10003;</td><td></td><td>Port is bound on every node running a proxy pod. The kube-scheduler keeps at most one such pod per node, so replicas are capped by nodes.</td></tr>
+<tr><td><code>bedrock.expose.loadBalancer</code></td><td>object</td><td align="center"></td><td></td><td>LoadBalancer configures type LoadBalancer.</td></tr>
+<tr><td><code>bedrock.expose.loadBalancer.annotations</code></td><td>map[string]string</td><td align="center"></td><td></td><td>Annotations are copied onto the Service, e.g. for MetalLB pool selection.</td></tr>
+<tr><td><code>bedrock.expose.loadBalancer.externalTrafficPolicy</code></td><td>string</td><td align="center"></td><td><code>Local</code></td><td>ExternalTrafficPolicy defaults to Local so the client IP survives — bans and rate limits depend on it.</td></tr>
+<tr><td><code>bedrock.expose.nodePort</code></td><td>object</td><td align="center"></td><td></td><td>NodePort configures type NodePort.</td></tr>
+<tr><td><code>bedrock.expose.nodePort.port</code></td><td>integer (int32) (1-65535)</td><td align="center">&#10003;</td><td></td><td>Port must lie inside the API server&#x27;s service-node-port-range.</td></tr>
+<tr><td><code>bedrock.expose.type</code></td><td>string (one of: LoadBalancer, NodePort, HostPort, ClusterIP)</td><td align="center">&#10003;</td><td></td><td>Type selects the strategy.</td></tr>
+<tr><td><code>bedrock.port</code></td><td>integer (int32) (1-65535)</td><td align="center"></td><td><code>19132</code></td><td>Port is what Geyser listens on in the pod, over TCP and UDP. The operator hands it to Geyser as GEYSER_BEDROCK_PORT.</td></tr>
 <tr><td><code>changeoverStage</code></td><td>integer (int32)</td><td align="center"></td><td></td><td>ChangeoverStage orders this group&#x27;s changeover against the network&#x27;s other groups: a group waits while any group of a lower stage is still changing over. Groups of one stage change over together, within Network.spec.update.maxConcurrentChangeovers.</td></tr>
 <tr><td><code>config</code></td><td>object</td><td align="center"></td><td></td><td>Config are the rendered Velocity settings.</td></tr>
 <tr><td><code>config.motd</code></td><td>string</td><td align="center"></td><td></td><td>Motd is shown in the server list. Editing it rolls the group&#x27;s proxies.</td></tr>
@@ -371,6 +385,7 @@ Read by observers; the operator writes it and reads nothing back from it.
 <thead><tr><th>Field</th><th>Type</th><th>Required</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td><code>address</code></td><td>string</td><td align="center"></td><td></td><td>Address is where players connect.</td></tr>
+<tr><td><code>bedrockAddress</code></td><td>string</td><td align="center"></td><td></td><td>BedrockAddress is where Bedrock players connect, empty while spec.bedrock is unset or no proxy with the Bedrock port is ready. Whether Geyser runs behind it is not checked.</td></tr>
 <tr><td><code>changeover</code></td><td>string (one of: , Waiting, Begun, Deferred)</td><td align="center"></td><td></td><td>Changeover is this group&#x27;s changeover as the network&#x27;s budget sees it; written by its own reconcile and read by its siblings&#x27;.</td></tr>
 <tr><td><code>conditions</code></td><td>array</td><td align="center"></td><td></td><td>Conditions follow the standard Kubernetes condition contract.</td></tr>
 <tr><td><code>conditions[].lastTransitionTime</code></td><td>string (date-time)</td><td align="center">&#10003;</td><td></td><td>lastTransitionTime is the last time the condition transitioned from one status to another. This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.</td></tr>
