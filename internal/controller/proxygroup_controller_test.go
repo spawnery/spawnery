@@ -339,7 +339,7 @@ func TestProxyGroupAddressComesFromAReadyPodsHostIP(t *testing.T) {
 	if err := f.c.Get(f.ctx, types.NamespacedName{Name: "gateway", Namespace: f.ns}, svc); err != nil {
 		t.Fatalf("get the group's Service: %v", err)
 	}
-	want := fmt.Sprintf("%s:%d", proxyPodHostIP, allocatedNodePort(svc))
+	want := fmt.Sprintf("%s:%d", proxyPodHostIP, allocatedNodePort(svc, podspec.MinecraftPortName))
 	if group.Status.Address != want {
 		t.Errorf("status.address = %q, want %s", group.Status.Address, want)
 	}
