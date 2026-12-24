@@ -18,7 +18,9 @@ package podspec
 
 import (
 	"fmt"
+	"net"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,9 +58,18 @@ const (
 
 	VoicePortName = "voice"
 	// EnvVoice tells the agent to start the relay; EnvHostIP is the node
-	// address it announces when voice leaves by HostPort or NodePort.
+	// address, which it announces when voice leaves by HostPort or NodePort and
+	// EnvGeyserAdvertise refers to.
 	EnvVoice  = "SPAWNERY_VOICE"
 	EnvHostIP = "SPAWNERY_HOST_IP"
+
+	BedrockTCPPortName = "bedrock-tcp"
+	BedrockUDPPortName = "bedrock-udp"
+	// EnvGeyserPort and EnvGeyserAdvertise are Geyser's own overrides for
+	// bedrock.port and bedrock.signaling.advertise-addresses. A client opens
+	// its connection over TCP and is then told where to send UDP.
+	EnvGeyserPort      = "GEYSER_BEDROCK_PORT"
+	EnvGeyserAdvertise = "GEYSER_BEDROCK_SIGNALING_ADVERTISE_ADDRESSES"
 
 	// DefaultPlayerLimit exists because zero would make the registry discard
 	// every count.
@@ -245,8 +256,9 @@ func renderProxyPod(
 		minecraft,
 		{Name: ProxyReadyPortName, ContainerPort: ProxyReadyPort, Protocol: corev1.ProtocolTCP},
 	}
-	var voiceEnv []corev1.EnvVar
-	if _, on := net.VoiceBackendPort(); on {
+	var sideEnv []corev1.EnvVar
+	_, voiceOn := net.VoiceBackendPort()
+	if voiceOn {
 		relay := corev1.ContainerPort{
 			Name:          VoicePortName,
 			ContainerPort: voice.RelayPort,
@@ -256,13 +268,16 @@ func renderProxyPod(
 			relay.HostPort = spec.HostPort.Port
 		}
 		ports = append(ports, relay)
-		voiceEnv = []corev1.EnvVar{
-			{Name: EnvVoice, Value: "1"},
-			{Name: EnvHostIP, ValueFrom: &corev1.EnvVarSource{
-				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.hostIP"},
-			}},
-		}
+		sideEnv = append(sideEnv, corev1.EnvVar{Name: EnvVoice, Value: "1"})
 	}
+	if voiceOn || group.Spec.Bedrock != nil {
+		sideEnv = append(sideEnv, corev1.EnvVar{Name: EnvHostIP, ValueFrom: &corev1.EnvVarSource{
+			FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.hostIP"},
+		}})
+	}
+	ports = append(ports, bedrockPorts(group)...)
+	// After EnvHostIP: Kubernetes expands $(NAME) only from entries above it.
+	sideEnv = append(sideEnv, bedrockEnv(group)...)
 
 	container := corev1.Container{
 		Name:  ProxyContainerName,
@@ -277,7 +292,7 @@ func renderProxyPod(
 			{Name: EnvPlayerLimit, Value: strconv.FormatInt(int64(playerLimit), 10)},
 			{Name: EnvFallbackGroups, Value: strings.Join(group.Spec.Routing.FallbackGroups, ",")},
 			{Name: EnvOperatorEndpoint, Value: agentEndpoint},
-		}, transferEnv(group)...), voiceEnv...), substitutionEnv(group.Spec.Substitution)...), group.Spec.Env...),
+		}, transferEnv(group)...), sideEnv...), substitutionEnv(group.Spec.Substitution)...), group.Spec.Env...),
 		VolumeMounts: mounts,
 		// Readiness only: a restart would disconnect every player on this proxy.
 		ReadinessProbe: &corev1.Probe{
@@ -368,4 +383,62 @@ func transferEnv(group *spawneryv1alpha1.ProxyGroup) []corev1.EnvVar {
 		env = append(env, corev1.EnvVar{Name: EnvTransferForceGroups, Value: strings.Join(groups, ",")})
 	}
 	return env
+}
+
+func bedrockPorts(group *spawneryv1alpha1.ProxyGroup) []corev1.ContainerPort {
+	port, on := group.BedrockPort()
+	if !on {
+		return nil
+	}
+	var hostPort int32
+	if spec := group.Spec.Bedrock.Expose; spec.Type == spawneryv1alpha1.ExposeHostPort && spec.HostPort != nil {
+		hostPort = spec.HostPort.Port
+	}
+	return []corev1.ContainerPort{
+		{Name: BedrockTCPPortName, ContainerPort: port, HostPort: hostPort, Protocol: corev1.ProtocolTCP},
+		{Name: BedrockUDPPortName, ContainerPort: port, HostPort: hostPort, Protocol: corev1.ProtocolUDP},
+	}
+}
+
+// bedrockEnv configures Geyser, leaving out every name spec.env sets itself.
+func bedrockEnv(group *spawneryv1alpha1.ProxyGroup) []corev1.EnvVar {
+	port, on := group.BedrockPort()
+	if !on {
+		return nil
+	}
+	env := []corev1.EnvVar{{Name: EnvGeyserPort, Value: strconv.Itoa(int(port))}}
+	if address := bedrockAdvertise(group.Spec.Bedrock.Expose); address != "" {
+		env = append(env, corev1.EnvVar{Name: EnvGeyserAdvertise, Value: address})
+	}
+	return slices.DeleteFunc(env, func(e corev1.EnvVar) bool {
+		return slices.ContainsFunc(group.Spec.Env, func(own corev1.EnvVar) bool { return own.Name == e.Name })
+	})
+}
+
+// bedrockAdvertise is the public address Geyser tells clients to send UDP to.
+// Empty for LoadBalancer: its address is known only after the Service exists,
+// and putting it on the pod would roll the group whenever it changed.
+func bedrockAdvertise(spec spawneryv1alpha1.ExposeSpec) string {
+	switch spec.Type {
+	case spawneryv1alpha1.ExposeNodePort:
+		if spec.NodePort != nil {
+			return fmt.Sprintf("$(%s):%d", EnvHostIP, spec.NodePort.Port)
+		}
+	case spawneryv1alpha1.ExposeHostPort:
+		if spec.HostPort != nil {
+			return fmt.Sprintf("$(%s):%d", EnvHostIP, spec.HostPort.Port)
+		}
+	case spawneryv1alpha1.ExposeClusterIP:
+		if spec.ClusterIP == nil {
+			return ""
+		}
+		// Without a port Geyser would announce the one it listens on, while a
+		// client given a bare address dials Bedrock's default.
+		address := spec.ClusterIP.Address
+		if _, _, err := net.SplitHostPort(address); err != nil {
+			return net.JoinHostPort(strings.Trim(address, "[]"), strconv.Itoa(int(spawneryv1alpha1.DefaultBedrockPort)))
+		}
+		return address
+	}
+	return ""
 }
