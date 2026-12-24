@@ -488,6 +488,8 @@ the player, and the proxy leaves them where they are. Each player is tried
 once per leaving proxy, so one who comes back to it is not sent round again;
 anyone whose client is older than 1.20.5 cannot be transferred and stays
 behind, same as before, bounded by `maxStaleSeconds` and the drain deadline.
+Bedrock players behind Geyser stay as well, whatever their version; see
+[Bedrock players](bedrock.md#updates-and-drain).
 
 The transfer sends the client to the host and port it typed in, not to a
 particular proxy: the Service in front of the group picks where the player

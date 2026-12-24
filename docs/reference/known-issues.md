@@ -115,6 +115,20 @@ the source address, which is not measured here. What remains:
   own-node override) sends voice to the replica's own node and covers most
   of this.
 
+## Bedrock players are not moved off a leaving proxy
+
+`spec.update.transfer` skips players behind Geyser. On Java's transfer packet
+Geyser disconnects the player unless a listener on its `ServerTransferEvent`
+names a Bedrock host and port, and the cookie that carries the target server
+does not reach the new connection. Moving them needs the agent to compile
+against Geyser's API, a dependency it does not have, and a place other than
+the cookie for the target.
+
+Behind a `<group>-bedrock` Service they are also cut when the proxy starts to
+leave, because kube-proxy drops UDP flows to a pod that is not ready once
+another is. `HostPort` avoids that. Both are read from the sources of Geyser
+and kube-proxy 1.34 and not measured on a cluster.
+
 ## Match events show in chat at `verbose` only
 
 The agents' feed levels do not know `MatchStarted` and `MatchEnded`, so
