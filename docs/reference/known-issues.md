@@ -122,7 +122,8 @@ Geyser disconnects the player unless a listener on its `ServerTransferEvent`
 names a Bedrock host and port, and the cookie that carries the target server
 does not reach the new connection. Moving them needs the agent to compile
 against Geyser's API, a dependency it does not have, and a place other than
-the cookie for the target.
+the cookie for the target. With `maxStaleSeconds` at 0 a leaving proxy
+therefore waits for them without a limit.
 
 Behind a `<group>-bedrock` Service they are also cut when the proxy starts to
 leave, because kube-proxy drops UDP flows to a pod that is not ready once

@@ -36,11 +36,16 @@ Without the block nothing is opened. Setting it rolls the group once.
   `plugins/Geyser-Velocity/nethernet/identity.pem` on its first start and
   clients remember it. A proxy pod starts with an empty disk, so without a
   shared file every new proxy is a new server to them, and each player has to
-  confirm it again. Take the file from one start, put it in a Secret and
-  [mount it](mounts-and-files.md#one-file-not-a-directory) over that path with
-  `subPath`.
+  confirm it again. Take the file from one start and put it into the
+  `extraPlugins` source as `Geyser-Velocity/nethernet/identity.pem`.
 - **Floodgate and its `key.pem`**, if Bedrock players should join without a
-  Java account. The key has to be the same everywhere for the same reason.
+  Java account. The key has to be the same everywhere for the same reason; it
+  goes into the source as `floodgate/key.pem`.
+
+Both files are private keys, so treat the image or claim that carries them
+like a Secret. Do not mount them below `/data/plugins`: the container runtime
+creates the missing parent directories owned by root, the entrypoint can then
+not copy any plugin there, and the proxy does not start.
 
 Leave Geyser's `transport` on `nethernet`, its default. `both` adds the older
 protocol on a second UDP port, which `spec.bedrock` does not open.
@@ -107,9 +112,15 @@ and a Service picks a proxy for each of them separately.
 Bedrock players are left out of
 [`spec.update.transfer`](updates-and-drain.md#moving-players-to-another-proxy).
 Geyser answers a transfer by disconnecting the player, so the agent never sends
-them one: they stay on a leaving proxy, change servers there, and leave with
-`maxStaleSeconds` or the drain deadline. The agent knows them by the brand
-Geyser sends, `Geyser`.
+them one: they stay on a leaving proxy and change servers there. The agent
+knows them by the brand Geyser sends, `Geyser`. An agent from an image without
+this feature still transfers them, which disconnects them.
+
+**Set `spec.update.maxStaleSeconds` on a group with `spec.bedrock`.** At its
+default of 0 an ordinary update or scale-down waits until the last of these
+players leaves by themselves, and with `HostPort` the old proxy keeps its node's
+port that long. The drain deadline does not end that wait: it counts only while
+the node is going away or the player count is unknown.
 
 **That wait only holds with `HostPort`.** A leaving proxy turns NotReady at
 once, and kube-proxy drops the UDP flows of a Service to a pod that is not
