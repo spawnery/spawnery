@@ -98,20 +98,52 @@ func (r *ProxyGroupReconciler) reconcileSideService(
 	return svc, nil
 }
 
-// releaseNodePorts removes a side Service that still holds a node port the
-// spec now gives to a Service reconciled before it. The API server refuses the
-// new holder until then, and the pass would never reach the old one.
+// releaseNodePorts removes a Service of the group that still holds a node port
+// the spec now gives to another one. The API server refuses the new holder
+// until then, and for a side Service in the game's way the pass would never
+// reach the old one.
 func (r *ProxyGroupReconciler) releaseNodePorts(
 	ctx context.Context,
 	network *spawneryv1alpha1.Network,
 	group *spawneryv1alpha1.ProxyGroup,
 ) error {
+	voice, bedrock := nodePortOf(voiceOwnExpose(network, group)), nodePortOf(bedrockExpose(group))
+	if err := r.releaseCarriedNodePort(ctx, group, group.Name, &group.Spec.Expose, voice, bedrock); err != nil {
+		return err
+	}
+	if err := r.releaseCarriedNodePort(ctx, group, podspec.VoiceServiceName(group.Name),
+		voiceOwnExpose(network, group), bedrock); err != nil {
+		return err
+	}
 	game := nodePortOf(&group.Spec.Expose)
 	if err := r.releaseNodePort(ctx, group, podspec.VoiceServiceName(group.Name), game); err != nil {
 		return err
 	}
 	return r.releaseNodePort(ctx, group, podspec.BedrockServiceName(group.Name),
-		game, nodePortOf(voiceOwnExpose(network, group)))
+		game, voice)
+}
+
+// releaseCarriedNodePort: the API server carries a node port over from NodePort to
+// LoadBalancer. A Service that already is a load balancer keeps its port, since
+// a new one may get another public address.
+func (r *ProxyGroupReconciler) releaseCarriedNodePort(
+	ctx context.Context,
+	group *spawneryv1alpha1.ProxyGroup,
+	name string,
+	spec *spawneryv1alpha1.ExposeSpec,
+	wanted ...int32,
+) error {
+	if spec == nil || spec.Type != spawneryv1alpha1.ExposeLoadBalancer {
+		return nil
+	}
+	svc := &corev1.Service{}
+	if err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: group.Namespace}, svc); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if svc.Spec.Type != corev1.ServiceTypeNodePort {
+		return nil
+	}
+	return r.releaseNodePort(ctx, group, name, wanted...)
 }
 
 func (r *ProxyGroupReconciler) releaseNodePort(

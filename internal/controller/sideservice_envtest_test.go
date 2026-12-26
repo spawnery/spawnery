@@ -19,6 +19,8 @@ package controller
 import (
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/podspec"
 )
@@ -100,6 +102,97 @@ func TestANodePortMovesBetweenTheServicesOfAGroup(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestASideServiceTakesThePortTheGameLeavesForALoadBalancer(t *testing.T) {
+	const a, b = 30805, 30806
+	for name, tc := range map[string]struct {
+		side string
+		edit func(port int32) func(*spawneryv1alpha1.ProxyGroup)
+	}{
+		"bedrock": {podspec.BedrockServiceName("gateway"), func(port int32) func(*spawneryv1alpha1.ProxyGroup) {
+			return withBedrock(0, exposeNodePort(port))
+		}},
+		"voice": {podspec.VoiceServiceName("gateway"), func(port int32) func(*spawneryv1alpha1.ProxyGroup) {
+			return voiceOverride(exposeNodePort(port))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.enableVoice(t)
+			r := proxyGroupReconciler(f)
+			f.createProxyGroup("gateway", exposeGame(exposeNodePort(a)), tc.edit(b))
+			f.reconcileProxyGroup(r, "gateway")
+
+			group := f.proxyGroup("gateway")
+			exposeLoadBalancer(group)
+			tc.edit(a)(group)
+			if err := f.c.Update(f.ctx, group); err != nil {
+				t.Fatalf("update the ports: %v", err)
+			}
+			f.reconcileProxyGroup(r, "gateway")
+
+			side := f.service(t, tc.side)
+			if side == nil {
+				t.Fatalf("Service %s is missing", tc.side)
+			}
+			for _, p := range side.Spec.Ports {
+				if p.NodePort != a {
+					t.Errorf("port %s has node port %d, want %d", p.Name, p.NodePort, a)
+				}
+			}
+			if game := f.service(t, "gateway"); game == nil || game.Spec.Type != corev1.ServiceTypeLoadBalancer {
+				t.Errorf("the game's Service is %v, want a LoadBalancer", game)
+			}
+		})
+	}
+}
+
+// Deleting it would cost the group its public address.
+func TestBedrockTakesThePortVoiceLeavesForALoadBalancer(t *testing.T) {
+	const a, b = 30807, 30808
+	f := newFixture(t)
+	f.enableVoice(t)
+	r := proxyGroupReconciler(f)
+	f.createProxyGroup("gateway", exposeLoadBalancer, voiceOverride(exposeNodePort(a)), withBedrock(0, exposeNodePort(b)))
+	f.reconcileProxyGroup(r, "gateway")
+
+	group := f.proxyGroup("gateway")
+	voiceOverride(spawneryv1alpha1.ExposeSpec{
+		Type:         spawneryv1alpha1.ExposeLoadBalancer,
+		LoadBalancer: &spawneryv1alpha1.LoadBalancerSpec{},
+	})(group)
+	withBedrock(0, exposeNodePort(a))(group)
+	if err := f.c.Update(f.ctx, group); err != nil {
+		t.Fatalf("update the ports: %v", err)
+	}
+	f.reconcileProxyGroup(r, "gateway")
+
+	for _, p := range f.service(t, podspec.BedrockServiceName("gateway")).Spec.Ports {
+		if p.NodePort != a {
+			t.Errorf("port %s has node port %d, want %d", p.Name, p.NodePort, a)
+		}
+	}
+	if svc := f.service(t, podspec.VoiceServiceName("gateway")); svc == nil || svc.Spec.Type != corev1.ServiceTypeLoadBalancer {
+		t.Errorf("voice's Service is %v, want a LoadBalancer", svc)
+	}
+}
+
+func TestAStandingLoadBalancerKeepsANodePortASideServiceWants(t *testing.T) {
+	f := newFixture(t)
+	r := proxyGroupReconciler(f)
+	f.createProxyGroup("gateway", exposeLoadBalancer)
+	f.reconcileProxyGroup(r, "gateway")
+	before := f.service(t, "gateway")
+
+	group := f.proxyGroup("gateway")
+	withBedrock(0, exposeNodePort(before.Spec.Ports[0].NodePort))(group)
+	if err := r.releaseNodePorts(f.ctx, &spawneryv1alpha1.Network{}, group); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	if after := f.service(t, "gateway"); after == nil || after.UID != before.UID {
+		t.Error("the game's load balancer was replaced")
 	}
 }
 
