@@ -1500,7 +1500,13 @@ type ConnectRequest struct {
 	// proxy session of the namespace has said it can (Hello.confirms_moves),
 	// and answers whether it did in ConnectResult.confirming. Ignored for a
 	// server or a group, and by an older operator.
-	Confirm       bool `protobuf:"varint,6,opt,name=confirm,proto3" json:"confirm,omitempty"`
+	Confirm bool `protobuf:"varint,6,opt,name=confirm,proto3" json:"confirm,omitempty"`
+	// The player holds spawnery.join.full.<group> for the group of the target
+	// match's server, where this request is made. Read only with target.match:
+	// such a player is seated in a full match and takes no seat. The operator
+	// forwards it unchecked, as it does the rest of the request, and ignores it
+	// for any other target.
+	BeyondSeats   bool `protobuf:"varint,7,opt,name=beyond_seats,json=beyondSeats,proto3" json:"beyond_seats,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1592,6 +1598,13 @@ func (x *ConnectRequest) GetConfirm() bool {
 	return false
 }
 
+func (x *ConnectRequest) GetBeyondSeats() bool {
+	if x != nil {
+		return x.BeyondSeats
+	}
+	return false
+}
+
 type isConnectRequest_Target interface {
 	isConnectRequest_Target()
 }
@@ -1613,8 +1626,9 @@ type ConnectRequest_Match struct {
 	// NOT_FOUND for a match the operator does not know or whose server no
 	// longer runs it, and for a player not on the network; REFUSED for a match
 	// that is still STARTING, in the operator's picture or on its server, or
-	// has no free seat, and when its server has closed its door
-	// (ServerState.joins_closed) and the player holds no seat in the match;
+	// has no free seat, unless beyond_seats, and when its server has closed
+	// its door (ServerState.joins_closed) and the player holds no seat in the
+	// match;
 	// UNAVAILABLE when its server is not in the
 	// picture or a new pod has replaced the one that ran it, is not
 	// registered with the proxies and the player is not on it already, has no
@@ -4630,8 +4644,17 @@ type ReportedMatch struct {
 	//
 	// The operator discards a whole MatchReport in which an entry is not a UUID,
 	// a match lists more than max_players, a player appears twice, or the
-	// matches list more than 4096 players together.
-	Players       []string `protobuf:"bytes,7,rep,name=players,proto3" json:"players,omitempty"`
+	// matches list more than 4096 players and beyond_seats together.
+	Players []string `protobuf:"bytes,7,rep,name=players,proto3" json:"players,omitempty"`
+	// The Minecraft UUIDs, as strings, of the players who hold a place beyond
+	// the seats (SeatPlayer.beyond_seats): never in players, not counted against
+	// max_players. Empty in a StartMatch, and from an agent older than this
+	// field.
+	//
+	// The operator discards a whole MatchReport in which an entry is not a UUID
+	// or appears twice, or in which a player is in both lists or in another
+	// match; beyond_seats count toward the 4096 players of the report.
+	BeyondSeats   []string `protobuf:"bytes,8,rep,name=beyond_seats,json=beyondSeats,proto3" json:"beyond_seats,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4711,6 +4734,13 @@ func (x *ReportedMatch) GetMaxPlayers() int32 {
 func (x *ReportedMatch) GetPlayers() []string {
 	if x != nil {
 		return x.Players
+	}
+	return nil
+}
+
+func (x *ReportedMatch) GetBeyondSeats() []string {
+	if x != nil {
+		return x.BeyondSeats
 	}
 	return nil
 }
@@ -4956,7 +4986,11 @@ type SeatPlayer struct {
 	// The match to seat them in: MatchState.id.
 	MatchId string `protobuf:"bytes,2,opt,name=match_id,json=matchId,proto3" json:"match_id,omitempty"`
 	// The Minecraft UUID, as in RosterEntry.uuid.
-	PlayerUuid    string `protobuf:"bytes,3,opt,name=player_uuid,json=playerUuid,proto3" json:"player_uuid,omitempty"`
+	PlayerUuid string `protobuf:"bytes,3,opt,name=player_uuid,json=playerUuid,proto3" json:"player_uuid,omitempty"`
+	// Copied from ConnectRequest.beyond_seats: seat the player beyond the
+	// match's seats, so they take none and the match need not have one free.
+	// An agent older than this field ignores it.
+	BeyondSeats   bool `protobuf:"varint,4,opt,name=beyond_seats,json=beyondSeats,proto3" json:"beyond_seats,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5010,6 +5044,13 @@ func (x *SeatPlayer) GetPlayerUuid() string {
 		return x.PlayerUuid
 	}
 	return ""
+}
+
+func (x *SeatPlayer) GetBeyondSeats() bool {
+	if x != nil {
+		return x.BeyondSeats
+	}
+	return false
 }
 
 // SeatOutcome is the server's answer to a SeatPlayer.
@@ -8555,7 +8596,7 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\vstart_match\x18\x13 \x01(\v2).spawnery.agent.v1alpha1.StartMatchResultH\x00R\n" +
 	"startMatch\x12F\n" +
 	"\tend_match\x18\x14 \x01(\v2'.spawnery.agent.v1alpha1.EndMatchResultH\x00R\bendMatchB\b\n" +
-	"\x06result\"\xb5\x01\n" +
+	"\x06result\"\xd8\x01\n" +
 	"\x0eConnectRequest\x12\x1f\n" +
 	"\vplayer_uuid\x18\x01 \x01(\tR\n" +
 	"playerUuid\x12\x18\n" +
@@ -8563,7 +8604,8 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\x05group\x18\x03 \x01(\tH\x00R\x05group\x12\x16\n" +
 	"\x05match\x18\x04 \x01(\tH\x00R\x05match\x12\x14\n" +
 	"\x04game\x18\x05 \x01(\tH\x00R\x04game\x12\x18\n" +
-	"\aconfirm\x18\x06 \x01(\bR\aconfirmB\b\n" +
+	"\aconfirm\x18\x06 \x01(\bR\aconfirm\x12!\n" +
+	"\fbeyond_seats\x18\a \x01(\bR\vbeyondSeatsB\b\n" +
 	"\x06target\"\x9c\x01\n" +
 	"\rConnectResult\x12\x18\n" +
 	"\aordered\x18\x01 \x01(\bR\aordered\x12#\n" +
@@ -8772,7 +8814,7 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\acommand\x18\x02 \x01(\tR\acommand\"e\n" +
 	"\vMatchReport\x12\x14\n" +
 	"\x05games\x18\x01 \x03(\tR\x05games\x12@\n" +
-	"\amatches\x18\x02 \x03(\v2&.spawnery.agent.v1alpha1.ReportedMatchR\amatches\"\xde\x02\n" +
+	"\amatches\x18\x02 \x03(\v2&.spawnery.agent.v1alpha1.ReportedMatchR\amatches\"\x81\x03\n" +
 	"\rReportedMatch\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04game\x18\x02 \x01(\tR\x04game\x12\x16\n" +
@@ -8783,7 +8825,8 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"attributes\x12\x1f\n" +
 	"\vmax_players\x18\x06 \x01(\x05R\n" +
 	"maxPlayers\x12\x18\n" +
-	"\aplayers\x18\a \x03(\tR\aplayers\x1a=\n" +
+	"\aplayers\x18\a \x03(\tR\aplayers\x12!\n" +
+	"\fbeyond_seats\x18\b \x03(\tR\vbeyondSeats\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd1\x01\n" +
@@ -8808,13 +8851,14 @@ const file_spawnery_agent_v1alpha1_agent_proto_rawDesc = "" +
 	"\aNO_HOST\x10\x01\x12\f\n" +
 	"\bLOW_HEAP\x10\x02\x12\x11\n" +
 	"\rSHUTTING_DOWN\x10\x03\x12\x11\n" +
-	"\rUNKNOWN_MATCH\x10\x04\"X\n" +
+	"\rUNKNOWN_MATCH\x10\x04\"{\n" +
 	"\n" +
 	"SeatPlayer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x19\n" +
 	"\bmatch_id\x18\x02 \x01(\tR\amatchId\x12\x1f\n" +
 	"\vplayer_uuid\x18\x03 \x01(\tR\n" +
-	"playerUuid\"\xf5\x01\n" +
+	"playerUuid\x12!\n" +
+	"\fbeyond_seats\x18\x04 \x01(\bR\vbeyondSeats\"\xf5\x01\n" +
 	"\vSeatOutcome\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12F\n" +

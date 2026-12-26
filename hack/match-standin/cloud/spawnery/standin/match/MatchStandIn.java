@@ -55,6 +55,9 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
     private static final String JOIN_NODE = "spawnery.cloud.match.join";
     private static final List<String> MANAGER_NODES = List.of(
             "spawnery.cloud.match.manage", "spawnery.cloud.read", "spawnery.cloud.status");
+    // test/e2e's fullBypasser and matchesGroup.
+    private static final String BYPASSER = "full_bypass";
+    private static final String BYPASS_NODE = "spawnery.join.full.duels";
     // The games of test/e2e/manifests/matches.yaml; a group that lists only skyduel refuses sprint.
     private static final List<String> GAMES = List.of("skyduel", "sprint");
     // The match attribute that asks for siblings: "nether", "end" or both, comma-separated.
@@ -200,12 +203,16 @@ public final class MatchStandIn extends JavaPlugin implements Listener {
         if (manage) {
             MANAGER_NODES.forEach(node -> attachment.setPermission(node, true));
         }
+        boolean full = p.getName().equals(BYPASSER);
+        if (full) {
+            attachment.setPermission(BYPASS_NODE, true);
+        }
         PermissionAttachment earlier = attachments.put(p.getUniqueId(), attachment);
         if (earlier != null) {
             p.removeAttachment(earlier);
         }
         p.updateCommands();
-        getLogger().info("permissions player=" + p.getName() + " join=true manage=" + manage);
+        getLogger().info("permissions player=" + p.getName() + " join=true manage=" + manage + " full=" + full);
     }
 
     private void listenOnCanvas() {

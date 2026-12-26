@@ -39,6 +39,8 @@ private static final long serialVersionUID = 0L;
     state_ = 0;
     players_ =
         com.google.protobuf.LazyStringArrayList.emptyList();
+    beyondSeats_ =
+        com.google.protobuf.LazyStringArrayList.emptyList();
   }
 
   public static final com.google.protobuf.Descriptors.Descriptor
@@ -312,7 +314,7 @@ java.lang.String defaultValue) {
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -330,7 +332,7 @@ java.lang.String defaultValue) {
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -347,7 +349,7 @@ java.lang.String defaultValue) {
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -365,7 +367,7 @@ java.lang.String defaultValue) {
    *
    * The operator discards a whole MatchReport in which an entry is not a UUID,
    * a match lists more than max_players, a player appears twice, or the
-   * matches list more than 4096 players together.
+   * matches list more than 4096 players and beyond_seats together.
    * </pre>
    *
    * <code>repeated string players = 7;</code>
@@ -375,6 +377,87 @@ java.lang.String defaultValue) {
   public com.google.protobuf.ByteString
       getPlayersBytes(int index) {
     return players_.getByteString(index);
+  }
+
+  public static final int BEYOND_SEATS_FIELD_NUMBER = 8;
+  @SuppressWarnings("serial")
+  private com.google.protobuf.LazyStringArrayList beyondSeats_ =
+      com.google.protobuf.LazyStringArrayList.emptyList();
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+   * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+   * max_players. Empty in a StartMatch, and from an agent older than this
+   * field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID
+   * or appears twice, or in which a player is in both lists or in another
+   * match; beyond_seats count toward the 4096 players of the report.
+   * </pre>
+   *
+   * <code>repeated string beyond_seats = 8;</code>
+   * @return A list containing the beyondSeats.
+   */
+  public com.google.protobuf.ProtocolStringList
+      getBeyondSeatsList() {
+    return beyondSeats_;
+  }
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+   * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+   * max_players. Empty in a StartMatch, and from an agent older than this
+   * field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID
+   * or appears twice, or in which a player is in both lists or in another
+   * match; beyond_seats count toward the 4096 players of the report.
+   * </pre>
+   *
+   * <code>repeated string beyond_seats = 8;</code>
+   * @return The count of beyondSeats.
+   */
+  public int getBeyondSeatsCount() {
+    return beyondSeats_.size();
+  }
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+   * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+   * max_players. Empty in a StartMatch, and from an agent older than this
+   * field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID
+   * or appears twice, or in which a player is in both lists or in another
+   * match; beyond_seats count toward the 4096 players of the report.
+   * </pre>
+   *
+   * <code>repeated string beyond_seats = 8;</code>
+   * @param index The index of the element to return.
+   * @return The beyondSeats at the given index.
+   */
+  public java.lang.String getBeyondSeats(int index) {
+    return beyondSeats_.get(index);
+  }
+  /**
+   * <pre>
+   * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+   * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+   * max_players. Empty in a StartMatch, and from an agent older than this
+   * field.
+   *
+   * The operator discards a whole MatchReport in which an entry is not a UUID
+   * or appears twice, or in which a player is in both lists or in another
+   * match; beyond_seats count toward the 4096 players of the report.
+   * </pre>
+   *
+   * <code>repeated string beyond_seats = 8;</code>
+   * @param index The index of the value to return.
+   * @return The bytes of the beyondSeats at the given index.
+   */
+  public com.google.protobuf.ByteString
+      getBeyondSeatsBytes(int index) {
+    return beyondSeats_.getByteString(index);
   }
 
   private byte memoizedIsInitialized = -1;
@@ -414,6 +497,9 @@ java.lang.String defaultValue) {
     }
     for (int i = 0; i < players_.size(); i++) {
       com.google.protobuf.GeneratedMessage.writeString(output, 7, players_.getRaw(i));
+    }
+    for (int i = 0; i < beyondSeats_.size(); i++) {
+      com.google.protobuf.GeneratedMessage.writeString(output, 8, beyondSeats_.getRaw(i));
     }
     getUnknownFields().writeTo(output);
   }
@@ -455,6 +541,14 @@ java.lang.String defaultValue) {
       size += dataSize;
       size += 1 * getPlayersList().size();
     }
+    {
+      int dataSize = 0;
+      for (int i = 0; i < beyondSeats_.size(); i++) {
+        dataSize += computeStringSizeNoTag(beyondSeats_.getRaw(i));
+      }
+      size += dataSize;
+      size += 1 * getBeyondSeatsList().size();
+    }
     return size;
   }
   @java.lang.Override
@@ -492,6 +586,8 @@ java.lang.String defaultValue) {
         != other.getMaxPlayers()) return false;
     if (!getPlayersList()
         .equals(other.getPlayersList())) return false;
+    if (!getBeyondSeatsList()
+        .equals(other.getBeyondSeatsList())) return false;
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -520,6 +616,10 @@ java.lang.String defaultValue) {
     if (getPlayersCount() > 0) {
       hash = (37 * hash) + PLAYERS_FIELD_NUMBER;
       hash = (53 * hash) + getPlayersList().hashCode();
+    }
+    if (getBeyondSeatsCount() > 0) {
+      hash = (37 * hash) + BEYOND_SEATS_FIELD_NUMBER;
+      hash = (53 * hash) + getBeyondSeatsList().hashCode();
     }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
@@ -688,6 +788,8 @@ java.lang.String defaultValue) {
       maxPlayers_ = 0;
       players_ =
           com.google.protobuf.LazyStringArrayList.emptyList();
+      beyondSeats_ =
+          com.google.protobuf.LazyStringArrayList.emptyList();
       return this;
     }
 
@@ -744,6 +846,10 @@ java.lang.String defaultValue) {
         players_.makeImmutable();
         result.players_ = players_;
       }
+      if (((from_bitField0_ & 0x00000080) != 0)) {
+        beyondSeats_.makeImmutable();
+        result.beyondSeats_ = beyondSeats_;
+      }
     }
 
     @java.lang.Override
@@ -787,6 +893,16 @@ java.lang.String defaultValue) {
         } else {
           ensurePlayersIsMutable();
           players_.addAll(other.players_);
+        }
+        onChanged();
+      }
+      if (!other.beyondSeats_.isEmpty()) {
+        if (beyondSeats_.isEmpty()) {
+          beyondSeats_ = other.beyondSeats_;
+          bitField0_ |= 0x00000080;
+        } else {
+          ensureBeyondSeatsIsMutable();
+          beyondSeats_.addAll(other.beyondSeats_);
         }
         onChanged();
       }
@@ -855,6 +971,11 @@ java.lang.String defaultValue) {
               players_.add(input.readStringRequireUtf8());
               break;
             } // case 58
+            case 66: {
+              ensureBeyondSeatsIsMutable();
+              beyondSeats_.add(input.readStringRequireUtf8());
+              break;
+            } // case 66
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1347,7 +1468,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1366,7 +1487,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1383,7 +1504,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1401,7 +1522,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1420,7 +1541,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1445,7 +1566,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1469,7 +1590,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1493,7 +1614,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1514,7 +1635,7 @@ java.lang.String defaultValue) {
      *
      * The operator discards a whole MatchReport in which an entry is not a UUID,
      * a match lists more than max_players, a player appears twice, or the
-     * matches list more than 4096 players together.
+     * matches list more than 4096 players and beyond_seats together.
      * </pre>
      *
      * <code>repeated string players = 7;</code>
@@ -1528,6 +1649,216 @@ java.lang.String defaultValue) {
       ensurePlayersIsMutable();
       players_.add(value);
       bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+
+    private com.google.protobuf.LazyStringArrayList beyondSeats_ =
+        com.google.protobuf.LazyStringArrayList.emptyList();
+    private void ensureBeyondSeatsIsMutable() {
+      if (!beyondSeats_.isModifiable()) {
+        beyondSeats_ = new com.google.protobuf.LazyStringArrayList(beyondSeats_);
+      }
+      bitField0_ |= 0x00000080;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+     * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+     * max_players. Empty in a StartMatch, and from an agent older than this
+     * field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID
+     * or appears twice, or in which a player is in both lists or in another
+     * match; beyond_seats count toward the 4096 players of the report.
+     * </pre>
+     *
+     * <code>repeated string beyond_seats = 8;</code>
+     * @return A list containing the beyondSeats.
+     */
+    public com.google.protobuf.ProtocolStringList
+        getBeyondSeatsList() {
+      beyondSeats_.makeImmutable();
+      return beyondSeats_;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+     * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+     * max_players. Empty in a StartMatch, and from an agent older than this
+     * field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID
+     * or appears twice, or in which a player is in both lists or in another
+     * match; beyond_seats count toward the 4096 players of the report.
+     * </pre>
+     *
+     * <code>repeated string beyond_seats = 8;</code>
+     * @return The count of beyondSeats.
+     */
+    public int getBeyondSeatsCount() {
+      return beyondSeats_.size();
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+     * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+     * max_players. Empty in a StartMatch, and from an agent older than this
+     * field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID
+     * or appears twice, or in which a player is in both lists or in another
+     * match; beyond_seats count toward the 4096 players of the report.
+     * </pre>
+     *
+     * <code>repeated string beyond_seats = 8;</code>
+     * @param index The index of the element to return.
+     * @return The beyondSeats at the given index.
+     */
+    public java.lang.String getBeyondSeats(int index) {
+      return beyondSeats_.get(index);
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+     * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+     * max_players. Empty in a StartMatch, and from an agent older than this
+     * field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID
+     * or appears twice, or in which a player is in both lists or in another
+     * match; beyond_seats count toward the 4096 players of the report.
+     * </pre>
+     *
+     * <code>repeated string beyond_seats = 8;</code>
+     * @param index The index of the value to return.
+     * @return The bytes of the beyondSeats at the given index.
+     */
+    public com.google.protobuf.ByteString
+        getBeyondSeatsBytes(int index) {
+      return beyondSeats_.getByteString(index);
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+     * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+     * max_players. Empty in a StartMatch, and from an agent older than this
+     * field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID
+     * or appears twice, or in which a player is in both lists or in another
+     * match; beyond_seats count toward the 4096 players of the report.
+     * </pre>
+     *
+     * <code>repeated string beyond_seats = 8;</code>
+     * @param index The index to set the value at.
+     * @param value The beyondSeats to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBeyondSeats(
+        int index, java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      ensureBeyondSeatsIsMutable();
+      beyondSeats_.set(index, value);
+      bitField0_ |= 0x00000080;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+     * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+     * max_players. Empty in a StartMatch, and from an agent older than this
+     * field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID
+     * or appears twice, or in which a player is in both lists or in another
+     * match; beyond_seats count toward the 4096 players of the report.
+     * </pre>
+     *
+     * <code>repeated string beyond_seats = 8;</code>
+     * @param value The beyondSeats to add.
+     * @return This builder for chaining.
+     */
+    public Builder addBeyondSeats(
+        java.lang.String value) {
+      if (value == null) { throw new NullPointerException(); }
+      ensureBeyondSeatsIsMutable();
+      beyondSeats_.add(value);
+      bitField0_ |= 0x00000080;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+     * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+     * max_players. Empty in a StartMatch, and from an agent older than this
+     * field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID
+     * or appears twice, or in which a player is in both lists or in another
+     * match; beyond_seats count toward the 4096 players of the report.
+     * </pre>
+     *
+     * <code>repeated string beyond_seats = 8;</code>
+     * @param values The beyondSeats to add.
+     * @return This builder for chaining.
+     */
+    public Builder addAllBeyondSeats(
+        java.lang.Iterable<java.lang.String> values) {
+      ensureBeyondSeatsIsMutable();
+      com.google.protobuf.AbstractMessageLite.Builder.addAll(
+          values, beyondSeats_);
+      bitField0_ |= 0x00000080;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+     * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+     * max_players. Empty in a StartMatch, and from an agent older than this
+     * field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID
+     * or appears twice, or in which a player is in both lists or in another
+     * match; beyond_seats count toward the 4096 players of the report.
+     * </pre>
+     *
+     * <code>repeated string beyond_seats = 8;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearBeyondSeats() {
+      beyondSeats_ =
+        com.google.protobuf.LazyStringArrayList.emptyList();
+      bitField0_ = (bitField0_ & ~0x00000080);;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The Minecraft UUIDs, as strings, of the players who hold a place beyond
+     * the seats (SeatPlayer.beyond_seats): never in players, not counted against
+     * max_players. Empty in a StartMatch, and from an agent older than this
+     * field.
+     *
+     * The operator discards a whole MatchReport in which an entry is not a UUID
+     * or appears twice, or in which a player is in both lists or in another
+     * match; beyond_seats count toward the 4096 players of the report.
+     * </pre>
+     *
+     * <code>repeated string beyond_seats = 8;</code>
+     * @param value The bytes of the beyondSeats to add.
+     * @return This builder for chaining.
+     */
+    public Builder addBeyondSeatsBytes(
+        com.google.protobuf.ByteString value) {
+      if (value == null) { throw new NullPointerException(); }
+      checkByteStringIsUtf8(value);
+      ensureBeyondSeatsIsMutable();
+      beyondSeats_.add(value);
+      bitField0_ |= 0x00000080;
       onChanged();
       return this;
     }

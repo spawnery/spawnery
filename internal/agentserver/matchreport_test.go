@@ -317,6 +317,90 @@ func TestAReportsPlayersReachThePicture(t *testing.T) {
 	}
 }
 
+const (
+	playerTwo   = "abcdef00-0000-4000-8000-00000000000b"
+	playerThree = "abcdef00-0000-4000-8000-00000000000c"
+)
+
+func beyondReport(m *agentpb.ReportedMatch, maxPlayers int32, players, beyond []string) *agentpb.MatchReport {
+	m.MaxPlayers, m.Players, m.BeyondSeats = maxPlayers, players, beyond
+	return &agentpb.MatchReport{Games: []string{"skyduel"}, Matches: []*agentpb.ReportedMatch{m}}
+}
+
+func TestAReportCarriesBeyondSeatsApartFromPlayers(t *testing.T) {
+	rep := beyondReport(reportedMatch(matchOne, "skyduel"), 2,
+		[]string{playerOne}, []string{strings.ToUpper(playerThree), playerTwo})
+
+	got, _, err := matchReportFrom(rep, matchHost("duels", 2, "skyduel"), map[string]string{"skyduel": "duels"})
+	if err != nil {
+		t.Fatalf("matchReportFrom: %v", err)
+	}
+	if len(got.Matches) != 1 {
+		t.Fatalf("matches = %+v, want the reported one", got.Matches)
+	}
+	if m := got.Matches[0]; !slices.Equal(m.Players, []string{playerOne}) ||
+		!slices.Equal(m.Beyond, []string{playerTwo, playerThree}) {
+		t.Errorf("players = %v, beyond = %v, want the seat apart from the other two in lower case and sorted",
+			m.Players, m.Beyond)
+	}
+}
+
+func TestBeyondSeatsDoNotCountAgainstMaxPlayers(t *testing.T) {
+	rep := beyondReport(reportedMatch(matchOne, "skyduel"), 1,
+		[]string{playerOne}, []string{playerTwo, playerThree})
+
+	if _, _, err := matchReportFrom(rep, matchHost("duels", 2, "skyduel"),
+		map[string]string{"skyduel": "duels"}); err != nil {
+		t.Fatalf("a match with one seat and two places beyond it was refused: %v", err)
+	}
+}
+
+func TestAPlayerBeyondTheSeatsAndSeatedIsRefused(t *testing.T) {
+	group := matchHost("duels", 2, "skyduel")
+	owned := map[string]string{"skyduel": "duels"}
+	for name, rep := range map[string]*agentpb.MatchReport{
+		"in the seats of another match": {Matches: []*agentpb.ReportedMatch{
+			seatedMatch(matchOne, "skyduel", playerThree),
+			beyondReport(reportedMatch(matchTwo, "skyduel"), 4, nil, []string{playerThree}).Matches[0],
+		}},
+		"in the seats of the same match": beyondReport(reportedMatch(matchOne, "skyduel"), 4,
+			[]string{playerThree}, []string{playerThree}),
+		"beyond the seats of two matches": {Matches: []*agentpb.ReportedMatch{
+			beyondReport(reportedMatch(matchOne, "skyduel"), 4, nil, []string{playerThree}).Matches[0],
+			beyondReport(reportedMatch(matchTwo, "skyduel"), 4, nil, []string{playerThree}).Matches[0],
+		}},
+		"twice beyond the seats of one match": beyondReport(reportedMatch(matchOne, "skyduel"), 4,
+			nil, []string{playerThree, playerThree}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := matchReportFrom(rep, group, owned)
+			if err == nil || !strings.Contains(err.Error(), "twice or one seated in another match") {
+				t.Fatalf("err = %v, want one naming a player twice", err)
+			}
+		})
+	}
+}
+
+func TestBeyondSeatsCountTowardTheServerCap(t *testing.T) {
+	players := playerIDs(MaxSeatsPerServer + 1)
+	rep := beyondReport(reportedMatch(matchOne, "skyduel"), MaxSeatsPerServer,
+		players[:MaxSeatsPerServer], players[MaxSeatsPerServer:])
+
+	_, _, err := matchReportFrom(rep, matchHost("duels", 2, "skyduel"), map[string]string{"skyduel": "duels"})
+	if err == nil || !strings.Contains(err.Error(), "4097 seats") {
+		t.Fatalf("err = %v, want one naming 4097 seats", err)
+	}
+}
+
+func TestABeyondSeatThatIsNotAUUIDIsRefused(t *testing.T) {
+	rep := beyondReport(reportedMatch(matchOne, "skyduel"), 2, nil, []string{"steve"})
+
+	_, _, err := matchReportFrom(rep, matchHost("duels", 2, "skyduel"), map[string]string{"skyduel": "duels"})
+	if err == nil || !strings.Contains(err.Error(), "not a UUID") {
+		t.Fatalf("err = %v, want one naming a UUID", err)
+	}
+}
+
 func TestAMatchReportIsTranslatedWhole(t *testing.T) {
 	rep := &agentpb.MatchReport{
 		Games: []string{"skyduel"},

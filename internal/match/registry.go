@@ -89,6 +89,9 @@ type Match struct {
 	MaxPlayers                int32
 	// Players are the UUIDs holding a seat, on the server or not.
 	Players []string
+	// Beyond are the UUIDs holding a place beyond the seats: never in Players,
+	// not counted against MaxPlayers.
+	Beyond []string
 	// Since is when this registry first held the match: its Reserve, or the
 	// report that brought it.
 	Since time.Time
@@ -103,6 +106,7 @@ func (m Match) Name() string {
 func (m Match) clone() Match {
 	m.Attributes = maps.Clone(m.Attributes)
 	m.Players = slices.Clone(m.Players)
+	m.Beyond = slices.Clone(m.Beyond)
 	return m
 }
 
@@ -565,7 +569,8 @@ func (m Match) equals(o Match) bool {
 	return m.ID == o.ID && m.Game == o.Game && m.Number == o.Number &&
 		m.Namespace == o.Namespace && m.Server == o.Server && m.PodUID == o.PodUID && m.Group == o.Group &&
 		m.State == o.State && m.MaxPlayers == o.MaxPlayers && maps.Equal(m.Attributes, o.Attributes) &&
-		slices.Equal(sortedSet(m.Players), sortedSet(o.Players))
+		slices.Equal(sortedSet(m.Players), sortedSet(o.Players)) &&
+		slices.Equal(sortedSet(m.Beyond), sortedSet(o.Beyond))
 }
 
 func sortedSet(values []string) []string {
