@@ -25,6 +25,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
+	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/cloudevent"
 	"github.com/spawnery/spawnery/internal/statepush"
@@ -34,6 +35,8 @@ const (
 	MaxSSEClients          = 64
 	DefaultRefreshInterval = 5 * time.Second
 	subscriberBufferSize   = 16
+	MaxRecentEvents        = 500
+	forgetInterval         = time.Minute
 )
 
 var ErrTooManyClients = errors.New("too many open event streams")
@@ -64,6 +67,7 @@ type Hub struct {
 
 	mu     sync.Mutex
 	subs   map[string]map[*subscriber]struct{}
+	recent map[string][]json.RawMessage
 	total  int
 	closed bool
 }
@@ -83,11 +87,14 @@ func NewHub(snapshots *SnapshotSource, refresh time.Duration) *Hub {
 		snapshots: snapshots,
 		refresh:   refresh,
 		subs:      make(map[string]map[*subscriber]struct{}),
+		recent:    make(map[string][]json.RawMessage),
 	}
 }
 
 func (h *Hub) NeedLeaderElection() bool { return true }
 
+// Subscribe puts what the hub remembers of the namespace's cloud events, if
+// any, into the channel first, as one "recent" event.
 func (h *Hub) Subscribe(namespace string) (<-chan Event, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -102,6 +109,13 @@ func (h *Hub) Subscribe(namespace string) (<-chan Event, func(), error) {
 	}
 
 	sub := &subscriber{ch: make(chan Event, subscriberBufferSize)}
+	if recent := h.recent[namespace]; len(recent) > 0 {
+		data, err := json.Marshal(recent)
+		if err != nil {
+			return nil, nil, err
+		}
+		sub.ch <- Event{Type: "recent", Data: data}
+	}
 	set := h.subs[namespace]
 	if set == nil {
 		set = make(map[*subscriber]struct{})
@@ -119,7 +133,7 @@ func (h *Hub) Subscribe(namespace string) (<-chan Event, func(), error) {
 }
 
 func (h *Hub) Publish(namespace string, ev *agentpb.CloudEvent) {
-	if ev == nil || !h.hasSubscribers(namespace) {
+	if ev == nil {
 		return
 	}
 
@@ -140,7 +154,12 @@ func (h *Hub) Publish(namespace string, ev *agentpb.CloudEvent) {
 	if err != nil {
 		return
 	}
-	h.fanout(namespace, Event{Type: "cloudevent", Data: data})
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	recent := append(h.recent[namespace], data)
+	h.recent[namespace] = recent[max(0, len(recent)-MaxRecentEvents):]
+	h.fanoutLocked(namespace, Event{Type: "cloudevent", Data: data})
 }
 
 func (h *Hub) SendState(ctx context.Context, namespace string) {
@@ -154,12 +173,16 @@ func (h *Hub) SendState(ctx context.Context, namespace string) {
 func (h *Hub) Start(ctx context.Context) error {
 	ticker := time.NewTicker(h.refresh)
 	defer ticker.Stop()
+	forget := time.NewTicker(forgetInterval)
+	defer forget.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			h.closeAll()
 			return nil
+		case <-forget.C:
+			h.forgetDeleted(ctx)
 		case <-ticker.C:
 			for _, ns := range h.activeNamespaces() {
 				if ctx.Err() != nil {
@@ -168,6 +191,37 @@ func (h *Hub) Start(ctx context.Context) error {
 				h.broadcastSnapshot(ctx, ns)
 			}
 		}
+	}
+}
+
+// forgetDeleted drops the events of namespaces that no longer have a network.
+func (h *Hub) forgetDeleted(ctx context.Context) {
+	if h.snapshots == nil {
+		return
+	}
+	// Collected before the list, which may not show a network created since.
+	h.mu.Lock()
+	gone := make(map[string]bool, len(h.recent))
+	for ns := range h.recent {
+		gone[ns] = true
+	}
+	h.mu.Unlock()
+	if len(gone) == 0 {
+		return
+	}
+
+	var networks spawneryv1alpha1.NetworkList
+	if err := h.snapshots.Reader.List(ctx, &networks); err != nil {
+		return
+	}
+	for i := range networks.Items {
+		delete(gone, networks.Items[i].Namespace)
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ns := range gone {
+		delete(h.recent, ns)
 	}
 }
 
@@ -207,7 +261,10 @@ func (h *Hub) activeNamespaces() []string {
 func (h *Hub) fanout(namespace string, ev Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.fanoutLocked(namespace, ev)
+}
 
+func (h *Hub) fanoutLocked(namespace string, ev Event) {
 	set := h.subs[namespace]
 	for sub := range set {
 		select {

@@ -101,6 +101,10 @@ func TestWebEndpointFollowsTheLeader(t *testing.T) {
 	if err := mgr.Add(hub); err != nil {
 		t.Fatalf("add hub: %v", err)
 	}
+	history := webserver.NewHistory(snapshots, mgr.GetClient(), ns)
+	if err := mgr.Add(history); err != nil {
+		t.Fatalf("add history: %v", err)
+	}
 
 	auth := webserver.AuthConfig{
 		UserHeader:      "X-authentik-username",
@@ -115,6 +119,7 @@ func TestWebEndpointFollowsTheLeader(t *testing.T) {
 		Reader:    mgr.GetClient(),
 		Snapshots: snapshots,
 		Hub:       hub,
+		History:   history,
 		Writer:    agentserver.KubeWriter{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Clock: time.Now},
 		StaticFS:  ui.FS(),
 		Recorder:  mgr.GetEventRecorder("webserver"),

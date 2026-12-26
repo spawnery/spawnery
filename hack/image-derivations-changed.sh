@@ -32,6 +32,7 @@ paths=(
 	'flake.nix'
 	'flake.lock'
 	'.github/workflows/ci.yml'
+	'.github/actions/'
 	'hack/image-derivations-changed.sh'
 	'agent/'
 	'image/'

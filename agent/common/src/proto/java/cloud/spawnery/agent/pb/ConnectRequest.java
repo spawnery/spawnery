@@ -277,8 +277,9 @@ private static final long serialVersionUID = 0L;
    * NOT_FOUND for a match the operator does not know or whose server no
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
-   * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * has no free seat, unless beyond_seats, and when its server has closed
+   * its door (ServerState.joins_closed) and the player holds no seat in the
+   * match;
    * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
@@ -300,8 +301,9 @@ private static final long serialVersionUID = 0L;
    * NOT_FOUND for a match the operator does not know or whose server no
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
-   * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * has no free seat, unless beyond_seats, and when its server has closed
+   * its door (ServerState.joins_closed) and the player holds no seat in the
+   * match;
    * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
@@ -335,8 +337,9 @@ private static final long serialVersionUID = 0L;
    * NOT_FOUND for a match the operator does not know or whose server no
    * longer runs it, and for a player not on the network; REFUSED for a match
    * that is still STARTING, in the operator's picture or on its server, or
-   * has no free seat, and when its server has closed its door
-   * (ServerState.joins_closed) and the player holds no seat in the match;
+   * has no free seat, unless beyond_seats, and when its server has closed
+   * its door (ServerState.joins_closed) and the player holds no seat in the
+   * match;
    * UNAVAILABLE when its server is not in the
    * picture or a new pod has replaced the one that ran it, is not
    * registered with the proxies and the player is not on it already, has no
@@ -475,6 +478,25 @@ private static final long serialVersionUID = 0L;
     return confirm_;
   }
 
+  public static final int BEYOND_SEATS_FIELD_NUMBER = 7;
+  private boolean beyondSeats_ = false;
+  /**
+   * <pre>
+   * The player holds spawnery.join.full.&lt;group&gt; for the group of the target
+   * match's server, where this request is made. Read only with target.match:
+   * such a player is seated in a full match and takes no seat. The operator
+   * forwards it unchecked, as it does the rest of the request, and ignores it
+   * for any other target.
+   * </pre>
+   *
+   * <code>bool beyond_seats = 7;</code>
+   * @return The beyondSeats.
+   */
+  @java.lang.Override
+  public boolean getBeyondSeats() {
+    return beyondSeats_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -507,6 +529,9 @@ private static final long serialVersionUID = 0L;
     if (confirm_ != false) {
       output.writeBool(6, confirm_);
     }
+    if (beyondSeats_ != false) {
+      output.writeBool(7, beyondSeats_);
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -529,6 +554,10 @@ private static final long serialVersionUID = 0L;
     if (confirm_ != false) {
       size += com.google.protobuf.CodedOutputStream
         .computeBoolSize(6, confirm_);
+    }
+    if (beyondSeats_ != false) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeBoolSize(7, beyondSeats_);
     }
     return size;
   }
@@ -558,6 +587,8 @@ private static final long serialVersionUID = 0L;
         .equals(other.getPlayerUuid())) return false;
     if (getConfirm()
         != other.getConfirm()) return false;
+    if (getBeyondSeats()
+        != other.getBeyondSeats()) return false;
     if (!getTargetCase().equals(other.getTargetCase())) return false;
     switch (targetCase_) {
       case 2:
@@ -595,6 +626,9 @@ private static final long serialVersionUID = 0L;
     hash = (37 * hash) + CONFIRM_FIELD_NUMBER;
     hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
         getConfirm());
+    hash = (37 * hash) + BEYOND_SEATS_FIELD_NUMBER;
+    hash = (53 * hash) + com.google.protobuf.Internal.hashBoolean(
+        getBeyondSeats());
     switch (targetCase_) {
       case 2:
         hash = (37 * hash) + SERVER_FIELD_NUMBER;
@@ -760,6 +794,7 @@ private static final long serialVersionUID = 0L;
       bitField0_ = 0;
       playerUuid_ = "";
       confirm_ = false;
+      beyondSeats_ = false;
       targetCase_ = 0;
       target_ = null;
       return this;
@@ -802,6 +837,9 @@ private static final long serialVersionUID = 0L;
       if (((from_bitField0_ & 0x00000020) != 0)) {
         result.confirm_ = confirm_;
       }
+      if (((from_bitField0_ & 0x00000040) != 0)) {
+        result.beyondSeats_ = beyondSeats_;
+      }
     }
 
     private void buildPartialOneofs(cloud.spawnery.agent.pb.ConnectRequest result) {
@@ -828,6 +866,9 @@ private static final long serialVersionUID = 0L;
       }
       if (other.getConfirm() != false) {
         setConfirm(other.getConfirm());
+      }
+      if (other.getBeyondSeats() != false) {
+        setBeyondSeats(other.getBeyondSeats());
       }
       switch (other.getTargetCase()) {
         case SERVER: {
@@ -914,6 +955,11 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00000020;
               break;
             } // case 48
+            case 56: {
+              beyondSeats_ = input.readBool();
+              bitField0_ |= 0x00000040;
+              break;
+            } // case 56
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -1257,8 +1303,9 @@ private static final long serialVersionUID = 0L;
      * NOT_FOUND for a match the operator does not know or whose server no
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
-     * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * has no free seat, unless beyond_seats, and when its server has closed
+     * its door (ServerState.joins_closed) and the player holds no seat in the
+     * match;
      * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
@@ -1281,8 +1328,9 @@ private static final long serialVersionUID = 0L;
      * NOT_FOUND for a match the operator does not know or whose server no
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
-     * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * has no free seat, unless beyond_seats, and when its server has closed
+     * its door (ServerState.joins_closed) and the player holds no seat in the
+     * match;
      * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
@@ -1317,8 +1365,9 @@ private static final long serialVersionUID = 0L;
      * NOT_FOUND for a match the operator does not know or whose server no
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
-     * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * has no free seat, unless beyond_seats, and when its server has closed
+     * its door (ServerState.joins_closed) and the player holds no seat in the
+     * match;
      * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
@@ -1354,8 +1403,9 @@ private static final long serialVersionUID = 0L;
      * NOT_FOUND for a match the operator does not know or whose server no
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
-     * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * has no free seat, unless beyond_seats, and when its server has closed
+     * its door (ServerState.joins_closed) and the player holds no seat in the
+     * match;
      * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
@@ -1383,8 +1433,9 @@ private static final long serialVersionUID = 0L;
      * NOT_FOUND for a match the operator does not know or whose server no
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
-     * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * has no free seat, unless beyond_seats, and when its server has closed
+     * its door (ServerState.joins_closed) and the player holds no seat in the
+     * match;
      * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
@@ -1411,8 +1462,9 @@ private static final long serialVersionUID = 0L;
      * NOT_FOUND for a match the operator does not know or whose server no
      * longer runs it, and for a player not on the network; REFUSED for a match
      * that is still STARTING, in the operator's picture or on its server, or
-     * has no free seat, and when its server has closed its door
-     * (ServerState.joins_closed) and the player holds no seat in the match;
+     * has no free seat, unless beyond_seats, and when its server has closed
+     * its door (ServerState.joins_closed) and the player holds no seat in the
+     * match;
      * UNAVAILABLE when its server is not in the
      * picture or a new pod has replaced the one that ran it, is not
      * registered with the proxies and the player is not on it already, has no
@@ -1663,6 +1715,62 @@ private static final long serialVersionUID = 0L;
     public Builder clearConfirm() {
       bitField0_ = (bitField0_ & ~0x00000020);
       confirm_ = false;
+      onChanged();
+      return this;
+    }
+
+    private boolean beyondSeats_ ;
+    /**
+     * <pre>
+     * The player holds spawnery.join.full.&lt;group&gt; for the group of the target
+     * match's server, where this request is made. Read only with target.match:
+     * such a player is seated in a full match and takes no seat. The operator
+     * forwards it unchecked, as it does the rest of the request, and ignores it
+     * for any other target.
+     * </pre>
+     *
+     * <code>bool beyond_seats = 7;</code>
+     * @return The beyondSeats.
+     */
+    @java.lang.Override
+    public boolean getBeyondSeats() {
+      return beyondSeats_;
+    }
+    /**
+     * <pre>
+     * The player holds spawnery.join.full.&lt;group&gt; for the group of the target
+     * match's server, where this request is made. Read only with target.match:
+     * such a player is seated in a full match and takes no seat. The operator
+     * forwards it unchecked, as it does the rest of the request, and ignores it
+     * for any other target.
+     * </pre>
+     *
+     * <code>bool beyond_seats = 7;</code>
+     * @param value The beyondSeats to set.
+     * @return This builder for chaining.
+     */
+    public Builder setBeyondSeats(boolean value) {
+
+      beyondSeats_ = value;
+      bitField0_ |= 0x00000040;
+      onChanged();
+      return this;
+    }
+    /**
+     * <pre>
+     * The player holds spawnery.join.full.&lt;group&gt; for the group of the target
+     * match's server, where this request is made. Read only with target.match:
+     * such a player is seated in a full match and takes no seat. The operator
+     * forwards it unchecked, as it does the rest of the request, and ignores it
+     * for any other target.
+     * </pre>
+     *
+     * <code>bool beyond_seats = 7;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearBeyondSeats() {
+      bitField0_ = (bitField0_ & ~0x00000040);
+      beyondSeats_ = false;
       onChanged();
       return this;
     }

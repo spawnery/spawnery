@@ -20,6 +20,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -167,6 +170,114 @@ func TestHubEnforcesMaxSSEClients(t *testing.T) {
 	for _, u := range unsubs[1:] {
 		u()
 	}
+}
+
+func recentOf(t *testing.T, ch <-chan Event) []CloudEventPayload {
+	t.Helper()
+	select {
+	case ev := <-ch:
+		if ev.Type != "recent" {
+			t.Fatalf("first event is %q, want recent", ev.Type)
+		}
+		var out []CloudEventPayload
+		if err := json.Unmarshal(ev.Data, &out); err != nil {
+			t.Fatalf("unmarshal recent: %v", err)
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func TestHubTellsANewSubscriberWhatHappenedBefore(t *testing.T) {
+	src, _ := newTestSnapshotSource(t, "ns-a", "ns-b")
+	hub := NewHub(src, time.Hour)
+	for i := range MaxRecentEvents + 1 {
+		hub.Publish("ns-a", &agentpb.CloudEvent{Kind: "Scaled", Subject: "lobby", Message: fmt.Sprint(i)})
+	}
+
+	ch, unsub, err := hub.Subscribe("ns-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsub()
+	got := recentOf(t, ch)
+	if len(got) != MaxRecentEvents || got[0].Message != "1" || got[len(got)-1].Message != fmt.Sprint(MaxRecentEvents) {
+		t.Fatalf("%d recent events, want the newest %d, oldest first", len(got), MaxRecentEvents)
+	}
+
+	other, unsubOther, err := hub.Subscribe("ns-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubOther()
+	if got := recentOf(t, other); got != nil {
+		t.Errorf("ns-b was told about another network: %+v", got)
+	}
+}
+
+func TestHubForgetsTheEventsOfADeletedNetwork(t *testing.T) {
+	src, _ := newTestSnapshotSource(t, "ns-a", "ns-b")
+	hub := NewHub(src, time.Hour)
+	hub.Publish("ns-a", &agentpb.CloudEvent{Kind: "Scaled"})
+	hub.Publish("ns-gone", &agentpb.CloudEvent{Kind: "Scaled"})
+	hub.forgetDeleted(context.Background())
+	if len(hub.recent["ns-a"]) != 1 || len(hub.recent) != 1 {
+		t.Errorf("kept events of %d networks, want only those of ns-a", len(hub.recent))
+	}
+}
+
+func TestHubNeitherLosesNorRepeatsAnEventAroundASubscribe(t *testing.T) {
+	src, _ := newTestSnapshotSource(t, "ns-a")
+	const total = 10
+	for range 300 {
+		hub := NewHub(src, time.Hour)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for i := range total {
+				hub.Publish("ns-a", &agentpb.CloudEvent{Kind: "Scaled", Message: fmt.Sprint(i)})
+			}
+		})
+		// Many at once, so that some of them wait for the lock while an event
+		// is on its way.
+		streams := make([]<-chan Event, 16)
+		for i := range streams {
+			wg.Go(func() {
+				ch, _, err := hub.Subscribe("ns-a")
+				if err != nil {
+					t.Error(err)
+				}
+				streams[i] = ch
+			})
+		}
+		wg.Wait()
+		for _, ch := range streams {
+			got := messagesIn(t, ch)
+			if len(got) != total || !slices.IsSorted(got) {
+				t.Fatalf("got %v, want 0 to %d once each, in order", got, total-1)
+			}
+		}
+	}
+}
+
+func messagesIn(t *testing.T, ch <-chan Event) []string {
+	t.Helper()
+	var out []string
+	for len(ch) > 0 {
+		ev := <-ch
+		data := ev.Data
+		if ev.Type != "recent" {
+			data = slices.Concat([]byte("["), data, []byte("]"))
+		}
+		var events []CloudEventPayload
+		if err := json.Unmarshal(data, &events); err != nil {
+			t.Fatalf("unmarshal %s: %v", ev.Type, err)
+		}
+		for _, e := range events {
+			out = append(out, e.Message)
+		}
+	}
+	return out
 }
 
 func TestHubDropsSlowSubscriberWithoutBlockingOthers(t *testing.T) {

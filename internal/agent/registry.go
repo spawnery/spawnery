@@ -93,6 +93,8 @@ type Snapshot struct {
 	// ServerVersion is what the agent's Hello said the platform runs; empty
 	// from an agent older than the field.
 	ServerVersion string
+	// WorldView is whether a server agent's Hello said it answers a WatchWorld.
+	WorldView bool
 }
 
 // VoiceRelayState is a proxy's own account of its voice relay.
@@ -167,6 +169,7 @@ type entry struct {
 	voiceTotals map[string]int64
 
 	serverVersion string
+	worldView     bool
 }
 
 // VoiceReasons are the only label values spawnery_voice_packets_total takes;
@@ -499,14 +502,40 @@ func (r *Registry) Roster(namespace string) ([]RosterEntry, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	type dated struct {
-		entry RosterEntry
-		at    time.Time
+	byPlayer, stale := r.newestRosterLocked(namespace)
+	out := make([]RosterEntry, 0, len(byPlayer))
+	for _, d := range byPlayer {
+		out = append(out, d.entry)
 	}
-	byPlayer := make(map[string]dated)
+	sort.Slice(out, func(i, j int) bool { return out[i].UUID < out[j].UUID })
+	return out, stale
+}
+
+// ProxyOf maps each player in Roster, by UUID, to the pod UID of the proxy
+// whose report Roster believed.
+func (r *Registry) ProxyOf(namespace string) map[string]string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	byPlayer, _ := r.newestRosterLocked(namespace)
+	out := make(map[string]string, len(byPlayer))
+	for id, d := range byPlayer {
+		out[id] = d.proxy
+	}
+	return out
+}
+
+type datedRosterEntry struct {
+	entry RosterEntry
+	proxy string
+	at    time.Time
+}
+
+func (r *Registry) newestRosterLocked(namespace string) (map[string]datedRosterEntry, bool) {
+	byPlayer := make(map[string]datedRosterEntry)
 	stale := false
 
-	for _, e := range r.entries {
+	for key, e := range r.entries {
 		if e.role != RoleProxy || e.namespace != namespace {
 			continue
 		}
@@ -521,16 +550,10 @@ func (r *Registry) Roster(namespace string) ([]RosterEntry, bool) {
 			if prev, ok := byPlayer[p.UUID]; ok && prev.at.After(e.rosterAt) {
 				continue
 			}
-			byPlayer[p.UUID] = dated{entry: p, at: e.rosterAt}
+			byPlayer[p.UUID] = datedRosterEntry{entry: p, proxy: key, at: e.rosterAt}
 		}
 	}
-
-	out := make([]RosterEntry, 0, len(byPlayer))
-	for _, d := range byPlayer {
-		out = append(out, d.entry)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UUID < out[j].UUID })
-	return out, stale
+	return byPlayer, stale
 }
 
 // AttachedTo reports how many players the proxies say are on, or heading to,
@@ -605,6 +628,16 @@ func (r *Registry) ReportServerVersion(key, version string) {
 	defer r.mu.Unlock()
 	if e, ok := r.entries[key]; ok {
 		e.serverVersion = version
+	}
+}
+
+// ReportWorldView records whether a server agent's Hello said it can show its
+// worlds.
+func (r *Registry) ReportWorldView(key string, supported bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.entries[key]; ok && e.role == RoleServer {
+		e.worldView = supported
 	}
 }
 
@@ -740,6 +773,7 @@ func (r *Registry) Lookup(key string) Snapshot {
 		VoicePluginLoaded: e.voicePlugin,
 		VoiceRelay:        e.voiceRelay,
 		ServerVersion:     e.serverVersion,
+		WorldView:         e.worldView,
 	}
 	if !e.connected {
 		snap.StreamDownFor = now.Sub(e.disconnectedAt)

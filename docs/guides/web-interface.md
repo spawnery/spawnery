@@ -92,7 +92,7 @@ before reading any auth header. See
 
 ## Roles and namespace scoping
 
-Four roles control what a signed-in user can see and do:
+Five roles control what a signed-in user can see and do:
 
 | Role | Implies | Access |
 |---|---|---|
@@ -100,6 +100,11 @@ Four roles control what a signed-in user can see and do:
 | `logs` | `view` | Live and previous-crash container logs (`pods/log`). |
 | `operate` | `view` | Fleet actions: retire, unretire, scale pin and reset, on-demand start/stop/delete, and match start/end. |
 | `console` | `view`, `logs`, `operate` | Container stdin commands (`pods/attach`) and force-stop for both servers and proxies. |
+| `watch` | `view` | The live 3D view of a server's worlds, with the position of every player in them. |
+
+No other role includes `watch`, not even `console`: seeing where each player
+stands and what they have built is a grant of its own. Add the group to a
+`watch` entry as well if its members should have it.
 
 `operate` does not imply `logs`, and `logs` does not imply `operate`. Moderators
 who retire or scale servers do not automatically see raw logs (which often carry
@@ -157,12 +162,85 @@ longer than 256 characters are refused. Every accepted command is logged by the
 operator and recorded as a `CommandExecuted` event on the `Server` (or on the
 proxy `Pod`), naming the ForwardAuth user and the command, never the output.
 
+## The pages
+
+**Network** lists every group with its servers, how full each one is, and the
+last hour of players and slots. What needs attention stands above the list, in
+words, and links to the place. The number on the tab, the page title and the
+browser tab's icon carry the same signal, so a tab in the background shows it
+too.
+
+**A server, proxy or group** has a page of its own. Its address names the
+network's namespace, can be shared and survives a reload. The page of a server
+or proxy shows the console next to the last 15 minutes of players, TPS, CPU,
+memory and heap, and below them who is online, how players reached it, its
+matches and its events. The console reads `pods/log` of managed servers and
+proxies only. It can filter lines and show the log from before the last
+restart. The page of a group holds the controls for its size, its on-demand
+members and its games.
+
+**Topology** draws how players get from the entry address through the proxies
+to the servers. Thicker lines carry more players, and a player who changes
+servers crosses the page as a dot. Pointing at a card, or picking a node at the
+top, highlights what hangs on it.
+
+`What if it fails?` on that page takes out the nodes, proxies, groups or
+servers you click, on the page alone, and says how many players would be moved,
+could rejoin or would be disconnected. It follows the proxies' fallback rules
+and the free slots of the moment. Join permissions are not part of it, so a
+fallback group that turns some players away takes fewer than it says.
+
+**Matches**, **Players** and **Events** list the whole network. Events can be
+filtered by text and narrowed to one group or to warnings.
+
+`Ctrl+K` or `/` searches servers, proxies, groups and players, and the keys `1`
+to `5` switch pages. `Escape` shrinks an enlarged console, and otherwise goes
+from the page of a server, proxy or group to **Network**.
+
+### Inside a world
+
+With the `watch` role, clicking a ready server in **Topology** flies into its
+world, and the server's page has a `Fly in` button. Scroll or pinch to zoom, drag
+to move, and click a player to follow them, also to another world or server. The
+server's other worlds are in the list at the top left. `Escape` leads back.
+
+The view shows the surface of the chunks the server has loaded, and it never
+loads or generates one. Around players there is something to see; an empty
+server may show nothing at all. A player inside a house or a cave shines
+through it.
+
+The view costs the server nothing until somebody opens it. While it is open, the
+agent spends at most 1 ms of each tick on it, and it pauses while ticks take
+longer than 45 ms. It stops when the last viewer leaves. If the operator goes
+away without saying so, the agent stops 30 seconds after it last heard from it.
+
+At most 8 servers can be watched at once, by at most 16 viewers together.
+Viewers of the same server share one watched area of up to 33 × 33 chunks. If
+two of them look at places too far apart, the server follows whoever moved last
+and the other is told so.
+
+The view needs a browser with WebGL 2 and a server whose agent is new enough to
+send its world. A server running an older image opens its page instead.
+
+### What the colours mean
+
+| Colour | Meaning |
+|---|---|
+| green | runs as it should |
+| yellow | worth watching: below 18 TPS, heap at 90 % or more, CPU at 97 % of its limit or more, an agent that stopped reporting, a server that was ready and no longer is, or a condition that reports a problem which does not stop the group |
+| red | needs someone: below 15 TPS, no node has room, a failed server, a group that is `Degraded` or not accepted, or a forwarding secret that cannot be read (`ForwardingSecretResolved` is `False`) |
+| grey | neither good nor bad: starting, stopping, finished, retiring, held, closed to joins, or `Outdated`, a pod from before the last change to its group |
+
+### What it remembers
+
+The leader keeps the last hour per group, the last 15 minutes per instance and
+the last 500 events per network, all in memory. After a restart or a change of
+leader the charts start empty and fill up again, and a stretch without a
+measurement stays a gap. CPU and memory need a metrics server; without one the
+page says that they are not measured.
+
 ## What the controls do
 
-- **Fleet**: shows `ProxyGroup`s and `ServerGroup`s with status flags
-  (`Ready`, `Retiring`, `Draining`, `Held`, `Joins closed`, `Stale`,
-  `Unschedulable`), player counts, TPS/MSPT, JVM heap, and pod CPU/memory
-  against requests and limits.
 - **Retire and unretire**: matches `/cloud retire` and `/cloud unretire`.
   Retiring stops new joins and drains players out; unretiring a server brings
   it back into rotation and sets `spec.hold: true`.
@@ -175,12 +253,11 @@ proxy `Pod`), naming the ForwardAuth user and the command, never the output.
 - **Force stop** (`console`): kills a server pod or a hung proxy pod with a
   1-second grace period and records a `ForceStopped` warning event naming the
   issuer. Unsaved world state is lost.
-- **Matches and players**: lists live matches with `Start match` and `End`
-  actions, and shows online players with a jump link to their server.
-- **Events**: streams cloud events live, filterable by group or warnings only.
-- **Console drawer**: streams `pods/log` for any managed server or proxy pod,
-  with a toggle for the previous crashed container (`previous=true`) and a
-  command bar at the bottom. Other pods in the namespace are never exposed.
+- **Start and end matches**: matches `/cloud match start` and `/cloud match end`.
+  A start takes optional attributes, for example `map=desert`.
+
+A button is only there for users whose role allows it. Anything that cannot be
+undone, or that players would notice, asks first.
 
 For the full list of chart keys and CLI flags, see
 [Chart values](../reference/chart-values.md) and

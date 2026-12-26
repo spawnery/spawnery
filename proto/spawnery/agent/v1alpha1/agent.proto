@@ -70,6 +70,9 @@ message Hello {
   // carries a confirmation. False from an older agent; the operator then puts
   // no confirmation on a move.
   bool confirms_moves = 6;
+  // Server agents only: the agent answers a WatchWorld. False from an older
+  // agent, and from one on a server without the calls it needs.
+  bool world_view = 7;
 }
 
 // PlayerCount is the periodic report.
@@ -179,8 +182,9 @@ message ConnectRequest {
     // NOT_FOUND for a match the operator does not know or whose server no
     // longer runs it, and for a player not on the network; REFUSED for a match
     // that is still STARTING, in the operator's picture or on its server, or
-    // has no free seat, and when its server has closed its door
-    // (ServerState.joins_closed) and the player holds no seat in the match;
+    // has no free seat, unless beyond_seats, and when its server has closed
+    // its door (ServerState.joins_closed) and the player holds no seat in the
+    // match;
     // UNAVAILABLE when its server is not in the
     // picture or a new pod has replaced the one that ran it, is not
     // registered with the proxies and the player is not on it already, has no
@@ -208,6 +212,12 @@ message ConnectRequest {
   // and answers whether it did in ConnectResult.confirming. Ignored for a
   // server or a group, and by an older operator.
   bool confirm = 6;
+  // The player holds spawnery.join.full.<group> for the group of the target
+  // match's server, where this request is made. Read only with target.match:
+  // such a player is seated in a full match and takes no seat. The operator
+  // forwards it unchecked, as it does the rest of the request, and ignores it
+  // for any other target.
+  bool beyond_seats = 7;
 }
 
 // ConnectResult is what the operator did, which is not the same as what
@@ -750,8 +760,17 @@ message ReportedMatch {
   //
   // The operator discards a whole MatchReport in which an entry is not a UUID,
   // a match lists more than max_players, a player appears twice, or the
-  // matches list more than 4096 players together.
+  // matches list more than 4096 players and beyond_seats together.
   repeated string players = 7;
+  // The Minecraft UUIDs, as strings, of the players who hold a place beyond
+  // the seats (SeatPlayer.beyond_seats): never in players, not counted against
+  // max_players. Empty in a StartMatch, and from an agent older than this
+  // field.
+  //
+  // The operator discards a whole MatchReport in which an entry is not a UUID
+  // or appears twice, or in which a player is in both lists or in another
+  // match; beyond_seats count toward the 4096 players of the report.
+  repeated string beyond_seats = 8;
 }
 
 // StartMatch asks this server to run one match and answer with a MatchOutcome
@@ -830,6 +849,10 @@ message SeatPlayer {
   string match_id = 2;
   // The Minecraft UUID, as in RosterEntry.uuid.
   string player_uuid = 3;
+  // Copied from ConnectRequest.beyond_seats: seat the player beyond the
+  // match's seats, so they take none and the match need not have one free.
+  // An agent older than this field ignores it.
+  bool beyond_seats = 4;
 }
 
 // SeatOutcome is the server's answer to a SeatPlayer.
@@ -874,6 +897,112 @@ message ReleaseSeat {
   string player_uuid = 2;
 }
 
+// WatchWorld asks for the part of a world somebody is looking at. It is a
+// lease: the agent stops when the last one is more than 30 seconds old. It
+// only ever reads chunks that are loaded, and loads none.
+message WatchWorld {
+  // The same number renews the lease or moves the area, and the agent sends
+  // only what is new or has changed. A new number makes it forget what it has
+  // sent, so the operator takes one for every stream and never uses one twice,
+  // not even after a restart. Every answer carries it.
+  uint64 watch = 1;
+  // World.getKey(). Empty means the server's main world.
+  string world = 2;
+  // Chunk coordinates, both ends inclusive. The agent cuts an area above 33 by
+  // 33 chunks around its middle.
+  int32 min_x = 3;
+  int32 min_z = 4;
+  int32 max_x = 5;
+  int32 max_z = 6;
+  // Ends the watch at once. The other fields but watch are ignored.
+  bool stop = 7;
+}
+
+message WorldState {
+  // World.getKey().
+  string name = 1;
+  int32 min_y = 2;
+  // Exclusive, as World.getMaxHeight().
+  int32 max_y = 3;
+  int32 spawn_x = 4;
+  int32 spawn_y = 5;
+  int32 spawn_z = 6;
+  // World.getTime(): 0 to 23999.
+  int64 time = 7;
+  // False for a world without a sky, such as the nether.
+  bool sky = 8;
+  int32 players = 9;
+}
+
+// Sent when a watch starts and whenever something in it changes, the time
+// every ten seconds at most.
+message WorldInfo {
+  uint64 watch = 1;
+  // The watched world. Empty if the server has no world of the name asked for.
+  string world = 2;
+  repeated WorldState worlds = 3;
+  // The server is too busy to be read; no chunk comes until this is false.
+  bool paused = 4;
+}
+
+// The surface of one chunk: 256 columns, x running first.
+message WorldChunk {
+  int32 x = 1;
+  int32 z = 2;
+  // 512 bytes: the y of the topmost block as a big-endian int16. -32768 is a
+  // column without blocks.
+  bytes heights = 3;
+  // 256 bytes each: the topmost block's colour and that of the block below it,
+  // as places in the palette. Below leaves, side is the colour of the trunk
+  // if one stands on the ground there, and that of the leaves otherwise.
+  bytes top = 4;
+  bytes side = 5;
+  // 128 bytes: the light the topmost block gives off, 0 to 15, the first of
+  // two columns in the low half.
+  bytes light = 6;
+  // Three bytes per colour, red first, at most 256 colours.
+  bytes palette = 7;
+  // The next three are empty in a chunk without leaves. 512, 256 and 256 bytes:
+  // the ground below the leaves as in heights, its colour as in top, and how
+  // many blocks the crown is thick, 0 for a column without leaves.
+  bytes ground = 8;
+  bytes ground_top = 9;
+  bytes leaves = 10;
+}
+
+message ChunkPosition {
+  int32 x = 1;
+  int32 z = 2;
+}
+
+message WorldChunks {
+  uint64 watch = 1;
+  string world = 2;
+  repeated WorldChunk chunks = 3;
+  // Chunks sent before that are no longer loaded.
+  repeated ChunkPosition gone = 4;
+}
+
+message WorldPlayer {
+  // The Minecraft UUID, as in RosterEntry.uuid.
+  string uuid = 1;
+  string name = 2;
+  // World.getKey().
+  string world = 3;
+  double x = 4;
+  double y = 5;
+  double z = 6;
+  // Degrees, as Location.getYaw().
+  float yaw = 7;
+}
+
+// Everyone on the server, in every world, four times a second while a watch
+// lasts.
+message WorldPlayers {
+  uint64 watch = 1;
+  repeated WorldPlayer players = 2;
+}
+
 message ServerMessage {
   oneof message {
     Hello hello = 1;
@@ -885,6 +1014,9 @@ message ServerMessage {
     MatchReport match_report = 7;
     MatchOutcome match_outcome = 8;
     SeatOutcome seat_outcome = 9;
+    WorldInfo world_info = 10;
+    WorldChunks world_chunks = 11;
+    WorldPlayers world_players = 12;
   }
 }
 
@@ -900,6 +1032,7 @@ message OperatorToServer {
     EndMatch end_match = 8;
     SeatPlayer seat_player = 9;
     ReleaseSeat release_seat = 10;
+    WatchWorld watch_world = 11;
   }
 }
 

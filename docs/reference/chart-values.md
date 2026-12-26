@@ -14,9 +14,9 @@ A blank Description is not a gap: the schema describes only what needs it, and l
 <div style="overflow-x: auto;"><table>
 <thead><tr><th>Key</th><th>Type</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td><code>image</code></td><td>object</td><td><code>{repository: ghcr.io/spawnery/spawnery-operator, tag: 0.43.0, digest: &#x27;&#x27;, pullPolicy: IfNotPresent}</code></td><td>One of tag or digest has to name something. With both empty the templates render an image reference ending in a colon, and helm&#x27;s own error is a YAML parse failure pointing at deployment.yaml rather than at the value that is missing.</td></tr>
+<tr><td><code>image</code></td><td>object</td><td><code>{repository: ghcr.io/spawnery/spawnery-operator, tag: 0.45.0, digest: &#x27;&#x27;, pullPolicy: IfNotPresent}</code></td><td>One of tag or digest has to name something. With both empty the templates render an image reference ending in a colon, and helm&#x27;s own error is a YAML parse failure pointing at deployment.yaml rather than at the value that is missing.</td></tr>
 <tr><td><code>image.repository</code></td><td>string (length &gt;= 1)</td><td><code>ghcr.io/spawnery/spawnery-operator</code></td><td></td></tr>
-<tr><td><code>image.tag</code></td><td>string</td><td><code>0.43.0</code></td><td></td></tr>
+<tr><td><code>image.tag</code></td><td>string</td><td><code>0.45.0</code></td><td></td></tr>
 <tr><td><code>image.digest</code></td><td>string (pattern <code>^$|^[a-z0-9]+:[a-f0-9]{32,}$</code>)</td><td><code></code></td><td>Empty, or an algorithm-prefixed digest. A bare hex string is the shape somebody reaches for first and it is not what a container reference takes. The value checked in at any tag describes the release before it and structurally cannot describe its own: hack/publish.sh takes it from <code>skopeo copy --digestfile</code>, which exists only once the tag is published, so the commit writing it back is necessarily behind the tag it names. Measured on the RKE2 rollout, where a HelmRelease installing the chart at v0.1.0 ran the tag rather than a digest. A deployment that wants an immutable reference pins it where the deployment is described, not here.</td></tr>
 <tr><td><code>image.pullPolicy</code></td><td>string (one of: Always, IfNotPresent, Never)</td><td><code>IfNotPresent</code></td><td></td></tr>
 <tr><td><code>resources</code></td><td>object</td><td><code>{requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 256Mi}}</code></td><td></td></tr>
@@ -56,9 +56,9 @@ A blank Description is not a gap: the schema describes only what needs it, and l
 <tr><td><code>depot.storage</code></td><td>string (length &gt;= 1)</td><td><code>20Gi</code></td><td>The size of the claim holding the builds.</td></tr>
 <tr><td><code>depot.storageClassName</code></td><td>string</td><td><code></code></td><td>Empty means the cluster&#x27;s default class.</td></tr>
 <tr><td><code>depot.resources</code></td><td>object</td><td><code>{requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 256Mi}}</code></td><td></td></tr>
-<tr><td><code>images</code></td><td>object</td><td><code>{server: &#x27;ghcr.io/spawnery/server:0.42.0&#x27;, proxy: &#x27;ghcr.io/spawnery/proxy:0.42.0&#x27;}</code></td><td>What a group with spec.software and no spec.image runs; server also runs every preparation Job. Both are part of the pod, so a release that moves them rolls every such group. hack/image-tag-pins-agree.sh holds the tags to flake.nix&#x27;s imageVersion.</td></tr>
-<tr><td><code>images.server</code></td><td>string (length &gt;= 1)</td><td><code>ghcr.io/spawnery/server:0.42.0</code></td><td>The operator refuses to start without it.</td></tr>
-<tr><td><code>images.proxy</code></td><td>string (length &gt;= 1)</td><td><code>ghcr.io/spawnery/proxy:0.42.0</code></td><td>The operator refuses to start without it.</td></tr>
+<tr><td><code>images</code></td><td>object</td><td><code>{server: &#x27;ghcr.io/spawnery/server:0.45.0&#x27;, proxy: &#x27;ghcr.io/spawnery/proxy:0.45.0&#x27;}</code></td><td>What a group with spec.software and no spec.image runs; server also runs every preparation Job. Both are part of the pod, so a release that moves them rolls every such group. hack/image-tag-pins-agree.sh holds the tags to flake.nix&#x27;s imageVersion.</td></tr>
+<tr><td><code>images.server</code></td><td>string (length &gt;= 1)</td><td><code>ghcr.io/spawnery/server:0.45.0</code></td><td>The operator refuses to start without it.</td></tr>
+<tr><td><code>images.proxy</code></td><td>string (length &gt;= 1)</td><td><code>ghcr.io/spawnery/proxy:0.45.0</code></td><td>The operator refuses to start without it.</td></tr>
 <tr><td><code>software</code></td><td>object</td><td><code>{refresh: 1h}</code></td><td></td></tr>
 <tr><td><code>software.refresh</code></td><td>string (pattern <code>^([0-9]+(\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$</code>)</td><td><code>1h</code></td><td>A Go duration, for the reason operator.startupDeadline is one.</td></tr>
 <tr><td><code>httpsProxy</code></td><td>string</td><td><code></code></td><td>HTTPS_PROXY on the operator and every preparation Job, which reach upstream. Empty sets nothing.</td></tr>
@@ -94,7 +94,7 @@ A blank Description is not a gap: the schema describes only what needs it, and l
 <tr><td><code>web.auth.groupsSeparator</code></td><td>string</td><td><code>|</code></td><td>Separator splitting groupsHeader into group names. Empty treats each header line as one group.</td></tr>
 <tr><td><code>web.auth.trustedProxies</code></td><td>array of string</td><td><code>[]</code></td><td>IPs or CIDRs allowed to connect to the web port. When set, peers outside every prefix receive 403.</td></tr>
 <tr><td><code>web.auth.roles</code></td><td>array</td><td><code>[]</code></td><td>Maps ForwardAuth groups to web roles. Required and non-empty when web.enabled is true.</td></tr>
-<tr><td><code>web.auth.roles[].role</code></td><td>string (one of: view, logs, operate, console)</td><td></td><td>Role granted to the listed groups: view, logs, operate, or console.</td></tr>
+<tr><td><code>web.auth.roles[].role</code></td><td>string (one of: view, logs, operate, console, watch)</td><td></td><td>Role granted to the listed groups: view, logs, operate, console, or watch.</td></tr>
 <tr><td><code>web.auth.roles[].groups</code></td><td>array of string (at least 1 item(s))</td><td></td><td></td></tr>
 <tr><td><code>web.auth.roles[].namespaces</code></td><td>array of string</td><td></td><td>Namespaces this grant covers. Empty grants across every namespace the operator watches.</td></tr>
 <tr><td><code>web.networkPolicy</code></td><td>object</td><td><code>{from: []}</code></td><td></td></tr>

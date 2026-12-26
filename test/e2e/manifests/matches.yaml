@@ -83,7 +83,7 @@ spec:
   networkRef:
     name: production
   replicas: 1
-  image: ghcr.io/spawnery/velocity:4.3.2-SNAPSHOT-0.42.0
+  image: ghcr.io/spawnery/velocity:4.3.2-SNAPSHOT-0.45.0
   resources:
     requests:
       cpu: 100m
@@ -113,14 +113,15 @@ spec:
   networkRef:
     name: production
   type: Ephemeral
-  image: ghcr.io/spawnery/purpur:26.3-0.42.0
+  image: ghcr.io/spawnery/purpur:26.3-0.45.0
   maxPlayers: 20
   scaling:
     minReplicas: 1
     maxReplicas: 1
     spareSlots: 0
-  # The stand-in here hosts no game. It gives a client the /cloud match nodes
-  # and closes this server's door for the test that needs nowhere to go.
+  # The stand-in here hosts no game. It gives a client the /cloud match nodes,
+  # one client the full bypass for duels, and closes this server's door for
+  # the test that needs nowhere to go.
   extraPlugins:
     claimName: match-plugins
 ---
@@ -207,7 +208,7 @@ spec:
   networkRef:
     name: production
   type: Ephemeral
-  image: ghcr.io/spawnery/purpur:26.3-0.42.0
+  image: ghcr.io/spawnery/purpur:26.3-0.45.0
   maxPlayers: 8
   scaling:
     minReplicas: 2

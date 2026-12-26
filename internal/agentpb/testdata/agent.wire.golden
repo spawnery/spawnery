@@ -8,6 +8,8 @@ message spawnery.agent.v1alpha1.BoostRequest 2 replicas int32
 message spawnery.agent.v1alpha1.BoostRequest 3 duration_seconds int64
 message spawnery.agent.v1alpha1.BoostResult 1 replicas int32
 message spawnery.agent.v1alpha1.BoostResult 2 expires_at_unix int64
+message spawnery.agent.v1alpha1.ChunkPosition 1 x int32
+message spawnery.agent.v1alpha1.ChunkPosition 2 z int32
 message spawnery.agent.v1alpha1.CloudEvent 1 kind string
 message spawnery.agent.v1alpha1.CloudEvent 2 subject string
 message spawnery.agent.v1alpha1.CloudEvent 3 group string
@@ -60,6 +62,7 @@ message spawnery.agent.v1alpha1.ConnectRequest 3 group string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 4 match string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 5 game string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 6 confirm bool
+message spawnery.agent.v1alpha1.ConnectRequest 7 beyond_seats bool
 message spawnery.agent.v1alpha1.ConnectResult 1 ordered bool
 message spawnery.agent.v1alpha1.ConnectResult 2 already_there bool
 message spawnery.agent.v1alpha1.ConnectResult 3 target string
@@ -125,6 +128,7 @@ message spawnery.agent.v1alpha1.Hello 3 read_timeout_millis int32
 message spawnery.agent.v1alpha1.Hello 4 voice_plugin_loaded bool
 message spawnery.agent.v1alpha1.Hello 5 server_version string
 message spawnery.agent.v1alpha1.Hello 6 confirms_moves bool
+message spawnery.agent.v1alpha1.Hello 7 world_view bool
 message spawnery.agent.v1alpha1.InstanceStatus 1 name string
 message spawnery.agent.v1alpha1.InstanceStatus 2 group string
 message spawnery.agent.v1alpha1.InstanceStatus 3 proxy bool
@@ -195,6 +199,7 @@ message spawnery.agent.v1alpha1.OperatorToServer 7 start_match spawnery.agent.v1
 message spawnery.agent.v1alpha1.OperatorToServer 8 end_match spawnery.agent.v1alpha1.EndMatch oneof message
 message spawnery.agent.v1alpha1.OperatorToServer 9 seat_player spawnery.agent.v1alpha1.SeatPlayer oneof message
 message spawnery.agent.v1alpha1.OperatorToServer 10 release_seat spawnery.agent.v1alpha1.ReleaseSeat oneof message
+message spawnery.agent.v1alpha1.OperatorToServer 11 watch_world spawnery.agent.v1alpha1.WatchWorld oneof message
 message spawnery.agent.v1alpha1.PlayerCount 1 players int32
 message spawnery.agent.v1alpha1.PlayerCount 2 slots int32
 message spawnery.agent.v1alpha1.PlayerCount 3 tps double
@@ -238,6 +243,7 @@ message spawnery.agent.v1alpha1.ReportedMatch 4 state spawnery.agent.v1alpha1.Ma
 message spawnery.agent.v1alpha1.ReportedMatch 5 attributes map<string,string>
 message spawnery.agent.v1alpha1.ReportedMatch 6 max_players int32
 message spawnery.agent.v1alpha1.ReportedMatch 7 players repeated string
+message spawnery.agent.v1alpha1.ReportedMatch 8 beyond_seats repeated string
 message spawnery.agent.v1alpha1.RequestError 1 reason spawnery.agent.v1alpha1.RequestError.Reason
 message spawnery.agent.v1alpha1.RequestError 2 message string
 message spawnery.agent.v1alpha1.ResourceUsage 1 cpu_used_millicores int64
@@ -275,6 +281,7 @@ message spawnery.agent.v1alpha1.SeatOutcome 4 message string
 message spawnery.agent.v1alpha1.SeatPlayer 1 id uint64
 message spawnery.agent.v1alpha1.SeatPlayer 2 match_id string
 message spawnery.agent.v1alpha1.SeatPlayer 3 player_uuid string
+message spawnery.agent.v1alpha1.SeatPlayer 4 beyond_seats bool
 message spawnery.agent.v1alpha1.ServerJoinRule 1 node string
 message spawnery.agent.v1alpha1.ServerJoinRule 2 deny_only bool
 message spawnery.agent.v1alpha1.ServerMessage 1 hello spawnery.agent.v1alpha1.Hello oneof message
@@ -286,6 +293,9 @@ message spawnery.agent.v1alpha1.ServerMessage 6 execute_outcome spawnery.agent.v
 message spawnery.agent.v1alpha1.ServerMessage 7 match_report spawnery.agent.v1alpha1.MatchReport oneof message
 message spawnery.agent.v1alpha1.ServerMessage 8 match_outcome spawnery.agent.v1alpha1.MatchOutcome oneof message
 message spawnery.agent.v1alpha1.ServerMessage 9 seat_outcome spawnery.agent.v1alpha1.SeatOutcome oneof message
+message spawnery.agent.v1alpha1.ServerMessage 10 world_info spawnery.agent.v1alpha1.WorldInfo oneof message
+message spawnery.agent.v1alpha1.ServerMessage 11 world_chunks spawnery.agent.v1alpha1.WorldChunks oneof message
+message spawnery.agent.v1alpha1.ServerMessage 12 world_players spawnery.agent.v1alpha1.WorldPlayers oneof message
 message spawnery.agent.v1alpha1.ServerState 1 name string
 message spawnery.agent.v1alpha1.ServerState 2 group string
 message spawnery.agent.v1alpha1.ServerState 3 phase string
@@ -350,6 +360,49 @@ message spawnery.agent.v1alpha1.VoiceConfig 5 announce_own_node bool
 message spawnery.agent.v1alpha1.VoiceConfig 6 client_ip_preserved bool
 message spawnery.agent.v1alpha1.VoiceCounters 1 totals map<string,int64>
 message spawnery.agent.v1alpha1.VoiceCounters 2 relay_state spawnery.agent.v1alpha1.VoiceRelayState
+message spawnery.agent.v1alpha1.WatchWorld 1 watch uint64
+message spawnery.agent.v1alpha1.WatchWorld 2 world string
+message spawnery.agent.v1alpha1.WatchWorld 3 min_x int32
+message spawnery.agent.v1alpha1.WatchWorld 4 min_z int32
+message spawnery.agent.v1alpha1.WatchWorld 5 max_x int32
+message spawnery.agent.v1alpha1.WatchWorld 6 max_z int32
+message spawnery.agent.v1alpha1.WatchWorld 7 stop bool
+message spawnery.agent.v1alpha1.WorldChunk 1 x int32
+message spawnery.agent.v1alpha1.WorldChunk 2 z int32
+message spawnery.agent.v1alpha1.WorldChunk 3 heights bytes
+message spawnery.agent.v1alpha1.WorldChunk 4 top bytes
+message spawnery.agent.v1alpha1.WorldChunk 5 side bytes
+message spawnery.agent.v1alpha1.WorldChunk 6 light bytes
+message spawnery.agent.v1alpha1.WorldChunk 7 palette bytes
+message spawnery.agent.v1alpha1.WorldChunk 8 ground bytes
+message spawnery.agent.v1alpha1.WorldChunk 9 ground_top bytes
+message spawnery.agent.v1alpha1.WorldChunk 10 leaves bytes
+message spawnery.agent.v1alpha1.WorldChunks 1 watch uint64
+message spawnery.agent.v1alpha1.WorldChunks 2 world string
+message spawnery.agent.v1alpha1.WorldChunks 3 chunks repeated spawnery.agent.v1alpha1.WorldChunk
+message spawnery.agent.v1alpha1.WorldChunks 4 gone repeated spawnery.agent.v1alpha1.ChunkPosition
+message spawnery.agent.v1alpha1.WorldInfo 1 watch uint64
+message spawnery.agent.v1alpha1.WorldInfo 2 world string
+message spawnery.agent.v1alpha1.WorldInfo 3 worlds repeated spawnery.agent.v1alpha1.WorldState
+message spawnery.agent.v1alpha1.WorldInfo 4 paused bool
+message spawnery.agent.v1alpha1.WorldPlayer 1 uuid string
+message spawnery.agent.v1alpha1.WorldPlayer 2 name string
+message spawnery.agent.v1alpha1.WorldPlayer 3 world string
+message spawnery.agent.v1alpha1.WorldPlayer 4 x double
+message spawnery.agent.v1alpha1.WorldPlayer 5 y double
+message spawnery.agent.v1alpha1.WorldPlayer 6 z double
+message spawnery.agent.v1alpha1.WorldPlayer 7 yaw float
+message spawnery.agent.v1alpha1.WorldPlayers 1 watch uint64
+message spawnery.agent.v1alpha1.WorldPlayers 2 players repeated spawnery.agent.v1alpha1.WorldPlayer
+message spawnery.agent.v1alpha1.WorldState 1 name string
+message spawnery.agent.v1alpha1.WorldState 2 min_y int32
+message spawnery.agent.v1alpha1.WorldState 3 max_y int32
+message spawnery.agent.v1alpha1.WorldState 4 spawn_x int32
+message spawnery.agent.v1alpha1.WorldState 5 spawn_y int32
+message spawnery.agent.v1alpha1.WorldState 6 spawn_z int32
+message spawnery.agent.v1alpha1.WorldState 7 time int64
+message spawnery.agent.v1alpha1.WorldState 8 sky bool
+message spawnery.agent.v1alpha1.WorldState 9 players int32
 enum spawnery.agent.v1alpha1.GroupState.Kind 0 KIND_UNSPECIFIED
 enum spawnery.agent.v1alpha1.GroupState.Kind 1 EPHEMERAL
 enum spawnery.agent.v1alpha1.GroupState.Kind 2 PERSISTENT

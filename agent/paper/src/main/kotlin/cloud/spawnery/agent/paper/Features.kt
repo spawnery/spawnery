@@ -27,6 +27,8 @@ import java.util.concurrent.ConcurrentHashMap
 class Features(private val log: (String) -> Unit) {
     private val disabled = ConcurrentHashMap.newKeySet<String>()
 
+    fun available(name: String): Boolean = name !in disabled
+
     fun guard(name: String, onDisabled: () -> Unit = {}, block: () -> Unit) {
         if (name in disabled) return
         try {

@@ -1,14 +1,18 @@
 package cloud.spawnery.agent.paper
 
+import cloud.spawnery.agent.FullBypass
 import cloud.spawnery.agent.JoinRules
 import cloud.spawnery.agent.PermissionValue
 import net.kyori.adventure.text.Component
 
+/** Set and true: Bukkit grants an op every node nobody registered, which must not seat them beyond a full match. */
+fun explicitlyGranted(isSet: Boolean, has: Boolean): Boolean = isSet && has
+
 object LoginGate {
-    const val KEY = "spawnery.join.full"
+    const val KEY = FullBypass.KEY
     private const val FALLBACK = "This round is full."
 
-    fun permission(group: String): String = "$KEY.$group"
+    fun permission(group: String): String = FullBypass.permission(group)
 
     /**
      * [seated] counts online players without the bypass permission, [pending]

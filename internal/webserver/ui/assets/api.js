@@ -38,7 +38,15 @@ export function getMe() {
   return apiFetch("GET", "/api/v1/me");
 }
 
-export function openNetworkEvents(namespace, { onSnapshot, onCloudEvent, onStatus }) {
+export function getHistory(ns) {
+  return apiFetch("GET", `/api/v1/networks/${encode(ns)}/history`);
+}
+
+export function getInstanceHistory(ns, name) {
+  return apiFetch("GET", `/api/v1/networks/${encode(ns)}/instances/${encode(name)}/history`);
+}
+
+export function openNetworkEvents(namespace, { onSnapshot, onRecent, onCloudEvent, onStatus }) {
   const url = `/api/v1/networks/${encode(namespace)}/events`;
   let es = null;
   let closed = false;
@@ -60,20 +68,10 @@ export function openNetworkEvents(namespace, { onSnapshot, onCloudEvent, onStatu
     es.addEventListener("snapshot", (ev) => {
       backoffMs = 1000;
       onStatus?.("live");
-      try {
-        onSnapshot?.(JSON.parse(ev.data));
-      } catch {
-        // Ignore malformed frame.
-      }
+      onSnapshot(JSON.parse(ev.data));
     });
-
-    es.addEventListener("cloudevent", (ev) => {
-      try {
-        onCloudEvent?.(JSON.parse(ev.data));
-      } catch {
-        // Ignore malformed frame.
-      }
-    });
+    es.addEventListener("recent", (ev) => onRecent(JSON.parse(ev.data)));
+    es.addEventListener("cloudevent", (ev) => onCloudEvent(JSON.parse(ev.data)));
 
     es.addEventListener("error", () => {
       if (closed) {
@@ -161,6 +159,30 @@ export function sendConsoleCommand(ns, name, command) {
   return apiFetch("POST", `/api/v1/networks/${encode(ns)}/instances/${encode(name)}/console`, {
     command,
   });
+}
+
+// An EventSource does not tell why it was refused, so ask once more.
+export async function whyRefused(url) {
+  const ask = new AbortController();
+  try {
+    const res = await fetch(url, { credentials: "same-origin", signal: ask.signal });
+    const error = res.ok ? "" : (await res.json().catch(() => null))?.error;
+    return { status: res.status, error: error ?? `Request failed (${res.status})` };
+  } catch {
+    return { status: 0, error: "The operator cannot be reached." };
+  } finally {
+    ask.abort();
+  }
+}
+
+// Without x and z the server's spawn is in the middle.
+export function worldStreamURL(ns, name, { world, x, z, radius }) {
+  const params = new URLSearchParams(x === undefined ? { world, radius } : { world, x, z, radius });
+  return `/api/v1/networks/${encode(ns)}/servers/${encode(name)}/world?${params}`;
+}
+
+export function moveWorldView(ns, name, view, area) {
+  return apiFetch("POST", `/api/v1/networks/${encode(ns)}/servers/${encode(name)}/world/view`, { view, ...area });
 }
 
 export function logsStreamURL(ns, name, { tail = 250, previous = false } = {}) {

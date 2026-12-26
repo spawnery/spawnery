@@ -185,6 +185,7 @@ func TestRoleLatticeAndNamespaceScoping(t *testing.T) {
 			{Role: RoleLogs, Group: "loggers"},
 			{Role: RoleOperate, Group: "operators"},
 			{Role: RoleConsole, Group: "consolers"},
+			{Role: RoleWatch, Group: "watchers"},
 			{Role: RoleOperate, Namespace: "staging", Group: "staging-ops"},
 		},
 	}
@@ -223,6 +224,13 @@ func TestRoleLatticeAndNamespaceScoping(t *testing.T) {
 			groups:    []string{"consolers"},
 			namespace: "prod",
 			want:      []Role{RoleView, RoleLogs, RoleOperate, RoleConsole},
+			wantAny:   true,
+		},
+		{
+			name:      "watch grants view and watch only",
+			groups:    []string{"watchers"},
+			namespace: "prod",
+			want:      []Role{RoleView, RoleWatch},
 			wantAny:   true,
 		},
 		{
@@ -281,7 +289,7 @@ func TestRoleLatticeAndNamespaceScoping(t *testing.T) {
 			if got := caps.List(); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("Capabilities(%q).List() = %v, want %v", tc.namespace, got, tc.want)
 			}
-			for _, role := range []Role{RoleView, RoleLogs, RoleOperate, RoleConsole} {
+			for _, role := range []Role{RoleView, RoleLogs, RoleOperate, RoleConsole, RoleWatch} {
 				wantHas := false
 				for _, w := range tc.want {
 					if w == role {

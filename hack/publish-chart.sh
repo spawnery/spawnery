@@ -21,6 +21,8 @@
 #                       Defaults to `skopeo inspect --raw`; the test seam for
 #                       hack/publish-chart-test.sh. --raw because skopeo does
 #                       not interpret a chart's config media type.
+#   CHART_RETRY_SECONDS=... the first wait before a push is repeated, doubled
+#                       each time. Defaults to 5.
 #
 # Exit status:
 #   0  the chart was pushed (or, under DRY_RUN, described).
@@ -34,6 +36,7 @@ DRY_RUN="${DRY_RUN:-0}"
 FORCE="${FORCE:-0}"
 CHART_REPO="${CHART_REPO:-ghcr.io/spawnery/charts}"
 CHART_INSPECT_CMD="${CHART_INSPECT_CMD:-skopeo inspect --raw}"
+CHART_RETRY_SECONDS="${CHART_RETRY_SECONDS:-5}"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
@@ -102,5 +105,20 @@ if [ "$FORCE" != "1" ]; then
 	fi
 fi
 
-helm push "$package" "oci://${CHART_REPO}"
+# helm uploads the chart and tags it in a second request, and ghcr.io can answer
+# that one "not found" for a while. The same file makes the same digest, so a
+# repeated push finds what the last one uploaded.
+wait="$CHART_RETRY_SECONDS"
+for attempt in 1 2 3 4 5 6; do
+	push_status=0
+	push_out="$(helm push "$package" "oci://${CHART_REPO}" 2>&1)" || push_status=$?
+	echo "$push_out"
+	[ "$push_status" -ne 0 ] || break
+	if [ "$attempt" -eq 6 ] || ! grep -q 'failed to perform "Tag".*not found' <<<"$push_out"; then
+		exit 1
+	fi
+	echo "the registry does not find the chart it has just taken; trying again in ${wait}s"
+	sleep "$wait"
+	wait=$((wait * 2))
+done
 echo "published oci://${ref}"

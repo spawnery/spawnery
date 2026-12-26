@@ -313,6 +313,7 @@ func newTestFixture(t *testing.T, objs ...client.Object) *testFixture {
 			{Role: RoleLogs, Group: "loggers"},
 			{Role: RoleOperate, Group: "operators"},
 			{Role: RoleConsole, Group: "consolers"},
+			{Role: RoleWatch, Group: "watchers"},
 			{Role: RoleView, Namespace: "net-a", Group: "net-a-only"},
 		},
 	}
@@ -323,6 +324,7 @@ func newTestFixture(t *testing.T, objs ...client.Object) *testFixture {
 		Reader:    c,
 		Snapshots: snapshots,
 		Hub:       hub,
+		History:   NewHistory(snapshots, c, ""),
 		Writer:    writer,
 		Matches:   mc,
 		Logs:      logs,
@@ -479,6 +481,7 @@ func TestRoleEnforcementAcrossEndpoints(t *testing.T) {
 		{"loggers", map[Role]bool{RoleView: true, RoleLogs: true}},
 		{"operators", map[Role]bool{RoleView: true, RoleOperate: true}},
 		{"consolers", map[Role]bool{RoleView: true, RoleLogs: true, RoleOperate: true, RoleConsole: true}},
+		{"watchers", map[Role]bool{RoleView: true, RoleWatch: true}},
 	}
 
 	for _, ep := range cases {

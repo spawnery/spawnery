@@ -39,6 +39,8 @@ import java.util.function.Function
  * @param acceptsJoins false while this server's plugins have closed its door
  *   with `acceptJoins(false)`; no new seat is given then.
  * @param switching what a switch between matches needs of the server.
+ * @param serverMaxPlayers the server's `max-players`; Paper turns away a login
+ *   past it, whatever seat the player holds.
  */
 class MatchHosts(
     private val games: Set<String>,
@@ -53,6 +55,7 @@ class MatchHosts(
     private val worldsOf: (matchId: String) -> List<String> = { emptyList() },
     private val seatChanges: SeatChanges = SeatChanges.NONE,
     private val switching: Switching = Switching.NONE,
+    private val serverMaxPlayers: () -> Int = { Int.MAX_VALUE },
 ) : MatchHosting {
     private val lock = Any()
     private val hosts = mutableMapOf<String, Registration>()
@@ -128,6 +131,7 @@ class MatchHosts(
             expired = seats.expire()
             val match = live[order.matchId]
             val held = seats.of(player)
+            val beyond = order.beyondSeats || seats.leaves(player) == order.matchId && seats.leavesBeyond(player)
             when {
                 match == null ->
                     seatRefused(order.id, SeatOutcome.Refusal.UNKNOWN_MATCH, "match ${order.matchId} does not run here")
@@ -139,21 +143,24 @@ class MatchHosts(
                     seats.renew(player)
                     seated(order.id)
                 }
-                seats.moving(player) && player !in inFlight && seats.presentIn(player) == order.matchId && hasRoom(order.matchId) -> {
-                    seats.back(player, switching = false)
+                seats.moving(player) && player !in inFlight && seats.presentIn(player) == order.matchId &&
+                    (roomBack(player, order.matchId) || order.beyondSeats && doorOpen) -> {
+                    seats.back(player, switching = false, beyond = !hasRoom(order.matchId))
                     seats.renew(player)
                     granted = true
                     seated(order.id)
                 }
                 !doorOpen ->
                     seatRefused(order.id, SeatOutcome.Refusal.NOT_JOINABLE, "this server has closed its door to new players")
-                seats.seated(order.matchId).size >= match.reported.maxPlayers ->
+                !beyond && seats.seated(order.matchId).size >= match.reported.maxPlayers ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "match ${match.name} has no free seat")
                 held == null && seats.total() >= MatchSeats.MAX_SEATS ->
                     seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server holds ${MatchSeats.MAX_SEATS} seats")
+                beyond && player !in here && here.size + seats.awaitedOthers(player) + freeSeats() >= serverMaxPlayers() ->
+                    seatRefused(order.id, SeatOutcome.Refusal.FULL, "this server is at its max-players")
                 else -> {
                     moves = player in here
-                    if (moves) seats.move(order.matchId, player) else seats.put(order.matchId, player)
+                    if (moves) seats.move(order.matchId, player, beyond) else seats.put(order.matchId, player, beyond)
                     granted = true
                     seated(order.id)
                 }
@@ -199,13 +206,19 @@ class MatchHosts(
     /** Under [lock]; true when the player loses the present seat they had. */
     private fun takeBack(match: String, player: UUID): Boolean {
         val present = seats.presentIn(player) != null
-        val back = seats.leaves(player)?.takeIf { it == match || hasRoom(it) }
+        val back = seats.leaves(player)?.takeIf { it == match || roomBack(player, it) }
         if (back == null) seats.remove(player) else seats.back(player, switching = player in inFlight)
         if (back == match) seats.release(match, player)
         return present && back == null
     }
 
     private fun hasRoom(matchId: String): Boolean = live[matchId]?.let { seats.seated(matchId).size < it.reported.maxPlayers } == true
+
+    /** Under [lock]: the ordinary seats the live matches can still fill, each needing a login of its own. */
+    private fun freeSeats(): Int = live.values.sumOf { maxOf(0, it.reported.maxPlayers - seats.seated(it.reported.id).size) }
+
+    /** Under [lock], for [matchId] the match [player]'s moving seat leaves: a marked seat goes back without a free one. */
+    private fun roomBack(player: UUID, matchId: String): Boolean = seats.leavesBeyond(player) || hasRoom(matchId)
 
     fun admits(player: UUID): Boolean = synchronized(lock) { seats.awaitedIn(player)?.let(live::containsKey) == true }
 
@@ -436,6 +449,8 @@ class MatchHosts(
                             .setState(match.state.wire())
                             .clearPlayers()
                             .addAllPlayers(seats.seated(match.reported.id).map(UUID::toString))
+                            .clearBeyondSeats()
+                            .addAllBeyondSeats(seats.beyond(match.reported.id).map(UUID::toString).sorted())
                             .build()
                     },
                 )

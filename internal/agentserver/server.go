@@ -116,6 +116,13 @@ type ServerFanout interface {
 	Send(podUID string, msg *agentpb.OperatorToServer) bool
 }
 
+// WorldViews takes what an agent sends for a WatchWorld. Both calls run on the
+// stream's loop and must not block.
+type WorldViews interface {
+	Connected(podUID string)
+	Deliver(podUID string, msg *agentpb.ServerMessage)
+}
+
 // Options carries the three durations the operator dictates to its agents;
 // both sides derive their thresholds from them.
 type Options struct {
@@ -129,6 +136,8 @@ type Options struct {
 	Writer   ClusterWriter
 	// Status nil refuses StatusRequest as unavailable.
 	Status StatusSource
+	// WorldViews nil ignores the world messages, which nobody asked for then.
+	WorldViews WorldViews
 	// Matches nil ignores MatchReport.
 	Matches *match.Registry
 	// MatchesChanged is told that a namespace's match picture moved, so agents
@@ -440,6 +449,14 @@ func (s *Server) handle(
 			s.opts.Agents.MarkReady(id.PodUID)
 		}
 		s.opts.Agents.ReportServerVersion(id.PodUID, boundedServerVersion(m.Hello.GetServerVersion()))
+		s.opts.Agents.ReportWorldView(id.PodUID, m.Hello.GetWorldView())
+		if s.opts.WorldViews != nil {
+			s.opts.WorldViews.Connected(id.PodUID)
+		}
+	case *agentpb.ServerMessage_WorldInfo, *agentpb.ServerMessage_WorldChunks, *agentpb.ServerMessage_WorldPlayers:
+		if s.opts.WorldViews != nil {
+			s.opts.WorldViews.Deliver(id.PodUID, msg)
+		}
 	case *agentpb.ServerMessage_EventInterest:
 		s.opts.Servers.SetInterest(id.PodUID, m.EventInterest.GetWanted())
 	case *agentpb.ServerMessage_Ready:

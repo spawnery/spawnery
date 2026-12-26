@@ -68,6 +68,43 @@ groups list it, the older keeps it and the younger shows the `GameConflict`
 condition. Every field is in the
 [custom resource reference](../reference/crds.md#servergroup).
 
+A full match still lets in a player who holds `spawnery.join.full.<group>`,
+`<group>` being the match's group: the same permission that lets a player
+past a full server's door. It applies to a connect by match id, that is
+`Target.match(id)`, `/cloud match join` with a match's name, and
+`/cloud match send`. A join by game still looks for a match with a free seat.
+The permission is read where the connect is made and must be set there for
+the player; [making the playable seats a
+door](scaling-and-boosts.md#making-the-playable-seats-a-door) says where that
+is. For `/cloud match send` the sent player's permission counts, not the
+sender's, and only when that player is on the server or proxy where the
+command was typed: a manager who types it on one server for a player on
+another sends that player as one without the permission, and a full match
+refuses them. Such a player takes no seat. They count against no game's
+`maxPlayers`, neither for their own connect nor for anyone's after them, and
+are left out of `MatchInfo.players`, the match's players in the network
+picture and in the web interface, and the count `/cloud match list` shows.
+`Match#players()` on the host names them once they are on its server, so a
+host plugin that builds teams or decides a start from `info().players` does
+not see them, even when the match had room and they came to play.
+
+The server's own `spec.maxPlayers` still holds for them. Paper turns away a
+login past it whatever seat the player holds, so the match's server refuses
+such a connect as full once its online players, the players with a pending
+seat (seated, not yet arrived) or an away seat (left, inside their rejoin
+time) and the seats its matches still have free reach `spec.maxPlayers`; the
+free seats stay held back for ordinary players, who would otherwise be turned
+away at login. A player already on that server, moving from one of its
+matches to another, needs no login and is not refused. A group whose staff
+should get into full matches needs room between `spec.maxPlayers` and the
+seats its matches can fill at once, as `enforcePlayableSlots` needs room below
+`maxPlayers`. In the group above, four full `skyduel` matches fill all 32
+places and leave none for staff; `maxPlayers: 34` would leave room for two.
+The check counts only the matches that run when the order comes. A match
+opened later on that server brings seats nothing held back, so the room
+between `spec.maxPlayers` and the group's seats should cover every match
+place, not only the running ones.
+
 The servers also need the plugin that runs the games, from
 [a volume](plugins-from-a-volume.md) or in an image of your own. Until it calls `hostGame` for a game, the
 server is given no match of it. While no `Ready`, registered server of the
@@ -654,25 +691,28 @@ page.
 `make e2e-matches` runs two match servers and a lobby, all Purpur, with a
 stand-in game plugin and test clients that read their tab list, the players
 they are shown and their chat, and that speak, die, respawn and walk through
-portals. All twenty-five of its tests passed on 2026-12-20. They start, list and
-end matches over a proxy's agent session and through `/cloud match` on the
-proxy's console, follow `status.matches`, `status.freeMatchPlaces` and
-`GamesHosted`, see the `MatchStarted` and `MatchEnded` events for an end by
-request and for a lost server, grow, shrink and retire the group, and follow
-a match's worlds to their deleted folders. With clients they check who sees
-and hears whom across two matches, chat, `/me` and a team message included,
-a switch as both players see it, a dead player's switch and a rejoin,
-`/cloud match join` and `send` typed by players, the way out with the lobby's
-door closed, the teleport guard, and portals into a match's nether and end.
-They also check `/cloud match` start, list, end and join by name and
-`/cloud status` typed by players, a typed join whose move the match host
-turns away and the lapse of its seat, a connect to a group whose doors are
-closed, an advancement message, a dead player's switch taken back, the
-plugin API's match events, ends by `maxSeconds` and by the game with
-`maxMatches`, and the way out held to its bound by another proxy group's
-fallback list. The rest cover `/cloud match send` with more than eight
-names and a name typed twice, `/cloud match join` typed into the proxy's
-console, tab completion of match and game names, a login that a join
+portals. Twenty-five of its tests passed on 2026-12-20 and the twenty-sixth,
+`TestMatchesFullMatchLetsInTheBypass`, on 2026-12-23. With the connect's
+bypass flag forced off, that test failed and left the player on the lobby. They
+start, list and end matches over a proxy's agent session and through
+`/cloud match` on the proxy's console, follow `status.matches`,
+`status.freeMatchPlaces` and `GamesHosted`, see the `MatchStarted` and
+`MatchEnded` events for an end by request and for a lost server, grow, shrink
+and retire the group, and follow a match's worlds to their deleted folders.
+With clients they check who sees and hears whom across two matches, chat,
+`/me` and a team message included, a switch as both players see it, a dead
+player's switch and a rejoin, `/cloud match join` and `send` typed by players,
+a player with `spawnery.join.full.<group>` let into a full match without
+taking a seat while one without it is refused, the way out with the lobby's door closed, the teleport guard, and portals
+into a match's nether and end. They also check `/cloud match` start, list,
+end and join by name and `/cloud status` typed by players, a typed join whose
+move the match host turns away and the lapse of its seat, a connect to a
+group whose doors are closed, an advancement message, a dead player's switch
+taken back, the plugin API's match events, ends by `maxSeconds` and by the
+game with `maxMatches`, and the way out held to its bound by another proxy
+group's fallback list. The rest cover `/cloud match send` with more than
+eight names and a name typed twice, `/cloud match join` typed into the
+proxy's console, tab completion of match and game names, a login that a join
 permission turns away and a drain, both passing over a lobby server whose
 door is closed, and a typed join while a proxy that does not confirm moves
 is connected. `make e2e-matches-canvas` runs eleven of them, and
@@ -681,6 +721,11 @@ one of its own, with the match group on Canvas, and all twelve passed on
 above, and passed on 2026-12-19. [Part of the match
 isolation](../reference/known-issues.md#part-of-the-match-isolation-has-not-run)
 lists what has never run anywhere.
+
+`TestMatchesFullMatchLetsInTheBypass` sends its connect with
+`/cloud match join` typed on the lobby, so the Paper agent reads the
+permission. The Velocity agent's reading of it, for a proxy plugin or a
+command the proxy runs, is in no test; it has only been compiled.
 
 The keeper's decision has unit tests, and the operator side has tests against
 fake server sessions. On a cluster, `TestMatchesKeptOpen`, one of the

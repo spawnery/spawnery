@@ -372,6 +372,7 @@ func (s *Server) roundOf(state *agentpb.NetworkState, leaving map[string]bool, m
 		Number:     m.Number,
 		State:      m.State,
 		Seats:      len(m.Players),
+		Beyond:     len(m.Beyond),
 		MaxPlayers: int(m.MaxPlayers),
 		Marked:     m.Attributes[openmatches.Marker] == openmatches.MarkerValue,
 		Joinable:   joinable(state, leaving, m),
@@ -455,7 +456,7 @@ func (k *Keeper) orderSurplusEnd(ctx context.Context, logger logr.Logger, m matc
 }
 
 func (k *Keeper) stillEndable(ctx context.Context, m match.Match) bool {
-	if len(m.Players) > 0 {
+	if len(m.Players) > 0 || len(m.Beyond) > 0 {
 		return false
 	}
 	state, err := k.s.opts.State.Build(ctx, m.Namespace, netstate.ForProxies)

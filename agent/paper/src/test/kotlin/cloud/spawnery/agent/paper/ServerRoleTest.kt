@@ -17,6 +17,7 @@ import cloud.spawnery.agent.pb.ReportInterval
 import cloud.spawnery.agent.pb.SeatPlayer
 import cloud.spawnery.agent.pb.ServerMessage
 import cloud.spawnery.agent.pb.SessionDeadline
+import cloud.spawnery.agent.pb.WatchWorld
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -60,6 +61,24 @@ class ServerRoleTest {
         )
 
         assertEquals(version, role.hello("0.2.0").hello.serverVersion)
+    }
+
+    @Test
+    fun `a server that can show its worlds says so and takes the watch`() {
+        val watches = ArrayList<WatchWorld>()
+        var can = false
+        val role = ServerRole(
+            ServerState(), NetworkMirror(), dormantConnector(), aFeed(), CloudEvents(),
+            worldView = { can },
+            watchWorld = { watches += it },
+        )
+        assertFalse(role.hello("0.2.0").hello.worldView)
+        can = true
+        assertTrue(role.hello("0.2.0").hello.worldView)
+
+        val watch = WatchWorld.newBuilder().setWatch(7).build()
+        assertEquals(Directive.None, role.onMessage(OperatorToServer.newBuilder().setWatchWorld(watch).build()))
+        assertEquals(listOf(watch), watches)
     }
 
     @Test

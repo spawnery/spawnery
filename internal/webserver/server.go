@@ -34,6 +34,7 @@ import (
 
 	"github.com/spawnery/spawnery/internal/agentpb"
 	"github.com/spawnery/spawnery/internal/agentserver"
+	"github.com/spawnery/spawnery/internal/worldview"
 )
 
 const (
@@ -57,20 +58,24 @@ type Options struct {
 	Reader    client.Reader
 	Snapshots *SnapshotSource
 	Hub       *Hub
+	History   *History
 	Writer    agentserver.ClusterWriter
 	Matches   MatchController
 	Logs      LogOpener
 	Stdin     *StdinPool
-	Lease     LeaseChecker
-	Recorder  events.EventRecorder
-	StaticFS  fs.FS
-	Clock     func() time.Time
+	// Worlds nil refuses the world view as unavailable.
+	Worlds   *worldview.Registry
+	Lease    LeaseChecker
+	Recorder events.EventRecorder
+	StaticFS fs.FS
+	Clock    func() time.Time
 }
 
 type Server struct {
 	opts        Options
 	reader      client.Reader
 	logStreamer *LogStreamer
+	worldViews  worldViews
 	handler     http.Handler
 
 	streamCtx    context.Context
@@ -94,6 +99,9 @@ func New(opts Options) (*Server, error) {
 	}
 	if opts.Hub == nil {
 		return nil, errors.New("webserver: hub is required")
+	}
+	if opts.History == nil {
+		return nil, errors.New("webserver: history is required")
 	}
 	if opts.Writer == nil {
 		return nil, errors.New("webserver: cluster writer is required")

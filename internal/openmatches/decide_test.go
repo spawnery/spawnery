@@ -666,6 +666,54 @@ func TestAnAnsweredStartMakesRoomForTheNext(t *testing.T) {
 	}
 }
 
+func beyond(r Round, n int) Round {
+	r.Beyond = n
+	return r
+}
+
+func TestAKeptRoundWithOnlyBeyondSeatsIsNotSurplus(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		beyond int
+		want   []string
+	}{
+		{"no one beyond the seats: the newest round ends", 0, []string{"b"}},
+		{"someone beyond the seats: the older round ends instead", 1, []string{"a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rounds := []Round{rnd("a", 1, match.Open, 0, true), beyond(rnd("b", 2, match.Open, 0, true), tc.beyond)}
+
+			d, _ := Decide(games(1), rounds, State{}, t0)
+
+			if !reflect.DeepEqual(d.Surplus, tc.want) {
+				t.Errorf("surplus = %v, want %v", d.Surplus, tc.want)
+			}
+		})
+	}
+}
+
+func TestAnOutdatedRoundWithOnlyBeyondSeatsStillWaits(t *testing.T) {
+	g := Game{OpenMatches: 1, FreePlaces: 2, CurrentFree: 1}
+	for _, tc := range []struct {
+		name      string
+		beyond    int
+		wantStart bool
+	}{
+		{"no one beyond the seats: a current server takes its place", 0, true},
+		{"someone beyond the seats: the round waits until it is gone", 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rounds := []Round{beyond(outdated(rnd("a", 1, match.Open, 0, true)), tc.beyond)}
+
+			d, _ := Decide(g, rounds, State{}, t0)
+
+			if d.Start != tc.wantStart || d.Waiting != 1 {
+				t.Errorf("start = %v, waiting = %d, want start = %v, waiting = 1", d.Start, d.Waiting, tc.wantStart)
+			}
+		})
+	}
+}
+
 func TestWaiting(t *testing.T) {
 	for _, tc := range []struct {
 		name string
