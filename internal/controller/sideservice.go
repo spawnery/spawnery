@@ -20,11 +20,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
@@ -94,4 +96,46 @@ func (r *ProxyGroupReconciler) reconcileSideService(
 		return nil, err
 	}
 	return svc, nil
+}
+
+// releaseNodePorts removes a side Service that still holds a node port the
+// spec now gives to a Service reconciled before it. The API server refuses the
+// new holder until then, and the pass would never reach the old one.
+func (r *ProxyGroupReconciler) releaseNodePorts(
+	ctx context.Context,
+	network *spawneryv1alpha1.Network,
+	group *spawneryv1alpha1.ProxyGroup,
+) error {
+	game := nodePortOf(&group.Spec.Expose)
+	if err := r.releaseNodePort(ctx, group, podspec.VoiceServiceName(group.Name), game); err != nil {
+		return err
+	}
+	return r.releaseNodePort(ctx, group, podspec.BedrockServiceName(group.Name),
+		game, nodePortOf(voiceOwnExpose(network, group)))
+}
+
+func (r *ProxyGroupReconciler) releaseNodePort(
+	ctx context.Context,
+	group *spawneryv1alpha1.ProxyGroup,
+	name string,
+	wanted ...int32,
+) error {
+	svc := &corev1.Service{}
+	if err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: group.Namespace}, svc); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	for _, port := range svc.Spec.Ports {
+		if port.NodePort != 0 && slices.Contains(wanted, port.NodePort) {
+			return r.deleteServiceIfOurs(ctx, group, name)
+		}
+	}
+	return nil
+}
+
+// nodePortOf is 0 where the spec names no node port.
+func nodePortOf(spec *spawneryv1alpha1.ExposeSpec) int32 {
+	if spec == nil || spec.Type != spawneryv1alpha1.ExposeNodePort || spec.NodePort == nil {
+		return 0
+	}
+	return spec.NodePort.Port
 }

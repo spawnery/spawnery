@@ -299,6 +299,9 @@ func (r *ProxyGroupReconciler) reconcileObserved(
 	if err := r.reconcileConfigMap(ctx, network, group); err != nil {
 		return obs, ctrl.Result{}, err
 	}
+	if err := r.releaseNodePorts(ctx, network, group); err != nil {
+		return obs, ctrl.Result{}, err
+	}
 	svc, err := r.reconcileService(ctx, network, group)
 	if err != nil {
 		return obs, ctrl.Result{}, err
@@ -1182,8 +1185,9 @@ func serviceIsOurs(svc *corev1.Service, group *spawneryv1alpha1.ProxyGroup) bool
 }
 
 // deleteServiceIfOurs removes the named Service if serviceIsOurs: the game's
-// after a switch to HostPort, a side Service once nothing needs it. The
-// preconditions pin the object the decision was made about.
+// after a switch to HostPort, a side Service once nothing needs it or another
+// Service takes its node port. The preconditions pin the object the decision
+// was made about.
 func (r *ProxyGroupReconciler) deleteServiceIfOurs(
 	ctx context.Context,
 	group *spawneryv1alpha1.ProxyGroup,
