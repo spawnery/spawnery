@@ -196,6 +196,8 @@ type ProxyTransferSpec struct {
 // +kubebuilder:validation:XValidation:rule="self.networkRef == oldSelf.networkRef",message="spec.networkRef is immutable"
 // +kubebuilder:validation:XValidation:rule="has(self.software) || (has(self.image) && size(self.image) > 0)",message="one of spec.software and spec.image must be set"
 // +kubebuilder:validation:XValidation:rule="!has(self.software) || self.software.type == 'velocity'",message="spec.software.type must be velocity for a ProxyGroup"
+// +kubebuilder:validation:XValidation:rule="!has(self.bedrock) || !has(self.bedrock.expose.hostPort) || !(has(self.expose.hostPort) && self.expose.hostPort.port == self.bedrock.expose.hostPort.port || has(self.voice) && has(self.voice.expose) && has(self.voice.expose.hostPort) && self.voice.expose.hostPort.port == self.bedrock.expose.hostPort.port)",message="spec.bedrock.expose.hostPort.port is already this group's game or voice port; Bedrock needs TCP and UDP on a number of its own"
+// +kubebuilder:validation:XValidation:rule="!has(self.bedrock) || !has(self.bedrock.expose.nodePort) || !(has(self.expose.nodePort) && self.expose.nodePort.port == self.bedrock.expose.nodePort.port || has(self.voice) && has(self.voice.expose) && has(self.voice.expose.nodePort) && self.voice.expose.nodePort.port == self.bedrock.expose.nodePort.port)",message="spec.bedrock.expose.nodePort.port is already this group's game or voice port; Bedrock needs TCP and UDP on a number of its own"
 type ProxyGroupSpec struct {
 	// NetworkRef names the Network this group belongs to. Immutable.
 	NetworkRef ObjectRef `json:"networkRef"`
@@ -322,6 +324,51 @@ type ProxyGroupSpec struct {
 	// the Network has spec.voice.
 	// +optional
 	Voice *ProxyVoiceSpec `json:"voice,omitempty"`
+
+	// Bedrock opens a second way in for Bedrock Edition players, for proxies
+	// that run the Geyser plugin. Absent means off. The operator does not
+	// install Geyser. Setting it rolls the group, and so does changing a port
+	// or address Geyser is told.
+	// +optional
+	Bedrock *ProxyBedrockSpec `json:"bedrock,omitempty"`
+}
+
+// DefaultBedrockPort is the port a Bedrock client dials unless told another,
+// and Geyser's own default.
+const DefaultBedrockPort int32 = 19132
+
+// ProxyBedrockSpec is where Bedrock players reach this group's proxies.
+//
+// +kubebuilder:validation:XValidation:rule="!has(self.port) || !(self.port in [25565, 8081])",message="bedrock.port is taken inside the pod: 25565 is the game's and voice chat's, 8081 the readiness gate's"
+type ProxyBedrockSpec struct {
+	// Port is what Geyser listens on in the pod, over TCP and UDP. The
+	// operator hands it to Geyser as GEYSER_BEDROCK_PORT.
+	// +kubebuilder:default=19132
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	// +optional
+	Port int32 `json:"port,omitempty"`
+
+	// Expose is how Bedrock players get in, always beside the game's own
+	// expose. HostPort binds the host port over TCP and UDP; the other types
+	// get a Service named <group>-bedrock with both protocols on one number.
+	//
+	// The operator tells Geyser the address to advertise for NodePort,
+	// HostPort and ClusterIP. For LoadBalancer set
+	// GEYSER_BEDROCK_SIGNALING_ADVERTISE_ADDRESSES in spec.env. In
+	// clusterIP.address a missing port means 19132 here.
+	Expose ExposeSpec `json:"expose"`
+}
+
+// BedrockPort is spec.bedrock.port and whether Bedrock is on.
+func (g *ProxyGroup) BedrockPort() (int32, bool) {
+	if g.Spec.Bedrock == nil {
+		return 0, false
+	}
+	if g.Spec.Bedrock.Port == 0 {
+		return DefaultBedrockPort, true
+	}
+	return g.Spec.Bedrock.Port, true
 }
 
 // ProxyVoiceSpec overrides how voice chat reaches this group's proxies.
@@ -362,6 +409,12 @@ type ProxyGroupStatus struct {
 	// +optional
 	VoiceAddress string `json:"voiceAddress,omitempty"`
 
+	// BedrockAddress is where Bedrock players connect, empty while
+	// spec.bedrock is unset or no proxy with the Bedrock port is ready.
+	// Whether Geyser runs behind it is not checked.
+	// +optional
+	BedrockAddress string `json:"bedrockAddress,omitempty"`
+
 	// ConnectedPlayers is the sum of players across all proxies.
 	// +optional
 	ConnectedPlayers int32 `json:"connectedPlayers"`
@@ -396,6 +449,7 @@ type ProxyGroupStatus struct {
 // +kubebuilder:printcolumn:name="Ready",type=integer,JSONPath=`.status.readyReplicas`
 // +kubebuilder:printcolumn:name="Address",type=string,JSONPath=`.status.address`
 // +kubebuilder:printcolumn:name="Voice",type=string,JSONPath=`.status.voiceAddress`,priority=1
+// +kubebuilder:printcolumn:name="Bedrock",type=string,JSONPath=`.status.bedrockAddress`,priority=1
 // +kubebuilder:printcolumn:name="Players",type=integer,JSONPath=`.status.connectedPlayers`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 

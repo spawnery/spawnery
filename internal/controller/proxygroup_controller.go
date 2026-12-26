@@ -258,7 +258,7 @@ func (r *ProxyGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	// pass failing partway does not keep advertising what an earlier pass saw;
 	// and nowhere else, so a missing Network does not blank a working address.
 	if obs.observed {
-		r.setStatus(group, network, obs.pods, obs.svc, obs.voiceSvc, obs.voiceErr)
+		r.setStatus(group, network, obs)
 		if werr := r.writeStatus(ctx, group); werr != nil {
 			if err == nil {
 				return res, werr
@@ -272,11 +272,13 @@ func (r *ProxyGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 // proxyObservation is what one pass of reconcileObserved saw. observed is a
 // flag because HostPort creates no Service, so a nil svc is normal there.
 type proxyObservation struct {
-	observed bool
-	pods     []corev1.Pod
-	svc      *corev1.Service
-	voiceSvc *corev1.Service
-	voiceErr error
+	observed   bool
+	pods       []corev1.Pod
+	svc        *corev1.Service
+	voiceSvc   *corev1.Service
+	voiceErr   error
+	bedrockSvc *corev1.Service
+	bedrockErr error
 }
 
 // reconcileObserved does everything from the namespace bootstrap onward and
@@ -297,12 +299,17 @@ func (r *ProxyGroupReconciler) reconcileObserved(
 	if err := r.reconcileConfigMap(ctx, network, group); err != nil {
 		return obs, ctrl.Result{}, err
 	}
+	if err := r.releaseNodePorts(ctx, network, group); err != nil {
+		return obs, ctrl.Result{}, err
+	}
 	svc, err := r.reconcileService(ctx, network, group)
 	if err != nil {
 		return obs, ctrl.Result{}, err
 	}
-	// Not returned: a voice Service problem costs voice only, on the Voice condition.
+	// Not returned: a problem with either Service costs voice or Bedrock only,
+	// on the condition of that name.
 	voiceSvc, voiceErr := r.reconcileVoiceService(ctx, network, group)
+	bedrockSvc, bedrockErr := r.reconcileBedrockService(ctx, group)
 	if err := r.reconcileNetworkPolicy(ctx, network, group); err != nil {
 		return obs, ctrl.Result{}, err
 	}
@@ -318,7 +325,8 @@ func (r *ProxyGroupReconciler) reconcileObserved(
 	if err := r.announceLost(ctx, group); err != nil {
 		return obs, ctrl.Result{}, err
 	}
-	obs = proxyObservation{observed: true, pods: pods, svc: svc, voiceSvc: voiceSvc, voiceErr: voiceErr}
+	obs = proxyObservation{observed: true, pods: pods, svc: svc, voiceSvc: voiceSvc, voiceErr: voiceErr,
+		bedrockSvc: bedrockSvc, bedrockErr: bedrockErr}
 
 	if err := r.reconcileReplicas(ctx, network, group, pods, softwareReady); err != nil {
 		// A refused create belongs on the group: Pod Security (every HostPort
@@ -1098,7 +1106,7 @@ func (r *ProxyGroupReconciler) reconcileService(
 		switch group.Spec.Expose.Type {
 		case spawneryv1alpha1.ExposeLoadBalancer:
 			svc.Spec.Type = corev1.ServiceTypeLoadBalancer
-			svc.Spec.ExternalTrafficPolicy = loadBalancerTrafficPolicy(group)
+			svc.Spec.ExternalTrafficPolicy = loadBalancerTrafficPolicy(group.Spec.Expose)
 			// No node port named: the API server allocates one, and naming it
 			// would let two groups collide over a number no player dials.
 		case spawneryv1alpha1.ExposeClusterIP:
@@ -1160,8 +1168,8 @@ func applyExposeAnnotations(svc *corev1.Service, want map[string]string) {
 
 // loadBalancerTrafficPolicy is the CRD's Local default, restated for objects
 // that never passed the API server's defaulting.
-func loadBalancerTrafficPolicy(group *spawneryv1alpha1.ProxyGroup) corev1.ServiceExternalTrafficPolicy {
-	if lb := group.Spec.Expose.LoadBalancer; lb != nil && lb.ExternalTrafficPolicy != "" {
+func loadBalancerTrafficPolicy(spec spawneryv1alpha1.ExposeSpec) corev1.ServiceExternalTrafficPolicy {
+	if lb := spec.LoadBalancer; lb != nil && lb.ExternalTrafficPolicy != "" {
 		return lb.ExternalTrafficPolicy
 	}
 	return corev1.ServiceExternalTrafficPolicyLocal
@@ -1177,8 +1185,9 @@ func serviceIsOurs(svc *corev1.Service, group *spawneryv1alpha1.ProxyGroup) bool
 }
 
 // deleteServiceIfOurs removes the named Service if serviceIsOurs: the game's
-// after a switch to HostPort, <group>-voice once voice needs none. The
-// preconditions pin the object the decision was made about.
+// after a switch to HostPort, a side Service once nothing needs it, either once
+// another Service takes its node port. The preconditions pin the object the
+// decision was made about.
 func (r *ProxyGroupReconciler) deleteServiceIfOurs(
 	ctx context.Context,
 	group *spawneryv1alpha1.ProxyGroup,
@@ -1377,10 +1386,9 @@ func (r *ProxyGroupReconciler) reportBlockedProxies(
 func (r *ProxyGroupReconciler) setStatus(
 	group *spawneryv1alpha1.ProxyGroup,
 	network *spawneryv1alpha1.Network,
-	pods []corev1.Pod,
-	svc, voiceSvc *corev1.Service,
-	voiceErr error,
+	obs proxyObservation,
 ) {
+	pods := obs.pods
 	var ready int32
 	var players int32
 	for i := range pods {
@@ -1395,14 +1403,17 @@ func (r *ProxyGroupReconciler) setStatus(
 
 	group.Status.ReadyReplicas = ready
 	group.Status.ConnectedPlayers = players
-	group.Status.Address = proxyAddress(group, pods, svc)
-	group.Status.VoiceAddress = voiceAddress(network, group, pods, voiceSvc)
-	setVoiceCondition(group, network, voiceErr, voicePluginPod(r.Agents, pods), voiceRelayReports(r.Agents, pods))
+	group.Status.Address = proxyAddress(group, pods, obs.svc)
+	group.Status.VoiceAddress = voiceAddress(network, group, pods, obs.voiceSvc)
+	group.Status.BedrockAddress = bedrockAddress(group, pods, obs.bedrockSvc)
+	setVoiceCondition(group, network, obs.voiceErr, voicePluginPod(r.Agents, pods), voiceRelayReports(r.Agents, pods))
+	setBedrockCondition(group, obs.bedrockErr)
 	group.Status.ObservedGeneration = group.Generation
 
 	switch {
 	case meta.IsStatusConditionTrue(group.Status.Conditions, spawneryv1alpha1.ConditionDegraded),
-		meta.IsStatusConditionFalse(group.Status.Conditions, spawneryv1alpha1.ConditionVoice):
+		meta.IsStatusConditionFalse(group.Status.Conditions, spawneryv1alpha1.ConditionVoice),
+		meta.IsStatusConditionFalse(group.Status.Conditions, spawneryv1alpha1.ConditionBedrock):
 		group.Status.Phase = "Degraded"
 	case ready >= group.Spec.Replicas && ready > 0:
 		group.Status.Phase = string(phase.Ready)
@@ -1448,12 +1459,12 @@ func readyHostIPBindingPort(pods []corev1.Pod, hostPort int32) string {
 
 // allocatedNodePort reads the node port off the Service rather than the spec:
 // once the Service is gone, the spec's port proves nothing.
-func allocatedNodePort(svc *corev1.Service) int32 {
+func allocatedNodePort(svc *corev1.Service, portName string) int32 {
 	if svc == nil {
 		return 0
 	}
 	for _, p := range svc.Spec.Ports {
-		if p.Name == podspec.MinecraftPortName {
+		if p.Name == portName {
 			return p.NodePort
 		}
 	}
@@ -1469,40 +1480,52 @@ func allocatedNodePort(svc *corev1.Service) int32 {
 // configured address, also gated on a ready pod although it reads nothing
 // from it: status.address means "players can connect here now".
 func proxyAddress(group *spawneryv1alpha1.ProxyGroup, pods []corev1.Pod, svc *corev1.Service) string {
+	return exposedAddress(group.Spec.Expose, pods, svc, podspec.MinecraftPortName, podspec.MinecraftPort)
+}
+
+// exposedAddress is proxyAddress for any strategy and Service: portName finds
+// the node port, servicePort is what a LoadBalancer listens on.
+func exposedAddress(
+	spec spawneryv1alpha1.ExposeSpec,
+	pods []corev1.Pod,
+	svc *corev1.Service,
+	portName string,
+	servicePort int32,
+) string {
 	port := func(p int32) string { return strconv.Itoa(int(p)) }
 
-	switch group.Spec.Expose.Type {
+	switch spec.Type {
 	case spawneryv1alpha1.ExposeLoadBalancer:
 		if svc == nil || readyHostIP(pods) == "" {
 			return ""
 		}
 		for _, ing := range svc.Status.LoadBalancer.Ingress {
 			if ing.IP != "" {
-				return net.JoinHostPort(ing.IP, port(podspec.MinecraftPort))
+				return net.JoinHostPort(ing.IP, port(servicePort))
 			}
 			if ing.Hostname != "" {
-				return net.JoinHostPort(ing.Hostname, port(podspec.MinecraftPort))
+				return net.JoinHostPort(ing.Hostname, port(servicePort))
 			}
 		}
 		return ""
 	case spawneryv1alpha1.ExposeHostPort:
-		if group.Spec.Expose.HostPort == nil {
+		if spec.HostPort == nil {
 			return ""
 		}
-		hostIP := readyHostIPBindingPort(pods, group.Spec.Expose.HostPort.Port)
+		hostIP := readyHostIPBindingPort(pods, spec.HostPort.Port)
 		if hostIP == "" {
 			return ""
 		}
-		return net.JoinHostPort(hostIP, port(group.Spec.Expose.HostPort.Port))
+		return net.JoinHostPort(hostIP, port(spec.HostPort.Port))
 	case spawneryv1alpha1.ExposeClusterIP:
-		// No port is appended: a client defaults to 25565. The Service is still
-		// required; the published name routes to it.
-		if svc == nil || group.Spec.Expose.ClusterIP == nil || readyHostIP(pods) == "" {
+		// No port is appended: a client has a default of its own. The Service is
+		// still required; the published name routes to it.
+		if svc == nil || spec.ClusterIP == nil || readyHostIP(pods) == "" {
 			return ""
 		}
-		return group.Spec.Expose.ClusterIP.Address
+		return spec.ClusterIP.Address
 	case spawneryv1alpha1.ExposeNodePort:
-		nodePort := allocatedNodePort(svc)
+		nodePort := allocatedNodePort(svc, portName)
 		if nodePort == 0 {
 			return ""
 		}

@@ -132,6 +132,14 @@ while IFS=$'\t' read -r type version build; do
 		exit 1
 	fi
 
+	if [ "$KIND" = proxy ]; then
+		if ! "$CONTAINER" exec "$NAME" bash -c 'test -e "$LD_LIBRARY_PATH/libssl.so.3" && test -e "$LD_LIBRARY_PATH/libcrypto.so.3"'; then
+			echo "OpenSSL 3 is not on LD_LIBRARY_PATH; Geyser's nethernet transport cannot start without it" >&2
+			exit 1
+		fi
+		echo "OpenSSL 3 is on LD_LIBRARY_PATH"
+	fi
+
 	echo "waiting up to ${DEADLINE}s for $type $version to answer..."
 	start=$SECONDS
 	until

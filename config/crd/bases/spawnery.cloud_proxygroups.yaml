@@ -30,6 +30,10 @@ spec:
       name: Voice
       priority: 1
       type: string
+    - jsonPath: .status.bedrockAddress
+      name: Bedrock
+      priority: 1
+      type: string
     - jsonPath: .status.connectedPlayers
       name: Players
       type: integer
@@ -72,6 +76,136 @@ spec:
                 x-kubernetes-validations:
                 - message: an attribute name may be 64 characters and a value 256
                   rule: self.all(k, size(k) <= 64 && size(self[k]) <= 256)
+              bedrock:
+                description: |-
+                  Bedrock opens a second way in for Bedrock Edition players, for proxies
+                  that run the Geyser plugin. Absent means off. The operator does not
+                  install Geyser. Setting it rolls the group, and so does changing a port
+                  or address Geyser is told.
+                properties:
+                  expose:
+                    description: |-
+                      Expose is how Bedrock players get in, always beside the game's own
+                      expose. HostPort binds the host port over TCP and UDP; the other types
+                      get a Service named <group>-bedrock with both protocols on one number.
+
+                      The operator tells Geyser the address to advertise for NodePort,
+                      HostPort and ClusterIP. For LoadBalancer set
+                      GEYSER_BEDROCK_SIGNALING_ADVERTISE_ADDRESSES in spec.env. In
+                      clusterIP.address a missing port means 19132 here.
+                    properties:
+                      clusterIP:
+                        description: ClusterIP configures type ClusterIP.
+                        properties:
+                          address:
+                            description: |-
+                              Address is what a player types. Required, because the operator cannot
+                              learn it from whatever routes to the Service.
+
+                              Give "host:port" only when the entry point is not on 25565, the
+                              client's default.
+
+                              Nothing checks that it resolves, that anything listens, or that it
+                              leads to this group's Service.
+                            minLength: 1
+                            type: string
+                        required:
+                        - address
+                        type: object
+                        x-kubernetes-validations:
+                        - message: 'expose.clusterIP.address is what a player types,
+                            not a URL: no scheme and no spaces'
+                          rule: '!self.address.contains('' '') && !self.address.contains(''://'')'
+                      hostPort:
+                        description: |-
+                          HostPort configures type HostPort.
+
+                          Pod Security `baseline` and `restricted` both refuse a hostPort, so the
+                          group needs a namespace of its own with a relaxed label; the refusal is
+                          reported on Degraded. Whether the port is reachable from outside is
+                          still up to the host firewall or cluster network policy.
+                        properties:
+                          port:
+                            description: |-
+                              Port is bound on every node running a proxy pod. The kube-scheduler
+                              keeps at most one such pod per node, so replicas are capped by nodes.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                        required:
+                        - port
+                        type: object
+                      loadBalancer:
+                        description: LoadBalancer configures type LoadBalancer.
+                        properties:
+                          annotations:
+                            additionalProperties:
+                              type: string
+                            description: Annotations are copied onto the Service,
+                              e.g. for MetalLB pool selection.
+                            type: object
+                          externalTrafficPolicy:
+                            default: Local
+                            description: |-
+                              ExternalTrafficPolicy defaults to Local so the client IP survives — bans
+                              and rate limits depend on it.
+                            type: string
+                        type: object
+                      nodePort:
+                        description: NodePort configures type NodePort.
+                        properties:
+                          port:
+                            description: Port must lie inside the API server's service-node-port-range.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                        required:
+                        - port
+                        type: object
+                      type:
+                        description: Type selects the strategy.
+                        enum:
+                        - LoadBalancer
+                        - NodePort
+                        - HostPort
+                        - ClusterIP
+                        type: string
+                    required:
+                    - type
+                    type: object
+                    x-kubernetes-validations:
+                    - message: expose.nodePort is required for type NodePort
+                      rule: self.type != 'NodePort' || has(self.nodePort)
+                    - message: expose.hostPort is required for type HostPort
+                      rule: self.type != 'HostPort' || has(self.hostPort)
+                    - message: expose.loadBalancer is only allowed for type LoadBalancer
+                      rule: self.type == 'LoadBalancer' || !has(self.loadBalancer)
+                    - message: expose.nodePort is only allowed for type NodePort
+                      rule: self.type == 'NodePort' || !has(self.nodePort)
+                    - message: expose.hostPort is only allowed for type HostPort
+                      rule: self.type == 'HostPort' || !has(self.hostPort)
+                    - message: expose.clusterIP is required for type ClusterIP
+                      rule: self.type != 'ClusterIP' || has(self.clusterIP)
+                    - message: expose.clusterIP is only allowed for type ClusterIP
+                      rule: self.type == 'ClusterIP' || !has(self.clusterIP)
+                  port:
+                    default: 19132
+                    description: |-
+                      Port is what Geyser listens on in the pod, over TCP and UDP. The
+                      operator hands it to Geyser as GEYSER_BEDROCK_PORT.
+                    format: int32
+                    maximum: 65535
+                    minimum: 1
+                    type: integer
+                required:
+                - expose
+                type: object
+                x-kubernetes-validations:
+                - message: 'bedrock.port is taken inside the pod: 25565 is the game''s
+                    and voice chat''s, 8081 the readiness gate''s'
+                  rule: '!has(self.port) || !(self.port in [25565, 8081])'
               changeoverStage:
                 description: |-
                   ChangeoverStage orders this group's changeover against the network's
@@ -1969,11 +2103,29 @@ spec:
               rule: has(self.software) || (has(self.image) && size(self.image) > 0)
             - message: spec.software.type must be velocity for a ProxyGroup
               rule: '!has(self.software) || self.software.type == ''velocity'''
+            - message: spec.bedrock.expose.hostPort.port is already this group's game
+                or voice port; Bedrock needs TCP and UDP on a number of its own
+              rule: '!has(self.bedrock) || !has(self.bedrock.expose.hostPort) || !(has(self.expose.hostPort)
+                && self.expose.hostPort.port == self.bedrock.expose.hostPort.port
+                || has(self.voice) && has(self.voice.expose) && has(self.voice.expose.hostPort)
+                && self.voice.expose.hostPort.port == self.bedrock.expose.hostPort.port)'
+            - message: spec.bedrock.expose.nodePort.port is already this group's game
+                or voice port; Bedrock needs TCP and UDP on a number of its own
+              rule: '!has(self.bedrock) || !has(self.bedrock.expose.nodePort) || !(has(self.expose.nodePort)
+                && self.expose.nodePort.port == self.bedrock.expose.nodePort.port
+                || has(self.voice) && has(self.voice.expose) && has(self.voice.expose.nodePort)
+                && self.voice.expose.nodePort.port == self.bedrock.expose.nodePort.port)'
           status:
             description: ProxyGroupStatus is the observed state of a ProxyGroup.
             properties:
               address:
                 description: Address is where players connect.
+                type: string
+              bedrockAddress:
+                description: |-
+                  BedrockAddress is where Bedrock players connect, empty while
+                  spec.bedrock is unset or no proxy with the Bedrock port is ready.
+                  Whether Geyser runs behind it is not checked.
                 type: string
               changeover:
                 description: |-

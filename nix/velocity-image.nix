@@ -3,6 +3,8 @@
 , buildEnv
 , coreutils
 , findutils
+, lib
+, openssl
 , velocity-jre
 , runCommand
 , velocity
@@ -47,6 +49,9 @@ oci-common.layeredImage {
     Env = [
       "HOME=/data"
       "PATH=/bin:/usr/local/bin"
+      # Geyser's NetherNet transport loads a native library that links against
+      # OpenSSL 3. Without it only that listener fails and the proxy turns Ready.
+      "LD_LIBRARY_PATH=${lib.makeLibraryPath [ openssl ]}"
       "SPAWNERY_VELOCITY_HOME=/opt/velocity"
     ];
     ExposedPorts = { "25565/tcp" = { }; };

@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.paper
 
+import cloud.spawnery.agent.CollectedHeap
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.pb.MatchState
@@ -17,7 +18,7 @@ import java.util.UUID
 class SeatDoorTest {
     private var now = 1_000_000L
     private val hosts = MatchHosts(
-        setOf("skyduel"), "arena-3", { now }, { Long.MAX_VALUE }, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> },
+        setOf("skyduel"), "arena-3", { now }, { CollectedHeap(Long.MAX_VALUE, 0, 0) }, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> },
     )
 
     init {

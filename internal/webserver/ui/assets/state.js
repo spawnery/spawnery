@@ -44,6 +44,7 @@ export const PROBLEMS = {
   Degraded: ["True", "bad"],
   ForwardingSecretResolved: ["False", "bad"],
   BackingOff: ["True", "warn"],
+  Bedrock: ["False", "warn"],
   ForwardingSecretRotationPending: ["True", "warn"],
   GameConflict: ["True", "warn"],
   GamesHosted: ["False", "warn"],

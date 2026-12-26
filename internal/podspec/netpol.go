@@ -181,6 +181,8 @@ func ProxyNetworkPolicyName(group string) string { return group + "-proxies" }
 
 func VoiceServiceName(group string) string { return group + "-voice" }
 
+func BedrockServiceName(group string) string { return group + "-bedrock" }
+
 // HTTPSPort is what Mojang's session and API servers answer on.
 const HTTPSPort int32 = 443
 

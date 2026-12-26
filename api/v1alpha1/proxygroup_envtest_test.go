@@ -224,6 +224,77 @@ func TestProxyGroupVoiceExposeReusesTheExposeRules(t *testing.T) {
 	}
 }
 
+func TestProxyGroupBedrockValidation(t *testing.T) {
+	c, ctx := testenv.Client(t)
+
+	loadBalancer := spawneryv1alpha1.ExposeSpec{Type: spawneryv1alpha1.ExposeLoadBalancer}
+	nodePort := func(port int32) spawneryv1alpha1.ExposeSpec {
+		return spawneryv1alpha1.ExposeSpec{Type: spawneryv1alpha1.ExposeNodePort,
+			NodePort: &spawneryv1alpha1.NodePortSpec{Port: port}}
+	}
+	hostPort := func(port int32) spawneryv1alpha1.ExposeSpec {
+		return spawneryv1alpha1.ExposeSpec{Type: spawneryv1alpha1.ExposeHostPort,
+			HostPort: &spawneryv1alpha1.HostPortSpec{Port: port}}
+	}
+
+	cases := []struct {
+		name    string
+		game    spawneryv1alpha1.ExposeSpec
+		voice   *spawneryv1alpha1.ExposeSpec
+		bedrock spawneryv1alpha1.ProxyBedrockSpec
+		// wantMsg is a substring of the refusal; empty means accepted.
+		wantMsg string
+	}{
+		{"node port beside the game's", nodePort(30565), nil,
+			spawneryv1alpha1.ProxyBedrockSpec{Expose: nodePort(30132)}, ""},
+		{"host port beside the game's and voice's", hostPort(25565), ptr.To(hostPort(24454)),
+			spawneryv1alpha1.ProxyBedrockSpec{Expose: hostPort(19132)}, ""},
+		{"a port of its own in the pod", loadBalancer, nil,
+			spawneryv1alpha1.ProxyBedrockSpec{Port: 19200, Expose: loadBalancer}, ""},
+		{"the game's port in the pod", loadBalancer, nil,
+			spawneryv1alpha1.ProxyBedrockSpec{Port: 25565, Expose: loadBalancer}, "bedrock.port is taken inside the pod"},
+		{"the ready port in the pod", loadBalancer, nil,
+			spawneryv1alpha1.ProxyBedrockSpec{Port: 8081, Expose: loadBalancer}, "bedrock.port is taken inside the pod"},
+		{"the game's node port", nodePort(30565), nil,
+			spawneryv1alpha1.ProxyBedrockSpec{Expose: nodePort(30565)}, "spec.bedrock.expose.nodePort.port is already"},
+		{"voice's node port", loadBalancer, ptr.To(nodePort(30454)),
+			spawneryv1alpha1.ProxyBedrockSpec{Expose: nodePort(30454)}, "spec.bedrock.expose.nodePort.port is already"},
+		{"the game's host port", hostPort(25565), nil,
+			spawneryv1alpha1.ProxyBedrockSpec{Expose: hostPort(25565)}, "spec.bedrock.expose.hostPort.port is already"},
+		{"voice's host port", loadBalancer, ptr.To(hostPort(24454)),
+			spawneryv1alpha1.ProxyBedrockSpec{Expose: hostPort(24454)}, "spec.bedrock.expose.hostPort.port is already"},
+		{"the expose rules hold", loadBalancer, nil,
+			spawneryv1alpha1.ProxyBedrockSpec{Expose: spawneryv1alpha1.ExposeSpec{Type: spawneryv1alpha1.ExposeNodePort}},
+			"expose.nodePort is required for type NodePort"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g := proxyGroup(testenv.Namespace(t, ctx, c), tc.game)
+			if tc.voice != nil {
+				g.Spec.Voice = &spawneryv1alpha1.ProxyVoiceSpec{Expose: tc.voice}
+			}
+			g.Spec.Bedrock = &tc.bedrock
+			err := c.Create(ctx, g)
+			if tc.wantMsg == "" {
+				if err != nil {
+					t.Fatalf("create: %v", err)
+				}
+				if want, _ := (&spawneryv1alpha1.ProxyGroup{Spec: spawneryv1alpha1.ProxyGroupSpec{
+					Bedrock: &tc.bedrock}}).BedrockPort(); g.Spec.Bedrock.Port != want {
+					t.Errorf("bedrock.port = %d after create, want %d", g.Spec.Bedrock.Port, want)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("create succeeded, want CEL rejection")
+			}
+			if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Errorf("error = %v, want it to mention %q", err, tc.wantMsg)
+			}
+		})
+	}
+}
+
 func TestAProxyGroupTakesOnlyVelocity(t *testing.T) {
 	c, ctx := testenv.Client(t)
 	ns := testenv.Namespace(t, ctx, c)

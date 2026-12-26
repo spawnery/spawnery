@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.paper
 
+import cloud.spawnery.agent.CollectedHeap
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.pb.EndMatch
@@ -738,7 +739,7 @@ class MatchWorldKeeperTest {
             games = setOf("skyduel"),
             server = "arena-3",
             clockMillis = { now },
-            freeHeapBytes = { 4L shl 30 },
+            heap = { CollectedHeap(4L shl 30, 0, 0) },
             onGlobal = { pendingGlobal.addLast(it) },
             onPlayer = { _, _ -> },
             changed = {},

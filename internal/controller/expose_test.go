@@ -85,12 +85,12 @@ func TestLoadBalancerDefaultsToLocalWithoutTheAPIServer(t *testing.T) {
 			},
 		},
 	}
-	if got := loadBalancerTrafficPolicy(group); got != corev1.ServiceExternalTrafficPolicyLocal {
+	if got := loadBalancerTrafficPolicy(group.Spec.Expose); got != corev1.ServiceExternalTrafficPolicyLocal {
 		t.Errorf("externalTrafficPolicy = %q, want Local", got)
 	}
 
 	group.Spec.Expose.LoadBalancer = nil
-	if got := loadBalancerTrafficPolicy(group); got != corev1.ServiceExternalTrafficPolicyLocal {
+	if got := loadBalancerTrafficPolicy(group.Spec.Expose); got != corev1.ServiceExternalTrafficPolicyLocal {
 		t.Errorf("with no loadBalancer block at all, externalTrafficPolicy = %q, want Local", got)
 	}
 }

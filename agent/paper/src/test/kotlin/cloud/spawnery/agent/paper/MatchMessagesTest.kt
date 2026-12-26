@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.paper
 
+import cloud.spawnery.agent.CollectedHeap
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.pb.EndMatch
@@ -35,7 +36,7 @@ class MatchMessagesTest {
         games = setOf("skyduel"),
         server = "arena-3",
         clockMillis = { 0L },
-        freeHeapBytes = { Long.MAX_VALUE },
+        heap = { CollectedHeap(Long.MAX_VALUE, 0, 0) },
         onGlobal = global::execute,
         onPlayer = { _, task -> task.run() },
         changed = { messages.report() },
@@ -142,7 +143,7 @@ class MatchMessagesTest {
 
     @Test
     fun `a server whose group lists no game sends no report`() {
-        val bare = MatchHosts(emptySet(), "arena-3", { 0L }, { Long.MAX_VALUE }, global::execute, { _, task -> task.run() }, {}, { _, _ -> })
+        val bare = MatchHosts(emptySet(), "arena-3", { 0L }, { CollectedHeap(Long.MAX_VALUE, 0, 0) }, global::execute, { _, task -> task.run() }, {}, { _, _ -> })
         val quiet = MatchMessages(bare) { sent += it }
 
         quiet.report()

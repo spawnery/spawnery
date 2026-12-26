@@ -133,6 +133,9 @@ kubectl get proxygroup gateway -n minecraft \
   anything outside routes to it. An address here is not evidence that players
   can connect.
 
+Bedrock Edition players come in on a port of their own, see
+[Bedrock players through the proxies](bedrock.md).
+
 Every field of `spec.expose` is in the generated [custom resource
 reference](../reference/crds.md#proxygroup), and
 [`config/samples/network.yaml`](https://github.com/spawnery/spawnery/blob/master/config/samples/network.yaml)

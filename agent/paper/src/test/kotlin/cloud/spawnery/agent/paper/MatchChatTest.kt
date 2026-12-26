@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.paper
 
+import cloud.spawnery.agent.CollectedHeap
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.pb.MatchState
@@ -95,7 +96,7 @@ class MatchChatTest {
 
     @Test
     fun `a sender in a match that has ended and is not yet torn down still reaches its players`() {
-        val hosts = MatchHosts(setOf("skyduel"), "arena-3", { 0L }, { 4L shl 30 }, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> })
+        val hosts = MatchHosts(setOf("skyduel"), "arena-3", { 0L }, { CollectedHeap(4L shl 30, 0, 0) }, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> })
         val chat = chat(seatOf = hosts::seatOf, presentIn = hosts::presentIn)
         val inOnEnd = mutableListOf<Any>()
         var started: Match? = null
