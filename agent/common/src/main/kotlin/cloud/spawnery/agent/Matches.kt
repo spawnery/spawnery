@@ -4,6 +4,7 @@ import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
+import cloud.spawnery.agent.api.SwitchHold
 import cloud.spawnery.agent.pb.MatchState
 import java.time.Duration
 import java.util.UUID
@@ -13,7 +14,7 @@ import java.util.function.Function
 interface MatchHosting {
     fun host(game: String, host: MatchHost): GameHosting
 
-    fun holdSwitches(hold: Function<UUID, Duration>): AutoCloseable
+    fun holdSwitches(hold: Function<UUID, Duration>): SwitchHold
 
     fun matchOf(player: UUID): Match?
 

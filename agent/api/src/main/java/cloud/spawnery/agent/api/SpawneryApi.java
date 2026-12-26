@@ -604,9 +604,10 @@ public interface SpawneryApi {
      * waits for the longest answer of all plugins, rounded up to a tick and
      * at most 5 seconds; for {@link Duration#ZERO} it does not wait.
      *
-     * <p><b>A held switch may still not happen.</b> The player can quit or be
-     * seated back in the old match meanwhile, and nothing tells {@code hold},
-     * so a screen shown here has to end on its own as well.
+     * <p><b>A held switch may still not happen.</b> The player can quit, be
+     * seated back in the old match, or stay there because the new one ended
+     * meanwhile. Nothing tells {@code hold}, so a screen shown here has to end
+     * on its own as well. A switch ordered after that is asked about again.
      *
      * <p>An answer above the limit is cut to it with a warning in the log. A
      * {@code hold} that throws or answers null is logged and not waited for.
@@ -621,7 +622,7 @@ public interface SpawneryApi {
      *     switch. It must not block.
      * @throws UnsupportedOperationException on a proxy
      */
-    AutoCloseable holdSwitches(Function<UUID, Duration> hold);
+    SwitchHold holdSwitches(Function<UUID, Duration> hold);
 
     /**
      * The match this player is in on this server. Empty for a player without a

@@ -698,7 +698,7 @@ match. `holdSwitches` gives any plugin on the server, not only the host, the
 time to cover that with a screen of its own:
 
 ```java
-AutoCloseable holds = Spawnery.api().holdSwitches(player -> {
+SwitchHold holds = Spawnery.api().holdSwitches(player -> {
     showLoadingScreen(player);
     return Duration.ofMillis(500);
 });
@@ -716,9 +716,12 @@ warning and not waited for. With no function registered, or for
 disabled.
 
 After the hold the agent reads the seats again, so a held switch may not
-happen: the player can quit or be seated back in the old match meanwhile.
+happen: the player can quit or be seated back in the old match meanwhile, and
+when the new match ends, they keep playing in the old one. If that one has
+filled up by then, the hold ends at once and they go to the holding world.
 Nothing tells the function, so let the screen end on its own as well as at the
-replayed join.
+replayed join. A switch ordered after the player was seated back calls the
+function again.
 
 A player who is dead when the seat is given is switched once they have
 respawned; the agent looks once a second. Until then `matchOf` and the old
@@ -726,8 +729,8 @@ match's `players()` name the old match, while the network picture already
 lists them under the new one, and the seat in the new match counts against
 its `maxPlayers` with no bound: a player who stays on the death screen holds
 it until they respawn or quit. A hold begins after the respawn. When
-the new match has been torn down before the switch begins, nothing is
-replayed and the old match's host still hears `onLeave`; the player is then
+the new match has been torn down before the switch begins, and no hold was
+running, nothing is replayed and the old match's host still hears `onLeave`; the player is then
 taken to the holding world and sent on like any player without a seat, as step
 4 of [when a match ends](#when-a-match-ends) describes. Every quit replay to
 a player who stays is answered by a join replay:

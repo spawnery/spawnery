@@ -13,6 +13,7 @@ import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
+import cloud.spawnery.agent.api.SwitchHold
 import cloud.spawnery.agent.api.Self
 import cloud.spawnery.agent.api.Target
 import cloud.spawnery.agent.api.NetworkStatus
@@ -76,7 +77,7 @@ class MirrorApi(
 
     override fun hostGame(game: String, host: MatchHost): GameHosting = hosting().host(game, host)
 
-    override fun holdSwitches(hold: Function<UUID, Duration>): AutoCloseable = hosting().holdSwitches(hold)
+    override fun holdSwitches(hold: Function<UUID, Duration>): SwitchHold = hosting().holdSwitches(hold)
 
     override fun matchOf(player: UUID): Optional<Match> = Optional.ofNullable(hosting().matchOf(player))
 

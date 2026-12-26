@@ -4,6 +4,7 @@ import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
+import cloud.spawnery.agent.api.SwitchHold
 import cloud.spawnery.agent.api.ProxySelf
 import cloud.spawnery.agent.api.Target
 import cloud.spawnery.agent.api.Self
@@ -333,10 +334,10 @@ class MirrorApiTest {
     @Test
     fun `holdSwitches hands the hold to the platform`() {
         val holds = mutableListOf<Function<UUID, Duration>>()
-        val handle = AutoCloseable {}
+        val handle = SwitchHold {}
         val platform = object : MatchHosting {
             override fun host(game: String, host: MatchHost) = error("not called here")
-            override fun holdSwitches(hold: Function<UUID, Duration>): AutoCloseable {
+            override fun holdSwitches(hold: Function<UUID, Duration>): SwitchHold {
                 holds += hold
                 return handle
             }

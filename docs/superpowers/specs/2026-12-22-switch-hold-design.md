@@ -14,13 +14,14 @@ teleport follows in the same tick, before a fade has begun.
 ## 2. The API
 
 ```java
-AutoCloseable holdSwitches(Function<UUID, Duration> hold);
+SwitchHold holdSwitches(Function<UUID, Duration> hold);
 ```
 
 On `SpawneryApi`, servers only. Any plugin may register, any number of times.
 The answer is a duration and not a stage: a fade takes a known time, and a
 duration cannot be forgotten, complete on a foreign thread or fail later. It
-is capped at 5 seconds, counted in ticks.
+is capped at 5 seconds, counted in ticks. `SwitchHold` is an `AutoCloseable`
+whose `close()` throws nothing, like `GameHosting`.
 
 ## 3. Where it sits
 
@@ -35,6 +36,10 @@ the old match, or a release, still takes the move back without a trace.
   one; the seats are read when it ends.
 - After the hold a player may be dead, so the respawn is waited for again.
 - A quit drops the hold, so its end does nothing to a player who came back.
+- A seat back in the old match drops it too, so the next switch asks again.
+- When the new match ends during the hold, the player gets the seat in the old
+  one back. With no free seat there, the hold ends at once: they would stand in
+  a match that no longer counts them.
 - With nobody registered, or only zero answers, the switch runs at once, in
   the same task.
 
