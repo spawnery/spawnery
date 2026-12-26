@@ -3,6 +3,7 @@ package cloud.spawnery.agent.paper
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
+import cloud.spawnery.agent.api.SwitchHold
 import cloud.spawnery.agent.pb.EndMatch
 import cloud.spawnery.agent.pb.MatchOutcome
 import cloud.spawnery.agent.pb.MatchState
@@ -2517,7 +2518,7 @@ class MatchHostsTest {
         assertTrue(untilRespawn.isEmpty())
     }
 
-    private fun twoMatches(whenHeld: (UUID) -> Duration = { Duration.ofMillis(500) }): AutoCloseable {
+    private fun twoMatches(whenHeld: (UUID) -> Duration = { Duration.ofMillis(500) }): SwitchHold {
         openMatch()
         openMatch(game = "tower", matchId = TOWER_1)
         onServerIn(SKYDUEL_1)
@@ -2712,18 +2713,122 @@ class MatchHostsTest {
     }
 
     @Test
-    fun `the new match ending during the hold replays nothing`() {
+    fun `the new match ending during the hold leaves the player in the old one`() {
         twoMatches()
         hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
         runPlayers()
         assertTrue(hosts.end(end(TOWER_1)).ok)
         runGlobal()
-        steps.clear()
+        runPlayers()
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+        assertEquals(listOf(ALICE.toString()), seatedIn(SKYDUEL_1))
 
         endHolds()
         runPlayers()
 
-        assertEquals(listOf("skyduel-1 leave alice", "toHolding alice"), steps)
+        assertEquals(listOf("gone $TOWER_1 []"), steps)
+        assertEquals(SKYDUEL_1, hosts.seatOf(ALICE))
+    }
+
+    @Test
+    fun `the new match ending during the hold, with the old one full, ends the hold`() {
+        openMatch(maxPlayers = 1)
+        openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1)
+        hosts.holdSwitches { Duration.ofMillis(500) }
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        assertTrue(hosts.seat(seat(BOB, matchId = SKYDUEL_1, id = 23)).ok)
+        assertTrue(hosts.end(end(TOWER_1)).ok)
+        runGlobal()
+        steps.clear()
+
+        runPlayers()
+        assertEquals(listOf("skyduel-1 leave alice", "toHolding alice"), steps, "the player waited for the hold without a seat")
+
+        endHolds()
+        runPlayers()
+        assertEquals(2, steps.size, "the end of the hold did it again: $steps")
+    }
+
+    @Test
+    fun `the new match ending during two holds gives one free seat back once`() {
+        openMatch(maxPlayers = 2)
+        openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1)
+        onServerIn(SKYDUEL_1, BOB)
+        hosts.holdSwitches { Duration.ofMillis(500) }
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        hosts.seat(seat(BOB, matchId = TOWER_1, id = 23))
+        runPlayers()
+        assertTrue(hosts.seat(seat(CAROL, matchId = SKYDUEL_1, id = 24)).ok)
+        assertTrue(hosts.end(end(TOWER_1)).ok)
+        runGlobal()
+
+        assertEquals(2, seatedIn(SKYDUEL_1).size, "seated: ${seatedIn(SKYDUEL_1)}")
+        steps.clear()
+        runPlayers()
+        assertEquals(1, steps.count { it.startsWith("toHolding") }, "steps: $steps")
+    }
+
+    @Test
+    fun `a release during the hold, with the old match full, ends the hold`() {
+        openMatch(maxPlayers = 1)
+        openMatch(game = "tower", matchId = TOWER_1)
+        onServerIn(SKYDUEL_1)
+        hosts.holdSwitches { Duration.ofMillis(500) }
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        assertTrue(hosts.seat(seat(BOB, matchId = SKYDUEL_1, id = 23)).ok)
+        hosts.release(release(ALICE, matchId = TOWER_1))
+        steps.clear()
+
+        runPlayers()
+        assertEquals(listOf("skyduel-1 leave alice", "toHolding alice"), steps, "the player waited for the hold without a seat")
+    }
+
+    @Test
+    fun `a switch ordered again after a seat back is asked about again`() =
+        askedAgainAfter { assertTrue(hosts.seat(seat(ALICE, matchId = SKYDUEL_1, id = 23)).ok) }
+
+    @Test
+    fun `a switch ordered again after a release is asked about again`() =
+        askedAgainAfter { hosts.release(release(ALICE, matchId = TOWER_1)) }
+
+    private fun askedAgainAfter(takeBack: () -> Unit) {
+        var asked = 0
+        twoMatches { asked++; Duration.ofMillis(500) }
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        takeBack()
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 24))
+        runPlayers()
+        assertEquals(2, asked)
+        assertEquals(2, holding.size)
+
+        holding.removeFirst().second.run()
+        runPlayers()
+        assertEquals(emptyList<String>(), steps, "the first hold ended the second")
+
+        endHolds()
+        runPlayers()
+        assertEquals(SWITCHED, steps)
+    }
+
+    @Test
+    fun `a hold is rounded up to a tick from any fraction`() {
+        var hold = Duration.ofNanos(1)
+        twoMatches { hold }
+        hosts.seat(seat(ALICE, matchId = TOWER_1, id = 22))
+        runPlayers()
+        assertEquals(listOf(1L), holding.map { it.first })
+        endHolds()
+        runPlayers()
+
+        hold = Duration.ofMillis(50).plusNanos(1)
+        hosts.seat(seat(ALICE, matchId = SKYDUEL_1, id = 23))
+        runPlayers()
+        assertEquals(listOf(2L), holding.map { it.first })
     }
 
     @Test

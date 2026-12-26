@@ -5,6 +5,7 @@ import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
+import cloud.spawnery.agent.api.SwitchHold
 import cloud.spawnery.agent.pb.EndMatch
 import cloud.spawnery.agent.pb.MatchOutcome
 import cloud.spawnery.agent.pb.MatchReport
@@ -67,7 +68,7 @@ class MatchHosts(
     private val heardJoin = HashMap<UUID, Hosted>()
     private val inFlight = HashMap<UUID, Any>()
     private val held = HashMap<UUID, Any>()
-    private val switchHolds = CopyOnWriteArrayList<SwitchHold>()
+    private val switchHolds = CopyOnWriteArrayList<HoldRegistration>()
 
     val listsGames: Boolean get() = games.isNotEmpty()
 
@@ -82,10 +83,10 @@ class MatchHosts(
         return registration
     }
 
-    override fun holdSwitches(hold: Function<UUID, Duration>): AutoCloseable {
-        val registration = SwitchHold(hold)
+    override fun holdSwitches(hold: Function<UUID, Duration>): SwitchHold {
+        val registration = HoldRegistration(hold)
         switchHolds += registration
-        return AutoCloseable { switchHolds -= registration }
+        return registration
     }
 
     override fun matchOf(player: UUID): Match? = synchronized(lock) { seats.presentIn(player)?.let(live::get) }
@@ -147,6 +148,7 @@ class MatchHosts(
                     (roomBack(player, order.matchId) || order.beyondSeats && doorOpen) -> {
                     seats.back(player, switching = false, beyond = !hasRoom(order.matchId))
                     seats.renew(player)
+                    this.held.remove(player)
                     granted = true
                     seated(order.id)
                 }
@@ -167,13 +169,7 @@ class MatchHosts(
             }
         }
         if (expired || granted) changed()
-        if (moves) {
-            try {
-                onPlayer(player) { switch(player) }
-            } catch (e: Exception) {
-                warn("player $player was seated, but cannot be switched now", e)
-            }
-        }
+        if (moves) switchSoon(player)
         return outcome
     }
 
@@ -182,17 +178,19 @@ class MatchHosts(
      * `onLeave` at the quit already, or never heard `onJoin`. A present one
      * ends at the player's quit, without the rejoin time. A seat in an ended
      * match waits for the teardown. A moving seat whose switch has not reached
-     * its fourth step is taken back.
+     * its fourth step is taken back. A hold ends with the seat it was for.
      */
     fun release(order: ReleaseSeat) {
         val player = parsePlayer(order.playerUuid) ?: return
         var unseated = false
+        var unheld = false
         val ended = synchronized(lock) {
             val expired = seats.expire()
             val released = when {
                 order.matchId !in live -> false
                 seats.moving(player) && seats.of(player) == order.matchId -> {
                     unseated = takeBack(order.matchId, player)
+                    unheld = held.remove(player) != null && seats.of(player) == null
                     true
                 }
                 else -> seats.release(order.matchId, player)
@@ -201,6 +199,7 @@ class MatchHosts(
         }
         if (ended) changed()
         if (unseated) tell { seatsChanged(listOf(player)) }
+        if (unheld) switchSoon(player)
     }
 
     /** Under [lock]; true when the player loses the present seat they had. */
@@ -284,6 +283,14 @@ class MatchHosts(
         if (leave != null) callHost(leave, "onLeave") { leave.host.onLeave(leave, player) }
         if (join != null && synchronized(lock) { join.state != MatchInfo.State.ENDED }) {
             callHost(join, "onJoin") { join.host.onJoin(join, player) }
+        }
+    }
+
+    private fun switchSoon(player: UUID) {
+        try {
+            onPlayer(player) { switch(player) }
+        } catch (e: Exception) {
+            warn("the seat of player $player changed, but they cannot be switched now", e)
         }
     }
 
@@ -498,12 +505,13 @@ class MatchHosts(
         try {
             onGlobal { afterEnd(match) }
         } catch (e: Exception) {
-            val unseated = synchronized(lock) {
+            val dropped = synchronized(lock) {
                 ending -= match.reported.id
-                seats.drop(match.reported.id)
+                dropSeats(match.reported.id)
             }
             warn("match ${match.name} ended, but its host cannot be told now; its seats are dropped", e)
-            if (unseated.isNotEmpty()) tell { seatsChanged(unseated) }
+            if (dropped.unseated.isNotEmpty()) tell { seatsChanged(dropped.unseated) }
+            endHolds(dropped)
         }
     }
 
@@ -530,12 +538,35 @@ class MatchHosts(
 
     private fun tearDown(match: Hosted) {
         val id = match.reported.id
-        val (present, unseated) = synchronized(lock) {
+        val (present, dropped) = synchronized(lock) {
             ending -= id
-            seats.present(id) to seats.drop(id)
+            seats.present(id) to dropSeats(id)
         }
-        if (present.isNotEmpty() || unseated.isNotEmpty()) tell { seatsChanged(present + unseated) }
+        if (present.isNotEmpty() || dropped.unseated.isNotEmpty()) tell { seatsChanged(present + dropped.unseated) }
         tell { matchGone(id, present) }
+        endHolds(dropped)
+    }
+
+    private class Dropped(val unseated: List<UUID>, val seatedBack: Boolean, val unheld: List<UUID>)
+
+    /**
+     * Under [lock]. A player held on the way into [match] gets the seat back in
+     * the one they still play in, or loses the hold with the seat.
+     */
+    private fun dropSeats(match: String): Dropped {
+        val (back, unheld) = held.keys.filter { seats.of(it) == match }.partition { player ->
+            val room = seats.leaves(player)?.let { it in live && roomBack(player, it) } == true
+            // At once: the next player's room depends on it.
+            if (room) seats.back(player, switching = false)
+            held -= player
+            room
+        }
+        return Dropped(seats.drop(match), back.isNotEmpty(), unheld)
+    }
+
+    private fun endHolds(dropped: Dropped) {
+        if (dropped.seatedBack) changed()
+        dropped.unheld.forEach(::switchSoon)
     }
 
     private fun tell(call: SeatChanges.() -> Unit) {
@@ -561,9 +592,13 @@ class MatchHosts(
         }
     }
 
-    private inner class SwitchHold(private val hold: Function<UUID, Duration>) {
+    private inner class HoldRegistration(private val hold: Function<UUID, Duration>) : SwitchHold {
         @Volatile
         private var warned = false
+
+        override fun close() {
+            switchHolds -= this
+        }
 
         fun ticks(player: UUID): Long =
             try {
@@ -572,7 +607,7 @@ class MatchHosts(
                     warned = true
                     warn("${hold.javaClass.name} holds a match switch for $asked; $MAX_SWITCH_HOLD is the most, logged once", null)
                 }
-                Math.ceilDiv(asked.coerceIn(Duration.ZERO, MAX_SWITCH_HOLD).toMillis(), MILLIS_PER_TICK)
+                Math.ceilDiv(asked.coerceIn(Duration.ZERO, MAX_SWITCH_HOLD).toNanos(), NANOS_PER_TICK)
             } catch (e: Throwable) {
                 warn("${hold.javaClass.name} failed to say how long it holds the match switch of player $player; it is not held", e)
                 0L
@@ -634,7 +669,7 @@ class MatchHosts(
 
         val MAX_SWITCH_HOLD: Duration = Duration.ofSeconds(5)
 
-        private const val MILLIS_PER_TICK = 50L
+        private const val NANOS_PER_TICK = 50_000_000L
 
         fun gamesFrom(value: String?): Set<String> =
             value.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
