@@ -70,6 +70,8 @@ type worldState struct {
 	policyRead bool
 	kept       ObjectCache
 	prunes     int
+	// retainUntil is when evict next asks whether the copy may go.
+	retainUntil time.Time
 }
 
 func (s *worldState) gid() int {

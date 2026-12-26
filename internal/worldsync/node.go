@@ -478,12 +478,18 @@ func (n *Node) Publish(ctx context.Context, req PublishRequest) error {
 		return err
 	}
 
-	s.Keep, s.Replace, s.Pod, s.Group = req.Keep, req.Replace, req.Pod, req.Group
+	s.Pod, s.Group = req.Pod, req.Group
 	if err := n.hold(ctx, s); err != nil {
 		return err
 	}
 
-	fetch, metag, err := n.settleContent(ctx, s)
+	// By the lists the copy was made with: the new keep may hold the path,
+	// and a download wipes what keep holds.
+	missed, err := n.worldNotKept(s)
+	onlyHere := missed != "" || err != nil && !errors.Is(err, fs.ErrNotExist)
+	keep, replace := s.Keep, s.Replace
+	s.Keep, s.Replace = req.Keep, req.Replace
+	fetch, metag, err := n.settleContent(ctx, s, onlyHere)
 	if err == nil {
 		err = n.shareWorld(s)
 	}
@@ -491,6 +497,8 @@ func (n *Node) Publish(ctx context.Context, req PublishRequest) error {
 		err = n.bind(s, req.Target)
 	}
 	if err != nil {
+		// The next attempt has to ask the same lists again.
+		s.Keep, s.Replace = keep, replace
 		n.save(s)
 		return err
 	}
@@ -657,8 +665,9 @@ func (n *Node) copyIntact(s *worldState) bool {
 }
 
 // settleContent brings the local copy in line with the manifest. It returns
-// the manifest to download when the copy is not current.
-func (n *Node) settleContent(ctx context.Context, s *worldState) (*Manifest, string, error) {
+// the manifest to download when the copy is not current. onlyHere says that
+// the copy holds a world the bucket never got.
+func (n *Node) settleContent(ctx context.Context, s *worldState, onlyHere bool) (*Manifest, string, error) {
 	m, etag, err := n.readManifest(ctx, s.World)
 	switch {
 	case errors.Is(err, ErrNotFound):
@@ -680,13 +689,20 @@ func (n *Node) settleContent(ctx context.Context, s *worldState) (*Manifest, str
 		// and its first snapshot would replace this one in the bucket.
 		n.cfg.Log.Info("downloading the world again", "world", s.World, "reason", "files the state lists are missing from the local copy")
 	}
-	if len(s.Pending) > 0 || s.FinalPending {
+	why := ""
+	switch {
+	case len(s.Pending) > 0 || s.FinalPending:
+		why = "the manifest moved past snapshots this node had not uploaded"
+	case onlyHere && m.WorldID == s.WorldID:
+		why = "it holds a world spec.storage.keep did not list, and the bucket has a newer generation"
+	}
+	if why != "" {
 		dst, err := n.moveAside(s.World)
 		if err != nil {
 			return nil, "", err
 		}
 		orphans.Inc()
-		n.cfg.Log.Info("orphaned the local copy", "world", s.World, "reason", "the manifest moved past snapshots this node had not uploaded", "path", dst)
+		n.cfg.Log.Info("orphaned the local copy", "world", s.World, "reason", why, "path", dst)
 		s.forgetContent()
 	} else if err := n.discardLocal(s); err != nil {
 		return nil, "", err
@@ -898,7 +914,7 @@ func (n *Node) Run(ctx context.Context) {
 		n.kickUploads(ctx)
 	})
 	every(n.cfg.RenewEvery, func() { n.renewAll(ctx) })
-	every(time.Minute, n.evict)
+	every(time.Minute, func() { n.evict(ctx) })
 	loops.Wait()
 	n.workers.Wait()
 }
@@ -912,7 +928,7 @@ func (n *Node) Settle(ctx context.Context) {
 	n.renewAll(ctx)
 	n.kickUploads(ctx)
 	n.workers.Wait()
-	n.evict()
+	n.evict(ctx)
 }
 
 func (n *Node) each(fn func(*worldState)) { n.walk(fn, false) }
@@ -1477,8 +1493,8 @@ func idle(s *worldState) bool {
 }
 
 // evict drops caches idle for EvictAfter, then, oldest first, as many more
-// as it takes to get MinFree back.
-func (n *Node) evict() {
+// as it takes to get MinFree back. The only copy of a world stays.
+func (n *Node) evict(ctx context.Context) {
 	now := n.cfg.Clock()
 	type spare struct {
 		world string
@@ -1486,11 +1502,13 @@ func (n *Node) evict() {
 	}
 	var spares []spare
 	n.each(func(s *worldState) {
-		if !idle(s) {
+		if !idle(s) || now.Before(s.retainUntil) {
 			return
 		}
 		if now.Sub(s.LastUsed) >= n.cfg.EvictAfter {
-			n.drop(s)
+			if n.expendable(ctx, s) {
+				n.drop(s)
+			}
 			return
 		}
 		spares = append(spares, spare{s.World, s.LastUsed})
@@ -1501,11 +1519,34 @@ func (n *Node) evict() {
 			return
 		}
 		unlock := n.lock(c.world)
-		if s := n.lookup(c.world); s != nil && idle(s) {
+		if s := n.lookup(c.world); s != nil && idle(s) && n.expendable(ctx, s) {
 			n.drop(s)
 		}
 		unlock()
 	}
+}
+
+// expendable reports whether nothing is lost with the copy: it holds no world
+// keep misses, or the world it belongs to was deleted.
+func (n *Node) expendable(ctx context.Context, s *worldState) bool {
+	missed, err := n.worldNotKept(s)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && missed == "" {
+		return true
+	}
+	if err == nil && s.WorldID != "" {
+		var m Manifest
+		m, _, err = n.readManifest(ctx, s.World)
+		if errors.Is(err, ErrNotFound) || err == nil && m.WorldID != s.WorldID {
+			return true
+		}
+	}
+	s.retainUntil = n.cfg.Clock().Add(time.Hour)
+	if err != nil {
+		n.cfg.Log.Error(err, "not evicting an idle world: cannot tell whether another copy exists", "world", s.World, "path", missed)
+		return false
+	}
+	n.cfg.Log.Info("not evicting an idle world: it holds one that is not synced; add the path to spec.storage.keep or delete the world", "world", s.World, "path", missed)
+	return false
 }
 
 func (n *Node) drop(s *worldState) {
