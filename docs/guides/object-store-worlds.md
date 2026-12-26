@@ -138,6 +138,13 @@ the prune as it would be on a claim. A match server on that node cannot attach
 the member's world either. The snapshot at a stop still saves what
 `keep` matches. Add the path to `keep`, or to `replace` if the sources ship it.
 
+The node agent does not evict such a copy, since no other one exists, and logs
+`not evicting an idle world` every hour. It takes up disk until the member has
+started on that node with the new `keep`, or until the world is deleted. If the
+member starts on another node first, that node has no such path to download.
+Back on the first node, the old copy is moved to `orphans/` in the node
+directory instead of being overwritten.
+
 The group's image needs to be one of spawnery's own, 0.24.3 or later: the
 runtime image a `software` group runs by default, as in the example, or a
 single-build game image. Its Paper bootstrapper is what
@@ -481,7 +488,8 @@ traffic, CPU and memory from the kubelet's cAdvisor series.
 - The cache is per node. A start on another node downloads the world even if a
   third node holds a current copy. A cache nobody uses is evicted after 24
   hours, or earlier, oldest first, when the node directory's filesystem has
-  less than 15 % free.
+  less than 15 % free. One that holds a world `keep` does not list
+  [stays](#what-the-group-needs).
 - What an upload attempt that failed wrote stays in the bucket until the
   world's next sweep: every twelfth upload, and when a node releases the
   world.

@@ -1203,6 +1203,124 @@ func TestTheReleaseKeepsATopLevelWorldThatKeepMisses(t *testing.T) {
 	}
 }
 
+const missed = "world_nether/DIM-1/region/r.0.0.mca"
+
+// leaveMissedWorld runs a member on the node that stops and leaves a world
+// keep does not list.
+func (h *harness) leaveMissedWorld(id string) {
+	h.t.Helper()
+	target := h.publishKeep(id, "p1", []string{"world"}, nil)
+	writeFile(h.t, filepath.Join(target, "world/level.dat"), 5, h.now)
+	writeFile(h.t, filepath.Join(target, missed), 5, h.now)
+	h.unpublish(id, target)
+	h.node(id).Settle(context.Background())
+}
+
+func (h *harness) deleteWorld() {
+	h.t.Helper()
+	if err := MarkDeleted(context.Background(), h.st, "", w); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := (&Sweeper{Store: h.st, StaleAfter: StaleAfter, Log: logr.Discard()}).SweepOnce(context.Background()); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func TestTheEvictionKeepsAWorldThatKeepMisses(t *testing.T) {
+	for name, press := range map[string]func(h *harness){
+		"after a day":    func(h *harness) { h.now = h.now.Add(25 * time.Hour) },
+		"on a full disk": func(h *harness) { h.node("a").cfg.MinFree = 2 },
+		"with no bucket": func(h *harness) {
+			h.now = h.now.Add(25 * time.Hour)
+			h.node("a").cfg.Store = noManifests{h.st}
+		},
+		"and the next hour": func(h *harness) {
+			h.now = h.now.Add(25 * time.Hour)
+			h.node("a").evict(context.Background())
+			h.now = h.now.Add(2 * time.Hour)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.leaveMissedWorld("a")
+			a := h.node("a")
+			press(h)
+			a.evict(context.Background())
+			if _, err := os.Stat(filepath.Join(a.dataDir(w), missed)); err != nil {
+				t.Fatalf("the only copy of a world was evicted: %v", err)
+			}
+			if a.lookup(w) == nil {
+				t.Fatal("the copy that stayed is no longer tracked")
+			}
+		})
+	}
+}
+
+type noManifests struct{ Store }
+
+func (s noManifests) Get(ctx context.Context, key string) (io.ReadCloser, ObjectInfo, error) {
+	if strings.HasSuffix(key, ManifestName) {
+		return nil, ObjectInfo{}, errors.New("the bucket does not answer")
+	}
+	return s.Store.Get(ctx, key)
+}
+
+func TestTheEvictionTakesWhatIsLeftOfADeletedWorld(t *testing.T) {
+	for name, after := range map[string]func(h *harness){
+		"gone": func(*harness) {},
+		"created again on another node": func(h *harness) {
+			target := h.publishKeep("b", "p2", []string{"world"}, nil)
+			writeFile(h.t, filepath.Join(target, "world/level.dat"), 7, h.now)
+			h.unpublish("b", target)
+			h.node("b").Settle(context.Background())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.leaveMissedWorld("a")
+			h.deleteWorld()
+			after(h)
+			h.now = h.now.Add(25 * time.Hour)
+			a := h.node("a")
+			a.evict(context.Background())
+			if _, err := os.Stat(a.worldDir(w)); !os.IsNotExist(err) {
+				t.Fatalf("the copy of a deleted world is still on disk: %v", err)
+			}
+		})
+	}
+}
+
+func TestAPathAddedToKeepIsNotWipedForTheBucketsCopy(t *testing.T) {
+	h := newHarness(t)
+	h.leaveMissedWorld("a")
+	keep := []string{"world", "world_nether"}
+	onB := h.publishKeep("b", "p2", keep, nil)
+	h.waitFile(onB, ReadyFile)
+
+	a := h.node("a")
+	refused := PublishRequest{World: w, Keep: keep, Target: filepath.Join(t.TempDir(), "mount"), Pod: "p3"}
+	if err := a.Publish(context.Background(), refused); err == nil {
+		t.Fatal("two nodes hold the world")
+	}
+	writeFile(t, filepath.Join(onB, "world_nether/DIM-1/region/r.1.1.mca"), 7, h.now)
+	h.unpublish("b", onB)
+	h.node("b").Settle(context.Background())
+	a.cfg.Store = noManifests{h.st}
+	if err := a.Publish(context.Background(), refused); err == nil {
+		t.Fatal("published without the bucket's manifest")
+	}
+	a.cfg.Store = h.st
+
+	onA := h.publishKeep("a", "p3", keep, nil)
+	h.waitFile(onA, ReadyFile)
+	if _, err := os.Stat(filepath.Join(onA, "world_nether/DIM-1/region/r.1.1.mca")); err != nil {
+		t.Fatalf("the bucket's copy did not arrive: %v", err)
+	}
+	if found, _ := filepath.Glob(filepath.Join(h.node("a").cfg.Root, "orphans", "*", "data", missed)); len(found) != 1 {
+		t.Fatalf("the world only this node had is gone: orphans = %d", h.orphans("a"))
+	}
+}
+
 func TestTheReleaseDropsAWorldThatReplaceOwns(t *testing.T) {
 	h := newHarness(t)
 	target := h.publishKeep("a", "p1", []string{"plugins/Example/data"}, []string{"lobby"})

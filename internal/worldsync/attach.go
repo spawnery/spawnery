@@ -394,7 +394,7 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 		err = os.RemoveAll(filepath.Join(n.worldDir(world), "snapshots"))
 	}
 	if err == nil {
-		fetch, metag, err = n.settleContent(ctx, s)
+		fetch, metag, err = n.settleContent(ctx, s, false)
 	}
 	if err == nil && fetch != nil {
 		if err = checkKept(*fetch, v.Keep); err == nil {
