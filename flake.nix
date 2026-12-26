@@ -124,14 +124,14 @@
           # cmd/spawnery-software, internal/software, internal/depot or the JRE
           # derivations changes; a Paper or Purpur bump without it would collide
           # with a published tag. Gaps are releases that built no game image.
-          imageVersion = "0.45.0";
+          imageVersion = "0.46.0";
 
           # The operator's version, separate from imageVersion so a reconciler fix
           # does not claim a new agent and an agent release does not rename an
           # unchanged operator image. It moves, taking the release's number, when
           # the operator binary changes (a comment does not). Gaps are releases
           # that built no operator; hack/publish.sh refuses an existing tag.
-          operatorVersion = "0.45.0";
+          operatorVersion = "0.46.0";
 
           # Not the whole tree, so that a commit to the docs, the chart or the
           # workflows rebuilds no binary.
