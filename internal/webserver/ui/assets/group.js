@@ -133,6 +133,7 @@ export function groupPage(g) {
           ["Routing", g.routingStrategy],
           ["New players go to", g.fallbackGroups?.join(", ")],
           ["Voice", g.voiceAddress],
+          ["Bedrock", g.bedrockAddress],
           ["Lowest TPS", g.lowestTps?.toFixed(1)],
           ["Changeover", g.changeover],
           ["Changeover stage", g.changeoverStage],

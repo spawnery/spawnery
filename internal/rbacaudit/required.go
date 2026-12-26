@@ -117,7 +117,7 @@ var RequiredCluster = []Permission{
 	{Group: "", Resource: "services", Verb: "watch", Why: "ProxyGroupReconciler Owns(&corev1.Service{})"},
 	{Group: "", Resource: "services", Verb: "create", Why: "CreateOrUpdate in ProxyGroupReconciler"},
 	{Group: "", Resource: "services", Verb: "update", Why: "CreateOrUpdate in ProxyGroupReconciler"},
-	{Group: "", Resource: "services", Verb: "delete", Why: "reconcileService's HostPort branch, through deleteServiceIfOurs, removes the Service of a group switched to HostPort"},
+	{Group: "", Resource: "services", Verb: "delete", Why: "reconcileService's HostPort branch, through deleteServiceIfOurs, removes the Service of a group switched to HostPort; reconcileSideService and releaseNodePort remove a voice or Bedrock Service the same way"},
 
 	{Group: "spawnery.cloud", Resource: "proxygroups", Verb: "get", Why: "ProxyGroupReconciler.Reconcile and proxyreg.fallbacks"},
 	{Group: "spawnery.cloud", Resource: "proxygroups", Verb: "list", Why: "NetworkReconciler counts proxy groups, and ProxyGroupReconciler.groupsOfNetwork lists them again to find the ones a changed Network should wake"},

@@ -165,6 +165,7 @@ func TestSnapshotMergesFleetStateMetricsHeapMatchesAndPlayers(t *testing.T) {
 			ReadyReplicas:    1,
 			Address:          "play.example.test",
 			VoiceAddress:     "play.example.test:24454",
+			BedrockAddress:   "play.example.test:19132",
 			ConnectedPlayers: 2,
 			Changeover:       spawneryv1alpha1.ChangeoverBegun,
 			Software: &spawneryv1alpha1.SoftwareStatus{
@@ -428,7 +429,7 @@ func TestSnapshotMergesFleetStateMetricsHeapMatchesAndPlayers(t *testing.T) {
 		t.Fatalf("expected 1 proxy group, got %d", len(snap.ProxyGroups))
 	}
 	gotPG := snap.ProxyGroups[0]
-	if gotPG.Name != "gateway" || gotPG.Address != "play.example.test" || gotPG.Changeover != string(spawneryv1alpha1.ChangeoverBegun) {
+	if gotPG.Name != "gateway" || gotPG.Address != "play.example.test" || gotPG.BedrockAddress != "play.example.test:19132" || gotPG.Changeover != string(spawneryv1alpha1.ChangeoverBegun) {
 		t.Fatalf("unexpected proxy group: %+v", gotPG)
 	}
 	if gotPG.Software != "velocity 3.4.0 #480" {

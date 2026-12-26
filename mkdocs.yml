@@ -70,6 +70,7 @@ nav:
   - Guides:
       - How players reach the proxies: guides/expose-strategies.md
       - Voice chat: guides/voice-chat.md
+      - Bedrock players: guides/bedrock.md
       - Scaling and boosts: guides/scaling-and-boosts.md
       - Updates and drain: guides/updates-and-drain.md
       - Scheduling: guides/scheduling.md

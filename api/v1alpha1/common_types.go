@@ -89,6 +89,9 @@ const (
 	// running; Unknown while a proxy has not reported one; absent
 	// while neither the Network nor the group asks for voice.
 	ConditionVoice = "Voice"
+	// ConditionBedrock is True while the group's Bedrock port is exposed as
+	// asked; absent without spec.bedrock. It says nothing about Geyser.
+	ConditionBedrock = "Bedrock"
 	// ConditionHeapMismatch is True while the heap a Server's agent reports
 	// differs from spec.heap by more than 5 %, as when the image predates
 	// SPAWNERY_HEAP or an -Xmx from _JAVA_OPTIONS wins. Absent until the
@@ -174,6 +177,10 @@ const (
 	ReasonVoiceServiceRejected  = "VoiceServiceRejected"
 	ReasonVoiceRelayBindFailed  = "RelayBindFailed"
 	ReasonVoiceRelayNotReported = "RelayNotReported"
+	// The Bedrock reasons on a ProxyGroup.
+	ReasonBedrockExposed         = "Exposed"
+	ReasonBedrockServiceNotOurs  = "BedrockServiceNotOwnedByGroup"
+	ReasonBedrockServiceRejected = "BedrockServiceRejected"
 	// ReasonOrdinalDuplicated: the operator will not choose between two
 	// worlds, so this needs a person.
 	ReasonOrdinalDuplicated = "OrdinalCarriedByTwoServers"

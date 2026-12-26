@@ -1,9 +1,11 @@
 package cloud.spawnery.agent.velocity
 
 import cloud.spawnery.agent.api.ProxyInfo
+import com.velocitypowered.api.proxy.Player
 import org.junit.jupiter.api.Test
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TranslatableComponent
+import java.lang.reflect.Proxy
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.UUID
@@ -53,6 +55,7 @@ class TransfersTest {
         var failWith: Exception? = null,
         var tellFailWith: Exception? = null,
         override val address: InetAddress? = InetAddress.getByAddress(username.toByteArray().copyOf(16)),
+        override val bedrock: Boolean = false,
     ) : Traveller {
         override val uuid: UUID = UUID.nameUUIDFromBytes(username.toByteArray())
         val sent = mutableListOf<Pair<ByteArray, InetSocketAddress>>()
@@ -162,6 +165,34 @@ class TransfersTest {
         assertFalse(transfers.onSwitch(alice, "arena-1"))
         transfers.pass(listOf(alice))
         assertTrue(alice.sent.isEmpty())
+    }
+
+    @Test
+    fun `a Bedrock player stays on a leaving proxy and holds nobody else back`() {
+        val steve = FakeTraveller("steve", "lobby-1", host, bedrock = true)
+        val alice = FakeTraveller("alice", "lobby-1", host)
+
+        assertFalse(transfers.onSwitch(steve, "arena-1"), "the switch must go ahead on this proxy")
+        transfers.pass(listOf(steve, alice))
+
+        assertTrue(steve.sent.isEmpty())
+        assertTrue(steve.told.isEmpty(), "warned of a reconnect that never comes: ${steve.told}")
+        assertFalse(transfers.leavingByTransfer(steve.uuid))
+        assertEquals(1, alice.sent.size)
+    }
+
+    @Test
+    fun `Geyser's brand marks a Bedrock player`() {
+        fun branded(brand: String?) = VelocityTraveller(
+            Proxy.newProxyInstance(Player::class.java.classLoader, arrayOf(Player::class.java)) { _, method, _ ->
+                check(method.name == "getClientBrand") { "asked for ${method.name}" }
+                brand
+            } as Player,
+        )
+
+        assertTrue(branded("Geyser").bedrock)
+        assertFalse(branded("vanilla").bedrock)
+        assertFalse(branded(null).bedrock)
     }
 
     @Test

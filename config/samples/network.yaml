@@ -97,6 +97,15 @@ spec:
   #     type: HostPort
   #     hostPort:
   #       port: 25565
+  #
+  # Bedrock Edition players, for proxies that run the Geyser plugin. Bring it
+  # with extraPlugins. See docs/guides/bedrock.md.
+  # bedrock:
+  #   port: 19132
+  #   expose:
+  #     type: NodePort
+  #     nodePort:
+  #       port: 30132
   routing:
     fallbackGroups:
       - lobby

@@ -25,20 +25,15 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
 	"github.com/spawnery/spawnery/internal/podspec"
 	"github.com/spawnery/spawnery/internal/voice"
 )
-
-var errForeignVoiceService = errors.New("the voice Service name is taken by an object this group does not control")
 
 // voiceServicePort is the UDP twin of the game's port: the same number and,
 // for NodePort, the same node port. Port uniqueness within a Service is per
@@ -55,14 +50,16 @@ func voiceServicePort(nodePort int32) corev1.ServicePort {
 	}
 }
 
-// voiceOwnService is the override voice leaves by when it needs a Service of
-// its own; HostPort binds on the node instead.
-func voiceOwnService(network *spawneryv1alpha1.Network, group *spawneryv1alpha1.ProxyGroup) (spawneryv1alpha1.ExposeSpec, bool) {
+// voiceOwnExpose is the override voice leaves by, nil when it takes the
+// game's way out or is off.
+func voiceOwnExpose(network *spawneryv1alpha1.Network, group *spawneryv1alpha1.ProxyGroup) *spawneryv1alpha1.ExposeSpec {
 	if _, on := network.VoiceBackendPort(); !on {
-		return spawneryv1alpha1.ExposeSpec{}, false
+		return nil
 	}
-	spec, own := group.VoiceExpose()
-	return spec, own && spec.Type != spawneryv1alpha1.ExposeHostPort
+	if spec, own := group.VoiceExpose(); own {
+		return &spec
+	}
+	return nil
 }
 
 func (r *ProxyGroupReconciler) reconcileVoiceService(
@@ -70,73 +67,8 @@ func (r *ProxyGroupReconciler) reconcileVoiceService(
 	network *spawneryv1alpha1.Network,
 	group *spawneryv1alpha1.ProxyGroup,
 ) (*corev1.Service, error) {
-	name := podspec.VoiceServiceName(group.Name)
-	spec, wanted := voiceOwnService(network, group)
-	if !wanted {
-		return nil, r.deleteServiceIfOurs(ctx, group, name)
-	}
-
-	existing := &corev1.Service{}
-	err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: group.Namespace}, existing)
-	switch {
-	case err == nil && !serviceIsOurs(existing, group):
-		return nil, errForeignVoiceService
-	case err != nil && !apierrors.IsNotFound(err):
-		return nil, err
-	}
-
-	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: group.Namespace}}
-	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, svc, func() error {
-		if svc.Labels == nil {
-			svc.Labels = map[string]string{}
-		}
-		svc.Labels[podspec.LabelManagedBy] = podspec.ManagedByValue
-		var lbAnnotations map[string]string
-		if spec.Type == spawneryv1alpha1.ExposeLoadBalancer && spec.LoadBalancer != nil {
-			lbAnnotations = spec.LoadBalancer.Annotations
-		}
-		applyExposeAnnotations(svc, lbAnnotations)
-		svc.Spec.Selector = podspec.ProxyLabels(group.Spec.NetworkRef.Name, group.Name)
-		port := voiceServicePort(0)
-		svc.Spec.ExternalTrafficPolicy = ""
-		switch spec.Type {
-		case spawneryv1alpha1.ExposeLoadBalancer:
-			svc.Spec.Type = corev1.ServiceTypeLoadBalancer
-			policy := corev1.ServiceExternalTrafficPolicyLocal
-			if spec.LoadBalancer != nil && spec.LoadBalancer.ExternalTrafficPolicy != "" {
-				policy = spec.LoadBalancer.ExternalTrafficPolicy
-			}
-			svc.Spec.ExternalTrafficPolicy = policy
-		case spawneryv1alpha1.ExposeNodePort:
-			svc.Spec.Type = corev1.ServiceTypeNodePort
-			svc.Spec.ExternalTrafficPolicy = corev1.ServiceExternalTrafficPolicyLocal
-			if spec.NodePort != nil {
-				port.NodePort = spec.NodePort.Port
-			}
-		case spawneryv1alpha1.ExposeClusterIP:
-			svc.Spec.Type = corev1.ServiceTypeClusterIP
-		default:
-			return fmt.Errorf("voice expose.type %s reached reconcileVoiceService without a branch", spec.Type)
-		}
-		svc.Spec.Ports = []corev1.ServicePort{port}
-		return controllerutil.SetControllerReference(group, svc, r.Scheme)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return svc, nil
-}
-
-func allocatedVoiceNodePort(svc *corev1.Service) int32 {
-	if svc == nil {
-		return 0
-	}
-	for _, p := range svc.Spec.Ports {
-		if p.Name == podspec.VoicePortName {
-			return p.NodePort
-		}
-	}
-	return 0
+	return r.reconcileSideService(ctx, group, podspec.VoiceServiceName(group.Name),
+		voiceOwnExpose(network, group), voiceServicePort(0))
 }
 
 func voiceAddress(
@@ -148,7 +80,6 @@ func voiceAddress(
 	if _, on := network.VoiceBackendPort(); !on {
 		return ""
 	}
-	join := func(host string, port int32) string { return net.JoinHostPort(host, strconv.Itoa(int(port))) }
 	spec, own := group.VoiceExpose()
 	if !own {
 		if group.Status.Address == "" {
@@ -162,44 +93,9 @@ func voiceAddress(
 		if port == 0 {
 			return ""
 		}
-		return join(host, port)
+		return net.JoinHostPort(host, strconv.Itoa(int(port)))
 	}
-	switch spec.Type {
-	case spawneryv1alpha1.ExposeHostPort:
-		if spec.HostPort == nil {
-			return ""
-		}
-		ip := readyHostIPBindingPort(pods, spec.HostPort.Port)
-		if ip == "" {
-			return ""
-		}
-		return join(ip, spec.HostPort.Port)
-	case spawneryv1alpha1.ExposeNodePort:
-		ip, port := readyHostIP(pods), allocatedVoiceNodePort(voiceSvc)
-		if ip == "" || port == 0 {
-			return ""
-		}
-		return join(ip, port)
-	case spawneryv1alpha1.ExposeLoadBalancer:
-		if voiceSvc == nil || readyHostIP(pods) == "" {
-			return ""
-		}
-		for _, ing := range voiceSvc.Status.LoadBalancer.Ingress {
-			if ing.IP != "" {
-				return join(ing.IP, voice.RelayPort)
-			}
-			if ing.Hostname != "" {
-				return join(ing.Hostname, voice.RelayPort)
-			}
-		}
-		return ""
-	case spawneryv1alpha1.ExposeClusterIP:
-		if voiceSvc == nil || spec.ClusterIP == nil || readyHostIP(pods) == "" {
-			return ""
-		}
-		return spec.ClusterIP.Address
-	}
-	return ""
+	return exposedAddress(spec, pods, voiceSvc, podspec.VoicePortName, voice.RelayPort)
 }
 
 // voicePluginPod names a connected proxy of the group that has Simple Voice
@@ -250,7 +146,7 @@ func setVoiceCondition(group *spawneryv1alpha1.ProxyGroup, network *spawneryv1al
 	case !on:
 		cond.Status, cond.Reason = metav1.ConditionFalse, spawneryv1alpha1.ReasonVoiceOffInNetwork
 		cond.Message = fmt.Sprintf("network %q has no spec.voice; this group's spec.voice is ignored", network.Name)
-	case errors.Is(serviceErr, errForeignVoiceService):
+	case errors.Is(serviceErr, errForeignService):
 		cond.Status, cond.Reason = metav1.ConditionFalse, spawneryv1alpha1.ReasonVoiceServiceNotOurs
 		cond.Message = fmt.Sprintf("Service %q exists and is not controlled by this group; voice has no way out",
 			podspec.VoiceServiceName(group.Name))
@@ -276,20 +172,23 @@ func setVoiceCondition(group *spawneryv1alpha1.ProxyGroup, network *spawneryv1al
 }
 
 // proxyHostPortRefusal checks every host port the group's proxies bind against
-// the network's range: the game's, then voice's override.
+// the network's range: the game's, then voice's override, then Bedrock's.
 func proxyHostPortRefusal(network *spawneryv1alpha1.Network, group *spawneryv1alpha1.ProxyGroup) (string, bool) {
-	if group.Spec.Expose.Type == spawneryv1alpha1.ExposeHostPort && group.Spec.Expose.HostPort != nil {
-		if message, ok := podspec.HostPortRefusal(network, group.Spec.Expose.HostPort.Port); !ok {
-			return message, false
+	refusal := func(prefix string, spec *spawneryv1alpha1.ExposeSpec) (string, bool) {
+		if spec == nil || spec.Type != spawneryv1alpha1.ExposeHostPort || spec.HostPort == nil {
+			return "", true
 		}
-	}
-	if _, on := network.VoiceBackendPort(); !on {
-		return "", true
-	}
-	if spec, own := group.VoiceExpose(); own && spec.Type == spawneryv1alpha1.ExposeHostPort && spec.HostPort != nil {
-		if message, ok := podspec.HostPortRefusal(network, spec.HostPort.Port); !ok {
-			return "spec.voice.expose: " + message, false
+		message, ok := podspec.HostPortRefusal(network, spec.HostPort.Port)
+		if !ok {
+			message = prefix + message
 		}
+		return message, ok
 	}
-	return "", true
+	if message, ok := refusal("", &group.Spec.Expose); !ok {
+		return message, false
+	}
+	if message, ok := refusal("spec.voice.expose: ", voiceOwnExpose(network, group)); !ok {
+		return message, false
+	}
+	return refusal("spec.bedrock.expose: ", bedrockExpose(group))
 }

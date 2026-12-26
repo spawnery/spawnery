@@ -118,6 +118,7 @@ type ProxyGroupView struct {
 	ConnectedPlayers int32             `json:"connectedPlayers"`
 	Address          string            `json:"address,omitempty"`
 	VoiceAddress     string            `json:"voiceAddress,omitempty"`
+	BedrockAddress   string            `json:"bedrockAddress,omitempty"`
 	Software         string            `json:"software,omitempty"`
 	Changeover       string            `json:"changeover,omitempty"`
 	ChangeoverStage  int32             `json:"changeoverStage,omitempty"`
@@ -570,6 +571,7 @@ func (s *SnapshotSource) buildSnapshot(ctx context.Context, namespace string) (*
 			ConnectedPlayers: g.Status.ConnectedPlayers,
 			Address:          g.Status.Address,
 			VoiceAddress:     g.Status.VoiceAddress,
+			BedrockAddress:   g.Status.BedrockAddress,
 			Software:         softwareLabel(g.Spec.Software, g.Status.Software, g.Spec.Image),
 			Changeover:       string(g.Status.Changeover),
 			ChangeoverStage:  g.Spec.ChangeoverStage,

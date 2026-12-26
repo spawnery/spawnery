@@ -50,6 +50,12 @@ if [ "$identity" != "10001" ]; then
 fi
 echo "runs as uid 10001, from the image's own config.User"
 
+if ! "$CONTAINER" exec "$NAME" bash -c 'test -e "$LD_LIBRARY_PATH/libssl.so.3" && test -e "$LD_LIBRARY_PATH/libcrypto.so.3"'; then
+	echo "OpenSSL 3 is not on LD_LIBRARY_PATH; Geyser's nethernet transport cannot start without it" >&2
+	exit 1
+fi
+echo "OpenSSL 3 is on LD_LIBRARY_PATH"
+
 # Only the port: with no backends registered, a real join is disconnected by design.
 echo "waiting up to ${DEADLINE}s for 25565 to accept a connection..."
 start=$SECONDS
