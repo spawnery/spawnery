@@ -1,0 +1,44 @@
+name: Cached agents
+description: Put the agents derivation into the Nix store, from the Actions cache if it holds this exact build.
+# Not for release.yml and nightly.yml, which build everything from its sources.
+
+runs:
+  using: composite
+  steps:
+    # The output path carries the hash of every input, so a hit is never stale.
+    - name: Which agents
+      id: agents
+      shell: bash
+      run: |
+        path="$(nix eval --raw .#agents.outPath)"
+        echo "path=${path}" >>"$GITHUB_OUTPUT"
+        echo "key=$(basename "${path}")" >>"$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/agents-cache
+        key: ${{ steps.agents.outputs.key }}
+
+    - name: Import the agents
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      env:
+        AGENTS: ${{ steps.agents.outputs.path }}
+      # The cache is not signed, which --no-check-sigs accepts.
+      run: nix copy --no-check-sigs --from "file://${RUNNER_TEMP}/agents-cache" "${AGENTS}"
+
+    # Maven Central answers the parallel dependency downloads with an
+    # occasional 429, which Nix does not retry.
+    - name: Build the agents
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        for _ in 1 2 3; do
+          if nix build .#agents --no-link; then
+            nix copy --to "file://${RUNNER_TEMP}/agents-cache?compression=none" .#agents
+            exit 0
+          fi
+          sleep 60
+        done
+        exit 1

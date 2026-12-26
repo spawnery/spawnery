@@ -136,6 +136,9 @@ jobs:
             # before the failing test's name.
             log-lines = 40
 
+      - uses: ./.github/actions/cached-agents
+        if: steps.changed.outputs.build == 'true'
+
       # Nix does not retry an HTTP 416 from cache.nixos.org; a fresh invocation
       # fetches the path again from its start.
       - name: Fetch the first image's inputs
@@ -203,8 +206,8 @@ jobs:
       - name: Fetch the dev shell
         run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
 
-      # Maven Central answers the parallel dependency downloads with an
-      # occasional 429, which Nix does not retry.
+      - uses: ./.github/actions/cached-agents
+
       - name: Build the generic images
         run: for _ in 1 2 3; do nix develop -c make server-image proxy-image </dev/null && exit 0; sleep 60; done; exit 1
 
@@ -238,8 +241,8 @@ jobs:
       - name: Fetch the dev shell
         run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
 
-      # Maven Central answers the parallel dependency downloads with an
-      # occasional 429, which Nix does not retry.
+      - uses: ./.github/actions/cached-agents
+
       - name: Build the generic images
         run: for _ in 1 2 3; do nix develop -c make server-image proxy-image </dev/null && exit 0; sleep 60; done; exit 1
 
@@ -303,6 +306,8 @@ jobs:
       # fetches the path again from its start.
       - name: Fetch the dev shell
         run: for _ in 1 2 3; do nix develop -c true && exit 0; sleep 10; done; exit 1
+
+      - uses: ./.github/actions/cached-agents
 
       # No KIND_EXPERIMENTAL_PROVIDER/systemd-run: the runner has Docker.
       - name: make e2e
