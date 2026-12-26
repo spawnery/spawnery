@@ -106,6 +106,9 @@ type ServerGroupReconciler struct {
 	// does not. envtest does not restrict its cache, so no test catches this.
 	ClaimReader client.Reader
 
+	// WorldSync is Options.WorldSync.
+	WorldSync bool
+
 	// Retention is nil when the operator runs without --world-sync.
 	Retention RetentionPublisher
 
@@ -178,6 +181,12 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			podspec.EffectiveScheduling(network, group.Spec.Scheduling), group.Namespace)
 	}
 
+	worldsOf, attachReason, attachMessage, err := attachSource(ctx, r, group, r.WorldSync)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	attachOK := attachReason == ""
+
 	// Outside the Accepted switch: the build can be prepared while the
 	// Network is still missing.
 	softwareReady, softwareRequeue, err := r.Software.Reconcile(ctx, group,
@@ -238,6 +247,20 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 			Message: schedulingMessage,
 		})
 		requeue = networkRetryInterval
+	case !attachOK:
+		logger.Info("the worlds to attach cannot be served, no servers are created for this group",
+			"group", group.Name, "reason", attachMessage)
+		if !hasConditionReason(group.Status.Conditions, spawneryv1alpha1.ConditionAccepted, attachReason) {
+			r.Recorder.Eventf(group, nil, corev1.EventTypeWarning, attachReason, actionSyncStatus,
+				"%s", attachMessage)
+		}
+		meta.SetStatusCondition(&group.Status.Conditions, metav1.Condition{
+			Type:    spawneryv1alpha1.ConditionAccepted,
+			Status:  metav1.ConditionFalse,
+			Reason:  attachReason,
+			Message: attachMessage,
+		})
+		requeue = networkRetryInterval
 	default:
 		meta.SetStatusCondition(&group.Status.Conditions, metav1.Condition{
 			Type:    spawneryv1alpha1.ConditionAccepted,
@@ -288,10 +311,15 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	// branches on mayResize internally. Condemning without being able to rebuild
 	// means running below capacity; that is accepted, the node evicts the players
 	// regardless.
-	mayResize := networkUsable && volumesOK && schedulingOK && !foreignConfigMap && softwareReady
+	mayResize := networkUsable && volumesOK && schedulingOK && attachOK && !foreignConfigMap && softwareReady
 	notDecided := "the group's network is not usable"
-	if networkUsable && volumesOK && schedulingOK && !foreignConfigMap && !softwareReady {
-		notDecided = "the group's software is not ready"
+	if networkUsable && volumesOK && schedulingOK && !foreignConfigMap {
+		switch {
+		case !attachOK:
+			notDecided = "the group's spec.matches.attachWorldsOf cannot be served"
+		case !softwareReady:
+			notDecided = "the group's software is not ready"
+		}
 	}
 
 	// Gated on mayResize: with no Network found, net is the zero value and the
@@ -303,7 +331,7 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
-		podHash, err = podspec.DesiredServerHash(network, group, configValues)
+		podHash, err = podspec.DesiredServerHash(network, group, configValues, worldsOf)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
@@ -383,6 +411,8 @@ func (r *ServerGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		blocked = blockedReplacement{Reason: "its Network is missing or not accepted"}
 	case !volumesOK:
 		blocked = blockedReplacement{Reason: "a claim it mounts cannot be served; see its Accepted condition"}
+	case !attachOK:
+		blocked = blockedReplacement{Reason: "the worlds it attaches cannot be served; see its Accepted condition"}
 	case !softwareReady:
 		blocked = blockedReplacement{Reason: "its software is not ready; see its SoftwareReady condition"}
 	case !backoff.MayCreate:
@@ -1636,6 +1666,9 @@ func (r *ServerGroupReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// raises the generation too.
 		Watches(&spawneryv1alpha1.ServerGroup{},
 			handler.EnqueueRequestsFromMapFunc(r.matchSiblings),
+			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&spawneryv1alpha1.ServerGroup{},
+			handler.EnqueueRequestsFromMapFunc(r.attachersOf),
 			builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Owns(&spawneryv1alpha1.Server{}).
 		Owns(&policyv1.PodDisruptionBudget{}).

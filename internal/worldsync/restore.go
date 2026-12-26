@@ -160,3 +160,16 @@ func (b BucketWorlds) Restore(ctx context.Context, world string, generation int6
 func (b BucketWorlds) Held(ctx context.Context, world string) (bool, error) {
 	return LeaseIsHeld(ctx, b.Store, WorldPrefix(b.Base, world), StaleAfter)
 }
+
+// Attached reports whether a match server holds the world. A node agent older
+// than 0.46.0 does not say so in its lease.
+func (b BucketWorlds) Attached(ctx context.Context, world string) (bool, error) {
+	l, info, err := ReadLease(ctx, b.Store, WorldPrefix(b.Base, world))
+	if errors.Is(err, ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || !l.Attached {
+		return false, err
+	}
+	return leaseHeld(l, info, StaleAfter)
+}

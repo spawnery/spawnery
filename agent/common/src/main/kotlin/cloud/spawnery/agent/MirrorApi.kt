@@ -1,5 +1,6 @@
 package cloud.spawnery.agent
 
+import cloud.spawnery.agent.api.AttachedWorld
 import cloud.spawnery.agent.api.CloudPlayer
 import cloud.spawnery.agent.api.Group
 import cloud.spawnery.agent.api.BoostResult
@@ -42,6 +43,8 @@ class MirrorApi(
     private val transfers: TransferView? = null,
     /** Null on a proxy. */
     private val hosting: MatchHosting? = null,
+    /** Null on a proxy. */
+    private val attach: ((String) -> CompletionStage<AttachedWorld>)? = null,
 ) : SpawneryApi {
     override fun self(): Self = self
 
@@ -131,6 +134,11 @@ class MirrorApi(
 
     override fun restoreWorld(group: String, key: String, generation: Long): CompletionStage<RestoredWorld> =
         connector.restoreWorld(group, key, generation)
+
+    override fun attachWorld(key: String): CompletionStage<AttachedWorld> {
+        val attach = attach ?: throw UnsupportedOperationException("this is a proxy; a proxy attaches no worlds")
+        return attach(key)
+    }
 
     override fun announce(state: String, attributes: Map<String, String>): CompletionStage<Void> =
         connector.announce(state, attributes)

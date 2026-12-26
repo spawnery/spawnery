@@ -331,7 +331,12 @@ class AgentPlugin : JavaPlugin(), Listener {
                     override fun network(): String = System.getenv("SPAWNERY_NETWORK") ?: ""
                     override fun slots(): Int = state.slots
                 }
-                val api = MirrorApi(mirror, self, connector, events, readiness, state::setPlayable, hosting = matchHosts)
+                val attached = AttachedWorlds(System.getenv(AttachedWorlds.ENV_ATTACH_WORLDS)?.let(Path::of))
+                features.guard("attached worlds") { attached.clear() }
+                val api = MirrorApi(
+                    mirror, self, connector, events, readiness, state::setPlayable,
+                    hosting = matchHosts, attach = attached::attach,
+                )
                 features.guard("the plugin API") {
                     Spawnery.install(api)
                     // The only outward sign that the install ran; it leaves no

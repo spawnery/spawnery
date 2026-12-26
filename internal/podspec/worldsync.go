@@ -17,6 +17,8 @@ limitations under the License.
 package podspec
 
 import (
+	"fmt"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -33,8 +35,13 @@ const (
 	WorldSyncAttrWorld   = "world"
 	WorldSyncAttrKeep    = "keep"
 	WorldSyncAttrReplace = "replace"
+	WorldSyncAttrAttach  = "attach"
 	EnvWorldSync         = "SPAWNERY_WORLD_SYNC"
 	EnvWorldSyncInterval = "SPAWNERY_WORLD_SYNC_INTERVAL"
+	EnvAttachWorlds      = "SPAWNERY_ATTACH_WORLDS"
+
+	AttachVolumeName = "attached-worlds"
+	AttachMountPath  = "/spawnery/worlds"
 )
 
 func WorldKey(srv *spawneryv1alpha1.Server) string {
@@ -64,7 +71,46 @@ func worldSyncVolume(group *spawneryv1alpha1.ServerGroup, srv *spawneryv1alpha1.
 	}
 }
 
+// CheckAttachWorlds says why the servers of group, which sets
+// spec.matches.attachWorldsOf, cannot attach the worlds of source; source is
+// nil when the namespace has no such group.
+func CheckAttachWorlds(group, source *spawneryv1alpha1.ServerGroup) error {
+	name := group.AttachesWorldsOf()
+	switch {
+	case source == nil || source.Name != name:
+		return fmt.Errorf("spec.matches.attachWorldsOf names group %q, which does not exist in this namespace", name)
+	case source.Spec.NetworkRef.Name != group.Spec.NetworkRef.Name:
+		return fmt.Errorf("spec.matches.attachWorldsOf names group %q, which belongs to network %q", name, source.Spec.NetworkRef.Name)
+	case !source.IsOnDemand() || !source.UsesObjectStore():
+		return fmt.Errorf("spec.matches.attachWorldsOf names group %q, which is not of type OnDemand with storage.backend ObjectStore", name)
+	}
+	for _, m := range group.Spec.Mounts {
+		user := path.Clean(m.MountPath)
+		if m.Name == AttachVolumeName || user == AttachMountPath || isPathUnder(user, AttachMountPath) || isPathUnder(AttachMountPath, user) {
+			return fmt.Errorf("mount %q at %q collides with volume %q at %s, which spec.matches.attachWorldsOf needs",
+				m.Name, m.MountPath, AttachVolumeName, AttachMountPath)
+		}
+	}
+	return nil
+}
+
+func attachVolume(source *spawneryv1alpha1.ServerGroup) corev1.Volume {
+	return corev1.Volume{
+		Name: AttachVolumeName,
+		VolumeSource: corev1.VolumeSource{CSI: &corev1.CSIVolumeSource{
+			Driver: WorldSyncDriver,
+			VolumeAttributes: map[string]string{
+				WorldSyncAttrAttach: source.Namespace + "/" + source.Name,
+				WorldSyncAttrKeep:   strings.Join(source.Spec.Storage.Keep, "\n"),
+			},
+		}},
+	}
+}
+
 func worldSyncEnv(group *spawneryv1alpha1.ServerGroup) []corev1.EnvVar {
+	if group.AttachesWorldsOf() != "" {
+		return []corev1.EnvVar{{Name: EnvAttachWorlds, Value: AttachMountPath}}
+	}
 	if !group.UsesObjectStore() {
 		return nil
 	}

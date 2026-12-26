@@ -579,6 +579,7 @@ func writeStartMemberError(w http.ResponseWriter, err error) {
 		errors.Is(err, agentserver.ErrNoCeiling),
 		errors.Is(err, agentserver.ErrInstanceStopping),
 		errors.Is(err, agentserver.ErrWorldDeleting),
+		errors.Is(err, agentserver.ErrWorldAttached),
 		errors.Is(err, agentserver.ErrInstancesDraining),
 		errors.Is(err, agentserver.ErrNameTaken):
 		writeJSONError(w, http.StatusConflict, err.Error())

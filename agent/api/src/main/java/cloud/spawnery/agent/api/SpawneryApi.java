@@ -345,9 +345,10 @@ public interface SpawneryApi {
      *       stopping, and for a group that is at its {@code maxInstances}
      *       only because one of its members is stopping. Neither is a refusal:
      *       the same request succeeds once that member is gone, so ask
-     *       again. The same for a group the operator has not yet judged
-     *       since it was created or edited, and for one whose network is
-     *       missing or not accepted.</li>
+     *       again. The same for a key whose world a match server has
+     *       attached, until it gives the world back, for a group the operator
+     *       has not yet judged since it was created or edited, and for one
+     *       whose network is missing or not accepted.</li>
      * </ul>
      *
      * <p>One failure is not the operator's answer and carries no reason: the
@@ -505,6 +506,48 @@ public interface SpawneryApi {
      * restored.
      */
     CompletionStage<RestoredWorld> restoreWorld(String group, String key, long generation);
+
+    /**
+     * Brings one saved world of the group this server's group names in
+     * {@code spec.matches.attachWorldsOf} onto this server, as a directory. It
+     * is the world the member of that group with this key would start on:
+     * until {@link AttachedWorld#detach} is done, no such member starts and no
+     * other server attaches the world. A key without a saved world gives an
+     * empty directory, and the first snapshot creates the world.
+     *
+     * <p>Whether the key may be attached, and what is loaded from the
+     * directory, is your plugin's decision.
+     *
+     * <p>It fails with an {@link IllegalStateException} whose message starts
+     * with the reason and a colon:
+     * <ul>
+     *   <li>{@code REFUSED} when this server's group names no group to attach
+     *       from, for a key no member of that group could have, and for a
+     *       world that holds a file outside the {@code storage.keep} this
+     *       server started with, because a snapshot would drop it. Also when
+     *       the member left a world on this node that its
+     *       {@code storage.keep} does not list, because the attach would
+     *       delete the only copy.</li>
+     *   <li>{@code UNAVAILABLE} while a member with this key or another server
+     *       has the world, while its last upload still runs, while the world
+     *       is being deleted or restored, when this server has 8 worlds
+     *       attached, and when the download failed. Asking again later is
+     *       safe.</li>
+     * </ul>
+     * The download takes as long as the world is large; the stage gives up
+     * after ten minutes. If you stop waiting earlier, still detach what a
+     * late completion brings, or the world stays with this server until it
+     * ends. The stage completes on a thread of the agent, but a callback added
+     * to it once it is complete runs on the thread that adds it: use the
+     * {@code Async} methods with an executor of your own.
+     *
+     * <p>Servers only: on a proxy this throws
+     * {@link UnsupportedOperationException}. Agents older than 0.46.0 do not
+     * have this method.
+     */
+    default CompletionStage<AttachedWorld> attachWorld(String key) {
+        throw new UnsupportedOperationException("this agent attaches no worlds");
+    }
 
     /**
      * Asks for one new match of a game, on whichever server of the game's group

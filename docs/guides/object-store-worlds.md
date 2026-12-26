@@ -134,7 +134,8 @@ a world by the prune's rule (a `level.dat`, a `region` directory or an `.mca`
 file) and that `replace` does not list. Such a path stays on the node, every
 snapshot of a running member fails with `spec.storage.keep does not keep
 <path>, which holds a world`, and the next start on that node is refused by
-the prune as it would be on a claim. The snapshot at a stop still saves what
+the prune as it would be on a claim. A match server on that node cannot attach
+the member's world either. The snapshot at a stop still saves what
 `keep` matches. Add the path to `keep`, or to `replace` if the sources ship it.
 
 The group's image needs to be one of spawnery's own, 0.24.3 or later: the
@@ -255,6 +256,35 @@ gone still counts as a world, since the node agent holds its lease from the
 mount on. The delete marks it, and the sweep removes the upload once it lands.
 Without `--world-sync`, `startServer` refuses every key of an `ObjectStore`
 group.
+
+## Worlds attached by match servers
+
+A group with `spec.matches.attachWorldsOf` gets one more volume of the same
+driver, at `/spawnery/worlds`, through which its plugins
+[attach worlds](matches.md#rounds-on-a-saved-world) of an on-demand group
+while they run. An attached world has the lease, the manifest, the history and
+the `keep` list it has under its member, and it differs in this:
+
+- Nothing is uploaded that the plugin did not ask for. A member's stop always
+  saves; a match server's end saves only a snapshot already requested, because
+  files a plugin was still writing may be half written.
+- While a world is attached, and until its last upload is done, `startServer`
+  for the same key answers `UNAVAILABLE`. A member whose start crosses the
+  attach waits in `ContainerCreating` and becomes `Failed` if the world is not
+  free within the startup deadline, 5 minutes by default. While a member has
+  the world, an attach fails.
+- The node keeps no cache of a detached world, and an attach drops the cache a
+  member left there, so each attach downloads the world. If the member left a
+  world there that [`keep` does not list](#what-the-group-needs), the attach
+  fails with `REFUSED:` and leaves it alone.
+- `replace` has no effect: the plugin gets the files as they were saved.
+
+`deleteServer` and `restoreWorld` treat the key as they treat a running
+member's: the sweep waits for the lease, and a restore answers `UNAVAILABLE`.
+
+If the lease is lost, because the bucket was out of reach for more than 10
+minutes and another node took the world, the plugin's next snapshot fails and
+the snapshots not yet uploaded go to `orphans/`.
 
 ## Older generations
 

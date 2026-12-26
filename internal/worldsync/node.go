@@ -134,6 +134,9 @@ type Node struct {
 	// counted is each world's figures from the last pass that could lock it:
 	// a hung store call holds the lock just when snapshots pile up.
 	counted map[string]worldCount
+
+	// volumes are the published attach volumes, by target.
+	volumes map[string]*Volume
 }
 
 type worldCount struct {
@@ -170,7 +173,7 @@ func NewNode(cfg Config) (*Node, error) {
 	}
 	// The worlds hold what pods wrote, setgid directories among them; no
 	// other user on the node needs a way in.
-	for _, d := range []string{cfg.Root, filepath.Join(cfg.Root, "worlds"), filepath.Join(cfg.Root, "orphans")} {
+	for _, d := range []string{cfg.Root, filepath.Join(cfg.Root, "worlds"), filepath.Join(cfg.Root, "orphans"), filepath.Join(cfg.Root, "attach")} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
@@ -178,7 +181,7 @@ func NewNode(cfg Config) (*Node, error) {
 			return nil, err
 		}
 	}
-	return &Node{cfg: cfg, worlds: map[string]*worldState{}, targets: map[string]string{}, locks: map[string]chan struct{}{}, uploads: map[string]*upload{},
+	return &Node{cfg: cfg, worlds: map[string]*worldState{}, targets: map[string]string{}, locks: map[string]chan struct{}{}, uploads: map[string]*upload{}, volumes: map[string]*Volume{},
 		// An upload must end before the lease it confirmed can go stale, or
 		// its manifest could land after another node took the world over.
 		callTimeout: 30 * time.Second, uploadTimeout: cfg.StaleAfter}, nil
@@ -283,7 +286,7 @@ func (n *Node) save(s *worldState) {
 func (n *Node) prefix(world string) string { return WorldPrefix(n.cfg.Base, world) }
 
 func (n *Node) lease(s *worldState) Lease {
-	return Lease{Node: n.cfg.NodeID, Pod: s.Pod, RenewedAt: n.cfg.Clock()}
+	return Lease{Node: n.cfg.NodeID, Pod: s.Pod, RenewedAt: n.cfg.Clock(), Attached: s.Attach != ""}
 }
 
 func checkWorld(world string) error {
@@ -307,8 +310,14 @@ func (n *Node) Resume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := n.loadVolumes(); err != nil {
+		return err
+	}
 	for _, s := range states {
-		if s.Target != "" {
+		if s.Attach != "" && !n.hasVolume(s.Attach) {
+			s.Detaching = true
+		}
+		if s.inUse() {
 			n.resumeControl(s)
 		}
 		n.mu.Lock()
@@ -331,11 +340,11 @@ func (n *Node) resumeControl(s *worldState) {
 		return
 	}
 	for _, f := range []string{ReadyFile, FailedFile} {
-		if _, err := lstatAt(n.dataDir(s.World), f); err == nil {
+		if _, err := lstatAt(n.dataOf(s), f); err == nil {
 			return
 		}
 	}
-	if err := n.control(s, ReadyFile, ""); err != nil {
+	if err := n.control(s, ReadyFile, s.Attempt); err != nil {
 		n.cfg.Log.Error(err, "could not mark a resumed world ready", "world", s.World)
 	}
 }
@@ -349,7 +358,7 @@ func (n *Node) control(s *worldState, rel, content string) error {
 }
 
 func (n *Node) resetControl(s *worldState) error {
-	data := n.dataDir(s.World)
+	data := n.dataOf(s)
 	if err := os.MkdirAll(data, 0o755); err != nil {
 		return err
 	}
@@ -368,7 +377,7 @@ func (n *Node) markReady(s *worldState) error {
 	if err := n.resetControl(s); err != nil {
 		return err
 	}
-	return n.control(s, ReadyFile, "")
+	return n.control(s, ReadyFile, s.Attempt)
 }
 
 func (n *Node) wipeKept(s *worldState) error {
@@ -376,7 +385,7 @@ func (n *Node) wipeKept(s *worldState) error {
 	if err != nil {
 		return err
 	}
-	data := n.dataDir(s.World)
+	data := n.dataOf(s)
 	if _, err := os.Lstat(data); os.IsNotExist(err) {
 		return nil
 	}
@@ -443,6 +452,10 @@ func (n *Node) Publish(ctx context.Context, req PublishRequest) error {
 	}
 	defer unlock()
 
+	if s.Attach != "" {
+		// Not a late teardown: a live server may be writing the copy.
+		return fmt.Errorf("%w: a server on this node has the world attached", ErrUnavailable)
+	}
 	if s.Target == req.Target {
 		s.Group = req.Group
 		if !s.lost {
@@ -451,7 +464,7 @@ func (n *Node) Publish(ctx context.Context, req PublishRequest) error {
 			}
 			n.save(s)
 		}
-		return n.rebind(s)
+		return n.rebind(n.dataOf(s), s.Target)
 	}
 	if s.Target != "" {
 		// The old pod's teardown has not reached us yet.
@@ -461,24 +474,14 @@ func (n *Node) Publish(ctx context.Context, req PublishRequest) error {
 		s = n.state(req.World)
 	}
 
-	if pending, err := n.deletionPending(ctx, req.World); err != nil {
-		return fmt.Errorf("%w: check for a pending deletion: %v", ErrUnavailable, err)
-	} else if pending {
-		return fmt.Errorf("%w: the world is being deleted", ErrUnavailable)
+	if err := n.refuseDeleted(ctx, req.World); err != nil {
+		return err
 	}
 
 	s.Keep, s.Replace, s.Pod, s.Group = req.Keep, req.Replace, req.Pod, req.Group
-	etag, err := n.takeLease(ctx, s)
-	if errors.Is(err, ErrLeaseLost) {
-		leaseConflicts.Inc()
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	if err := n.hold(ctx, s); err != nil {
+		return err
 	}
-	if err != nil {
-		return fmt.Errorf("%w: take the lease: %v", ErrUnavailable, err)
-	}
-	s.LeaseETag = etag
-	s.kept = nil
-	n.refreshPolicy(ctx, s)
 
 	fetch, metag, err := n.settleContent(ctx, s)
 	if err == nil {
@@ -499,6 +502,31 @@ func (n *Node) Publish(ctx context.Context, req PublishRequest) error {
 	return n.saveState(s)
 }
 
+func (n *Node) refuseDeleted(ctx context.Context, world string) error {
+	if pending, err := n.deletionPending(ctx, world); err != nil {
+		return fmt.Errorf("%w: check for a pending deletion: %v", ErrUnavailable, err)
+	} else if pending {
+		return fmt.Errorf("%w: the world is being deleted", ErrUnavailable)
+	}
+	return nil
+}
+
+// hold takes the lease of a world no pod on this node uses.
+func (n *Node) hold(ctx context.Context, s *worldState) error {
+	etag, err := n.takeLease(ctx, s)
+	if errors.Is(err, ErrLeaseLost) {
+		leaseConflicts.Inc()
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: take the lease: %v", ErrUnavailable, err)
+	}
+	s.LeaseETag = etag
+	s.kept = nil
+	n.refreshPolicy(ctx, s)
+	return nil
+}
+
 // shareWorld brings a cache from an earlier run, root's or another pod's
 // group, to the publishing pod's group.
 func (n *Node) shareWorld(s *worldState) error {
@@ -509,7 +537,7 @@ func (n *Node) shareWorld(s *worldState) error {
 	if err != nil {
 		return err
 	}
-	data := n.dataDir(s.World)
+	data := n.dataOf(s)
 	if err := os.MkdirAll(data, 0o755); err != nil {
 		return err
 	}
@@ -519,22 +547,21 @@ func (n *Node) shareWorld(s *worldState) error {
 	return nil
 }
 
-// rebind binds the target again when it no longer shows the world's data,
-// as after a reboot of the node: Resume restores the target from the saved
-// state, but not the mount.
-func (n *Node) rebind(s *worldState) error {
-	data := n.dataOf(s)
+// rebind binds the target again when it no longer shows data, as after a
+// reboot of the node: Resume restores the target from the saved state, but
+// not the mount.
+func (n *Node) rebind(data, target string) error {
 	want, err := os.Stat(data)
 	if err != nil {
 		return err
 	}
-	if got, err := os.Stat(s.Target); err == nil && os.SameFile(got, want) {
+	if got, err := os.Stat(target); err == nil && os.SameFile(got, want) {
 		return nil
 	}
-	if err := os.MkdirAll(s.Target, 0o755); err != nil {
+	if err := os.MkdirAll(target, 0o755); err != nil {
 		return err
 	}
-	return n.cfg.Mounter.Bind(data, s.Target)
+	return n.cfg.Mounter.Bind(data, target)
 }
 
 func (n *Node) deletionPending(ctx context.Context, world string) (bool, error) {
@@ -615,7 +642,7 @@ func (n *Node) ownLease(ctx context.Context, world string, me Lease) (string, er
 // Snapshots not yet uploaded have changed the copy since that list, so only
 // the data directory counts then.
 func (n *Node) copyIntact(s *worldState) bool {
-	data := n.dataDir(s.World)
+	data := n.dataOf(s)
 	if len(s.Pending) > 0 || s.FinalPending {
 		_, err := os.Lstat(data)
 		return err == nil
@@ -668,13 +695,13 @@ func (n *Node) settleContent(ctx context.Context, s *worldState) (*Manifest, str
 }
 
 func (n *Node) bind(s *worldState, target string) error {
-	if err := os.MkdirAll(n.dataDir(s.World), 0o755); err != nil {
+	if err := os.MkdirAll(n.dataOf(s), 0o755); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		return err
 	}
-	if err := n.cfg.Mounter.Bind(n.dataDir(s.World), target); err != nil {
+	if err := n.cfg.Mounter.Bind(n.dataOf(s), target); err != nil {
 		return err
 	}
 	n.setTarget(s, target)
@@ -690,7 +717,7 @@ func (n *Node) startDownload(s *worldState, m Manifest, etag string) {
 	d := &download{cancel: cancel, done: make(chan struct{})}
 	s.download = d
 	n.downloads.Add(1)
-	world, prefix, dir, gid := s.World, n.prefix(s.World), n.dataDir(s.World), s.gid()
+	world, prefix, dir, gid := s.World, n.prefix(s.World), n.dataOf(s), s.gid()
 	go func() {
 		started := time.Now()
 		err := Download(ctx, n.cfg.Store, prefix, dir, m, n.cfg.Parallel, gid)
@@ -717,7 +744,7 @@ func (n *Node) startDownload(s *worldState, m Manifest, etag string) {
 			_ = n.control(s, FailedFile, err.Error())
 			return
 		}
-		if err := n.control(s, ReadyFile, ""); err != nil {
+		if err := n.control(s, ReadyFile, s.Attempt); err != nil {
 			n.cfg.Log.Error(err, "could not mark the world ready", "world", world)
 		}
 	}()
@@ -736,7 +763,11 @@ func (n *Node) stopDownload(s *worldState) {
 func (n *Node) Unpublish(ctx context.Context, target string) error {
 	n.mu.Lock()
 	world, ok := n.targets[target]
+	v := n.volumes[target]
 	n.mu.Unlock()
+	if v != nil {
+		return n.unpublishVolume(ctx, v)
+	}
 	if ok {
 		unlock, err := n.lockCtx(ctx, world)
 		if err != nil {
@@ -803,7 +834,7 @@ func (n *Node) snapshotBy(s *worldState, deadline time.Time) error {
 	seq := s.NextSeq
 	dir := n.snapDir(s.World, seq)
 	_ = os.RemoveAll(dir)
-	if _, err := TakeSnapshot(n.dataDir(s.World), dir, keep, base, seq, n.cfg.Clock(), n.cfg.MaxFiles); err != nil {
+	if _, err := TakeSnapshot(n.dataOf(s), dir, keep, base, seq, n.cfg.Clock(), n.cfg.MaxFiles); err != nil {
 		_ = os.RemoveAll(dir)
 		return err
 	}
@@ -863,6 +894,7 @@ func (n *Node) Run(ctx context.Context) {
 	}
 	every(n.cfg.PollEvery, func() {
 		n.pollRequests()
+		n.syncVolumes(ctx)
 		n.kickUploads(ctx)
 	})
 	every(n.cfg.RenewEvery, func() { n.renewAll(ctx) })
@@ -875,6 +907,8 @@ func (n *Node) Run(ctx context.Context) {
 // for tests.
 func (n *Node) Settle(ctx context.Context) {
 	n.pollRequests()
+	n.syncVolumes(ctx)
+	n.workers.Wait()
 	n.renewAll(ctx)
 	n.kickUploads(ctx)
 	n.workers.Wait()
@@ -913,48 +947,51 @@ func (n *Node) walk(fn func(*worldState), skipBusy bool) {
 
 func (n *Node) pollRequests() {
 	n.eachFree(func(s *worldState) {
-		if s.Target == "" {
-			return
-		}
-		b, err := readSmall(n.dataOf(s), RequestFile, 64)
-		if err != nil {
-			return
-		}
-		seq, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-		if err != nil || seq <= s.LastRequest {
-			return
-		}
-		s.LastRequest = seq
-		switch {
-		case s.lost:
-			err = errors.New("this node lost the world's lease and no longer saves it")
-		case s.Incomplete:
-			err = errors.New("the world is still downloading")
-		default:
-			deadline := n.requestDeadline(s, seq)
-			if n.pastDeadline(deadline) {
-				err = errPastDeadline
-			} else if err = n.checkWorldsKept(s); err == nil {
-				err = n.snapshotBy(s, deadline)
-			}
-		}
-		answer := strconvI(seq)
-		if err != nil {
-			n.cfg.Log.Error(err, "snapshot failed", "world", s.World, "seq", seq)
-			answer = fmt.Sprintf("failed %d %v", seq, err)
-		}
-		n.save(s)
-		if err := n.control(s, DoneFile, answer); err != nil {
-			n.cfg.Log.Error(err, "could not answer a snapshot request", "world", s.World)
+		if s.inUse() {
+			n.answerRequest(s)
 		}
 	})
+}
+
+func (n *Node) answerRequest(s *worldState) {
+	b, err := readSmall(n.dataOf(s), RequestFile, 64)
+	if err != nil {
+		return
+	}
+	seq, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil || seq <= s.LastRequest {
+		return
+	}
+	s.LastRequest = seq
+	switch {
+	case s.lost:
+		err = errors.New("this node lost the world's lease and no longer saves it")
+	case s.Incomplete:
+		err = errors.New("the world is still downloading")
+	default:
+		deadline := n.requestDeadline(s, seq)
+		if n.pastDeadline(deadline) {
+			err = errPastDeadline
+		} else if err = n.checkWorldsKept(s); err == nil {
+			err = n.snapshotBy(s, deadline)
+		}
+	}
+	answer := strconvI(seq)
+	if err != nil {
+		n.cfg.Log.Error(err, "snapshot failed", "world", s.World, "seq", seq)
+		answer = fmt.Sprintf("failed %d %v", seq, err)
+	}
+	n.save(s)
+	if err := n.control(s, DoneFile, answer); err != nil {
+		n.cfg.Log.Error(err, "could not answer a snapshot request", "world", s.World)
+	}
 }
 
 func (n *Node) hasWork(s *worldState) bool {
 	if s.lost {
 		return false
 	}
-	return len(s.Pending) > 0 || s.Target == "" && (s.FinalPending || s.LeaseETag != "")
+	return len(s.Pending) > 0 || !s.inUse() && (s.FinalPending || s.LeaseETag != "" || s.Attach != "")
 }
 
 // kickUploads starts a worker for every world with something to upload or
@@ -963,7 +1000,7 @@ func (n *Node) hasWork(s *worldState) bool {
 func (n *Node) kickUploads(ctx context.Context) {
 	counted := map[string]worldCount{}
 	n.eachFree(func(s *worldState) {
-		counted[s.World] = worldCount{pending: len(s.Pending), mounted: s.Target != ""}
+		counted[s.World] = worldCount{pending: len(s.Pending), mounted: s.inUse()}
 		if s.working || !n.hasWork(s) || n.cfg.Clock().Before(s.retryAt) {
 			return
 		}
@@ -1054,8 +1091,11 @@ func (n *Node) nextUpload(ctx context.Context, s *worldState) *uploadJob {
 		n.save(s)
 	}
 	if len(s.Pending) == 0 {
-		if s.Target == "" && s.LeaseETag != "" {
+		if !s.inUse() && s.LeaseETag != "" {
 			n.release(ctx, s)
+		}
+		if s.Attach != "" && s.Detaching && s.LeaseETag == "" {
+			n.finishDetach(s)
 		}
 		return nil
 	}
@@ -1214,7 +1254,9 @@ func (n *Node) retryLater(s *worldState, msg string, err error) {
 }
 
 func (n *Node) release(ctx context.Context, s *worldState) {
-	n.dropScratch(s)
+	if s.Attach == "" {
+		n.dropScratch(s)
+	}
 	n.sweepAtRelease(ctx, s)
 	c, cancel := n.call(ctx)
 	defer cancel()
@@ -1308,15 +1350,7 @@ func (n *Node) sweepAtRelease(ctx context.Context, s *worldState) {
 // checkWorldsKept refuses a world the prune would refuse to delete: it is
 // not synced, so it would not travel to another node.
 func (n *Node) checkWorldsKept(s *worldState) error {
-	keep, err := prune.ParseKeep(s.Keep)
-	if err != nil {
-		return err
-	}
-	replace, err := prune.ParseReplace(s.Replace)
-	if err != nil {
-		return err
-	}
-	rel, err := worldOutside(n.dataOf(s), keep, replace)
+	rel, err := n.worldNotKept(s)
 	if err != nil {
 		return err
 	}
@@ -1324,6 +1358,18 @@ func (n *Node) checkWorldsKept(s *worldState) error {
 		return fmt.Errorf("spec.storage.keep does not keep %s, which holds a world", rel)
 	}
 	return nil
+}
+
+func (n *Node) worldNotKept(s *worldState) (string, error) {
+	keep, err := prune.ParseKeep(s.Keep)
+	if err != nil {
+		return "", err
+	}
+	replace, err := prune.ParseReplace(s.Replace)
+	if err != nil {
+		return "", err
+	}
+	return worldOutside(n.dataOf(s), keep, replace)
 }
 
 // dropScratch deletes the top-level entries keep does not hold, except one
@@ -1337,7 +1383,7 @@ func (n *Node) dropScratch(s *worldState) {
 	if err != nil {
 		return
 	}
-	data := n.dataDir(s.World)
+	data := n.dataOf(s)
 	entries, _ := os.ReadDir(data)
 	for _, e := range entries {
 		name := e.Name()
@@ -1390,6 +1436,10 @@ func (n *Node) orphan(s *worldState, why string) {
 	orphans.Inc()
 	n.cfg.Log.Info("orphaned the local copy", "world", s.World, "reason", why, "path", dst)
 	n.forget(s)
+	if s.Attach != "" {
+		n.loseAttached(s, why)
+		return
+	}
 	if s.Target == "" {
 		return
 	}
@@ -1422,7 +1472,7 @@ func (n *Node) moveAside(world string) (string, error) {
 }
 
 func idle(s *worldState) bool {
-	return s.Target == "" && len(s.Pending) == 0 && !s.FinalPending && s.LeaseETag == "" &&
+	return s.Target == "" && s.Attach == "" && len(s.Pending) == 0 && !s.FinalPending && s.LeaseETag == "" &&
 		!s.working && s.download == nil && !s.lost
 }
 

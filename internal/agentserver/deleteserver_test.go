@@ -19,6 +19,7 @@ package agentserver
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,11 +80,14 @@ func TestDeleteSeesAClaimTheCacheCannot(t *testing.T) {
 type fakeWorlds struct {
 	exists   bool
 	pending  bool
+	attached bool
 	markFail error
 	deleted  []string
 }
 
 func (f *fakeWorlds) DeletionPending(context.Context, string) (bool, error) { return f.pending, nil }
+
+func (f *fakeWorlds) Attached(context.Context, string) (bool, error) { return f.attached, nil }
 
 func (f *fakeWorlds) Exists(context.Context, string) (bool, error) { return f.exists, nil }
 func (f *fakeWorlds) MarkDeleted(_ context.Context, w string) error {
@@ -177,6 +181,32 @@ func TestStartOfAnObjectStoreWorldBeingDeletedIsUnavailable(t *testing.T) {
 	}
 	if memberExists(t, w) {
 		t.Fatal("a member was created for a world whose deletion is pending")
+	}
+}
+
+func TestStartOfAWorldAMatchServerHasIsUnavailable(t *testing.T) {
+	w, resp, err := startOn(t, &fakeWorlds{attached: true})
+	if !errors.Is(err, ErrWorldAttached) {
+		t.Fatalf("err = %v, want ErrWorldAttached", err)
+	}
+	if got := resp.GetError(); got.GetReason() != agentpb.RequestError_UNAVAILABLE || !strings.Contains(got.GetMessage(), "match server") {
+		t.Fatalf("error = %v, want UNAVAILABLE naming the match server", got)
+	}
+	if memberExists(t, w) {
+		t.Fatal("a member was created for a world a match server plays")
+	}
+}
+
+func TestASecondStartOfAMemberThatWaitsForAnAttachedWorldFindsIt(t *testing.T) {
+	worlds := &fakeWorlds{}
+	w, _, err := startOn(t, worlds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worlds.attached = true
+	got, err := w.StartServer(context.Background(), "minecraft", "private-servers", "c0ffee", nil)
+	if err != nil || !got.AlreadyRunning {
+		t.Fatalf("second start = %+v, %v; want the member that exists", got, err)
 	}
 }
 

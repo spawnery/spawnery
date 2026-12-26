@@ -65,15 +65,17 @@ func DesiredProxyHash(
 // config values are included because maxPlayers reaches only the ConfigMap.
 // Unlike the proxy hash it excludes the agent endpoint, an operator flag:
 // changing it would otherwise restart every world in the installation.
+// worldsOf is BuildServerPod's.
 func DesiredServerHash(
 	net *spawneryv1alpha1.Network,
 	group *spawneryv1alpha1.ServerGroup,
 	configValues []byte,
+	worldsOf ...*spawneryv1alpha1.ServerGroup,
 ) (string, error) {
 	// A fixed sentinel, because BuildServerPod refuses an empty endpoint.
 	subject, err := BuildServerPod(net, group, &spawneryv1alpha1.Server{
 		ObjectMeta: metav1.ObjectMeta{Namespace: group.Namespace},
-	}, "spawnery.invalid:0")
+	}, "spawnery.invalid:0", worldsOf...)
 	if err != nil {
 		return "", err
 	}

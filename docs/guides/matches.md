@@ -385,6 +385,56 @@ themselves, the move of a kicked player included; [Closing this server to new
 players](../plugin-api/what-a-plugin-can-do.md#closing-this-server-to-new-players)
 has the rule.
 
+## Rounds on a saved world
+
+A match's worlds are deleted when it ends. For rounds that go on another day,
+let the group attach the saved worlds of an on-demand group that keeps them
+[in an object store](object-store-worlds.md):
+
+```yaml
+spec:
+  matches:
+    perServer: 4
+    attachWorldsOf: saved-rounds
+    games:
+      - name: skyduel
+        maxPlayers: 8
+        openMatches: 0
+```
+
+`saved-rounds` is a group of the same network, of `type: OnDemand` with
+`storage.backend: ObjectStore`. The host plugin then calls
+[`attachWorld(key)`](../plugin-api/what-a-plugin-can-do.md#keeping-a-matchs-world)
+and gets the files the member `saved-rounds-<key>` would start on. The same
+world can so be played as a match today and as a server of its own tomorrow,
+one of them at a time: whoever comes second is refused.
+
+The group's servers reach the worlds of that one group and no other. Without
+world sync, the group is `Accepted=False` with reason `WorldSyncOff`; when
+`attachWorldsOf` names no such group, or one of the group's own mounts lies at
+`/spawnery/worlds`, with reason `AttachWorldsInvalid`. It then creates no
+server until that is fixed; servers that run stay. Setting or changing the
+field, and editing `storage.keep` of the named group, restarts the match
+servers through a rolling update. Their image has to be 0.46.0 or later, and
+so does the node agent's: update both before setting the field.
+
+A server attaches at most 8 worlds at a time.
+
+A server knows the `storage.keep` it started with, and a snapshot holds only
+what that list covers. So that no file is dropped unseen, the attach of a world
+that holds any other file fails with `REFUSED:` and names the first one:
+
+- After `keep` got longer, this happens on servers the rolling update has not
+  replaced yet. New servers attach the world.
+- After `keep` got shorter, it happens on every server, for each world saved
+  with a path that is no longer listed. List the path again, or start the
+  member once: its start deletes what `keep` leaves out, and its next save goes
+  without those files. A path that holds a world [stops the member's
+  start](object-store-worlds.md#what-the-group-needs) instead.
+
+The attach is also refused on a node where the member left a world that `keep`
+does not list, because that copy is the only one.
+
 ## The `/cloud match` commands
 
 Servers and proxies both have them. Each node below is granted on its own,

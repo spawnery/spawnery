@@ -17,6 +17,7 @@ limitations under the License.
 package podspec
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -195,5 +196,107 @@ func TestAPersistentObjectStoreHashIgnoresTheOrdinal(t *testing.T) {
 	}
 	if a == c {
 		t.Error("ObjectStore and Claim groups hash alike")
+	}
+}
+
+func attachingGroup() (*spawneryv1alpha1.Network, *spawneryv1alpha1.ServerGroup, *spawneryv1alpha1.ServerGroup) {
+	net, group, source := testNetwork(), testGroup(), testGroup()
+	group.Spec.Matches = &spawneryv1alpha1.MatchesSpec{
+		PerServer: 4, Games: []spawneryv1alpha1.GameSpec{{Name: "rounds", MaxPlayers: 4}}, AttachWorldsOf: "saved-rounds",
+	}
+	source.Name = "saved-rounds"
+	objectStoreGroup(net, source)
+	return net, group, source
+}
+
+func TestAServerThatAttachesWorldsGetsTheVolume(t *testing.T) {
+	net, group, source := attachingGroup()
+	pod, err := BuildServerPod(net, group, testServer(), testEndpoint, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := volumeNamed(pod, AttachVolumeName)
+	if v == nil || v.CSI == nil || v.CSI.Driver != WorldSyncDriver {
+		t.Fatalf("volume = %+v, want an inline volume of the world sync driver", v)
+	}
+	want := map[string]string{"attach": "minecraft/saved-rounds", "keep": "worlds/world\nplugins/Example/data"}
+	if !maps.Equal(v.CSI.VolumeAttributes, want) {
+		t.Errorf("attributes = %v, want %v", v.CSI.VolumeAttributes, want)
+	}
+	if v.CSI.ReadOnly != nil && *v.CSI.ReadOnly {
+		t.Error("the volume is read-only")
+	}
+	mounted := false
+	for _, m := range pod.Spec.Containers[0].VolumeMounts {
+		mounted = mounted || m.Name == AttachVolumeName && m.MountPath == "/spawnery/worlds" && !m.ReadOnly
+	}
+	if !mounted {
+		t.Errorf("mounts = %+v, want the volume at /spawnery/worlds", pod.Spec.Containers[0].VolumeMounts)
+	}
+	if got := envValue(pod, EnvAttachWorlds); got != "/spawnery/worlds" {
+		t.Errorf("%s = %q", EnvAttachWorlds, got)
+	}
+	if envValue(pod, EnvWorldSync) != "" {
+		t.Error("the server waits for a world of its own")
+	}
+}
+
+func TestTheHashFollowsTheKeepListOfTheAttachedGroup(t *testing.T) {
+	net, group, source := attachingGroup()
+	hash := func() string {
+		t.Helper()
+		h, err := DesiredServerHash(net, group, nil, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	first := hash()
+	source.Spec.Storage.Replace = []string{"worlds/world/datapacks"}
+	if hash() != first {
+		t.Error("an edit the volume does not carry restarts the servers")
+	}
+	source.Spec.Storage.Keep = []string{"worlds/world"}
+	if hash() == first {
+		t.Error("a changed keep list leaves the servers on the old one")
+	}
+}
+
+func TestAGroupIsNotRenderedWithoutWorldsItCanAttach(t *testing.T) {
+	for name, edit := range map[string]func(group, source *spawneryv1alpha1.ServerGroup) *spawneryv1alpha1.ServerGroup{
+		"no such group": func(_, _ *spawneryv1alpha1.ServerGroup) *spawneryv1alpha1.ServerGroup { return nil },
+		"another group": func(_, s *spawneryv1alpha1.ServerGroup) *spawneryv1alpha1.ServerGroup { s.Name = "x"; return s },
+		"another network": func(_, s *spawneryv1alpha1.ServerGroup) *spawneryv1alpha1.ServerGroup {
+			s.Spec.NetworkRef.Name = "x"
+			return s
+		},
+		"persistent": func(_, s *spawneryv1alpha1.ServerGroup) *spawneryv1alpha1.ServerGroup {
+			s.Spec.Type = spawneryv1alpha1.ServerGroupPersistent
+			return s
+		},
+		"claims": func(_, s *spawneryv1alpha1.ServerGroup) *spawneryv1alpha1.ServerGroup {
+			s.Spec.Storage.Backend = ""
+			return s
+		},
+		"a mount of that name": func(g, s *spawneryv1alpha1.ServerGroup) *spawneryv1alpha1.ServerGroup {
+			g.Spec.Mounts = []spawneryv1alpha1.Mount{{Name: AttachVolumeName, MountPath: "/srv"}}
+			return s
+		},
+		"a mount below the path": func(g, s *spawneryv1alpha1.ServerGroup) *spawneryv1alpha1.ServerGroup {
+			g.Spec.Mounts = []spawneryv1alpha1.Mount{{Name: "x", MountPath: "/spawnery/worlds/want"}}
+			return s
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			net, group, source := attachingGroup()
+			source = edit(group, source)
+			if _, err := BuildServerPod(net, group, testServer(), testEndpoint, source); err == nil {
+				t.Error("rendered a pod")
+			}
+		})
+	}
+	net, group, _ := attachingGroup()
+	if _, err := BuildServerPod(net, group, testServer(), testEndpoint); err == nil {
+		t.Error("rendered a pod without being given the group")
 	}
 }

@@ -18,6 +18,7 @@ package worldsync
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -172,5 +173,57 @@ func TestImportRefusesAMalformedWorld(t *testing.T) {
 	}
 	if keys := st.Keys(); len(keys) != 0 {
 		t.Fatalf("the refused import wrote %v", keys)
+	}
+}
+
+func attachReq(t *testing.T, ns, group string) *csi.NodePublishVolumeRequest {
+	req := publishReq(t, ns, "")
+	delete(req.VolumeContext, "world")
+	req.VolumeContext["attach"] = group
+	return req
+}
+
+func TestAnAttachVolumeIsPublishedAndEnded(t *testing.T) {
+	s, h := csiFor(t)
+	req := attachReq(t, "ns", "ns/g")
+	if _, err := s.NodePublishVolume(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	h.attach(req.TargetPath, "k", "one")
+	if _, err := s.NodePublishVolume(context.Background(), req); err != nil {
+		t.Fatalf("the same publish again: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(req.TargetPath, "worlds", "k", ReadyFile)); err != nil {
+		t.Fatalf("a repeated publish dropped the attached world: %v", err)
+	}
+	if _, err := s.NodeUnpublishVolume(context.Background(), &csi.NodeUnpublishVolumeRequest{VolumeId: req.VolumeId, TargetPath: req.TargetPath}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle("a")
+	h.leaseFree()
+}
+
+func TestAnAttachVolumeIsCheckedOverCSI(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit func(*csi.NodePublishVolumeRequest)
+		want codes.Code
+	}{
+		"world as well":       {func(r *csi.NodePublishVolumeRequest) { r.VolumeContext["world"] = "ns/g/k" }, codes.InvalidArgument},
+		"empty world as well": {func(r *csi.NodePublishVolumeRequest) { r.VolumeContext["world"] = "" }, codes.InvalidArgument},
+		"another namespace":   {func(r *csi.NodePublishVolumeRequest) { r.VolumeContext["attach"] = "victim/g" }, codes.PermissionDenied},
+		"empty":               {func(r *csi.NodePublishVolumeRequest) { r.VolumeContext["attach"] = "" }, codes.PermissionDenied},
+		"a key":               {func(r *csi.NodePublishVolumeRequest) { r.VolumeContext["attach"] = "ns/g/k" }, codes.InvalidArgument},
+		"dots":                {func(r *csi.NodePublishVolumeRequest) { r.VolumeContext["attach"] = "ns/.." }, codes.InvalidArgument},
+		"no keep":             {func(r *csi.NodePublishVolumeRequest) { delete(r.VolumeContext, "keep") }, codes.InvalidArgument},
+		"a path as volume id": {func(r *csi.NodePublishVolumeRequest) { r.VolumeId = "../worlds" }, codes.InvalidArgument},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := csiFor(t)
+			req := attachReq(t, "ns", "ns/g")
+			tc.edit(req)
+			if _, err := s.NodePublishVolume(context.Background(), req); status.Code(err) != tc.want {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+		})
 	}
 }

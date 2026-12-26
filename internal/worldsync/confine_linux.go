@@ -67,6 +67,19 @@ func openDir(root string, parts []string, create bool, gid int) (int, error) {
 	return fd, nil
 }
 
+// shareDir makes root/name a directory of gid's, also when it exists.
+func shareDir(root, name string, gid int) error {
+	fd, err := openDir(root, []string{name}, true, gid)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	if gid < 0 {
+		return nil
+	}
+	return regroup(fd, gid, groupDir)
+}
+
 func parentOf(root, rel string, create bool, gid int) (int, string, error) {
 	parts, err := relParts(rel)
 	if err != nil {

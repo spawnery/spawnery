@@ -17,6 +17,7 @@ limitations under the License.
 package worldsync
 
 import (
+	"path"
 	"path/filepath"
 	"time"
 )
@@ -45,10 +46,18 @@ type worldState struct {
 	Incomplete bool `json:"incomplete,omitempty"`
 	// FinalPending: the snapshot at unpublish failed and is still owed.
 	FinalPending bool `json:"finalPending,omitempty"`
+	// Attach is the attach volume that holds the copy, in place of a Target,
+	// and Attempt the want file it answers; neither changes once the state is
+	// in Node.worlds.
+	Attach  string `json:"attach,omitempty"`
+	Attempt string `json:"attempt,omitempty"`
+	// Detaching: only queued uploads and the lease's release are left.
+	Detaching bool `json:"detaching,omitempty"`
 
 	// lost: the lease is gone and a pod still runs on the copy, which
 	// now lies in lostDir.
 	lost       bool
+	lostAt     time.Time
 	lostDir    string
 	download   *download
 	working    bool
@@ -69,6 +78,9 @@ func (s *worldState) gid() int {
 	}
 	return *s.Group
 }
+
+// inUse reports whether a pod may still write the copy and ask for snapshots.
+func (s *worldState) inUse() bool { return s.Target != "" || s.Attach != "" && !s.Detaching }
 
 func (s *worldState) forgetContent() {
 	s.WorldID, s.Generation, s.ManifestETag, s.Files = "", 0, "", nil
@@ -91,6 +103,9 @@ func (n *Node) snapDir(world string, seq int64) string {
 }
 
 func (n *Node) dataOf(s *worldState) string {
+	if s.Attach != "" {
+		return filepath.Join(n.volumeDir(s.Attach), "mount", WorldsDir, path.Base(s.World))
+	}
 	if s.lostDir != "" {
 		return filepath.Join(s.lostDir, "data")
 	}

@@ -131,6 +131,29 @@ func TestTheWorldSyncNamesAgreeWithThePaperAgent(t *testing.T) {
 	}
 }
 
+func TestTheAttachNamesAgreeWithThePaperAgent(t *testing.T) {
+	const source = "agent/paper/src/main/kotlin/cloud/spawnery/agent/paper/AttachedWorlds.kt"
+	raw, err := os.ReadFile(testenv.RepoPath(t, source))
+	if err != nil {
+		t.Fatalf("read the Paper agent's source: %v", err)
+	}
+	for constant, want := range map[string]string{
+		"ENV_ATTACH_WORLDS": EnvAttachWorlds,
+		"WANT_DIR":          worldsync.WantDir,
+		"WORLDS_DIR":        worldsync.WorldsDir,
+		"REFUSED_DIR":       worldsync.RefusedDir,
+	} {
+		m := regexp.MustCompile(`(?m)^\s*const val ` + constant + `\s*=\s*"([^"]*)"\s*$`).FindSubmatch(raw)
+		if m == nil {
+			t.Errorf("no `const val %s = \"...\"` in %s", constant, source)
+			continue
+		}
+		if got := string(m[1]); got != want {
+			t.Errorf("%s declares %s = %q, the Go side says %q", source, constant, got, want)
+		}
+	}
+}
+
 func TestTheGamesEnvNameAgreesWithThePaperAgent(t *testing.T) {
 	const dir = "agent/paper/src/main/kotlin/cloud/spawnery/agent/paper/"
 	read := func(name string) []byte {

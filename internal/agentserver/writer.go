@@ -73,6 +73,8 @@ type WorldDeleter interface {
 	Exists(ctx context.Context, world string) (bool, error)
 	MarkDeleted(ctx context.Context, world string) error
 	DeletionPending(ctx context.Context, world string) (bool, error)
+	// Attached is whether a match server has the world.
+	Attached(ctx context.Context, world string) (bool, error)
 }
 
 var ErrTooManyInstances = errors.New("that group is at spec.maxInstances")
@@ -95,6 +97,9 @@ var ErrInstanceStopping = errors.New("that member is still stopping")
 var ErrNetworkMissing = errors.New("that group's network does not exist")
 
 var ErrWorldDeleting = errors.New("that member's world is still being deleted")
+
+// ErrWorldAttached is a start of a member whose world a match server plays.
+var ErrWorldAttached = errors.New("a match server has that member's world attached")
 
 // ErrForeignClaim is a delete whose claim this operator did not make for that
 // group.
@@ -513,6 +518,16 @@ func (w KubeWriter) StartServer(
 	if err := w.Client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &cached); err == nil &&
 		isRunningMember(&cached, group, key) {
 		return runningMember(&cached), nil
+	}
+	if g.UsesObjectStore() {
+		// As with a deletion, the pod would wait past its startup deadline.
+		attached, err := w.Worlds.Attached(ctx, namespace+"/"+group+"/"+key)
+		if err != nil {
+			return StartedServer{}, err
+		}
+		if attached {
+			return StartedServer{}, ErrWorldAttached
+		}
 	}
 
 	release, err := startLocks.lock(ctx, namespace+"/"+group)

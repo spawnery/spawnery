@@ -159,6 +159,9 @@ const (
 	ReasonHeapMismatched         = "HeapMismatched"
 	ReasonHeapAsAsked            = "HeapAsAsked"
 	ReasonGameListedTwice        = "GameListedTwice"
+	// ReasonAttachWorldsInvalid: spec.matches.attachWorldsOf names no OnDemand
+	// group of the network with an object store, or a mount is in its way.
+	ReasonAttachWorldsInvalid = "AttachWorldsInvalid"
 	// The GamesHosted reasons on a ServerGroup.
 	ReasonNoHost          = "NoHost"
 	ReasonHosted          = "Hosted"
