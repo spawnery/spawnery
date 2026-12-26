@@ -19,7 +19,7 @@ import cloud.spawnery.agent.LuckPermsFeedLevels
 import cloud.spawnery.agent.OperatorChannel
 import cloud.spawnery.agent.SessionLoop
 import cloud.spawnery.agent.TokenSource
-import cloud.spawnery.agent.heapFreeAfterCollection
+import cloud.spawnery.agent.collectedHeap
 import cloud.spawnery.agent.pb.CloudRequest
 import cloud.spawnery.agent.pb.EventInterest
 import cloud.spawnery.agent.pb.ExecuteCommand
@@ -146,7 +146,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         games = MatchHosts.gamesFrom(System.getenv(MatchHosts.ENV_GAMES)),
         server = System.getenv("SPAWNERY_SERVER") ?: "",
         clockMillis = ::monotonicMillis,
-        freeHeapBytes = ::heapFreeAfterCollection,
+        heap = ::collectedHeap,
         onGlobal = { server.globalRegionScheduler.execute(this, it) },
         // Paper's PlayerList keeps players by UUID in a plain HashMap (read in
         // the bytecode of Paper 26.3 build 271), so getPlayer is not safe off

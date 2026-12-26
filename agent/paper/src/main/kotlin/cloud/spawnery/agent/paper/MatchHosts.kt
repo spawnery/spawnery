@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.paper
 
+import cloud.spawnery.agent.CollectedHeap
 import cloud.spawnery.agent.MatchHosting
 import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
@@ -43,7 +44,7 @@ class MatchHosts(
     private val games: Set<String>,
     private val server: String,
     private val clockMillis: () -> Long,
-    private val freeHeapBytes: () -> Long,
+    private val heap: () -> CollectedHeap,
     private val onGlobal: (Runnable) -> Unit,
     private val onPlayer: (UUID, Runnable) -> Unit,
     private val changed: () -> Unit,
@@ -358,7 +359,7 @@ class MatchHosts(
             val registration = hosts[wanted.game]
                 ?: return refused(order.id, MatchOutcome.Refusal.NO_HOST, "no plugin on this server hosts ${wanted.game}")
             if (order.minFreeHeapBytes > 0) {
-                val free = freeHeapBytes()
+                val free = freeHeap(order.minFreeHeapBytes)
                 if (free < order.minFreeHeapBytes) {
                     return refused(
                         order.id,
@@ -385,6 +386,20 @@ class MatchHosts(
         }
         changed()
         return accepted(order.id)
+    }
+
+    /**
+     * Under [lock]. The latest collection has not seen what matches loaded
+     * since, so each of them counts for a match's [guard]; those that are open
+     * for no more than was allocated, since a quiet server may not collect for
+     * hours. A match still starting has its loading ahead of it.
+     */
+    private fun freeHeap(guard: Long): Long {
+        val collected = heap()
+        val collectedAt = clockMillis() - collected.millisAgo
+        val (starting, open) = live.values.filter { it.loadedAt > collectedAt }.partition { it.state == MatchInfo.State.STARTING }
+        return collected.free - starting.size * minOf(guard, collected.free) -
+            minOf(collected.allocatedSince, open.size * minOf(guard, collected.allocatedSince))
     }
 
     fun end(order: EndMatch): MatchOutcome {
@@ -516,6 +531,7 @@ class MatchHosts(
     private fun move(match: Hosted, to: MatchInfo.State) {
         val moved = synchronized(lock) {
             check(match.state != MatchInfo.State.ENDED) { "match ${match.name} has ended" }
+            if (match.state == MatchInfo.State.STARTING) match.loadedAt = clockMillis()
             (match.state != to).also { match.state = to }
         }
         if (moved) changed()
@@ -538,6 +554,9 @@ class MatchHosts(
         val name = "${reported.game}-${reported.number}"
         var state = MatchInfo.State.STARTING
         var started = false
+
+        /** When the host said the match left STARTING, which it does once its worlds are there. */
+        var loadedAt = Long.MAX_VALUE
         var endWaiting = false
         var skipped = false
 
