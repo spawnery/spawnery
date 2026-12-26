@@ -32,6 +32,11 @@ Without the block nothing is opened. Setting it rolls the group once.
 - **Geyser itself**, through [`extraPlugins`](plugins-from-a-volume.md). It
   has to be a build that reads `GEYSER_*` environment variables; its log then
   says `set from environment variable GEYSER_BEDROCK_PORT`.
+- **OpenSSL 3, if you set your own `spec.image`.** The `nethernet` transport
+  loads a native library that needs `libssl.so.3` and `libcrypto.so.3`.
+  Spawnery's proxy images have both. Where they are missing the proxy still
+  turns `Ready` and nothing answers Bedrock players; only Geyser's log says
+  that the library did not load.
 - **One identity for all proxies.** Geyser creates
   `plugins/Geyser-Velocity/nethernet/identity.pem` on its first start and
   clients remember it. A proxy pod starts with an empty disk, so without a
