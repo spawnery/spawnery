@@ -1,5 +1,6 @@
 package cloud.spawnery.agent.paper
 
+import cloud.spawnery.agent.CollectedHeap
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
@@ -35,6 +36,8 @@ class MatchHostsTest {
     private var now = 1_000_000L
     private var clockStep = 0L
     private var freeHeap = 4L shl 30
+    private var allocatedSince = 0L
+    private var collectedAt = 0L
     private var changes = 0
     private var doorOpen = true
     private var serverMax = Int.MAX_VALUE
@@ -94,7 +97,7 @@ class MatchHostsTest {
         games = setOf("skyduel", "tower"),
         server = "arena-3",
         clockMillis = { now.also { now += clockStep } },
-        freeHeapBytes = { freeHeap },
+        heap = ::heap,
         onGlobal = {
             if (globalRefuses) throw IllegalStateException("plugin is disabled")
             global.addLast(it)
@@ -108,6 +111,8 @@ class MatchHostsTest {
         switching = switching,
         serverMaxPlayers = { serverMax },
     )
+
+    private fun heap() = CollectedHeap(freeHeap, allocatedSince, now - collectedAt)
 
     private val loadedWorlds = mutableMapOf<String, List<String>>()
 
@@ -274,6 +279,76 @@ class MatchHostsTest {
     }
 
     @Test
+    fun `matches loaded since the latest collection count as used until the next one`() {
+        val host = RecordingHost()
+        hosts.host("skyduel", host)
+        freeHeap = 2L shl 30
+        collectedAt = now
+        now += 1000
+        val guard = 800L shl 20
+        assertTrue(hosts.start(order(minFreeHeap = guard)).ok)
+        runGlobal()
+        host.started.single().open()
+
+        allocatedSince = 1500L shl 20
+        assertTrue(hosts.start(order(id = 12, matchId = SKYDUEL_2, number = 2, minFreeHeap = guard)).ok, "one match counted for more than its guard")
+        assertEquals(
+            MatchOutcome.Refusal.LOW_HEAP,
+            hosts.start(order(id = 13, matchId = SKYDUEL_3, number = 3, minFreeHeap = guard + (1 shl 20))).refusal,
+        )
+        allocatedSince = 100L shl 20
+        assertTrue(hosts.start(order(id = 14, matchId = SKYDUEL_3, number = 3, minFreeHeap = guard)).ok, "the matches counted for more than was allocated")
+        assertTrue(hosts.end(end(SKYDUEL_3)).ok)
+
+        allocatedSince = 1500L shl 20
+        runGlobal()
+        host.started[1].open()
+        now += 1000
+        collectedAt = now
+        assertTrue(hosts.start(order(id = 15, matchId = SKYDUEL_3, number = 3, minFreeHeap = guard)).ok, "a match the collection saw was counted again")
+    }
+
+    @Test
+    fun `a match still starting at the latest collection counts as loaded since`() {
+        hosts.host("skyduel", RecordingHost())
+        assertTrue(hosts.start(order()).ok)
+        now += 1000
+        collectedAt = now
+        freeHeap = 1L shl 30
+        allocatedSince = 600L shl 20
+
+        assertEquals(
+            MatchOutcome.Refusal.LOW_HEAP,
+            hosts.start(order(id = 12, matchId = SKYDUEL_2, number = 2, minFreeHeap = 600L shl 20)).refusal,
+        )
+    }
+
+    @Test
+    fun `starts in quick succession do not share the same free heap`() {
+        hosts.host("skyduel", RecordingHost())
+        freeHeap = 1L shl 30
+        val guard = 400L shl 20
+
+        assertTrue(hosts.start(order(minFreeHeap = guard)).ok)
+        assertTrue(hosts.start(order(id = 12, matchId = SKYDUEL_2, number = 2, minFreeHeap = guard)).ok)
+        assertEquals(
+            MatchOutcome.Refusal.LOW_HEAP,
+            hosts.start(order(id = 13, matchId = SKYDUEL_3, number = 3, minFreeHeap = guard)).refusal,
+        )
+    }
+
+    @Test
+    fun `a match that ended gives back what it counted for`() {
+        hosts.host("skyduel", RecordingHost())
+        assertTrue(hosts.start(order()).ok)
+        assertTrue(hosts.end(end(SKYDUEL_1)).ok)
+        freeHeap = 1L shl 30
+        allocatedSince = 600L shl 20
+
+        assertTrue(hosts.start(order(id = 12, matchId = SKYDUEL_2, number = 2, minFreeHeap = 600L shl 20)).ok)
+    }
+
+    @Test
     fun `a start after shutDown is refused SHUTTING_DOWN`() {
         hosts.host("skyduel", RecordingHost())
         hosts.shutDown()
@@ -296,7 +371,7 @@ class MatchHostsTest {
         val e = assertThrows<IllegalArgumentException> { hosts.host("bedwars", RecordingHost()) }
         assertTrue(e.message!!.contains("bedwars"), e.message)
 
-        val bare = MatchHosts(emptySet(), "arena-3", { now }, { freeHeap }, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> })
+        val bare = MatchHosts(emptySet(), "arena-3", { now }, ::heap, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> })
         assertThrows<IllegalArgumentException> { bare.host("skyduel", RecordingHost()) }
         assertEquals(MatchOutcome.Refusal.NO_HOST, bare.start(order()).refusal)
         assertTrue(bare.report().gamesList.isEmpty())
@@ -357,7 +432,7 @@ class MatchHostsTest {
             },
             whenEnded = { calls += "end" },
         )
-        val inline = MatchHosts(setOf("skyduel"), "arena-3", { now }, { freeHeap }, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> })
+        val inline = MatchHosts(setOf("skyduel"), "arena-3", { now }, ::heap, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> })
         inline.host("skyduel", host)
 
         assertTrue(inline.start(order()).ok)
@@ -619,7 +694,7 @@ class MatchHostsTest {
         val pool = Executors.newFixedThreadPool(2)
         try {
             repeat(200) { round ->
-                val racing = MatchHosts(setOf("skyduel"), "arena-3", { now }, { freeHeap }, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> })
+                val racing = MatchHosts(setOf("skyduel"), "arena-3", { now }, ::heap, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> })
                 racing.host("skyduel", RecordingHost(whenStarted = { it.open() }))
                 racing.start(order(maxPlayers = 2))
                 assertTrue(racing.seat(seat(CAROL, id = 20)).ok)
@@ -1323,7 +1398,7 @@ class MatchHostsTest {
 
         told.clear()
         val inline = MatchHosts(
-            setOf("skyduel"), "arena-3", { now }, { freeHeap }, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> },
+            setOf("skyduel"), "arena-3", { now }, ::heap, { it.run() }, { _, task -> task.run() }, {}, { _, _ -> },
             seatChanges = seatChanges,
             switching = switching,
         )
@@ -1591,7 +1666,7 @@ class MatchHostsTest {
         }
         lateinit var threaded: MatchHosts
         threaded = MatchHosts(
-            setOf("skyduel", "tower"), "arena-3", { now }, { freeHeap },
+            setOf("skyduel", "tower"), "arena-3", { now }, ::heap,
             onGlobal = { it.run() },
             onPlayer = { player, task -> regions.getValue(player).execute(task) },
             changed = {
@@ -2895,6 +2970,7 @@ class MatchHostsTest {
     private companion object {
         const val SKYDUEL_1 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e01"
         const val SKYDUEL_2 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e02"
+        const val SKYDUEL_3 = "0f0e6a2c-4b1d-4c8e-9a51-6d3f2b7c1e03"
         const val TOWER_1 = "7a3b5d1e-9c2f-4e6a-8b10-2d4f6a8c0e01"
         val ALICE: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-00000000a11c")
         val BOB: UUID = UUID.fromString("5c1f9a7e-0000-4000-8000-000000000b0b")

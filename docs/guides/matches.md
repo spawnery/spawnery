@@ -57,8 +57,11 @@ the free-slots rule still runs beside them, and the larger of the two wins.
 `spec.maxPlayers` stays the limit of the whole server, so it must be at least
 each game's `maxPlayers`. A match of `skyduel` ends after 20 minutes at the
 latest, one of `tower` after the default hour, and no more than 20 matches of
-`tower` run at once. A server refuses a new match while its free heap is
-below `minFreeHeap`. `maxStaleSeconds` is there for rolling updates, below.
+`tower` run at once. A server refuses a new match while the heap left
+free by its latest garbage collection is below `minFreeHeap`. That collection
+has not seen what matches loaded after it, so each match that was not open by
+then takes another `minFreeHeap` off. Those that have opened meanwhile take off
+at most what the server has allocated since, all of them together. `maxStaleSeconds` is there for rolling updates, below.
 Neither game sets `openMatches`, so each keeps one round waiting for players.
 
 `spec.matches` is for ephemeral groups only, and it cannot be combined with
@@ -638,7 +641,7 @@ server that did not take its order counts once in
 
 | `reason` | Why |
 |---|---|
-| `low_heap` | the server's free heap was below `minFreeHeap` |
+| `low_heap` | the heap left free by the server's latest garbage collection, less what matches loaded since, was below `minFreeHeap` |
 | `shutting_down` | the server was shutting down |
 | `no_host` | no plugin on the server hosts the game |
 | `no_answer` | the server did not answer in time; it is told to end the match should it have started it |
