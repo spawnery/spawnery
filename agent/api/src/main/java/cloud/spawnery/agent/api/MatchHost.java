@@ -81,7 +81,8 @@ public interface MatchHost {
      * if any, gets {@link #onLeave}, the player is teleported to the spawn of
      * the main world, the seat changes, a {@code PlayerJoinEvent} is
      * replayed, and then this method runs; {@link SpawneryApi#matchOf}
-     * answers this match from the join replay on. The agent hands the
+     * answers this match from the join replay on. A plugin can delay the
+     * first of these with {@link SpawneryApi#holdSwitches}. The agent hands the
      * replayed events itself, without the server's event bus, to the listeners
      * of every enabled plugin other than the agent, this host's own included,
      * and leaves out the plugins named in {@code switchSkipPlugins} in the

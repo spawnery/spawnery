@@ -346,7 +346,10 @@ second. Until then the player holds the seat in the new match with no bound,
 so a player who stays on the death screen keeps it counting against the
 match's `maxPlayers` until they respawn or quit. A seat back in the match the
 player is still in, ordered before the switch has begun, takes the move back:
-no replay, no `onLeave` and no `onJoin`.
+no replay, no `onLeave` and no `onJoin`. A plugin can also hold each switch for
+up to 5 seconds, to show a loading screen first; [Switching between two
+matches](../plugin-api/what-a-plugin-can-do.md#switching-between-two-matches-on-one-server)
+has the call.
 
 ## What the server keeps apart
 

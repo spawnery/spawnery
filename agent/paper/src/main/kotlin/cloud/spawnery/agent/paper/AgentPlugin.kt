@@ -100,6 +100,8 @@ class AgentPlugin : JavaPlugin(), Listener {
 
         override fun whenAlive(player: UUID, then: Runnable) = now().whenAlive(player, then)
 
+        override fun after(player: UUID, ticks: Long, then: Runnable) = now().after(player, ticks, then)
+
         override fun replayQuit(player: UUID) = now().replayQuit(player)
 
         override fun toHolding(player: UUID, then: Runnable) = now().toHolding(player, then)
@@ -454,11 +456,11 @@ class AgentPlugin : JavaPlugin(), Listener {
     // On the global region. The server retires a task that comes due while its player is removed from the
     // world, as a dead one is from the end of the death animation to the respawn.
     private fun onRegionOf(player: UUID, task: Runnable) {
-        server.getPlayer(player)?.scheduler?.run(this, { task.run() }) { inASecond(player, task) }
+        server.getPlayer(player)?.scheduler?.run(this, { task.run() }) { later(player, 20L, task) }
     }
 
-    private fun inASecond(player: UUID, task: Runnable) {
-        server.globalRegionScheduler.runDelayed(this, { onRegionOf(player, task) }, 20L)
+    private fun later(player: UUID, ticks: Long, task: Runnable) {
+        server.globalRegionScheduler.runDelayed(this, { onRegionOf(player, task) }, ticks)
     }
 
     private fun holdIn(main: World) {
@@ -470,7 +472,7 @@ class AgentPlugin : JavaPlugin(), Listener {
         this.sight = sight
         server.pluginManager.registerEvents(sight, this)
         val replay = SwitchReplay(name, switchSkip) { message, error -> logger.log(Level.WARNING, message, error) }
-        bukkitSwitching = BukkitSwitching(this, holding, replay, sight, ::onRegionOf, ::inASecond)
+        bukkitSwitching = BukkitSwitching(this, holding, replay, sight, ::onRegionOf, ::later)
         val missing = BukkitSwitching.missingEvents()
         if (missing.isNotEmpty()) {
             val events = if (missing.size == 1) "that event" else "these events"
