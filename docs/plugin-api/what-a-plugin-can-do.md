@@ -693,14 +693,44 @@ held right after the switch and 5 seconds later. No other third-party plugin
 has heard a replay; see
 [known issues](../reference/known-issues.md#the-switch-between-two-matches-has-run-with-luckperms-only).
 
+The client sees the switch as a jump to the holding world and on into the new
+match. `holdSwitches` gives any plugin on the server, not only the host, the
+time to cover that with a screen of its own:
+
+```java
+SwitchHold holds = Spawnery.api().holdSwitches(player -> {
+    showLoadingScreen(player);
+    return Duration.ofMillis(500);
+});
+```
+
+The function is called on the player's region before step 1 of every switch on
+the server, also one out of the holding world after a match has ended, and not
+for a player who arrives from another server. The switch then waits as long as
+it answers, for the longest answer when several plugins hold, rounded up to a
+tick and at most 5 seconds. Until then the player goes on playing in the old
+match, and the seat in the new one is already taken. A longer answer is cut to
+the 5 seconds with one warning, and a function that throws is logged as a
+warning and not waited for. With no function registered, or for
+`Duration.ZERO`, the switch does not wait. Close the handle when your plugin is
+disabled.
+
+After the hold the agent reads the seats again, so a held switch may not
+happen: the player can quit or be seated back in the old match meanwhile, and
+when the new match ends, they keep playing in the old one. If that one has
+filled up by then, the hold ends at once and they go to the holding world.
+Nothing tells the function, so let the screen end on its own as well as at the
+replayed join. A switch ordered after the player was seated back calls the
+function again.
+
 A player who is dead when the seat is given is switched once they have
 respawned; the agent looks once a second. Until then `matchOf` and the old
 match's `players()` name the old match, while the network picture already
 lists them under the new one, and the seat in the new match counts against
 its `maxPlayers` with no bound: a player who stays on the death screen holds
-it until they respawn or quit. When
-the new match has been torn down before the switch begins, nothing is
-replayed and the old match's host still hears `onLeave`; the player is then
+it until they respawn or quit. A hold begins after the respawn. When
+the new match has been torn down before the switch begins, and no hold was
+running, nothing is replayed and the old match's host still hears `onLeave`; the player is then
 taken to the holding world and sent on like any player without a seat, as step
 4 of [when a match ends](#when-a-match-ends) describes. Every quit replay to
 a player who stays is answered by a join replay:
@@ -713,7 +743,7 @@ a player who stays is answered by a join replay:
   where it ends. The other plugins hear one quit replay and one join replay,
   and only the third match's host gets `onJoin`.
 - A seat back in the old match, ordered before the switch has begun, the wait
-  for a dead player's respawn included, takes the move back: nothing is
+  for a dead player's respawn and a hold included, takes the move back: nothing is
   replayed, no callback comes, and the player is seated in the old match as
   before. When the old match has no free seat by then, the order is refused.
 - A seat back in the old match, ordered once the switch has begun and before

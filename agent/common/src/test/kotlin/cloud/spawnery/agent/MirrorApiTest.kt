@@ -5,6 +5,7 @@ import cloud.spawnery.agent.api.GameHosting
 import cloud.spawnery.agent.api.Match
 import cloud.spawnery.agent.api.MatchHost
 import cloud.spawnery.agent.api.MatchInfo
+import cloud.spawnery.agent.api.SwitchHold
 import cloud.spawnery.agent.api.ProxySelf
 import cloud.spawnery.agent.api.Target
 import cloud.spawnery.agent.api.Self
@@ -16,8 +17,10 @@ import cloud.spawnery.agent.pb.NetworkState
 import cloud.spawnery.agent.pb.ProxyState
 import cloud.spawnery.agent.pb.RosterEntry
 import cloud.spawnery.agent.pb.ServerState
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.function.Function
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -308,6 +311,8 @@ class MirrorApiTest {
                 return handle
             }
 
+            override fun holdSwitches(hold: Function<UUID, Duration>) = error("not called here")
+
             override fun matchOf(player: UUID): Match? = null
 
             override fun matchOfWorld(worldName: String): Match? = null
@@ -317,6 +322,35 @@ class MirrorApiTest {
 
         assertSame(handle, api.hostGame("skyduel", host))
         assertEquals(listOf("skyduel" to host), hosted)
+    }
+
+    @Test
+    fun `holdSwitches throws on a proxy`() {
+        val api = MirrorApi(NetworkMirror(), proxySelf(), connector(), CloudEvents())
+
+        val refused = assertFailsWith<UnsupportedOperationException> { api.holdSwitches { Duration.ZERO } }
+
+        assertEquals("this is a proxy; a proxy hosts no match", refused.message)
+    }
+
+    @Test
+    fun `holdSwitches hands the hold to the platform`() {
+        val holds = mutableListOf<Function<UUID, Duration>>()
+        val handle = SwitchHold {}
+        val platform = object : MatchHosting {
+            override fun host(game: String, host: MatchHost) = error("not called here")
+            override fun holdSwitches(hold: Function<UUID, Duration>): SwitchHold {
+                holds += hold
+                return handle
+            }
+            override fun matchOf(player: UUID): Match? = null
+            override fun matchOfWorld(worldName: String): Match? = null
+        }
+        val api = MirrorApi(NetworkMirror(), serverSelf(), connector(), CloudEvents(), hosting = platform)
+        val hold = Function<UUID, Duration> { Duration.ZERO }
+
+        assertSame(handle, api.holdSwitches(hold))
+        assertEquals(listOf(hold), holds)
     }
 
     @Test
@@ -341,6 +375,7 @@ class MirrorApiTest {
         }
         val platform = object : MatchHosting {
             override fun host(game: String, host: MatchHost) = GameHosting {}
+            override fun holdSwitches(hold: Function<UUID, Duration>) = error("not called here")
             override fun matchOf(player: UUID): Match? = match.takeIf { player == richPlayer }
             override fun matchOfWorld(worldName: String): Match? = match.takeIf { worldName == "arena" }
         }
