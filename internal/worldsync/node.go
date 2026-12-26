@@ -286,7 +286,7 @@ func (n *Node) save(s *worldState) {
 func (n *Node) prefix(world string) string { return WorldPrefix(n.cfg.Base, world) }
 
 func (n *Node) lease(s *worldState) Lease {
-	return Lease{Node: n.cfg.NodeID, Pod: s.Pod, RenewedAt: n.cfg.Clock()}
+	return Lease{Node: n.cfg.NodeID, Pod: s.Pod, RenewedAt: n.cfg.Clock(), Attached: s.Attach != ""}
 }
 
 func checkWorld(world string) error {

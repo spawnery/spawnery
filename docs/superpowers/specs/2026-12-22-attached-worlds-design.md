@@ -83,9 +83,11 @@ It looks at every volume's `want/` with each poll, in a worker per volume, so
 that a slow bucket holds up only the pod that waits for it.
 
 **Attach.** Under the world's lock: refuse unless this node has no state for
-the key, or only a cache; refuse a key marked for deletion; drop the cache;
-take the lease; refuse a world that holds a file outside the volume's `keep`;
-download. The local check is needed because the lease admits the node that
+the key, or only a cache; refuse a key marked for deletion; refuse when the
+cache holds a world its `keep` does not list, which exists nowhere else; take
+the lease, marked as a match server's; drop the cache; refuse a world that holds
+a file outside the volume's `keep`; download. The mark lets `startServer` answer
+`UNAVAILABLE` at once, instead of a pod that waits past its startup deadline. The local check is needed because the lease admits the node that
 holds it. The `keep` check is needed because a snapshot lists only what `keep`
 covers: a server that started before the list got longer would drop the added
 paths from the next generation.

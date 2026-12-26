@@ -402,6 +402,31 @@ func TestAnAttachThatFailedGivesTheLeaseBack(t *testing.T) {
 	}
 }
 
+func TestTheLeaseTellsAnAttachedWorldFromAMembers(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	worlds := BucketWorlds{Store: h.st}
+	attached := func(want bool, when string) {
+		t.Helper()
+		if got, err := worlds.Attached(ctx, w); err != nil || got != want {
+			t.Fatalf("attached %s = %v, %v; want %v", when, got, err, want)
+		}
+	}
+	attached(false, "before the world exists")
+	vol := h.volume("a", "v1")
+	h.attach(vol, "k", "one")
+	attached(true, "on a match server")
+	h.node("a").renewAll(ctx)
+	attached(true, "after a renewal")
+	h.unwant(vol, "k")
+	h.settle("a")
+	attached(false, "after the detach")
+	if _, err := h.publish("a", w, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	attached(false, "under its member")
+}
+
 func TestADetachEndsOnlyOnceTheLeaseIsReleased(t *testing.T) {
 	h := newHarness(t)
 	vol := h.volume("a", "v1")

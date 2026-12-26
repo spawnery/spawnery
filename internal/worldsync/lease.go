@@ -35,6 +35,9 @@ type Lease struct {
 	Node      string    `json:"node"`
 	Pod       string    `json:"pod"`
 	RenewedAt time.Time `json:"renewedAt"`
+	// Attached is set for a match server, which holds the world for a round
+	// rather than for the moments a member's stop takes.
+	Attached bool `json:"attached,omitempty"`
 }
 
 type HeldError struct{ Node string }

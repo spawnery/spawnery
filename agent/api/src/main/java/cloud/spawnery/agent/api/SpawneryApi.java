@@ -344,9 +344,10 @@ public interface SpawneryApi {
      *       stopping, and for a group that is at its {@code maxInstances}
      *       only because one of its members is stopping. Neither is a refusal:
      *       the same request succeeds once that member is gone, so ask
-     *       again. The same for a group the operator has not yet judged
-     *       since it was created or edited, and for one whose network is
-     *       missing or not accepted.</li>
+     *       again. The same for a key whose world a match server has
+     *       attached, until it gives the world back, for a group the operator
+     *       has not yet judged since it was created or edited, and for one
+     *       whose network is missing or not accepted.</li>
      * </ul>
      *
      * <p>One failure is not the operator's answer and carries no reason: the
@@ -522,7 +523,10 @@ public interface SpawneryApi {
      *   <li>{@code REFUSED} when this server's group names no group to attach
      *       from, for a key no member of that group could have, and for a
      *       world that holds a file outside the {@code storage.keep} this
-     *       server started with, because a snapshot would drop it.</li>
+     *       server started with, because a snapshot would drop it. Also when
+     *       the member left a world on this node that its
+     *       {@code storage.keep} does not list, because the attach would
+     *       delete the only copy.</li>
      *   <li>{@code UNAVAILABLE} while a member with this key or another server
      *       has the world, while its last upload still runs, while the world
      *       is being deleted or restored, when this server has 8 worlds
