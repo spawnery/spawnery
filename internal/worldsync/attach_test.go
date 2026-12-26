@@ -318,6 +318,73 @@ func TestAWorldWithFilesTheVolumeDoesNotKeepIsRefused(t *testing.T) {
 	}
 }
 
+func TestAnAttachKeepsAWorldThatNeverLeftTheNode(t *testing.T) {
+	for _, held := range []bool{false, true} {
+		t.Run(fmt.Sprintf("held elsewhere %v", held), func(t *testing.T) {
+			h := newHarness(t)
+			member, err := h.publish("a", w, "p1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(member, levelDat), 5, h.now)
+			writeFile(t, filepath.Join(member, "worlds/nether/level.dat"), 7, h.now)
+			h.unpublish("a", member)
+			h.settle("a")
+			h.saved(5)
+			nether := filepath.Join(h.node("a").dataDir(w), "worlds/nether/level.dat")
+			if gone(nether) {
+				t.Fatal("the stop deleted a world storage.keep leaves out")
+			}
+			if held {
+				if _, err := h.publish("b", w, "p2"); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			vol := h.volume("a", "v1")
+			h.want(vol, "k", "one")
+			got := h.refusal(vol, "k")
+			h.settle("a")
+			if gone(nether) {
+				t.Fatal("the attach deleted the only copy of a world")
+			}
+			if !strings.HasPrefix(got, "one REFUSED: ") || !strings.Contains(got, "worlds/nether") {
+				t.Fatalf("refused = %q, want it to name worlds/nether", got)
+			}
+			if !held {
+				h.leaseFree()
+			}
+
+			if held {
+				return
+			}
+			again, err := h.publish("a", w, "p3")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gone(filepath.Join(again, "worlds/nether/level.dat")) {
+				t.Fatal("the member lost the world at its next start")
+			}
+		})
+	}
+}
+
+func TestAnAttachThatFindsTheWorldHeldKeepsTheCache(t *testing.T) {
+	h := newHarness(t)
+	h.saveAsMember("a", 5)
+	if _, err := h.publish("b", w, "p2"); err != nil {
+		t.Fatal(err)
+	}
+	vol := h.volume("a", "v1")
+	h.want(vol, "k", "one")
+	if got := h.refusal(vol, "k"); !strings.HasPrefix(got, "one UNAVAILABLE: ") {
+		t.Fatalf("refused = %q", got)
+	}
+	if gone(filepath.Join(h.node("a").dataDir(w), levelDat)) || h.node("a").lookup(w) == nil {
+		t.Fatal("the refused attach dropped the member's cache")
+	}
+}
+
 func TestAnAttachThatFailedGivesTheLeaseBack(t *testing.T) {
 	h := newHarness(t)
 	if _, err := h.st.Put(context.Background(), WorldPrefix("", w)+ManifestName, strings.NewReader("no manifest"), PutCondition{}); err != nil {
@@ -351,6 +418,33 @@ func TestADetachEndsOnlyOnceTheLeaseIsReleased(t *testing.T) {
 	h.leaseFree()
 	if !gone(dir) {
 		t.Fatal("the detach never finished")
+	}
+}
+
+func TestADetachThatWaitsWritesItsStateOnce(t *testing.T) {
+	h := newHarness(t)
+	vol := h.volume("a", "v1")
+	h.attach(vol, "k", "one")
+	h.st.SetOutage(errors.New("down"))
+	h.unwant(vol, "k")
+	n := h.node("a")
+	state := filepath.Join(n.worldDir(w), "state.json")
+	var first os.FileInfo
+	for i := range 5 {
+		n.syncVolumes(context.Background())
+		n.workers.Wait()
+		st, err := os.Stat(state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == nil {
+			first = st
+		} else if !os.SameFile(first, st) {
+			t.Fatalf("poll %d replaced state.json again", i+1)
+		}
+	}
+	if s := n.lookup(w); s == nil || !s.Detaching {
+		t.Fatal("the world is not detaching")
 	}
 }
 

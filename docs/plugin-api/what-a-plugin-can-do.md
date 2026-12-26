@@ -856,9 +856,9 @@ saved.detach();
   `UNAVAILABLE:` while a member or another server has the world, while an
   earlier upload of it still runs, and when the download failed; ask again
   later. The same goes for a server that has 8 worlds attached. `REFUSED:`
-  means the key or the group's configuration is wrong, or that the world holds
-  a file this server [does not
-  keep](../guides/matches.md#rounds-on-a-saved-world).
+  means the key or the group's configuration is wrong, or that `storage.keep`
+  leaves out [a file of the
+  world](../guides/matches.md#rounds-on-a-saved-world).
 - A failed `snapshot()` whose reason is a lost lease is final: somebody else
   has the world by now, so end the round.
 - `detach()` completes when everything is uploaded and the world is free. With

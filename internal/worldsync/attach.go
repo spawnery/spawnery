@@ -58,7 +58,10 @@ const (
 	lostShown = 2 * time.Minute
 )
 
-var errNotKept = errors.New("this server's storage.keep leaves out files of the saved world")
+var (
+	errNotKept   = errors.New("this server's storage.keep leaves out files of the saved world")
+	errOnlyLocal = errors.New("the member left a world on this node that storage.keep did not list when it ran here")
+)
 
 var (
 	volumeID  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
@@ -320,7 +323,7 @@ func namesIn(root, dir string, limit int) ([]string, error) {
 func (n *Node) refuse(v *Volume, key, attempt string, cause error) {
 	n.cfg.Log.Info("refused to attach a world", "world", v.Source+"/"+key, "pod", v.Pod, "reason", cause.Error())
 	code := "UNAVAILABLE"
-	if errors.Is(cause, instance.ErrBadKey) || errors.Is(cause, errNotKept) {
+	if errors.Is(cause, instance.ErrBadKey) || errors.Is(cause, errNotKept) || errors.Is(cause, errOnlyLocal) {
 		code = "REFUSED"
 	}
 	answer := fmt.Sprintf("%s %s: %v", attempt, code, cause)
@@ -355,13 +358,12 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 	if err := n.refuseDeleted(ctx, world); err != nil {
 		return err
 	}
-	// ponytail: a member's cache is dropped and the world downloaded again;
-	// move the cache into the volume if attaches on its node turn out slow.
-	if err := os.RemoveAll(n.worldDir(world)); err != nil {
-		return err
+	cache := old
+	if cache == nil {
+		cache = &worldState{World: world, Keep: v.Keep}
 	}
-	if old != nil {
-		n.forget(old)
+	if err := n.refuseOnlyLocal(cache); err != nil {
+		return err
 	}
 	leftover, err := n.trash(s)
 	if err != nil {
@@ -379,10 +381,19 @@ func (n *Node) attach(ctx context.Context, v *Volume, key, attempt string) error
 	n.mu.Lock()
 	n.worlds[world] = s
 	n.mu.Unlock()
-	// Saved as incomplete first: a restart from here on fails the attach.
 	var fetch *Manifest
 	var metag string
-	if err = n.saveState(s); err == nil {
+	// ponytail: a member's cache is dropped and the world downloaded again;
+	// move the cache into the volume if attaches on its node turn out slow.
+	// Saved as incomplete first: a restart from here on fails the attach.
+	err = n.saveState(s)
+	if err == nil {
+		err = os.RemoveAll(n.dataDir(world))
+	}
+	if err == nil {
+		err = os.RemoveAll(filepath.Join(n.worldDir(world), "snapshots"))
+	}
+	if err == nil {
 		fetch, metag, err = n.settleContent(ctx, s)
 	}
 	if err == nil && fetch != nil {
@@ -411,6 +422,22 @@ func checkKept(m Manifest, entries []string) error {
 		if !keep.Holds(f.Path) {
 			return fmt.Errorf("%w: %s", errNotKept, f.Path)
 		}
+	}
+	return nil
+}
+
+// refuseOnlyLocal refuses to replace a member's copy with a world no other
+// copy exists of: dropScratch leaves one behind for the admin to add to keep.
+func (n *Node) refuseOnlyLocal(cache *worldState) error {
+	rel, err := n.worldNotKept(cache)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("%w: cannot tell whether the member left a world on this node: %v", ErrUnavailable, err)
+	}
+	if rel != "" {
+		return fmt.Errorf("%w: %s", errOnlyLocal, rel)
 	}
 	return nil
 }
@@ -466,9 +493,10 @@ func (n *Node) detach(ctx context.Context, world, volume string, podEnded bool) 
 		n.answerRequest(s)
 		n.stopDownload(s)
 		s.Detaching = true
-	}
-	if err := n.saveState(s); err != nil {
-		return err
+		if err := n.saveState(s); err != nil {
+			s.Detaching = false
+			return err
+		}
 	}
 	if podEnded {
 		_, err = n.trash(s)

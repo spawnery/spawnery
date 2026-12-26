@@ -1350,15 +1350,7 @@ func (n *Node) sweepAtRelease(ctx context.Context, s *worldState) {
 // checkWorldsKept refuses a world the prune would refuse to delete: it is
 // not synced, so it would not travel to another node.
 func (n *Node) checkWorldsKept(s *worldState) error {
-	keep, err := prune.ParseKeep(s.Keep)
-	if err != nil {
-		return err
-	}
-	replace, err := prune.ParseReplace(s.Replace)
-	if err != nil {
-		return err
-	}
-	rel, err := worldOutside(n.dataOf(s), keep, replace)
+	rel, err := n.worldNotKept(s)
 	if err != nil {
 		return err
 	}
@@ -1366,6 +1358,18 @@ func (n *Node) checkWorldsKept(s *worldState) error {
 		return fmt.Errorf("spec.storage.keep does not keep %s, which holds a world", rel)
 	}
 	return nil
+}
+
+func (n *Node) worldNotKept(s *worldState) (string, error) {
+	keep, err := prune.ParseKeep(s.Keep)
+	if err != nil {
+		return "", err
+	}
+	replace, err := prune.ParseReplace(s.Replace)
+	if err != nil {
+		return "", err
+	}
+	return worldOutside(n.dataOf(s), keep, replace)
 }
 
 // dropScratch deletes the top-level entries keep does not hold, except one

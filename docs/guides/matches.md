@@ -401,7 +401,7 @@ spec:
 [`attachWorld(key)`](../plugin-api/what-a-plugin-can-do.md#keeping-a-matchs-world)
 and gets the files the member `saved-rounds-<key>` would start on. The same
 world can so be played as a match today and as a server of its own tomorrow,
-one of them at a time: whoever comes second waits or is refused.
+one of them at a time: whoever comes second is refused.
 
 The group's servers reach the worlds of that one group and no other. Without
 world sync, the group is `Accepted=False` with reason `WorldSyncOff`; when
@@ -425,6 +425,9 @@ that holds any other file fails with `REFUSED:` and names the first one:
   member once: its start deletes what `keep` leaves out, and its next save goes
   without those files. A path that holds a world [stops the member's
   start](object-store-worlds.md#what-the-group-needs) instead.
+
+The attach is also refused on a node where the member left a world that `keep`
+does not list, because that copy is the only one.
 
 ## The `/cloud match` commands
 
