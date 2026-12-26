@@ -14,6 +14,9 @@ class VisibilityTest {
     // What the server holds: the pairs this plugin hid, viewer first.
     private val hiddenOnServer = mutableSetOf<Pair<UUID, UUID>>()
 
+    // Hides the server dropped because their target quit: showing one of these is no call too many.
+    private val droppedByQuit = mutableSetOf<Pair<UUID, UUID>>()
+
     private val notOwned = mutableSetOf<UUID>()
     private val scheduled = mutableListOf<Pair<UUID, Runnable>>()
 
@@ -47,7 +50,8 @@ class VisibilityTest {
             }
             calls += Triple(viewer, target, visible)
             if (visible) {
-                assertTrue(hiddenOnServer.remove(viewer to target), "shown, but never hidden: $viewer -> $target")
+                val dropped = droppedByQuit.remove(viewer to target)
+                assertTrue(hiddenOnServer.remove(viewer to target) || dropped, "shown, but never hidden: $viewer -> $target")
                 shows += viewer to target
             } else if (target !in invisibleByDefault) {
                 hiddenOnServer += viewer to target
@@ -81,10 +85,12 @@ class VisibilityTest {
 
     private fun seesNeither(a: UUID, b: UUID) = !sees(a, b) && !sees(b, a)
 
-    // A rejoining player is a new entity on the server and holds no hide of their own.
+    // A rejoining player is a new entity on the server and holds no hide of their own, and the server
+    // drops every other player's hide of one who quits (CraftPlayer.onEntityRemove).
     private fun quit(player: UUID) {
         visibility.left(player)
-        hiddenOnServer.removeIf { it.first == player }
+        droppedByQuit += hiddenOnServer.filter { it.second == player }
+        hiddenOnServer.removeIf { it.first == player || it.second == player }
     }
 
     @Test
@@ -108,6 +114,17 @@ class VisibilityTest {
     @Test
     fun `players in two matches do not`() {
         visibility.placed(ALICE, Place("m1", holding = false))
+        visibility.placed(BOB, Place("m2", holding = false))
+
+        assertTrue(seesNeither(ALICE, BOB))
+    }
+
+    @Test
+    fun `a player of another match who leaves and comes back stays hidden`() {
+        visibility.placed(ALICE, Place("m1", holding = false))
+        visibility.placed(BOB, Place("m2", holding = false))
+
+        quit(BOB)
         visibility.placed(BOB, Place("m2", holding = false))
 
         assertTrue(seesNeither(ALICE, BOB))
@@ -269,7 +286,7 @@ class VisibilityTest {
     }
 
     @Test
-    fun `a show that found the target gone keeps the pair hidden for their return`() {
+    fun `a show that found the target gone is decided again at their return`() {
         notOwned += BOB
         visibility.placed(ALICE, Place("m1", holding = false))
         visibility.placed(BOB, Place("m2", holding = false))
@@ -280,12 +297,23 @@ class VisibilityTest {
         gone += ALICE
         quit(ALICE)
         runScheduled()
-        assertFalse(sees(BOB, ALICE), "the server kept Bob's hide of Alice")
 
         gone -= ALICE
         visibility.placed(ALICE, Place("m2", holding = false))
         runScheduled()
         assertTrue(seesEachOther(ALICE, BOB), "a rejoin straight into the match, not through the holding world")
+
+        visibility.moved(ALICE) { it.copy(seat = "m1") }
+        runScheduled()
+        visibility.moved(ALICE) { it.copy(seat = "m2") }
+        gone += ALICE
+        quit(ALICE)
+        runScheduled()
+
+        gone -= ALICE
+        visibility.placed(ALICE, Place("m1", holding = false))
+        runScheduled()
+        assertTrue(seesNeither(ALICE, BOB), "a rejoin into another match")
     }
 
     @Test

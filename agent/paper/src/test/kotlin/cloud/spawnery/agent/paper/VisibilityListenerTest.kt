@@ -1,6 +1,7 @@
 package cloud.spawnery.agent.paper
 
 import io.papermc.paper.threadedregions.scheduler.EntityScheduler
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import net.kyori.adventure.text.Component
 import org.bukkit.Location
 import org.bukkit.Server
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Proxy
 import java.util.UUID
+import java.util.function.Consumer
 import java.util.logging.Logger
 
 class VisibilityListenerTest {
@@ -53,6 +55,7 @@ class VisibilityListenerTest {
         name: String,
         world: World,
         scheduler: EntityScheduler = this.scheduler,
+        hide: () -> Unit = {},
         show: () -> Unit = {},
     ) = proxy<Player> { method, _ ->
         when (method) {
@@ -61,16 +64,16 @@ class VisibilityListenerTest {
             "getWorld" -> world
             "getScheduler" -> scheduler
             "isVisibleByDefault" -> true
-            "hidePlayer" -> Unit
+            "hidePlayer" -> hide()
             "showPlayer" -> show()
             else -> error("called Player.$method")
         }
     }
 
-    private fun listener(sameWorld: Boolean) = VisibilityListener(
+    private fun listener(sameWorld: Boolean, seatOf: (UUID) -> String? = { null }) = VisibilityListener(
         plugin,
         HoldingWorld("world") { Location(null, 0.0, 64.0, 0.0) },
-        seatOf = { null },
+        seatOf = seatOf,
         log = Logger.getAnonymousLogger(),
         sameWorld = sameWorld,
     )
@@ -121,5 +124,37 @@ class VisibilityListenerTest {
         listener.check(again)
 
         assertEquals(0, ran)
+    }
+
+    private fun queued(into: MutableList<Runnable>) = proxy<EntityScheduler> { name, args ->
+        check(name == "run") { "called EntityScheduler.$name" }
+        @Suppress("UNCHECKED_CAST")
+        val task = args!![1] as Consumer<ScheduledTask>
+        into += Runnable { task.accept(proxy { method, _ -> error("called ScheduledTask.$method") }) }
+        null
+    }
+
+    private fun runAll(tasks: MutableList<Runnable>) {
+        while (tasks.isNotEmpty()) tasks.removeFirst().run()
+    }
+
+    @Test
+    fun `on Canvas a newcomer is hidden once the server has listed them, not while they join`() {
+        val ofAlice = mutableListOf<Runnable>()
+        val ofBob = mutableListOf<Runnable>()
+        var hidden = 0
+        val alice = player("alice", world("one"), queued(ofAlice), hide = { hidden++ })
+        val bob = player("bob", world("two"), queued(ofBob))
+        val listener = listener(sameWorld = true) { it.toString() }
+        listener.onJoin(PlayerJoinEvent(alice, Component.empty()))
+        runAll(ofAlice)
+
+        listener.onJoin(PlayerJoinEvent(bob, Component.empty()))
+        runAll(ofAlice)
+        assertEquals(0, hidden)
+
+        runAll(ofBob)
+        runAll(ofAlice)
+        assertEquals(1, hidden)
     }
 }

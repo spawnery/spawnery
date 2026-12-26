@@ -38,6 +38,11 @@ class VisibilityListener(
     private val missed = ConcurrentHashMap<UUID, ConcurrentLinkedQueue<Runnable>>()
     private val retriedShows = WarnOnce(log)
 
+    // On Canvas a viewer's hide runs beside the join of its target. Between the entry the server adds to the viewer's
+    // tab list and the end of that join, hidePlayer takes effect without taking the entry back, and it then stays
+    // there for good. So hides of a player in here wait until the server is done with them.
+    private val joining = ConcurrentHashMap.newKeySet<UUID>()
+
     /** Any thread. */
     fun seatsChanged(players: Collection<UUID>) {
         for (id in players) visibility.moved(id) { it.copy(seat = seatOf(id)) }
@@ -57,10 +62,17 @@ class VisibilityListener(
         val player = event.player
         val id = player.uniqueId
         online[id] = player
+        if (sameWorld) joining += id
         val world = player.world.name
         visibility.placed(id, Place(seatOf(id), holding.protects(world), world))
         // A seat change between the read above and the placing found nobody to move.
         visibility.moved(id) { it.copy(seat = seatOf(id)) }
+        if (sameWorld) {
+            later(id) {
+                joining -= id
+                visibility.listed(id)
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -79,6 +91,7 @@ class VisibilityListener(
         val player = event.player
         visibility.left(player.uniqueId)
         online.remove(player.uniqueId, player)
+        joining -= player.uniqueId
         missed.remove(player.uniqueId)
     }
 
@@ -101,6 +114,7 @@ class VisibilityListener(
             // one who has left back in the tab list, and reveal one another plugin made invisible by default.
             if (visible && online[target] !== seen) return@run Shown.TARGET_GONE
             if (visible && sameWorld && seer.world.name != seen.world.name) return@run Shown.APART
+            if (!visible && target in joining) return@run Shown.DONE
             try {
                 if (!visible) {
                     seer.hidePlayer(plugin, seen)

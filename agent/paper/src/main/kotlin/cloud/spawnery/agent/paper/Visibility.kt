@@ -53,8 +53,9 @@ enum class Shown {
  * Only pairs this class hid are ever shown again, so a hide of another plugin
  * is never lifted. A hide is the viewer's and lasts until the viewer leaves,
  * so [left] forgets the pairs in which the player is the viewer and keeps
- * those in which they are the target: a viewer still on the server holds
- * that hide when the player comes back.
+ * those in which they are the target. The server drops the hide of a player
+ * who quits, but one that ran after the quit stays, so [placed] asks for every
+ * kept pair again, whichever way it is decided.
  *
  * Any thread. Each viewer's calls are queued in the order they were decided
  * and run on a thread that owns the viewer: at once when the deciding thread
@@ -72,10 +73,29 @@ class Visibility(private val viewers: Viewers, private val sameWorld: Boolean = 
 
     fun placed(player: UUID, place: Place) {
         val touched = synchronized(lock) {
+            val kept = hiddenFrom(player)
             places[player] = place
-            settle(player)
+            settle(player) + hideAgain(player, kept)
         }
         runFor(touched)
+    }
+
+    /** The server has told everybody of [player], who joined: only from now on does a hide take them off a tab list. */
+    fun listed(player: UUID) {
+        val touched = synchronized(lock) {
+            if (player !in places) return
+            hideAgain(player, hiddenFrom(player))
+        }
+        runFor(touched)
+    }
+
+    private fun hiddenFrom(player: UUID): List<UUID> =
+        places.keys.filter { it != player && (it to player) in hidden }
+
+    private fun hideAgain(player: UUID, viewers: List<UUID>): Set<UUID> {
+        val still = viewers.filterTo(HashSet()) { (it to player) in hidden }
+        for (viewer in still) enqueue(viewer, player, false)
+        return still
     }
 
     /**
