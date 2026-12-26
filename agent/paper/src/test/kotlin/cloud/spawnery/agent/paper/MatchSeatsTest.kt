@@ -366,6 +366,78 @@ class MatchSeatsTest {
         assertEquals(SKYDUEL_2, seats.moved(ALICE))
     }
 
+    @Test
+    fun `a marked seat is listed beyond the seats and not among them`() {
+        seats.put(SKYDUEL_1, ALICE)
+        seats.put(SKYDUEL_1, BOB, beyond = true)
+
+        assertEquals(listOf(ALICE), seats.seated(SKYDUEL_1))
+        assertEquals(listOf(BOB), seats.beyond(SKYDUEL_1))
+        assertTrue(seats.isBeyond(BOB))
+        assertFalse(seats.isBeyond(ALICE))
+        assertEquals(2, seats.total())
+        assertEquals(SKYDUEL_1, seats.of(BOB))
+        assertEquals(SKYDUEL_1, seats.awaitedIn(BOB))
+
+        assertEquals(SKYDUEL_1, seats.arrived(BOB))
+        assertEquals(listOf(BOB), seats.present(SKYDUEL_1))
+        assertEquals(SKYDUEL_1, seats.presentIn(BOB))
+    }
+
+    @Test
+    fun `a marked seat lapses and waits out its away time as any other`() {
+        seats.put(SKYDUEL_1, ALICE, beyond = true)
+        now += 29_999
+        assertFalse(seats.expire())
+        now += 1
+        assertTrue(seats.expire())
+        assertNull(seats.of(ALICE))
+        assertEquals(emptyList<UUID>(), seats.beyond(SKYDUEL_1))
+
+        seats.put(SKYDUEL_1, ALICE, beyond = true)
+        seats.arrived(ALICE)
+        seats.left(ALICE, rejoinMillis = 60_000)
+        assertEquals(SKYDUEL_1, seats.awaitedIn(ALICE))
+        assertEquals(listOf(ALICE), seats.beyond(SKYDUEL_1))
+
+        seats.renew(ALICE)
+        assertTrue(seats.isBeyond(ALICE), "a renewed seat lost its mark")
+        now += MatchSeats.PENDING_MILLIS - 1
+        assertFalse(seats.expire())
+        now += 1
+        assertTrue(seats.expire())
+        assertNull(seats.of(ALICE))
+    }
+
+    @Test
+    fun `a marked seat taken back from a move returns marked`() {
+        seats.put(SKYDUEL_1, ALICE, beyond = true)
+        seats.arrived(ALICE)
+        seats.move(SKYDUEL_2, ALICE)
+
+        assertFalse(seats.isBeyond(ALICE))
+        assertTrue(seats.leavesBeyond(ALICE))
+        assertEquals(listOf(ALICE), seats.seated(SKYDUEL_2))
+
+        seats.back(ALICE, switching = false)
+
+        assertEquals(listOf(ALICE), seats.beyond(SKYDUEL_1))
+        assertEquals(emptyList<UUID>(), seats.seated(SKYDUEL_1))
+
+        seated(SKYDUEL_1, BOB)
+        seats.move(SKYDUEL_2, BOB)
+        seats.move(TOWER_1, BOB, beyond = true)
+        assertEquals(listOf(BOB), seats.beyond(TOWER_1))
+        assertFalse(seats.leavesBeyond(BOB))
+        seats.back(BOB, switching = true)
+        assertEquals(SKYDUEL_1, seats.moved(BOB))
+        assertEquals(listOf(BOB), seats.seated(SKYDUEL_1), "an ordinary seat came back marked")
+
+        seats.move(SKYDUEL_2, BOB)
+        seats.back(BOB, switching = false, beyond = true)
+        assertEquals(listOf(ALICE, BOB), seats.beyond(SKYDUEL_1))
+    }
+
     private fun seated(match: String, player: UUID) {
         seats.put(match, player)
         assertEquals(match, seats.arrived(player))

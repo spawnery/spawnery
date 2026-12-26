@@ -814,6 +814,58 @@ class CloudConnectorTest {
         assertEquals("id-1", requested.single().connect.match)
     }
 
+    private fun connectorWith(bypass: (UUID, String) -> Boolean) = CloudConnector(
+        Requests(timeoutMillis = 1_000, clock = System::currentTimeMillis),
+        bypass,
+    ) { request -> requested += request }
+
+    @Test
+    fun `a match connect carries beyond seats when the bypass applies`() {
+        val player = UUID.randomUUID()
+        val asked = mutableListOf<Pair<UUID, String>>()
+        connectorWith { id, match ->
+            asked.add(id to match)
+            true
+        }.connect(player, Target.match("id-1"))
+        connectorWith { _, _ -> false }.connect(player, Target.match("id-1"))
+
+        assertEquals(listOf(player to "id-1"), asked)
+        assertTrue(requested[0].connect.beyondSeats)
+        assertFalse(requested[1].connect.beyondSeats)
+    }
+
+    @Test
+    fun `a connect without a bypass function never carries beyond seats`() {
+        connector().connect(UUID.randomUUID(), Target.match("id-1"))
+
+        assertFalse(requested.single().connect.beyondSeats)
+    }
+
+    @Test
+    fun `a game, server or group connect never asks the bypass`() {
+        var asked = 0
+        val connector = connectorWith { _, _ ->
+            asked++
+            true
+        }
+        connector.connect(UUID.randomUUID(), Target.game("skyduel"))
+        connector.connect(UUID.randomUUID(), Target.server("duels-a"))
+        connector.connect(UUID.randomUUID(), Target.group("duels"))
+
+        assertEquals(0, asked)
+        assertEquals(3, requested.size)
+        assertTrue(requested.none { it.connect.beyondSeats })
+    }
+
+    @Test
+    fun `a typed join carries it too`() {
+        val player = UUID.randomUUID()
+        connectorWith { id, match -> id == player && match == "id-1" }.join(player, Target.match("id-1"))
+
+        assertTrue(requested.single().connect.beyondSeats)
+        assertTrue(requested.single().connect.confirm)
+    }
+
     @Test
     fun `connect to a game sends its name`() {
         connector().connect(UUID.randomUUID(), Target.game("skyduel"))

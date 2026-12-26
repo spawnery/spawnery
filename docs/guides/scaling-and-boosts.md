@@ -141,6 +141,36 @@ language; one without shows the fallback. On a server switch the player stays
 where they were; on the first join into the network the proxy sends them to the
 next server, as for any failed connect.
 
+The same permission lets a player into a full match of the group through a
+connect by match id: `Target.match(id)`, `/cloud match join` with a match's
+name, or `/cloud match send`. They take no seat there either;
+[matches](matches.md) says what a host plugin sees of them. The agent that
+sends the connect reads the permission. For a proxy plugin or a command the
+proxy runs, that is the proxy; for a server plugin or a command typed on a
+server, it is that server, and only for a player on it. A connect for a player
+on another server or proxy is sent as for a player without the permission.
+`/cloud match send` reads the permission of the player it sends, not of the
+one who typed it, so a manager who types it on one server for a player on
+another sends that player as one without it, and a full match refuses them.
+Where it is read, the permission must be set for the player and true. At the
+door an operator passes on Bukkit's default, which grants an operator every
+node no plugin registered. The connect does not count that default, so an
+operator who was never given the node is refused a full match on Paper, as on
+Velocity, which grants nothing by default. Whether a permissions plugin's
+wildcard, `*` or `spawnery.join.full.*`, counts depends on that plugin
+reporting the node as set; no run has checked one. Only the server's reading
+is in an end-to-end test, `TestMatchesFullMatchLetsInTheBypass`; the proxy's
+is in none. Match groups cannot set `enforcePlayableSlots`, and the
+permission applies to every match group without it.
+
+The match's server still turns such a player away at its `maxPlayers`: Paper
+refuses a login past it, and the server refuses the connect as full once its
+online players, the players with a pending or away seat and the seats its
+matches still have free reach that number, unless the player is already on
+it. A match group whose staff should get into full matches needs room between
+its matches' seats and `maxPlayers`, as `enforcePlayableSlots` needs room
+below it; [matches](matches.md) has an example.
+
 ## The arithmetic, in the order the operator runs it
 
 The operator runs this every five seconds for each group: capacity first, then

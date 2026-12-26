@@ -159,7 +159,8 @@ public interface SpawneryApi {
      *       game no group of this network lists, and from an operator older
      *       than these two targets.</li>
      *   <li>{@code REFUSED} for a match, named by id, that is still starting,
-     *       in the operator's picture or on its server, or is full, and for
+     *       in the operator's picture or on its server, or is full for a
+     *       player without the permission {@link Target#match} names, and for
      *       one whose server has closed its door with {@link #acceptJoins};
      *       also for a {@link Target.Server} or {@link Target.Group} naming a
      *       server that hosts matches or its group.</li>
@@ -536,7 +537,7 @@ public interface SpawneryApi {
      * {@code Async} methods with an executor of your own.
      *
      * <p>Servers only: on a proxy this throws
-     * {@link UnsupportedOperationException}. Agents older than 0.45.0 do not
+     * {@link UnsupportedOperationException}. Agents older than 0.46.0 do not
      * have this method.
      */
     default CompletionStage<AttachedWorld> attachWorld(String key) {

@@ -235,6 +235,9 @@ When the group sets `enforcePlayableSlots`, the same number is also the door:
 the server refuses logins past it, except for players with
 `spawnery.join.full.<group>` (see
 [scaling](../guides/scaling-and-boosts.md#making-the-playable-seats-a-door)).
+The same permission lets a player into a full match by `Target.match(id)`,
+read by the agent that sends the connect; see [sending a player into a
+match](#sending-a-player-into-a-match).
 
 ```java
 Spawnery.api().playableSlots(12);
@@ -477,6 +480,15 @@ starting one is your decision. A game with `openMatches` above 0 keeps rounds
 waiting ahead of time, so a connect usually finds one; [Rounds kept
 waiting](../guides/matches.md#rounds-kept-waiting) says when it does not.
 
+A full match refuses `Target.match(id)` with `REFUSED`, except for a player
+who holds `spawnery.join.full.<group>`, `<group>` being the group of the
+match's server. The agent that sends the connect reads it, so a server
+plugin's request carries it only for a player on that server and a proxy
+plugin's only for a player on that proxy; grant it there. It must be set and
+true for the player: on Paper an operator's default grant does not count.
+Such a player is seated beyond the seats and takes none; see [who is in a
+match](#who-is-in-a-match). `Target.game(name)` never applies it.
+
 A player already on the match's server keeps their connection: the answer is
 `ordered` all the same, and the proxy leaves the move undone. The operator's
 picture of where a player is can be a few seconds old, so it never answers
@@ -539,6 +551,12 @@ disconnected inside the game's rejoin time. `matchOf(uuid)` on the server is
 the match a player there is in, empty for one without a seat, one not on the
 server and one whose match has ended, already while `onEnd` runs and
 `players()` still lists them; it throws on a proxy.
+
+A player let in by `spawnery.join.full.<group>` holds a seat marked beyond the
+seats, whether or not the match had room: `Match.players()` names them once
+they are on the server, `MatchInfo.players()` never does, and they count
+against no `maxPlayers`. A plugin that builds teams or decides a start from
+`info().players()` does not see them.
 
 **A seat outlives a quit by the game's `rejoinSeconds`**, 60 unless the group
 says otherwise. Inside that time the seat still counts against the game's
@@ -850,7 +868,7 @@ saved.detach();
   back, and has to be attached again.
 
 On a proxy `attachWorld` throws `UnsupportedOperationException`. Agents older
-than 0.45.0 do not have it.
+than 0.46.0 do not have it.
 
 ### When a match ends
 

@@ -59,4 +59,16 @@ public interface SeatPlayerOrBuilder extends
    */
   com.google.protobuf.ByteString
       getPlayerUuidBytes();
+
+  /**
+   * <pre>
+   * Copied from ConnectRequest.beyond_seats: seat the player beyond the
+   * match's seats, so they take none and the match need not have one free.
+   * An agent older than this field ignores it.
+   * </pre>
+   *
+   * <code>bool beyond_seats = 4;</code>
+   * @return The beyondSeats.
+   */
+  boolean getBeyondSeats();
 }

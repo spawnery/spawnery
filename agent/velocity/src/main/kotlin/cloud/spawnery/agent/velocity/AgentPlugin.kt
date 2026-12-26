@@ -6,6 +6,7 @@ import cloud.spawnery.agent.ProxyCommands
 import cloud.spawnery.agent.cloudCommand
 import cloud.spawnery.agent.Feed
 import cloud.spawnery.agent.FeedLevels
+import cloud.spawnery.agent.FullBypass
 import cloud.spawnery.agent.JoinRules
 import cloud.spawnery.agent.LuckPermsContexts
 import cloud.spawnery.agent.LuckPermsFeedLevels
@@ -47,6 +48,7 @@ import com.velocitypowered.api.event.player.ServerPreConnectEvent
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent
 import com.velocitypowered.api.network.HandshakeIntent
+import com.velocitypowered.api.permission.Tristate
 import com.velocitypowered.api.plugin.Plugin
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.proxy.ProxyServer
@@ -93,11 +95,15 @@ class AgentPlugin @Inject constructor(
 
     private val connector = CloudConnector(
         Requests(timeoutMillis = CloudConnector.TIMEOUT_MILLIS),
-    ) { request ->
-        val loop = this.loop
-            ?: throw IllegalStateException("this agent has no session to the operator")
-        loop.send(ProxyMessage.newBuilder().setCloudRequest(request).build())
-    }
+        sendRequest = { request ->
+            val loop = this.loop
+                ?: throw IllegalStateException("this agent has no session to the operator")
+            loop.send(ProxyMessage.newBuilder().setCloudRequest(request).build())
+        },
+        bypass = FullBypass(mirror) { id, node ->
+            proxy.getPlayer(id).map { it.getPermissionValue(node) == Tristate.TRUE }.orElse(false)
+        }::appliesTo,
+    )
 
     /**
      * Null while the agent is dormant. Velocity registers this instance's

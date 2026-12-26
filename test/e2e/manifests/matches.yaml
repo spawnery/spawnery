@@ -119,8 +119,9 @@ spec:
     minReplicas: 1
     maxReplicas: 1
     spareSlots: 0
-  # The stand-in here hosts no game. It gives a client the /cloud match nodes
-  # and closes this server's door for the test that needs nowhere to go.
+  # The stand-in here hosts no game. It gives a client the /cloud match nodes,
+  # one client the full bypass for duels, and closes this server's door for
+  # the test that needs nowhere to go.
   extraPlugins:
     claimName: match-plugins
 ---

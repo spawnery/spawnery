@@ -62,6 +62,7 @@ message spawnery.agent.v1alpha1.ConnectRequest 3 group string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 4 match string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 5 game string oneof target
 message spawnery.agent.v1alpha1.ConnectRequest 6 confirm bool
+message spawnery.agent.v1alpha1.ConnectRequest 7 beyond_seats bool
 message spawnery.agent.v1alpha1.ConnectResult 1 ordered bool
 message spawnery.agent.v1alpha1.ConnectResult 2 already_there bool
 message spawnery.agent.v1alpha1.ConnectResult 3 target string
@@ -242,6 +243,7 @@ message spawnery.agent.v1alpha1.ReportedMatch 4 state spawnery.agent.v1alpha1.Ma
 message spawnery.agent.v1alpha1.ReportedMatch 5 attributes map<string,string>
 message spawnery.agent.v1alpha1.ReportedMatch 6 max_players int32
 message spawnery.agent.v1alpha1.ReportedMatch 7 players repeated string
+message spawnery.agent.v1alpha1.ReportedMatch 8 beyond_seats repeated string
 message spawnery.agent.v1alpha1.RequestError 1 reason spawnery.agent.v1alpha1.RequestError.Reason
 message spawnery.agent.v1alpha1.RequestError 2 message string
 message spawnery.agent.v1alpha1.ResourceUsage 1 cpu_used_millicores int64
@@ -279,6 +281,7 @@ message spawnery.agent.v1alpha1.SeatOutcome 4 message string
 message spawnery.agent.v1alpha1.SeatPlayer 1 id uint64
 message spawnery.agent.v1alpha1.SeatPlayer 2 match_id string
 message spawnery.agent.v1alpha1.SeatPlayer 3 player_uuid string
+message spawnery.agent.v1alpha1.SeatPlayer 4 beyond_seats bool
 message spawnery.agent.v1alpha1.ServerJoinRule 1 node string
 message spawnery.agent.v1alpha1.ServerJoinRule 2 deny_only bool
 message spawnery.agent.v1alpha1.ServerMessage 1 hello spawnery.agent.v1alpha1.Hello oneof message

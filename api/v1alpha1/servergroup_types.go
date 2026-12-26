@@ -196,7 +196,7 @@ type MatchesSpec struct {
 	// storage.backend ObjectStore. A plugin on this group's servers may then
 	// attach that group's saved worlds by key, one server at a time, with
 	// SpawneryApi.attachWorld. It needs the operator to run with --world-sync
-	// and a game image of 0.45.0 or later. Setting, changing or removing it
+	// and a game image of 0.46.0 or later. Setting, changing or removing it
 	// restarts the group's servers through a rolling update, and so does a
 	// change to the named group's storage.keep. A server refuses to attach a
 	// world that holds a file outside the storage.keep it started with, since
