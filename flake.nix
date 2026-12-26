@@ -133,26 +133,73 @@
           # that built no operator; hack/publish.sh refuses an existing tag.
           operatorVersion = "0.45.0";
 
-          spawnery-slp = pkgs.buildGoModule {
-            pname = "spawnery-slp";
-            version = "0.1.0";
-            src = ./.;
-            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
-            subPackages = [ "cmd/spawnery-slp" ];
-            # Static, because the image carries no libc of its own for it.
+          # Not the whole tree, so that a commit to the docs, the chart or the
+          # workflows rebuilds no binary.
+          goSource = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./go.mod
+              ./go.sum
+              ./api
+              ./cmd
+              ./internal
+              # Read by the tests in cmd/spawnery-operator.
+              ./charts/spawnery/templates/deployment.yaml
+              ./docs/reference/operator-flags.md
+            ];
+          };
+          vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
+
+          # One derivation, because each derivation compiles the Kubernetes
+          # libraries again. The images copy single binaries out of it.
+          spawnery-binaries = pkgs.buildGoModule {
+            pname = "spawnery-binaries";
+            version = operatorVersion;
+            src = goSource;
+            inherit vendorHash;
+            subPackages = [
+              "cmd/spawnery-config"
+              "cmd/spawnery-depot"
+              "cmd/spawnery-operator"
+              "cmd/spawnery-slp"
+              "cmd/spawnery-software"
+              # Test-only and in no image; hack/agent-test.sh runs both on the host.
+              "cmd/spawnery-stubop"
+              "cmd/spawnery-voiceprobe"
+              "cmd/spawnery-worldsync"
+            ];
+            # Static, because the images carry no libc of their own for them.
             env.CGO_ENABLED = 0;
             ldflags = [ "-s" "-w" ];
+            # Linked again with the operator's version. spawnery-software imports
+            # the version too, but ships in the game images, which do not move with it.
+            postBuild = ''
+              (
+                ldflags+=("-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}")
+                for name in operator worldsync depot; do
+                  buildGoDir install "./cmd/spawnery-$name"
+                done
+              )
+            '';
+            # The build sandbox has no envtest control plane; make test runs it.
+            checkFlags = [ "-skip=^(TestTheProductionManagerReconcilesEveryNamespace|TestAServersLifecycleReachesTheProxiesWithoutWaitingForTheResync|TestAStandbyTakesOverTheAgentEndpoint|TestWithoutLeaderElectionTheAgentEndpointIsPublished|TestAReplicaIsReadyOnceItsCachesHaveSynced|TestWebEndpointFollowsTheLeader)$" ];
+            # The default checkPhase drops -trimpath, which compiles every
+            # dependency a second time.
+            checkPhase = ''
+              runHook preCheck
+              for pkg in $(getGoDirs test); do
+                buildGoDir test "$pkg"
+              done
+              runHook postCheck
+            '';
           };
-
-          # Test-only and deliberately in no image; hack/agent-test.sh runs it on the host.
-          spawnery-stubop = pkgs.buildGoModule {
-            pname = "spawnery-stubop";
-            version = "0.2.0";
-            src = ./.;
-            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
-            subPackages = [ "cmd/spawnery-stubop" "cmd/spawnery-voiceprobe" ];
-            env.CGO_ENABLED = 0;
-          };
+          spawnery-config = spawnery-binaries;
+          spawnery-depot = spawnery-binaries;
+          spawnery-operator = spawnery-binaries;
+          spawnery-slp = spawnery-binaries;
+          spawnery-software = spawnery-binaries;
+          spawnery-stubop = spawnery-binaries;
+          spawnery-worldsync = spawnery-binaries;
 
           luckperms-standin = pkgs.callPackage ./nix/luckperms-standin.nix {
             inherit paper;
@@ -170,74 +217,19 @@
           luckperms = pkgs.callPackage ./nix/luckperms.nix { };
 
           # Test-only and in no image: an image carrying a tool that logs in as an
-          # arbitrary player would hand an attacker one.
+          # arbitrary player would hand an attacker one. Its own derivation, because
+          # the dev shell carries it and should not wait for the others.
           spawnery-join = pkgs.buildGoModule {
             pname = "spawnery-join";
             version = "0.2.0";
-            src = ./.;
-            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
+            src = goSource;
+            inherit vendorHash;
             subPackages = [ "cmd/spawnery-join" ];
             env.CGO_ENABLED = 0;
           };
 
-          spawnery-config = pkgs.buildGoModule {
-            pname = "spawnery-config";
-            version = "0.1.0";
-            src = ./.;
-            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
-            subPackages = [ "cmd/spawnery-config" ];
-            # Static, because neither image carries a libc of its own for it.
-            env.CGO_ENABLED = 0;
-            ldflags = [ "-s" "-w" ];
-          };
-
-          spawnery-software = pkgs.buildGoModule {
-            pname = "spawnery-software";
-            version = "0.1.0";
-            src = ./.;
-            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
-            subPackages = [ "cmd/spawnery-software" ];
-            env.CGO_ENABLED = 0;
-            ldflags = [ "-s" "-w" ];
-          };
-
           agents = pkgs.callPackage ./nix/agents.nix {
             inherit paper velocity canvas imageVersion;
-          };
-
-          spawnery-operator = pkgs.buildGoModule {
-            pname = "spawnery-operator";
-            version = operatorVersion;
-            src = ./.;
-            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
-            subPackages = [ "cmd/spawnery-operator" ];
-            # The build sandbox has no envtest control plane; make test runs it.
-            checkFlags = [ "-skip=^(TestTheProductionManagerReconcilesEveryNamespace|TestAServersLifecycleReachesTheProxiesWithoutWaitingForTheResync|TestAStandbyTakesOverTheAgentEndpoint|TestWithoutLeaderElectionTheAgentEndpointIsPublished|TestAReplicaIsReadyOnceItsCachesHaveSynced|TestWebEndpointFollowsTheLeader)$" ];
-            # Static, because the image carries no libc of its own for it.
-            env.CGO_ENABLED = 0;
-            ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
-          };
-
-          spawnery-worldsync = pkgs.buildGoModule {
-            pname = "spawnery-worldsync";
-            # Ships with the operator: the two agree on the bucket layout.
-            version = operatorVersion;
-            src = ./.;
-            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
-            subPackages = [ "cmd/spawnery-worldsync" ];
-            env.CGO_ENABLED = 0;
-            ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
-          };
-
-          spawnery-depot = pkgs.buildGoModule {
-            pname = "spawnery-depot";
-            # Ships with the operator: the two agree on the retain call.
-            version = operatorVersion;
-            src = ./.;
-            vendorHash = "sha256-l6HKCLN/1c0XFwHgZgQhZIv+6l4PZBWun6xQQrfDiH4=";
-            subPackages = [ "cmd/spawnery-depot" ];
-            env.CGO_ENABLED = 0;
-            ldflags = [ "-s" "-w" "-X github.com/spawnery/spawnery/internal/version.Version=${operatorVersion}" ];
           };
 
           mermaid-js = pkgs.callPackage ./nix/mermaid.nix { };
