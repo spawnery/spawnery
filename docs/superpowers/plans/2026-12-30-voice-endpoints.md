@@ -141,7 +141,7 @@
   - `beside its replacement`: open one UDP socket to `127.0.0.1:30565` and ping every second. Roll the group with a harmless pod change, keeping the `nodeSelector`. Once the old proxy is not ready and the new one is, and for 15 s after, `conntrack -L -p udp --orig-port-dst 30565` in worker 1 shows that flow with the old pod's IP as reply source.
   - `alone on its node`: move the `nodeSelector` to `two` and wait until worker 1 has only the retired proxy. Ten pings from a fresh socket raise `relayPings` by 10 within a minute, and the client is still connected.
   - `after the player left`: close the client. The proxy is deleted, and the slice names only the proxy on worker 2.
-- [ ] **Step 4: Run it on `dev`.** Read `~/claude-memory/guide-machines.md` first and take the lock. `systemd-run --scope --user --property=Delegate=yes -- nix develop -c env KIND_EXPERIMENTAL_PROVIDER=podman make e2e-voice`. Expected: PASS.
+- [ ] **Step 4: Run it on `dev`.** Take the machine's lock first. `systemd-run --scope --user --property=Delegate=yes -- nix develop -c env KIND_EXPERIMENTAL_PROVIDER=podman make e2e-voice`. Expected: PASS.
 - [ ] **Step 5: Red run** with `OPERATOR_IMAGE` and `OPERATOR_CHART` from `origin/master`. Expected: `alone on its node` FAILS with a counter that does not move. If it passes, the diagnosis in spec section 1 is wrong: stop and report. Keep both outputs for the pull request.
 - [ ] **Step 6: Commit** `test(e2e): voice on a retired proxy, against a real kube-proxy`.
 
