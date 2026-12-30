@@ -138,6 +138,17 @@ var RequiredCluster = []Permission{
 	{Group: "networking.k8s.io", Resource: "networkpolicies", Verb: "watch", Why: "NetworkReconciler and ProxyGroupReconciler Owns(&networkingv1.NetworkPolicy{})"},
 	{Group: "networking.k8s.io", Resource: "networkpolicies", Verb: "create", Why: "the per-network backend policy and the per-group proxy egress policy"},
 	{Group: "networking.k8s.io", Resource: "networkpolicies", Verb: "update", Why: "both policies are kept in step with the object that owns them"},
+
+	// The agent Service and the voice Services have no selector; the operator
+	// writes their endpoints. No watch: a cache over every EndpointSlice of the
+	// cluster would not fit the operator's memory limit.
+	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "get", Why: "agentendpoint.Publisher.Assert and Withdraw read the slices they write"},
+	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "list", Why: "ProxyGroupReconciler.syncVoiceEndpoints reads a voice Service's slices, and agentendpoint.RemoveControllerEndpoints finds the ones the EndpointSlice controller left behind, whose names are generated"},
+	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "create", Why: "agentendpoint.Publisher.Assert and ProxyGroupReconciler.syncVoiceEndpoints create a slice per IP family"},
+	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "update", Why: "ProxyGroupReconciler.syncVoiceEndpoints follows the proxies that run, agentendpoint.Publisher.Assert overwrites a slice naming another pod, and Withdraw empties its own"},
+	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "delete", Why: "agentendpoint.RemoveControllerEndpoints deletes stale controller slices; Publisher.Assert and ProxyGroupReconciler.syncVoiceEndpoints the slice of a family that is gone"},
+	{Group: "", Resource: "endpoints", Verb: "get", Why: "agentendpoint.RemoveControllerEndpoints looks for the Endpoints object the selector left behind"},
+	{Group: "", Resource: "endpoints", Verb: "delete", Why: "agentendpoint.RemoveControllerEndpoints deletes it, or the mirroring controller turns it into a stale slice"},
 }
 
 // RequiredNamespaced is checked against the Role in the operator's own
@@ -163,15 +174,6 @@ var RequiredNamespaced = []Permission{
 	// Core events, for leader election's lock on a Lease in this namespace only.
 	{Group: "", Resource: "events", Verb: "create", Why: "leader election's resource lock records elections"},
 	{Group: "", Resource: "events", Verb: "patch", Why: "the leader election recorder's event aggregation"},
-
-	// The agent Service has no selector; the leader writes its endpoints.
-	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "get", Why: "agentendpoint.Publisher.Assert and Withdraw read the slices they write"},
-	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "list", Why: "agentendpoint.Publisher.Assert finds the slices the EndpointSlice controller left behind, whose names are generated"},
-	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "create", Why: "agentendpoint.Publisher.Assert creates a slice per IP family of the leader"},
-	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "update", Why: "agentendpoint.Publisher.Assert overwrites a slice naming another pod, and Withdraw empties its own"},
-	{Group: "discovery.k8s.io", Resource: "endpointslices", Verb: "delete", Why: "agentendpoint.Publisher.Assert deletes stale controller slices and the slice of a family the pod lacks"},
-	{Group: "", Resource: "endpoints", Verb: "get", Why: "agentendpoint.Publisher.Assert looks for the Endpoints object the selector left behind"},
-	{Group: "", Resource: "endpoints", Verb: "delete", Why: "agentendpoint.Publisher.Assert deletes it, or the mirroring controller turns it into a stale slice"},
 }
 
 // RequiredNetworkNamespace is granted per Network namespace by

@@ -79,12 +79,10 @@ type Publisher struct {
 	Interval time.Duration
 }
 
-// spawnery-system is a placeholder that hack/chart-templates.sh replaces with
-// the release namespace.
-// +kubebuilder:rbac:groups=discovery.k8s.io,namespace=spawnery-system,resources=endpointslices,verbs=get;list;create;update;delete
-// +kubebuilder:rbac:groups="",namespace=spawnery-system,resources=endpoints,verbs=get;delete
-// No services marker: the ClusterRole's services get already reaches this
-// namespace.
+// Cluster-wide for the ProxyGroup controller, which writes the slices of the
+// voice Services and shares RemoveControllerEndpoints.
+// +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;create;update;delete
+// +kubebuilder:rbac:groups="",resources=endpoints,verbs=get;delete
 
 // ParseIPs reads the downward API's status.podIPs, comma-separated.
 func ParseIPs(podIPs string) ([]string, error) {
@@ -199,7 +197,7 @@ func (p *Publisher) Assert(ctx context.Context) error {
 		}
 	}
 
-	return errors.Join(p.deleteEndpoints(ctx), p.deleteForeignSlices(ctx))
+	return RemoveControllerEndpoints(ctx, p.Client, p.Client, p.Namespace, p.Service)
 }
 
 func (p *Publisher) checkHolder(ctx context.Context) error {
@@ -283,33 +281,40 @@ func (p *Publisher) deleteSlice(ctx context.Context, family discoveryv1.AddressT
 	return nil
 }
 
-// deleteEndpoints removes what the endpoints controller wrote while the
-// Service had a selector; the mirroring controller would otherwise turn it
+// RemoveControllerEndpoints deletes what the cluster's controllers wrote for a
+// Service while it had a selector. They stop maintaining it once the selector
+// is gone, but leave it in place.
+func RemoveControllerEndpoints(ctx context.Context, r client.Reader, w client.Writer, namespace, service string) error {
+	return errors.Join(
+		deleteEndpoints(ctx, r, w, namespace, service),
+		deleteForeignSlices(ctx, r, w, namespace, service),
+	)
+}
+
+// deleteEndpoints: the mirroring controller would otherwise turn the object
 // into one more slice. Metadata only, because the typed Endpoints API is
 // deprecated.
-func (p *Publisher) deleteEndpoints(ctx context.Context) error {
+func deleteEndpoints(ctx context.Context, r client.Reader, w client.Writer, namespace, service string) error {
 	ep := &metav1.PartialObjectMetadata{}
 	ep.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("Endpoints"))
-	err := p.Client.Get(ctx, types.NamespacedName{Namespace: p.Namespace, Name: p.Service}, ep)
+	err := r.Get(ctx, types.NamespacedName{Namespace: namespace, Name: service}, ep)
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("get Endpoints %s: %w", p.Service, err)
+		return fmt.Errorf("get Endpoints %s: %w", service, err)
 	}
-	if err := p.Client.Delete(ctx, ep); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("delete Endpoints %s: %w", p.Service, err)
+	if err := w.Delete(ctx, ep); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete Endpoints %s: %w", service, err)
 	}
 	return nil
 }
 
-// deleteForeignSlices removes the EndpointSlice controller's slices, which it
-// stops maintaining, but does not delete, once the Service loses its selector.
-func (p *Publisher) deleteForeignSlices(ctx context.Context) error {
+func deleteForeignSlices(ctx context.Context, r client.Reader, w client.Writer, namespace, service string) error {
 	list := &discoveryv1.EndpointSliceList{}
-	if err := p.Client.List(ctx, list, client.InNamespace(p.Namespace),
-		client.MatchingLabels{discoveryv1.LabelServiceName: p.Service}); err != nil {
-		return fmt.Errorf("list EndpointSlices of %s: %w", p.Service, err)
+	if err := r.List(ctx, list, client.InNamespace(namespace),
+		client.MatchingLabels{discoveryv1.LabelServiceName: service}); err != nil {
+		return fmt.Errorf("list EndpointSlices of %s: %w", service, err)
 	}
 	var errs []error
 	for i := range list.Items {
@@ -317,7 +322,7 @@ func (p *Publisher) deleteForeignSlices(ctx context.Context) error {
 		if s.Labels[discoveryv1.LabelManagedBy] == ManagedBy {
 			continue
 		}
-		if err := p.Client.Delete(ctx, s); err != nil && !apierrors.IsNotFound(err) {
+		if err := w.Delete(ctx, s); err != nil && !apierrors.IsNotFound(err) {
 			errs = append(errs, fmt.Errorf("delete EndpointSlice %s: %w", s.Name, err))
 		}
 	}

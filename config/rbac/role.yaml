@@ -17,6 +17,13 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - endpoints
+  verbs:
+  - delete
+  - get
+- apiGroups:
+  - ""
+  resources:
   - nodes
   verbs:
   - get
@@ -73,6 +80,16 @@ rules:
   - tokenreviews
   verbs:
   - create
+- apiGroups:
+  - discovery.k8s.io
+  resources:
+  - endpointslices
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - update
 - apiGroups:
   - events.k8s.io
   resources:
@@ -160,13 +177,6 @@ rules:
 - apiGroups:
   - ""
   resources:
-  - endpoints
-  verbs:
-  - delete
-  - get
-- apiGroups:
-  - ""
-  resources:
   - events
   verbs:
   - create
@@ -196,14 +206,4 @@ rules:
   verbs:
   - create
   - get
-  - update
-- apiGroups:
-  - discovery.k8s.io
-  resources:
-  - endpointslices
-  verbs:
-  - create
-  - delete
-  - get
-  - list
   - update

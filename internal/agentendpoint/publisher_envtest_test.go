@@ -317,6 +317,42 @@ func TestAssertRemovesWhatTheSelectorLeftBehind(t *testing.T) {
 	checkSlice(t, f.mustSlice(discoveryv1.AddressTypeIPv4), f.svc, discoveryv1.AddressTypeIPv4, "10.0.0.5")
 }
 
+func TestRemoveControllerEndpointsLeavesOurSlices(t *testing.T) {
+	f := newFixture(t, "host-a_123")
+	controllerSlice := f.foreignSlice(serviceName, "endpointslice-controller.k8s.io", "10.0.0.9")
+	ours := f.foreignSlice(serviceName, agentendpoint.ManagedBy, "10.0.0.5")
+	otherService := f.foreignSlice("other", "endpointslice-controller.k8s.io", "10.0.0.10")
+	endpoints := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "v1",
+		"kind":       "Endpoints",
+		"metadata":   map[string]any{"name": serviceName, "namespace": f.ns},
+	}}
+	if err := f.c.Create(f.ctx, endpoints); err != nil {
+		t.Fatalf("create Endpoints: %v", err)
+	}
+
+	for pass := range 2 {
+		if err := agentendpoint.RemoveControllerEndpoints(f.ctx, f.c, f.c, f.ns, serviceName); err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+	}
+
+	if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(controllerSlice), &discoveryv1.EndpointSlice{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the EndpointSlice controller's slice: err %v, want NotFound", err)
+	}
+	gone := &unstructured.Unstructured{}
+	gone.SetAPIVersion("v1")
+	gone.SetKind("Endpoints")
+	if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(endpoints), gone); !apierrors.IsNotFound(err) {
+		t.Errorf("Endpoints %s: err %v, want NotFound", serviceName, err)
+	}
+	for _, kept := range []*discoveryv1.EndpointSlice{ours, otherService} {
+		if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(kept), &discoveryv1.EndpointSlice{}); err != nil {
+			t.Errorf("slice %s of %s: %v, want it left alone", kept.Name, kept.Labels[discoveryv1.LabelServiceName], err)
+		}
+	}
+}
+
 func TestAssertDoesNothingWithoutTheLease(t *testing.T) {
 	for _, holder := range []string{"host-b_456", "host-ab_789"} {
 		t.Run(holder, func(t *testing.T) {
