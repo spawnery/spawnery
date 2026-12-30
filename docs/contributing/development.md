@@ -40,8 +40,9 @@ and are therefore part of no other target, not even `make all`: `agent-deps`,
 | `make paper-pin` | Computes the Paper pin; `paper-pin-check` fails if `nix/paper.nix` is behind. `purpur-pin` does the same for Purpur. Both are moved by hand |
 | `make purpur-image` | The Purpur base image; `purpur-image-load`, `purpur-image-test` |
 | `make canvas-image` | The Canvas base image; `canvas-image-load`, `canvas-image-test` (the image checks without the startup cache) and `canvas-agent-test` (the agent phases against Canvas) |
-| `make canvas-pin` | Computes the Canvas pin; `canvas-pin-check` fails if `nix/canvas.nix` is behind. Moved by hand, like the other two |
-| `make e2e-worldsync-canvas` | The world-sync run on three kind nodes with the Canvas image; `e2e-tutorial-canvas` drives the tutorial path, including the login gate, with a `canvas` lobby |
+| `make canvas-pin` | Computes the Canvas pin; `canvas-pin-check` fails if `nix/canvas.nix` is behind. Moved by hand |
+| `make e2e-worldsync-canvas` | The world-sync run with the Canvas image; `e2e-tutorial-canvas` drives the tutorial path with a `canvas` lobby |
+| `make e2e-voice` | Voice on a retired proxy |
 | `make velocity-image` | The Velocity image, same three steps scoped to it alone |
 | `make operator-image` | The operator's own image, same three steps |
 | `make image-repro` | Builds each image twice and fails if the bytes differ |

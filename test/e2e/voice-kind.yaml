@@ -1,0 +1,19 @@
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+# Two workers, so that a retired proxy can be alone on its node. Both ports lead
+# to the first one: externalTrafficPolicy Local answers only for its own proxies.
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      spawnery.cloud/e2e: one
+    extraPortMappings:
+      - containerPort: 30001
+        hostPort: 30001
+        protocol: TCP
+      - containerPort: 30565
+        hostPort: 30565
+        protocol: UDP
+  - role: worker
+    labels:
+      spawnery.cloud/e2e: two
