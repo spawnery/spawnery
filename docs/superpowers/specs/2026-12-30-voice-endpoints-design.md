@@ -1,6 +1,6 @@
 # Voice stays up on a proxy that is leaving
 
-**Status:** proposed 2026-12-30
+**Status:** implemented 2026-12-31
 **Date:** 2026-12-30
 **Changes:** [voice chat through the proxies](2026-10-12-voice-chat-relay-design.md), sections 4 and 5
 
@@ -143,7 +143,10 @@ unchanged pass writes nothing. The RBAC audit covers the moved permissions.
 
 **`make e2e-voice`** is a new kind run with a real Velocity proxy, a real client
 and kube-proxy on two worker nodes. It is not part of CI, like `e2e-matches`.
-It sends SVC ping frames from outside the cluster to one node's voice port.
+It sends SVC ping frames from the control plane node to one worker's voice port.
+The test's own host will not do: under rootless podman, kind's port mapping
+delivers its packets with the worker's own address, and kube-proxy routes such
+local traffic to every node in spite of `Local`.
 
 - *Retired alone on its node:* the replacement runs on the other node, the
   client stays connected, and the ping frames sent to the old node still reach
@@ -151,6 +154,14 @@ It sends SVC ping frames from outside the cluster to one node's voice port.
 - *Retired beside its replacement:* the conntrack entry of a flow opened before
   the roll still leads to the retired pod once the replacement is ready.
 - *Afterwards:* the client leaves, the proxy goes, and so does its endpoint.
+
+Measured on 2026-12-31 with Kubernetes 1.36.1 and eight flows held through the
+roll:
+
+| Situation | Operator 0.46.1 | With this change |
+|---|---|---|
+| beside its replacement | all 8 flows moved to the replacement | all 8 stayed on the retired proxy |
+| alone on its node | 0 of 10 pings reached a relay | all 10 did |
 
 What it cannot show is a player who hears another one. That takes two SVC
 clients and a roll on a real network: voice has to continue without a break
