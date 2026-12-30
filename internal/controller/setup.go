@@ -292,6 +292,7 @@ func newProxyGroupReconciler(mgr ctrl.Manager, opts Options) *ProxyGroupReconcil
 		AllowFileVolumes:   opts.AllowFileVolumes,
 		AllowMountVolumes:  opts.AllowMountVolumes,
 		ClaimReader:        mgr.GetAPIReader(),
+		EndpointReader:     mgr.GetAPIReader(),
 		Lease:              opts.Lease,
 	}
 }

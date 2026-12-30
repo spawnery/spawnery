@@ -122,7 +122,8 @@ func proxyGroupReconciler(f *fixture) *ProxyGroupReconciler {
 		// Wired whether or not the test reads events, so a rare path cannot nil-dereference.
 		Recorder: newRecorder(),
 		// Production must pass an uncached reader; a reconciler built without one panics.
-		ClaimReader: f.c,
+		ClaimReader:    f.c,
+		EndpointReader: f.rc,
 	}
 }
 

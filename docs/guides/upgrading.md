@@ -113,18 +113,17 @@ replicas answers with a GOAWAY, so upgrade the operator first. Proxy images
 older than `SetReady` still go first, as above. See [Running more than one
 operator replica](monitoring.md#running-more-than-one-operator-replica).
 
-## Rolling back to a chart with a selector on the agent Service
+## Rolling back to a selector on the agent or voice Service
 
-The agent Service `spawnery-operator` has no selector; the operator's leader
-writes its EndpointSlices. A rollback to a chart whose Service has the
-selector brings the EndpointSlice controller's slice back and leaves this
-operator's slices, which the Service still owns. A leader that shut down
-cleanly emptied them. One that crashed or lost its node leaves its address
-there, and kube-proxy sends some agents to it. Delete the slices after the
-rollback either way:
+The agent Service `spawnery-operator` and every `<group>-voice` Service have no
+selector; the operator writes their EndpointSlices. A release from before that
+puts the selector back and leaves these slices, which the Service still owns.
+They go on naming pods that are gone, and kube-proxy sends some agents, or some
+players' voice, to them. After the rollback, delete them in the namespace of
+each Service that has its selector back:
 
 ```bash
-kubectl -n spawnery-system delete endpointslice \
+kubectl -n <namespace> delete endpointslice \
   -l endpointslice.kubernetes.io/managed-by=spawnery.cloud-operator
 ```
 

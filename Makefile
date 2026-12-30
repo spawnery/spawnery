@@ -444,6 +444,11 @@ e2e-worldsync-canvas: manifests
 e2e-ha: manifests
 	hack/e2e-ha.sh
 
+# Three kind nodes and real game images: voice on a retired proxy.
+.PHONY: e2e-voice
+e2e-voice: manifests
+	hack/e2e-voice.sh
+
 # mkdocs --strict is the only link checker. Out of `test`; ci.yml runs it in
 # its own job.
 .PHONY: docs

@@ -71,6 +71,26 @@ controller with only a TCP entry point. An entry point that carries only TCP
 carries no voice, and this is the way around it. A `<group>-voice` Service the
 group does not own is never touched.
 
+## While a proxy leaves
+
+A proxy that is retired, by a roll or a scale-down, takes no new players and
+runs until its own have left. With `voice.expose` its relay keeps working for
+that whole time. When the proxy stops, players whose voice still ran through it
+lose voice for about ten seconds, until SVC reconnects.
+
+For this the operator writes the EndpointSlices of `<group>-voice` itself. The
+Service has no selector, and its endpoints include proxies that are not ready:
+
+```bash
+kubectl get endpointslice -n minecraft -l kubernetes.io/service-name=gateway-voice
+```
+
+Without `voice.expose`, voice shares the game's Service, whose endpoints follow
+readiness. On a `NodePort` group, a player on a retired proxy can then lose voice
+until they change proxy, so give voice a `NodePort` of its own there. [Known
+issues](../reference/known-issues.md#voice-on-the-games-own-nodeport-stops-on-a-retired-proxy)
+has the details.
+
 ## The two plugins
 
 Bring the SVC Paper plugin to the backends through `extraPlugins`. Do not
@@ -125,7 +145,7 @@ is ready. The `Voice` condition says why a group is not relaying:
 | `VoiceOffInNetwork` | the group has `spec.voice`, the Network does not |
 | `VoicePluginConflict` | a proxy has SVC's Velocity plugin loaded |
 | `VoiceServiceNotOwnedByGroup` | something else holds the name `<group>-voice` |
-| `VoiceServiceRejected` | the API server refused the voice Service |
+| `VoiceServiceRejected` | the API server refused the voice Service or its EndpointSlices; for the latter, check that the chart, which carries the ClusterRole, is as new as the operator |
 
 While the condition is `False` the group's phase is `Degraded`. Players can
 still join, since only voice is affected.

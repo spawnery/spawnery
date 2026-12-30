@@ -115,6 +115,20 @@ the source address, which is not measured here. What remains:
   own-node override) sends voice to the replica's own node and covers most
   of this.
 
+## Voice on the game's own NodePort stops on a retired proxy
+
+Without `spec.voice.expose`, voice on a `NodePort` group is a UDP port on the
+game's Service. A retired proxy is not ready, so it leaves that Service's
+endpoints. If no ready proxy runs on its node, the node drops the voice
+packets, and the proxy keeps announcing that node: its players have no voice
+until they change proxy. Beside a ready proxy, voice returns after about ten
+seconds.
+
+The operator cannot write these endpoints as it does for `<group>-voice`. The
+game's half has to follow readiness, or a retired proxy would get new players,
+and the two cannot be split, because the API server gives a node port number to
+one Service only. A `spec.voice.expose` with a `NodePort` of its own avoids it.
+
 ## Bedrock players are not moved off a leaving proxy
 
 `spec.update.transfer` skips players behind Geyser. On Java's transfer packet
