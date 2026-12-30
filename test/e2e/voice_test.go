@@ -19,10 +19,8 @@ limitations under the License.
 package e2e
 
 import (
-	"encoding/hex"
 	"fmt"
 	"maps"
-	"net"
 	"os"
 	"os/exec"
 	"regexp"
@@ -43,12 +41,12 @@ import (
 
 const (
 	// voiceGate keeps this out of hack/e2e.sh's run; hack/e2e-voice.sh loads
-	// real game images and maps the voice port to the host.
+	// real game images on three nodes.
 	voiceGate      = "SPAWNERY_E2E_VOICE"
 	voiceNamespace = "minecraft"
 	voiceGateway   = "gateway"
 	voiceNodePort  = 30565
-	// voiceNodeLabel is set by voice-kind.yaml; worker "one" has the mapped ports.
+	// voiceNodeLabel is set by voice-kind.yaml; the client joins through worker "one".
 	voiceNodeLabel = "spawnery.cloud/e2e"
 
 	// voiceFlows is how many UDP flows are held through the roll. A new flow
@@ -57,15 +55,10 @@ const (
 	voiceFlows = 8
 )
 
-// svcPing is a frame Simple Voice Chat's own ping tool sends: the magic byte and
-// a fixed UUID in place of a player's. The relay counts it and does not answer.
-var svcPing = func() []byte {
-	id, err := hex.DecodeString("58bc9ae9c7a845e4a11cefbb67199425")
-	if err != nil {
-		panic(err)
-	}
-	return append([]byte{0xFF}, id...)
-}()
+// svcPing is a frame Simple Voice Chat's own ping tool sends, as printf takes it:
+// the magic byte and a fixed UUID in place of a player's. The relay counts it
+// and does not answer.
+const svcPing = `\xff\x58\xbc\x9a\xe9\xc7\xa8\x45\xe4\xa1\x1c\xef\xbb\x67\x19\x94\x25`
 
 func TestVoiceOnARetiredProxy(t *testing.T) {
 	if os.Getenv(voiceGate) != "1" {
@@ -205,59 +198,68 @@ func waitForReplacement(t *testing.T, retired, node string) corev1.Pod {
 	return replacement
 }
 
-func voiceSocket(t *testing.T) net.Conn {
+// voiceSender is a shell on the control plane node with the given number of UDP
+// sockets to the voice port of worker "one" in $fds. Not the test's own host:
+// what comes through kind's port mapping can carry the worker's own address, and
+// kube-proxy routes such local traffic to every node in spite of
+// externalTrafficPolicy Local. Seen under rootless podman on 2026-12-31.
+func voiceSender(t *testing.T, flows int, script string) *exec.Cmd {
 	t.Helper()
-	conn, err := net.Dial("udp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(voiceNodePort)))
-	if err != nil {
-		t.Fatalf("open a UDP socket: %v", err)
+	var nodes corev1.NodeList
+	if err := k8s.List(ctx, &nodes); err != nil {
+		t.Fatalf("list nodes: %v", err)
 	}
-	return conn
+	var from, to string
+	for _, n := range nodes.Items {
+		if _, ok := n.Labels["node-role.kubernetes.io/control-plane"]; ok {
+			from = n.Name
+		}
+		if n.Labels[voiceNodeLabel] != "one" {
+			continue
+		}
+		for _, a := range n.Status.Addresses {
+			if a.Type == corev1.NodeInternalIP && !strings.Contains(a.Address, ":") {
+				to = a.Address
+			}
+		}
+	}
+	if from == "" || to == "" {
+		t.Fatalf("control plane node %q, address of worker one %q: want both", from, to)
+	}
+	open := fmt.Sprintf(`fds=(); for i in $(seq %d); do exec {fd}<>/dev/udp/%s/%d; fds+=($fd); done; `,
+		flows, to, voiceNodePort)
+	return exec.Command(containerRuntime(), "exec", "-i", from, "bash", "-c", open+script)
 }
 
 // holdVoiceFlows sends a ping per second on each of voiceFlows sockets until the
 // returned function is called.
 func holdVoiceFlows(t *testing.T) (stop func()) {
 	t.Helper()
-	conns := make([]net.Conn, voiceFlows)
-	for i := range conns {
-		conns[i] = voiceSocket(t)
+	// read fails with more than 128 on its timeout and with 1 once stdin closes.
+	cmd := voiceSender(t, voiceFlows, `while :; do for fd in "${fds[@]}"; do printf '`+svcPing+`' >&$fd; done; `+
+		`read -t 1 _; [ $? -gt 128 ] || exit 0; done`)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("open the sender's stdin: %v", err)
 	}
-	quit, done := make(chan struct{}), make(chan struct{})
-	go func() {
-		defer close(done)
-		tick := time.NewTicker(time.Second)
-		defer tick.Stop()
-		for {
-			for _, c := range conns {
-				// An ICMP refusal of an earlier datagram surfaces here; the
-				// conntrack table is what this test judges.
-				_, _ = c.Write(svcPing)
-			}
-			select {
-			case <-quit:
-				return
-			case <-tick.C:
-			}
-		}
-	}()
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start the sender: %v", err)
+	}
 	return func() {
-		close(quit)
-		<-done
-		for _, c := range conns {
-			_ = c.Close()
+		_ = stdin.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Errorf("the sender: %v", err)
 		}
 	}
 }
 
-// pingsArrive sends pings from a fresh socket and wants a relay to count them.
+// pingsArrive sends pings on a fresh flow and wants a relay to count them.
 func pingsArrive(t *testing.T) {
 	const pings = 10
 	before := settledRelayPings(t)
-	conn := voiceSocket(t)
-	defer func() { _ = conn.Close() }()
-	for range pings {
-		_, _ = conn.Write(svcPing)
-		time.Sleep(100 * time.Millisecond)
+	cmd := voiceSender(t, 1, fmt.Sprintf(`for i in $(seq %d); do printf '%s' >&$fds; sleep 0.1; done`, pings, svcPing))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("send pings: %v\n%s", err, out)
 	}
 	eventually(t, time.Minute, "the relays to count the pings", func() (bool, string) {
 		now := relayPings(t)

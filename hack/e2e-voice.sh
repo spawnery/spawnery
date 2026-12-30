@@ -28,9 +28,9 @@ OPERATOR_NAMESPACE=platform-system
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-# test/e2e/voice-kind.yaml binds fixed host ports, so a second cluster would fail late.
-if ss -H -ltn "sport = :30001" | grep -q . || ss -H -lun "sport = :30565" | grep -q .; then
-	echo "port 30001/tcp or 30565/udp is already bound -- another e2e cluster is probably still up." >&2
+# test/e2e/voice-kind.yaml binds a fixed host port, so a second cluster would fail late.
+if ss -H -ltn "sport = :30001" | grep -q .; then
+	echo "port 30001 is already bound -- another e2e cluster is probably still up." >&2
 	echo "kind clusters: $(kind get clusters 2>/dev/null | tr '\n' ' ')" >&2
 	exit 1
 fi
@@ -101,7 +101,7 @@ archive "$OPERATOR_IMAGE" "$workdir/operator.tar"
 archive result-velocity "$workdir/velocity.tar"
 archive result-purpur "$workdir/purpur.tar"
 
-operator_ref="$(tar -xOf "$workdir/operator.tar" manifest.json | sed -n 's/.*"RepoTags":\["\([^"]*\)"\].*/\1/p')"
+operator_ref="$(tar -xOf "$workdir/operator.tar" manifest.json | jq -r '.[0].RepoTags[0] // empty')"
 if [ -z "$operator_ref" ]; then
 	echo "$OPERATOR_IMAGE names no image tag in its manifest.json" >&2
 	exit 1
