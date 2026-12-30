@@ -258,6 +258,9 @@ func (r *ProxyGroupReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		// ConfigMap. Requeued, as the collision has no owner reference here.
 		return r.refuse(ctx, group)
 	}
+	if !obs.observed {
+		r.refreshVoiceEndpoints(ctx, group)
+	}
 
 	// The status is written wherever the pods and the Service were read, so a
 	// pass failing partway does not keep advertising what an earlier pass saw;
@@ -379,6 +382,7 @@ func (r *ProxyGroupReconciler) refuse(ctx context.Context, group *spawneryv1alph
 		group.Status.Changeover = spawneryv1alpha1.ChangeoverNone
 	}
 	group.Status.ObservedGeneration = group.Generation
+	r.refreshVoiceEndpoints(ctx, group)
 	protectErr := r.protectPlayersOnly(ctx, group)
 	if err := r.writeStatus(ctx, group); err != nil {
 		return ctrl.Result{}, err

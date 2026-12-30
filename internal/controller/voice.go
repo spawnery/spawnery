@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
@@ -100,6 +101,28 @@ func (r *ProxyGroupReconciler) reconcileVoiceService(
 		return svc, err
 	}
 	return svc, agentendpoint.RemoveControllerEndpoints(ctx, r.EndpointReader, r.Client, svc.Namespace, svc.Name)
+}
+
+// refreshVoiceEndpoints is for the passes that stop before
+// reconcileVoiceService: proxies still turn ready and go meanwhile, and nothing
+// else maintains the endpoints of a Service without a selector. A failure is
+// only logged, because it must not hold up the drain.
+func (r *ProxyGroupReconciler) refreshVoiceEndpoints(ctx context.Context, group *spawneryv1alpha1.ProxyGroup) {
+	svc := &corev1.Service{}
+	err := r.Get(ctx, types.NamespacedName{Name: podspec.VoiceServiceName(group.Name), Namespace: group.Namespace}, svc)
+	if apierrors.IsNotFound(err) || err == nil && (!serviceIsOurs(svc, group) || len(svc.Spec.Selector) > 0) {
+		return
+	}
+	var pods []corev1.Pod
+	if err == nil {
+		pods, err = r.pods(ctx, group)
+	}
+	if err == nil {
+		err = r.syncVoiceEndpoints(ctx, svc, pods)
+	}
+	if err != nil {
+		log.FromContext(ctx).Error(err, "refreshing the voice endpoints")
+	}
 }
 
 func voiceAddress(

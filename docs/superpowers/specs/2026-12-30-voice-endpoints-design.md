@@ -61,7 +61,8 @@ A pod is an endpoint while it is not being deleted, has an IP, declares the
 
 The second line is read from the pod alone: the container is running, and it
 started before the `Ready` condition last changed. Both times come from the
-same kubelet.
+same kubelet, except on a lost node, where the node controller changes the
+condition; the node's own state covers that case.
 
 | Proxy | Endpoint | Why |
 |---|---|---|
@@ -117,9 +118,11 @@ the cluster at any address. The same token can already create pods and rewrite
 Services in every namespace.
 
 **The operator has to run.** While no leader runs, a new proxy that turns ready
-gets no voice endpoint, and one that dies keeps its own. The same holds for a
-group the operator currently refuses. No proxies are created in either state,
-so this matters for proxies that were starting or that crash meanwhile.
+gets no voice endpoint, and one that dies keeps its own. No proxies are created
+in that state, so this matters for proxies that were starting or that crash
+meanwhile. A group the operator refuses, or whose game Service the API server
+rejects, still gets its endpoints updated, because its proxies go on turning
+ready, and the operator goes on deleting those on departing nodes.
 
 **Memory.** The slices are read without the cache. A cached read would hold
 every `EndpointSlice` of the cluster in the operator.

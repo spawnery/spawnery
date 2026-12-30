@@ -54,8 +54,9 @@ func relayRuns(pod *corev1.Pod, nodeReady bool) bool {
 	}
 	for _, c := range pod.Status.Conditions {
 		if c.Type == corev1.PodReady {
-			// The kubelet writes both times. A change to not ready after the start
-			// means that this container, not a crashed one before it, was ready.
+			// A change to not ready after the start means that this container, not a
+			// crashed one before it, was ready. The kubelet writes both times; the
+			// node controller changes the condition too, but only on a lost node.
 			return c.LastTransitionTime.After(started.Time)
 		}
 	}

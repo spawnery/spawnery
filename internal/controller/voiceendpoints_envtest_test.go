@@ -36,6 +36,7 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	ctrlreconcile "sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
@@ -269,13 +270,27 @@ func TestTakingOverAVoiceServiceWithASelector(t *testing.T) {
 	}
 }
 
-// refusingSliceCreator is an operator whose ClusterRole is older than it.
-type refusingSliceCreator struct{ client.Client }
+// refusingSlices is an operator whose ClusterRole is older than it.
+type refusingSlices struct{ client.Client }
 
-func (r refusingSliceCreator) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
+func refuseSlice(obj client.Object) error {
 	if _, ok := obj.(*discoveryv1.EndpointSlice); ok {
 		return apierrors.NewForbidden(schema.GroupResource{Group: "discovery.k8s.io", Resource: "endpointslices"},
 			obj.GetName(), errors.New("no such rule"))
+	}
+	return nil
+}
+
+func (r refusingSlices) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if err := refuseSlice(obj); err != nil {
+		return err
+	}
+	return r.Client.Get(ctx, key, obj, opts...)
+}
+
+func (r refusingSlices) Create(ctx context.Context, obj client.Object, opts ...client.CreateOption) error {
+	if err := refuseSlice(obj); err != nil {
+		return err
 	}
 	return r.Client.Create(ctx, obj, opts...)
 }
@@ -284,7 +299,8 @@ func TestAVoiceServiceKeepsItsSelectorWhenTheSlicesAreRefused(t *testing.T) {
 	f := newFixture(t)
 	old, slice, _ := f.selectorVoiceService(t, 30826)
 	r := proxyGroupReconciler(f)
-	r.Client = refusingSliceCreator{f.rc}
+	r.Client = refusingSlices{f.rc}
+	r.EndpointReader = refusingSlices{f.rc}
 
 	f.reconcileProxyGroup(r, "gateway")
 
@@ -301,6 +317,110 @@ func TestAVoiceServiceKeepsItsSelectorWhenTheSlicesAreRefused(t *testing.T) {
 	}
 	if got := len(f.proxyPods("gateway")); got != 2 {
 		t.Errorf("proxy pods = %d, want 2: a voice failure costs voice only", got)
+	}
+}
+
+func TestARefusedGroupKeepsItsVoiceEndpointsCurrent(t *testing.T) {
+	f := newFixture(t)
+	r := f.voiceGroup(t, 30830)
+	pods := f.proxyPods("gateway")
+	f.runProxy(t, &pods[0], "10.1.0.1")
+	f.reconcileProxyGroup(r, "gateway")
+	wantVoiceEndpoints(t, f, pods[0])
+	rejectNetwork(t, f, f.network.Name)
+
+	f.runProxy(t, &pods[1], "10.1.0.2")
+	f.reconcileProxyGroup(r, "gateway")
+	wantVoiceEndpoints(t, f, pods...)
+
+	if err := f.c.Delete(f.ctx, &pods[0]); err != nil {
+		t.Fatalf("delete proxy: %v", err)
+	}
+	f.reconcileProxyGroup(r, "gateway")
+	wantVoiceEndpoints(t, f, pods[1])
+}
+
+func TestARefusedGroupLeavesAnOldVoiceServiceAlone(t *testing.T) {
+	f := newFixture(t)
+	old, slice, _ := f.selectorVoiceService(t, 30831)
+	rejectNetwork(t, f, f.network.Name)
+
+	f.reconcileProxyGroup(proxyGroupReconciler(f), "gateway")
+
+	if svc := f.service(t, old.Name); !maps.Equal(svc.Spec.Selector, old.Spec.Selector) {
+		t.Errorf("selector = %v, want %v", svc.Spec.Selector, old.Spec.Selector)
+	}
+	var list discoveryv1.EndpointSliceList
+	if err := f.c.List(f.ctx, &list, client.InNamespace(f.ns)); err != nil {
+		t.Fatalf("list EndpointSlices: %v", err)
+	}
+	if len(list.Items) != 1 || list.Items[0].Name != slice.Name {
+		t.Errorf("%d EndpointSlices, want only the controller's %s", len(list.Items), slice.Name)
+	}
+}
+
+func TestARejectedGameServiceKeepsTheVoiceEndpointsCurrent(t *testing.T) {
+	f := newFixture(t)
+	r := f.voiceGroup(t, 30832)
+	taken := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: "taken", Namespace: f.ns},
+		Spec: corev1.ServiceSpec{Type: corev1.ServiceTypeNodePort,
+			Ports: []corev1.ServicePort{{Port: 25565, NodePort: 30833}}},
+	}
+	if err := f.c.Create(f.ctx, taken); err != nil {
+		t.Fatalf("take the node port: %v", err)
+	}
+	t.Cleanup(func() { _ = f.c.Delete(f.ctx, taken) })
+	group := f.proxyGroup("gateway")
+	group.Spec.Expose = exposeNodePort(30833)
+	if err := f.c.Update(f.ctx, group); err != nil {
+		t.Fatalf("move the game to the taken port: %v", err)
+	}
+	pods := f.proxyPods("gateway")
+	f.runProxy(t, &pods[0], "10.1.0.1")
+
+	_, err := r.Reconcile(f.ctx, ctrlreconcile.Request{NamespacedName: client.ObjectKeyFromObject(group)})
+	if err == nil || !strings.Contains(err.Error(), "already allocated") {
+		t.Fatalf("reconcile: err %v, want the node port refused", err)
+	}
+	wantVoiceEndpoints(t, f, pods[0])
+}
+
+func TestARetiredProxyOnALostNodeIsNoVoiceEndpoint(t *testing.T) {
+	f := newFixture(t)
+	r := f.voiceGroup(t, 30834)
+	pods := retireOccupiedProxy(t, f, r)
+	f.reconcileProxyGroup(r, "gateway")
+	wantVoiceEndpoints(t, f, pods...)
+
+	node := &corev1.Node{}
+	if err := f.c.Get(f.ctx, client.ObjectKey{Name: "voice-" + pods[0].Name}, node); err != nil {
+		t.Fatalf("get node: %v", err)
+	}
+	node.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionUnknown}}
+	if err := f.c.Status().Update(f.ctx, node); err != nil {
+		t.Fatalf("lose node %s: %v", node.Name, err)
+	}
+	f.reconcileProxyGroup(r, "gateway")
+	wantVoiceEndpoints(t, f, pods[1])
+}
+
+func TestTheVoiceSliceOfADroppedFamilyGoes(t *testing.T) {
+	f := newFixture(t)
+	r := f.voiceGroup(t, 30835)
+	stale := f.voiceSlice(t).DeepCopy()
+	stale.ObjectMeta = metav1.ObjectMeta{
+		Name: podspec.VoiceServiceName("gateway") + "-ipv6", Namespace: f.ns, Labels: stale.Labels,
+	}
+	stale.AddressType = discoveryv1.AddressTypeIPv6
+	if err := f.c.Create(f.ctx, stale); err != nil {
+		t.Fatalf("create the IPv6 slice: %v", err)
+	}
+
+	f.reconcileProxyGroup(r, "gateway")
+
+	if err := f.c.Get(f.ctx, client.ObjectKeyFromObject(stale), stale); !apierrors.IsNotFound(err) {
+		t.Errorf("the slice of a family the Service does not have: err %v, want NotFound", err)
 	}
 }
 

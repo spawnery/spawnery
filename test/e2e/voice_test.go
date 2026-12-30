@@ -93,7 +93,8 @@ func TestVoiceOnARetiredProxy(t *testing.T) {
 	t.Run("beside its replacement", func(t *testing.T) {
 		stop := holdVoiceFlows(t)
 		defer stop()
-		eventually(t, 30*time.Second, "the flows on the first proxy", func() (bool, string) {
+		// The unanswered flow of the pings above lives for 30 s.
+		eventually(t, time.Minute, "the flows on the first proxy", func() (bool, string) {
 			flows := voiceFlowTargets(t, first.Spec.NodeName)
 			return maps.Equal(flows, map[string]int{first.Status.PodIP: voiceFlows}), fmt.Sprint(flows)
 		})
