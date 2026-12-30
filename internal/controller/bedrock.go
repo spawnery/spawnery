@@ -47,6 +47,7 @@ func (r *ProxyGroupReconciler) reconcileBedrockService(
 		return corev1.ServicePort{Name: name, Port: port, TargetPort: intstr.FromString(name), Protocol: protocol}
 	}
 	return r.reconcileSideService(ctx, group, podspec.BedrockServiceName(group.Name), bedrockExpose(group),
+		podspec.ProxyLabels(group.Spec.NetworkRef.Name, group.Name),
 		servicePort(podspec.BedrockTCPPortName, corev1.ProtocolTCP),
 		servicePort(podspec.BedrockUDPPortName, corev1.ProtocolUDP))
 }

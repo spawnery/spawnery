@@ -38,12 +38,14 @@ var errForeignService = errors.New("the Service name is taken by an object this 
 // reconcileSideService keeps a Service beside the game's in step with an
 // expose strategy of its own. A nil spec, or HostPort, which binds on the node
 // instead, removes it. For NodePort every port takes the same number, which
-// the node-port allocator grants only within one Service.
+// the node-port allocator grants only within one Service. With a nil selector
+// the caller writes the endpoints.
 func (r *ProxyGroupReconciler) reconcileSideService(
 	ctx context.Context,
 	group *spawneryv1alpha1.ProxyGroup,
 	name string,
 	spec *spawneryv1alpha1.ExposeSpec,
+	selector map[string]string,
 	ports ...corev1.ServicePort,
 ) (*corev1.Service, error) {
 	if spec == nil || spec.Type == spawneryv1alpha1.ExposeHostPort {
@@ -70,7 +72,7 @@ func (r *ProxyGroupReconciler) reconcileSideService(
 			lbAnnotations = spec.LoadBalancer.Annotations
 		}
 		applyExposeAnnotations(svc, lbAnnotations)
-		svc.Spec.Selector = podspec.ProxyLabels(group.Spec.NetworkRef.Name, group.Name)
+		svc.Spec.Selector = selector
 		svc.Spec.ExternalTrafficPolicy = ""
 		switch spec.Type {
 		case spawneryv1alpha1.ExposeLoadBalancer:

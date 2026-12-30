@@ -25,12 +25,15 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	spawneryv1alpha1 "github.com/spawnery/spawnery/api/v1alpha1"
 	"github.com/spawnery/spawnery/internal/agent"
+	"github.com/spawnery/spawnery/internal/agentendpoint"
 	"github.com/spawnery/spawnery/internal/podspec"
 	"github.com/spawnery/spawnery/internal/voice"
 )
@@ -62,13 +65,41 @@ func voiceOwnExpose(network *spawneryv1alpha1.Network, group *spawneryv1alpha1.P
 	return nil
 }
 
+// reconcileVoiceService keeps voice's own Service without a selector and
+// writes its endpoints, because those of a selector follow readiness and a
+// leaving proxy loses its players' voice with it.
 func (r *ProxyGroupReconciler) reconcileVoiceService(
 	ctx context.Context,
 	network *spawneryv1alpha1.Network,
 	group *spawneryv1alpha1.ProxyGroup,
+	pods []corev1.Pod,
 ) (*corev1.Service, error) {
-	return r.reconcileSideService(ctx, group, podspec.VoiceServiceName(group.Name),
-		voiceOwnExpose(network, group), voiceServicePort(0))
+	name := podspec.VoiceServiceName(group.Name)
+	spec := voiceOwnExpose(network, group)
+
+	if spec != nil && spec.Type != spawneryv1alpha1.ExposeHostPort {
+		old := &corev1.Service{}
+		err := r.Get(ctx, types.NamespacedName{Name: name, Namespace: group.Namespace}, old)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return nil, err
+		}
+		// Slices before the selector goes: refused, by a ClusterRole older than
+		// this operator, they leave the Service working as it did.
+		if err == nil && serviceIsOurs(old, group) && len(old.Spec.Selector) > 0 {
+			if err := r.syncVoiceEndpoints(ctx, old, pods); err != nil {
+				return old, err
+			}
+		}
+	}
+
+	svc, err := r.reconcileSideService(ctx, group, name, spec, nil, voiceServicePort(0))
+	if err != nil || svc == nil {
+		return svc, err
+	}
+	if err := r.syncVoiceEndpoints(ctx, svc, pods); err != nil {
+		return svc, err
+	}
+	return svc, agentendpoint.RemoveControllerEndpoints(ctx, r.EndpointReader, r.Client, svc.Namespace, svc.Name)
 }
 
 func voiceAddress(

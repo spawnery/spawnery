@@ -124,6 +124,11 @@ type ProxyGroupReconciler struct {
 	// ClaimReader reads a group's spec.extraPlugins claim, and it must be
 	// uncached; see ServerGroupReconciler.ClaimReader.
 	ClaimReader client.Reader
+
+	// EndpointReader reads the voice Service's EndpointSlices. It must be
+	// uncached: a cached read holds every EndpointSlice of the cluster in memory.
+	EndpointReader client.Reader
+
 	// Lease holds back deleting a draining proxy past its deadline until it is
 	// fresh; nil counts as fresh.
 	Lease Freshness
@@ -306,10 +311,6 @@ func (r *ProxyGroupReconciler) reconcileObserved(
 	if err != nil {
 		return obs, ctrl.Result{}, err
 	}
-	// Not returned: a problem with either Service costs voice or Bedrock only,
-	// on the condition of that name.
-	voiceSvc, voiceErr := r.reconcileVoiceService(ctx, network, group)
-	bedrockSvc, bedrockErr := r.reconcileBedrockService(ctx, group)
 	if err := r.reconcileNetworkPolicy(ctx, network, group); err != nil {
 		return obs, ctrl.Result{}, err
 	}
@@ -319,6 +320,11 @@ func (r *ProxyGroupReconciler) reconcileObserved(
 	if err != nil {
 		return obs, ctrl.Result{}, err
 	}
+	// Not returned: a problem with either Service costs voice or Bedrock only,
+	// on the condition of that name. Voice first, because releaseNodePorts leaves
+	// a port that Bedrock takes over from it to this order.
+	voiceSvc, voiceErr := r.reconcileVoiceService(ctx, network, group, pods)
+	bedrockSvc, bedrockErr := r.reconcileBedrockService(ctx, group)
 	if err := r.announceReady(ctx, pods); err != nil {
 		return obs, ctrl.Result{}, err
 	}
