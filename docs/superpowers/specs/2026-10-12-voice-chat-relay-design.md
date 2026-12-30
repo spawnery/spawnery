@@ -236,6 +236,11 @@ connection, the only one that sees the packet:
 - *A proxy rolls or dies.* The UDP flow moves to another proxy, which can
   route at once. The backend sees a new source and drops it until its 10 s
   timeout sends a fresh secret, and voice comes back without anyone acting.
+  *Amended 2026-12-30:* That holds for a proxy that is gone. One that is
+  retired with players on it kept announcing its own node, which had stopped
+  answering, and their voice stayed away. With `spec.voice.expose` it now stays
+  an endpoint until it stops; see
+  [voice on a leaving proxy](2026-12-30-voice-endpoints-design.md).
 - *A server switch while the UDP flow is on a proxy other than the game
   connection's.* That proxy routes to the old backend until `NetworkState`
   shows the move. The old backend ignores the packets, and SVC's timeout
